@@ -1,0 +1,53 @@
+{
+  "schema": "ascent.privacy-dispositions.v1",
+  "items": [
+    {
+      "item_id": "75bdc1473cde96513cf78c6990947d2f7b8ca2ea50ea35aa423ddb63d80f518d",
+      "sha256": "3c8ea614b8393deb1d6e86d8adcf40ab67bca6e33f0e97d25593ef6f70e7ba4f",
+      "findings": [
+        "private-key-marker"
+      ],
+      "reason": "format-validation-code"
+    },
+    {
+      "item_id": "5c6da1bb7ab8adf3256015ddadc33358e7181c9f8faf0da0b2e4639db0b86fbb",
+      "sha256": "f807cdb88f4468912d2f32900921a795de32d1f8466c73c77cb96aef3f67bd14",
+      "findings": [
+        "long-device-id"
+      ],
+      "reason": "binary-coincidence"
+    },
+    {
+      "item_id": "d82e89ea7ac1241462e0fd53685342ca562685fade8bca914643c31f214da3e4",
+      "sha256": "c6011d45cdad7c170a0c4c0c3038316f2db8313183e0354dab943b2a9cfe0b93",
+      "findings": [
+        "computer-label"
+      ],
+      "reason": "public-product-prose"
+    },
+    {
+      "item_id": "fc688ecad23203dae34d5b26f21e616bbd8d51d5e789e4b6127caf5c126a867b",
+      "sha256": "ccf1b8cf234c9df0324a8166959149a4d2b245c3907fdc684e08b61b1cb355cb",
+      "findings": [
+        "computer-label"
+      ],
+      "reason": "public-product-prose"
+    },
+    {
+      "item_id": "c7a9fffa7deb24e435d0ec22d5d915746f0620e6f7bad7046982e8bccc28b183",
+      "sha256": "10419db5e4acb5c221f56993234e818a08401bd96e7621d0badd3b5d94c5d9fc",
+      "findings": [
+        "device-address"
+      ],
+      "reason": "synthetic-test-fixture"
+    },
+    {
+      "item_id": "f22335dd2018db513727b0d808a47b0fd094fcf1a5e3036d00c4c24949d33daf",
+      "sha256": "7627925cff9c10486b6cf977b9c0114eb8c417b5ddee6d30c6fbc72d2ad1ebc6",
+      "findings": [
+        "private-key-marker"
+      ],
+      "reason": "synthetic-test-fixture"
+    }
+  ]
+}

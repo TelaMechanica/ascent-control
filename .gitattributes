@@ -1,0 +1,7 @@
+# Release inventories pin exact source and notice bytes on every platform.
+* -text
+*.png binary
+*.ico binary
+*.jpg binary
+*.elf binary
+*.ko binary
