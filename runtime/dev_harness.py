@@ -277,6 +277,64 @@ def _build_activation_orchestrator(body=None):
         # receiver was left clean.
         return {'cleanup_complete': False}
 
+    def audit_sink(rec):
+        # Persist every activation decision to the durable, append-only, redacted
+        # operation audit -- the same store the relay-network path writes to.
+        # Before this, each Service Mode activation's outcome lived only in a
+        # Python list that died with the backend; operation_audit exists precisely
+        # because that gap once left a destroyed managed credential with NO record
+        # of the attempt, the outcome, or the decision. The record the orchestrator
+        # hands us carries no key material, and operation_audit redacts free text
+        # and drops forbidden key names regardless. Never raises.
+        import operation_audit as _audit
+        _audit.append(_audit.record(
+            'service_mode_activation', rec.get('outcome') or 'UNKNOWN',
+            device={'device_id': rec.get('device_id'),
+                    'command_60_identity': rec.get('device_id')},
+            failure_class=rec.get('failure_class'),
+            steps=rec.get('steps')))
+
+    def host_key_matches():
+        # Did the receiver's SSH HOST key move together with our authorized_keys
+        # line? inspect() already answers this: it compares the host key recorded
+        # at enrollment against a fresh observation and raises HOST_KEY_CHANGED when
+        # they differ, so a clean return means they matched. Consulted ONLY on an
+        # authentication failure, to withdraw the "leftover state" alarm when a
+        # firmware upgrade replaced the rootfs -- taking BOTH the host key and our
+        # key with it, so nothing was left behind. Three-valued on purpose:
+        #   False = measured different  -> an upgrade; the leftover alarm is wrong
+        #   True  = measured same       -> a reboot; the alarm stands
+        #   None  = nothing to compare / could not observe -> the alarm stands
+        from ascent_core.service_access import AccessDenied
+        try:
+            obs = service.inspect()
+        except AccessDenied as exc:
+            return False if str(exc) == 'HOST_KEY_CHANGED' else None
+        except Exception:
+            return None
+        return True if obs.get('trusted_record_present') else None
+
+    def probe_ssh(target):
+        # Settle UNKNOWN firmware by a live, READ-ONLY observation. The transport
+        # is up by this point, so the receiver can simply be asked: inspect()
+        # performs the SSH host-key handshake and runs NO command, so this stays
+        # inside the readiness-noop capability -- it does NOT widen the public
+        # transport to command execution. A reachable, answering sshd upgrades
+        # UNKNOWN -> supported; anything else returns an error and the firmware
+        # stays blocked. A measured negative (stage2 False) never reaches here and
+        # is never overturned.
+        from ascent_core.service_access import AccessDenied
+        try:
+            obs = service.inspect()
+        except AccessDenied as exc:
+            return {'error': str(exc)}
+        except Exception as exc:
+            return {'error': type(exc).__name__}
+        if obs.get('host_fingerprint'):
+            return {'banner': obs.get('host_key_algorithm') or 'ssh',
+                    'host_fingerprint': obs.get('host_fingerprint')}
+        return {'error': 'no_host_key_observed'}
+
     orchestrator = smo.Orchestrator(
         transport_ready=transport_ready,
         configure_transport=configure_transport,
@@ -290,7 +348,21 @@ def _build_activation_orchestrator(body=None):
         initial_access=_InitialAccess(),
         initial_access_validated=sf.stage1_supported,
         stage1_attemptable=sf.stage1_attemptable,
-        unproven_acknowledged=acknowledged)
+        unproven_acknowledged=acknowledged,
+        # 0.50.3 Tier A+B diagnostic/recovery collaborators. All three are
+        # host-side or read-only and add NO device write and NO command exec:
+        #  - audit_sink:      durable, redacted activation record (host-side).
+        #  - host_key_matches: reuses inspect()'s host-key comparison to tell an
+        #                      upgrade (both keys moved) from a reboot.
+        #  - probe_ssh:       reuses inspect()'s read-only SSH handshake to settle
+        #                     UNKNOWN firmware by live observation.
+        # Tier C (reboot_persistence read + real revoke write) is deliberately NOT
+        # wired here: both need an authenticated command-executing channel the
+        # public transport withholds by design, and that widening is its own
+        # bench-gated decision (see docs/ACPLUS_SERVICE_MODE_0.50.3_COLLABORATORS_SCOPE.md).
+        audit_sink=audit_sink,
+        host_key_matches=host_key_matches,
+        probe_ssh=probe_ssh)
     return orchestrator, state
 
 
