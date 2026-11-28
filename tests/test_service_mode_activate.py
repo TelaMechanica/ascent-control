@@ -38,20 +38,27 @@ class _Store:
 class _Service:
     """Trusted-host SDK double. Hands out a FRESH observation id on every inspect()
     so a test can prove verify() used the one taken adjacent to it."""
-    def __init__(self, *, verify_raises=False, trusted=False, log=None):
+    def __init__(self, *, verify_raises=False, trusted=False, log=None,
+                 inspect_exc=None):
         self.verify_raises = verify_raises
         self.trusted = trusted
         self.inspect_calls = 0
         self.verify_token = None
         self.records = []
         self._log = log if log is not None else []
+        # When set, inspect() raises this instead of returning -- the shape of a
+        # receiver whose SSH identity changed (HOST_KEY_CHANGED) or an unreachable
+        # one. Used by the Tier A/B collaborator tests below.
+        self._inspect_exc = inspect_exc
 
     def inspect(self):
         self.inspect_calls += 1
         self._log.append(('inspect', self.inspect_calls))
+        if self._inspect_exc is not None:
+            raise self._inspect_exc
         return {'observation_id': f'obs-{self.inspect_calls}',
-                'host_fingerprint': 'SHA256:synthetic', 'receiver_name': 'TestRX',
-                'firmware': '19.2.14', 'ssh_authenticated': False,
+                'host_fingerprint': 'SHA256:synthetic', 'host_key_algorithm': 'ssh-ed25519',
+                'receiver_name': 'TestRX', 'firmware': '19.2.14', 'ssh_authenticated': False,
                 'trusted_record_present': self.trusted}
 
     def verify(self, observation_id, fingerprint, *, confirmed, key_type='ed25519'):
@@ -65,9 +72,10 @@ class _Service:
 
 
 def _wire(monkeypatch, *, target=VALID, verify_raises=False, trusted=False,
-          install_result=None, ready=True):
+          install_result=None, ready=True, inspect_exc=None):
     log = []
-    svc = _Service(verify_raises=verify_raises, trusted=trusted, log=log)
+    svc = _Service(verify_raises=verify_raises, trusted=trusted, log=log,
+                   inspect_exc=inspect_exc)
     monkeypatch.setattr(app, '_receiver_service', lambda: svc)
     monkeypatch.setattr(app, '_service_mode_identify', lambda: dict(target))
     monkeypatch.setattr(app, '_service_mode_correlated_adapter',
@@ -82,6 +90,19 @@ def _wire(monkeypatch, *, target=VALID, verify_raises=False, trusted=False,
         return dict(installed)
     monkeypatch.setattr(fa, 'install_key', _install)
     return svc, log
+
+
+@pytest.fixture(autouse=True)
+def _isolate_service_mode_audit(monkeypatch, tmp_path):
+    """Keep the durable audit write (Tier A) out of the source tree.
+
+    Activation now records every outcome via operation_audit, whose default path
+    resolves under the runtime data dir. Redirect it to a per-test temp file so no
+    test in this module writes into runtime/ (the runtime-inventory check scans it)
+    and so the audit test reads back exactly its own run."""
+    import operation_audit
+    monkeypatch.setattr(operation_audit, 'audit_path',
+                        lambda: tmp_path / 'service_mode_audit.jsonl')
 
 
 def test_success_records_trust_and_verifies_against_a_fresh_observation(monkeypatch):
@@ -176,3 +197,74 @@ def test_declined_elevation_is_operator_blocked_not_a_fault(monkeypatch):
     assert result['state'] == 'BLOCKED'
     assert result['failure_class'] == 'OPERATOR_DECLINED'
     assert not any(e[0] == 'install_key' for e in log)
+
+
+# -- 0.50.3 Tier A+B collaborators: durable audit, host-key recovery, live probe -- #
+#
+# All three are host-side or read-only: no device write, no command execution. They
+# are wired in _build_activation_orchestrator; these prove the wiring, not the
+# orchestrator logic (which test_activation_orchestrator.py covers standalone).
+
+
+def test_activation_outcome_is_written_to_the_durable_audit(monkeypatch):
+    # Tier A audit_sink: every activation lands in the append-only operation audit
+    # that survives the backend exiting. Before this it lived only in a Python list
+    # that died with the process -- the exact gap that once left a destroyed managed
+    # credential with no record of the attempt, the outcome, or the decision. (The
+    # audit path is redirected to a temp file by the autouse fixture above.)
+    import operation_audit
+    svc, log = _wire(monkeypatch)
+    result = app.local_service_activate({})
+    assert result['ok'] is True
+    acts = [r for r in operation_audit.read_all()
+            if r.get('operation') == 'service_mode_activation']
+    assert len(acts) == 1
+    assert acts[0]['outcome'] == 'VERIFIED'            # the terminal outcome, recorded
+    assert acts[0]['device']['device_id'] == 'rx1'     # the device identity, recorded
+    # key material is never written, whatever the record carried
+    blob = str(acts[0])
+    assert 'private_key' not in blob and 'AAAASYNTH' not in blob
+
+
+def test_host_key_change_on_auth_failure_withdraws_the_leftover_state_alarm(monkeypatch):
+    # Tier A host_key_matches: when authentication fails AND the receiver's SSH host
+    # key has changed, our authorized_keys line and the host key moved together -- a
+    # firmware upgrade replaced the rootfs -- so nothing we installed persists. The
+    # honest report is BLOCKED (a prerequisite changed), NOT RECOVERY_REQUIRED ("go
+    # remove a key"), because there is nothing left to remove. Without this
+    # collaborator wired, the same failure would report RECOVERY_REQUIRED.
+    from ascent_core.service_access import AccessDenied
+    svc, log = _wire(monkeypatch, trusted=True,
+                     inspect_exc=AccessDenied('HOST_KEY_CHANGED'))
+    result = app.local_service_activate({})
+    assert result['ok'] is False
+    assert result['state'] == 'BLOCKED'
+    assert result['state'] != 'RECOVERY_REQUIRED'
+
+
+def test_unknown_firmware_is_settled_by_live_readonly_ssh_observation(monkeypatch):
+    # Tier B probe_ssh: a firmware the table has never seen (stage2 UNKNOWN) is no
+    # longer a dead end when the unit itself answers. The transport is up, so the
+    # receiver is asked -- a read-only SSH handshake, NO command executed -- and a
+    # reachable sshd upgrades UNKNOWN -> supported. First access IS qualified here,
+    # so the firmware gate is the only thing in the way and observation clears it.
+    from ascent_core import service_firmware as sf
+    monkeypatch.setattr(sf, 'stage2_supported', lambda name, fw: None)
+    svc, log = _wire(monkeypatch)                      # VALID: stage1_supported True
+    result = app.local_service_activate({})
+    assert result['ok'] is True                        # impossible before the probe existed
+    fw = next((s for s in (result.get('steps') or []) if s.get('step') == 'FIRMWARE'), None)
+    assert fw is not None and fw.get('evidence') == 'observed'   # settled by measurement
+
+
+def test_unknown_firmware_without_a_reachable_sshd_stays_blocked(monkeypatch):
+    # The other side of the probe: UNKNOWN firmware with NO answering sshd is not
+    # upgraded, and the exploit is never fired on an unproven firmware.
+    from ascent_core.service_access import AccessDenied
+    from ascent_core import service_firmware as sf
+    monkeypatch.setattr(sf, 'stage2_supported', lambda name, fw: None)
+    svc, log = _wire(monkeypatch,
+                     inspect_exc=AccessDenied('RECEIVER_SSH_UNREACHABLE'))
+    result = app.local_service_activate({})
+    assert result['ok'] is False and result['state'] == 'BLOCKED'
+    assert not any(e[0] == 'install_key' for e in log)   # unproven firmware, exploit withheld
