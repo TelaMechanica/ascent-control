@@ -58,22 +58,29 @@
       for(const value of [name,build,state])row.appendChild(node('td',value));
       const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
       if(entries.length||filename){
-        const menu=node('details',undefined,'widget-package-menu');
-        const gear=node('summary','⚙');gear.setAttribute('aria-label','Actions for '+name);
+        const menu=node('div',undefined,'widget-package-menu-items');
+        menu.id='widget-package-menu-'+packageRows.children.length;
+        menu.setAttribute('popover','auto');
+        const gear=node('button','⚙','secondary widget-package-gear');gear.type='button';
+        gear.setAttribute('aria-label','Actions for '+name);
+        gear.setAttribute('popovertarget',menu.id);
         gear.title='Actions for '+name;
-        menu.appendChild(gear);
-        const list=node('div',undefined,'widget-package-menu-items');menu.appendChild(list);
-        if(filename)list.appendChild(node('bdi',filename,'widget-package-filename'));
+        gear.onclick=()=>{
+          const bounds=gear.getBoundingClientRect();
+          menu.style.left=Math.max(8,bounds.right-240)+'px';
+          menu.style.top=Math.max(8,Math.min(bounds.bottom+6,global.innerHeight-150))+'px';
+        };
+        if(filename)menu.appendChild(node('bdi',filename,'widget-package-filename'));
         for(const entry of entries){
           if(entry.url){
             const link=node('a',entry.label,'secondary');link.href=entry.url;link.target='_blank';
-            link.rel='noopener noreferrer';list.appendChild(link);
+            link.rel='noopener noreferrer';menu.appendChild(link);
           }else{
             const button=node('button',entry.label,'secondary');button.type='button';
-            button.onclick=()=>refreshPackages(entry.action,entry.body);list.appendChild(button);
+            button.onclick=()=>refreshPackages(entry.action,entry.body);menu.appendChild(button);
           }
         }
-        actions.appendChild(menu);
+        actions.appendChild(gear);actions.appendChild(menu);
       }
       packageRows.appendChild(row);
     }
