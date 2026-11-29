@@ -47,7 +47,7 @@ sys.path.insert(0, str(ROOT / "runtime"))
 import caddx_display_profiles as dp        # noqa: E402
 import caddx_widget_config as wc           # noqa: E402
 import local_settings                      # noqa: E402
-import widget_layout_store as store        # noqa: E402
+import caddx_layout_store as store        # noqa: E402
 
 
 def a_widget(**kw):
@@ -258,7 +258,7 @@ class Persistence(Isolated):
 
 class NoTransport(unittest.TestCase):
 
-    SOURCE = (ROOT / "runtime" / "widget_layout_store.py").read_text(encoding="utf-8")
+    SOURCE = (ROOT / "runtime" / "caddx_layout_store.py").read_text(encoding="utf-8")
     CODE = "\n".join(line.split("#")[0] for line in
                      re.sub(r'(?s)""".*?"""', "", SOURCE).splitlines())
 
@@ -273,7 +273,7 @@ class NoTransport(unittest.TestCase):
             self.assertNotIn(forbidden, code, forbidden)
 
     def test_no_framebuffer_path_appears_anywhere_in_the_editor(self):
-        for path in (ROOT / "runtime" / "widget_layout_store.py",
+        for path in (ROOT / "runtime" / "caddx_layout_store.py",
                      ROOT / "runtime" / "caddx_widget_config.py",
                      ROOT / "runtime" / "caddx_display_profiles.py",
                      ROOT / "runtime" / "www" / "app.js"):
@@ -284,3 +284,160 @@ class NoTransport(unittest.TestCase):
 # HTTP surface
 # ----------------------------------------------------------------------------------
 
+class Endpoints(Isolated):
+
+    def setUp(self):
+        super().setUp()
+        import dev_harness
+        self.dh = dev_harness
+        self.server = dev_harness.AscentHTTPServer(("127.0.0.1", 0), dev_harness.Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        super().tearDown()
+
+    def get(self, path):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as r:
+            return r.status, json.load(r)
+
+    def post(self, path, body):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}",
+                                     data=json.dumps(body).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"},
+                                     method="POST")
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    BODY = {"display_profile": "custom-1920x1080",
+            "widgets": [{"id": "map-main", "type": "map", "enabled": True,
+                         "display_profile": "custom-1920x1080",
+                         "geometry_px": {"x": 1240, "y": 680, "w": 600, "h": 340},
+                         "display": {"opacity": 1.0, "refresh_hz": 15,
+                                     "hide_during_system_menu": True},
+                         "map": {"dataset": "default", "default_zoom": 15,
+                                 "show_scale": True, "show_aircraft": True,
+                                 "show_waypoints": True, "show_external_objects": True}}]}
+
+    def test_the_empty_layout_is_served_and_says_saving_is_not_deployment(self):
+        status, doc = self.get("/api/widgets/layout")
+        self.assertEqual(status, 200)
+        self.assertFalse(doc["stored"])
+        self.assertIn("needs a runtime configuration transport", doc["deployment"])
+
+    def test_save_then_read_back(self):
+        self.assertEqual(self.post("/api/widgets/layout", self.BODY)[0], 200)
+        _, doc = self.get("/api/widgets/layout")
+        self.assertTrue(doc["stored"])
+        w = doc["widgets"][0]
+        self.assertEqual(w["geometry_px"], {"x": 1240, "y": 680, "w": 600, "h": 340})
+        self.assertEqual({a["action"] for a in w["apply_plan"]["awaiting_transport"]},
+                         {"zoom", "move", "resize", "menu_hide"})
+
+    def test_the_layout_route_does_not_shadow_the_capabilities_route(self):
+        for path in ("/api/widgets/profiles", "/api/widgets/capabilities",
+                     "/api/widgets/layout"):
+            with self.subTest(path=path):
+                self.assertEqual(self.get(path)[0], 200)
+
+    def test_migrate_previews_without_committing(self):
+        self.post("/api/widgets/layout",
+                  {**self.BODY, "custom_profiles": [{"id": "custom-1280x720",
+                                                     "name": "Custom 1280×720",
+                                                     "width": 1280, "height": 720}]})
+        status, m = self.post("/api/widgets/layout/migrate",
+                              {"to_profile": "custom-1280x720", "mode": "scale"})
+        self.assertEqual(status, 200)
+        self.assertFalse(m["committed"])
+        self.assertEqual(m["widgets"][0]["to"], {"x": 827, "y": 453, "w": 400, "h": 227})
+        # The saved layout is untouched until commit.
+        _, doc = self.get("/api/widgets/layout")
+        self.assertEqual(doc["display_profile"], "custom-1920x1080")
+
+    def test_each_adapt_mode_produces_its_own_result(self):
+        self.post("/api/widgets/layout",
+                  {**self.BODY, "custom_profiles": [{"id": "custom-1280x720",
+                                                     "name": "Custom 1280×720",
+                                                     "width": 1280, "height": 720}]})
+        seen = {}
+        for mode in ("keep_pixels", "scale", "recenter_fit"):
+            _, m = self.post("/api/widgets/layout/migrate",
+                             {"to_profile": "custom-1280x720", "mode": mode})
+            seen[mode] = m["widgets"][0]["to"]
+        self.assertEqual(seen["keep_pixels"], {"x": 1240, "y": 680, "w": 600, "h": 340})
+        self.assertNotEqual(seen["scale"], seen["keep_pixels"])
+        self.assertNotEqual(seen["recenter_fit"], seen["scale"])
+
+    def test_migrate_commits_only_when_asked(self):
+        self.post("/api/widgets/layout",
+                  {**self.BODY, "custom_profiles": [{"id": "custom-1280x720",
+                                                     "name": "Custom 1280×720",
+                                                     "width": 1280, "height": 720}]})
+        _, m = self.post("/api/widgets/layout/migrate",
+                         {"to_profile": "custom-1280x720", "mode": "scale", "commit": True})
+        self.assertTrue(m["committed"])
+        _, doc = self.get("/api/widgets/layout")
+        self.assertEqual(doc["display_profile"], "custom-1280x720")
+        self.assertEqual(doc["widgets"][0]["geometry_px"],
+                         {"x": 827, "y": 453, "w": 400, "h": 227})
+
+    def test_apply_is_refused_by_the_transport_boundary_not_faked(self):
+        self.post("/api/widgets/layout", self.BODY)
+        status, a = self.post("/api/widgets/layout/apply", {})
+        self.assertEqual(status, 200)
+        self.assertFalse(a["applied"])
+        self.assertEqual(a["adapter"], "null")
+        self.assertIn("No VRX runtime configuration transport is connected", a["blocker"])
+        self.assertEqual(a["note"], "Nothing was sent to a device.")
+        self.assertEqual(a["results"][0]["applied"], [])
+
+    def test_error_codes_and_statuses(self):
+        self.post("/api/widgets/layout", self.BODY)
+        for path, body, status, code in [
+            ("/api/widgets/layout", {"widgets": []}, 400, "DISPLAY_PROFILE_REQUIRED"),
+            ("/api/widgets/layout", {"display_profile": "x"}, 400, "WIDGETS_INVALID"),
+            ("/api/widgets/layout",
+             {"display_profile": "custom-1920x1080",
+              "widgets": [{"id": "m", "geometry_px": {"x": 0, "y": 0, "w": 0, "h": 10}}]},
+             400, "GEOMETRY_EMPTY"),
+            ("/api/widgets/layout",
+             {**BODY_CUSTOM_BAD}, 400, "CUSTOM_PROFILE_SIZE_INVALID"),
+            ("/api/widgets/layout/migrate", {"mode": "scale"}, 400, "TARGET_PROFILE_REQUIRED"),
+            ("/api/widgets/layout/migrate", {"to_profile": "nope"}, 400, "PROFILE_UNKNOWN"),
+            ("/api/widgets/layout/apply", {"widget_id": "absent"}, 409, "WIDGET_NOT_FOUND"),
+            ("/api/widgets/layout/nonsense", {}, 404, "UNKNOWN_LAYOUT_ACTION"),
+        ]:
+            with self.subTest(path=path, code=code):
+                got_status, got = self.post(path, body)
+                self.assertEqual(got_status, status, got)
+                self.assertEqual(got["error"], code)
+
+    def test_a_custom_resolution_is_refused_rather_than_rounded(self):
+        for bad in ({"width": 1920.5, "height": 1080}, {"width": "1920", "height": 1080},
+                    {"width": True, "height": 1080}):
+            with self.subTest(bad=bad):
+                status, got = self.post("/api/widgets/layout",
+                                        {**self.BODY, "custom_profiles": [bad]})
+                self.assertEqual(status, 400)
+                self.assertEqual(got["error"], "CUSTOM_PROFILE_SIZE_INVALID")
+
+    def test_the_document_never_asserts_an_ascent_panel_resolution(self):
+        _, doc = self.get("/api/widgets/layout")
+        for p in doc["profiles"]:
+            if p["id"].startswith("ascent-"):
+                with self.subTest(profile=p["id"]):
+                    self.assertFalse(p["usable"])
+                    self.assertNotIn("width", p)
+                    self.assertEqual(p["label"], "RESOLUTION NOT ESTABLISHED")
+
+
+BODY_CUSTOM_BAD = {"display_profile": "custom-1920x1080", "widgets": [],
+                   "custom_profiles": [{"width": "wide", "height": 1080}]}
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
