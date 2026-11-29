@@ -652,8 +652,14 @@ def netrunner_widget_status():
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
-        return {'ok': True, **_receiver_service().netrunner_widget_status(
-            library=local_settings.widget_library_root(), release_pins=pins)}
+        result = _receiver_service().netrunner_widget_status(
+            library=local_settings.widget_library_root(), release_pins=pins)
+        device_id = result['receiver'].get('device_id')
+        if device_id and result.get('files_present') is False:
+            receipt = local_settings.receiver_widget_unload_receipt(device_id, 'netrunner')
+            result['unloaded_version'] = next((release['version'] for release in result['release_archives']
+                                               if release['id'] == receipt), None)
+        return {'ok': True, **result}
     except (AccessDenied, CredentialError) as error:
         return {'ok': False, 'error': str(error)}
     except (OSError, subprocess.TimeoutExpired):
@@ -682,6 +688,13 @@ def netrunner_widget_action(body):
         transaction = _receiver_service().apply_netrunner_widget_action(
             reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
             release_id=body.get('release_id'), release_pins=pins, action=body['action'])
+        try:
+            local_settings.record_receiver_widget_unload(
+                body['expected_target'].get('device_id'), 'netrunner',
+                body['release_id'] if body['action'] == 'unload' else None)
+        except OSError:
+            return {'ok': True, 'widget_id': 'netrunner', 'action': body['action'],
+                    'transaction_id': transaction, 'local_receipt_saved': False}
         return {'ok': True, 'widget_id': 'netrunner', 'action': body['action'], 'transaction_id': transaction}
     except PackageInvalid:
         return {'ok': False, 'error': 'WIDGET_ARCHIVE_INVALID'}

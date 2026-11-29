@@ -583,6 +583,39 @@ if __name__ == "__main__":
 WIDGET_LIBRARY_DEFAULT = "widgets"
 
 
+def receiver_widget_unload_receipt(device_id: str, widget_id: str) -> str | None:
+    receipts = load().get("receiver_widget_unloads")
+    device = receipts.get(device_id) if isinstance(receipts, dict) else None
+    release = device.get(widget_id) if isinstance(device, dict) else None
+    return release if isinstance(release, str) else None
+
+
+def record_receiver_widget_unload(device_id: str, widget_id: str, release_id: str | None) -> None:
+    """Record local history after a verified receiver operation."""
+    if not isinstance(device_id, str) or not 1 <= len(device_id) <= 256:
+        return
+    with _LOCK:
+        doc = load()
+        receipts = doc.get("receiver_widget_unloads")
+        if not isinstance(receipts, dict):
+            receipts = {}
+        device = receipts.get(device_id)
+        if not isinstance(device, dict):
+            device = {}
+        if release_id is None:
+            if widget_id not in device:
+                return
+            device.pop(widget_id)
+        else:
+            device[widget_id] = release_id
+        if device:
+            receipts[device_id] = device
+        else:
+            receipts.pop(device_id, None)
+        doc["receiver_widget_unloads"] = receipts
+        _write(doc)
+
+
 def configured_widget_library() -> str | None:
     value = load().get("widget_library")
     return str(value) if value else None

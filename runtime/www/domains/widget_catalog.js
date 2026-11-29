@@ -354,7 +354,7 @@
         if(row.item.id!=='netrunner')continue;
         const ids=receiverReleaseIds(row.item);
         const loaded=archives.some(archive=>ids.has(archive.id)&&archive.version===info.installed_version);
-        row.setState(loaded?'Loaded':verified&&info.files_present===false&&row.item.version===unloadedVersion?'Unloaded':'Imported');
+        row.setState(loaded?'Loaded':verified&&info.files_present===false&&row.item.version===(info.unloaded_version||unloadedVersion)?'Unloaded':'Imported');
         row.setActions(releases.filter(release=>Object.hasOwn(receiverActionLabels,release.action)&&
           (loaded ? (release.action==='update'&&importedIds.has(release.id))||
             (release.action==='unload'&&ids.has(release.id)) : release.action!=='unload'&&ids.has(release.id)))

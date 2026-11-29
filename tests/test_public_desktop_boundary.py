@@ -119,6 +119,45 @@ def test_netrunner_widget_install_requires_native_host_and_explicit_confirmation
     assert calls[0]['release_pins']['netrunner-pro-2.10.1']['profile'] == 'pro-18.21.10'
 
 
+def test_widget_manager_reports_unload_history_only_for_same_empty_receiver(server, monkeypatch, tmp_path):
+    token = 'a' * 64
+    headers = {'X-Ascent-Host-Token': token}
+    monkeypatch.setattr(app, '_HOST_SESSION_TOKEN', token)
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    release = {'id': 'netrunner-max-2.10.2', 'version': '2.10.2'}
+    current = {'device_id': 'fixture-1', 'files_present': True}
+
+    class Receiver:
+        def netrunner_widget_status(self, **kwargs):
+            return {'receiver': {'device_id': current['device_id']},
+                    'files_present': current['files_present'], 'release_archives': [release]}
+
+        def apply_netrunner_widget_action(self, *, action, **kwargs):
+            current['files_present'] = action != 'unload'
+            return 'fixture-transaction'
+
+    monkeypatch.setattr(app, '_receiver_service', lambda: Receiver())
+    body = {'widget_id': 'netrunner', 'action': 'unload', 'confirm': True,
+            'expected_target': {'device_id': 'fixture-1'}, 'release_id': release['id']}
+    assert request(server, 'POST', '/api/widgets/manager/action', body, headers)[0] == 200
+
+    def status():
+        code, result = request(server, 'GET', '/api/widgets/manager', None, headers)
+        assert code == 200
+        return result.get('unloaded_version')
+
+    assert status() == release['version']
+    current['device_id'] = 'fixture-2'
+    assert status() is None
+    current['device_id'] = 'fixture-1'
+    current['files_present'] = True
+    assert status() is None
+    assert request(server, 'POST', '/api/widgets/manager/action',
+                   {**body, 'action': 'install'}, headers)[0] == 200
+    current['files_present'] = False
+    assert status() is None
+
+
 def test_msi_uses_shared_lineage_and_migrates_separate_plus():
     from xml.etree import ElementTree
 
