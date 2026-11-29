@@ -5669,10 +5669,9 @@ def _upgrade_firmware_locked(body: dict) -> dict:
                 "The open serial port cannot be correlated with the selected USB device.",
                 stage="qualification")
 
-    # These observed normal and clean profiles omit the Command 60 serial.
+    # These exact MAX WF profiles change identity fields across clean boot.
     usb_parent = None
-    if (fwupg.is_legacy_max_wf_usb_profile(expected_identity)
-            and not str(expected_identity.get('serial_number') or '').strip()):
+    if fwupg.is_legacy_max_wf_usb_profile(expected_identity):
         usb_parent = _firmware_unique_usb_parent(port, container_id, vid, pid)
 
     def prove_usb_identity(open_port):

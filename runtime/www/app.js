@@ -349,7 +349,16 @@ function applyWidgetMenu(){
 }
 function pageVisible(view){
   if(view==='widgetmanager')return true;
-  if(view==='recovery'||view==='widgetlayout')return advancedOn();
+  if(view==='recovery')return advancedOn();
+  if(view==='widgetlayout'){
+    const c=state.activeConnection;
+    if(c?.connected!==true)return false;
+    if(c.network_target)return c.network_target.kind==='vrx';
+    const name=String(c.serial_identity?.device_name||'').trim().toLowerCase().replace(/[\s_-]+/g,'_');
+    const firmware=String(c.serial_identity?.firmware||'').toLowerCase();
+    return !/^ascent_g_gnd(?:_|$)/.test(firmware)
+      && /^ascent_vrx(?:$|_?(?:m|max|pro|cine)(?:_|$))/.test(name);
+  }
   if(view.startsWith('loaded-widget:'))return loadedWidgetPages.has(view);
   if(state.activeConnection?.connected&&state.activeConnection?.network_target){
     if(view==='repeater')return state.activeConnection.network_target.kind==='repeater';
@@ -5637,7 +5646,7 @@ $$('.nav').forEach(n=>n.onclick=()=>setNav(n.dataset.view));
 $('#advanced').onchange=e=>{ $('#advancedMenu').classList.toggle('hidden',!e.target.checked); try{ localStorage.setItem('ascent.advanced',e.target.checked?'1':'0'); }catch{} if(state.view==='widgetmanager')closeWidgetCatalogPage();render(); };
 $('#widgets')?.addEventListener?.('change',e=>{
   $('#widgetsMenu')?.classList?.toggle('hidden',!e.target.checked);
-  if(!e.target.checked&&(state.view==='widgetmanager'||loadedWidgetPages.has(state.view)))setNav('device');
+  if(!e.target.checked&&(['widgetmanager','widgetlayout'].includes(state.view)||loadedWidgetPages.has(state.view)))setNav('device');
   render();
 });
 

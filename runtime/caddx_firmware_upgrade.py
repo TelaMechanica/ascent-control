@@ -433,20 +433,22 @@ def flashed_version_matches(file_label: str, device_label: str) -> bool:
     return versions_equal(file_label, device_label)
 
 
-_MAX_WF_18_20_5 = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0', 'Ascent_VRX_Max_18_20_5')
-_MAX_WF_18_20_5_CLEAN = ('Ascent_VRX_max', 'Ascent-VRX-Max-V2.2-0.0', 'Ascent_VRX_Max_18_20_5')
+_MAX_WF_USB_FIRMWARES = frozenset({'Ascent_VRX_Max_18_20_5', 'Ascent_VRX_Max_19_2_14'})
+_MAX_WF_NORMAL = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0')
+_MAX_WF_CLEAN = ('Ascent_VRX_max', 'Ascent-VRX-Max-V2.2-0.0')
 
 
-def _max_wf_profile(identity):
-    return tuple(identity.get(key) for key in ('device_name', 'hardware', 'firmware'))
+def _max_wf_identity(identity):
+    return identity.get('device_name'), identity.get('hardware')
 
 
 def is_observed_max_wf_clean(identity):
-    return _max_wf_profile(identity) == _MAX_WF_18_20_5_CLEAN
+    return identity.get('firmware') in _MAX_WF_USB_FIRMWARES and _max_wf_identity(identity) == _MAX_WF_CLEAN
 
 
 def is_legacy_max_wf_usb_profile(identity):
-    return _max_wf_profile(identity) in (_MAX_WF_18_20_5, _MAX_WF_18_20_5_CLEAN)
+    return (identity.get('firmware') in _MAX_WF_USB_FIRMWARES
+            and _max_wf_identity(identity) in (_MAX_WF_NORMAL, _MAX_WF_CLEAN))
 
 
 def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identity_proven: bool = False) -> bool:
@@ -458,8 +460,9 @@ def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identi
     serial_number and hardware are the fields that must not move.
     """
     if (usb_identity_proven and is_observed_max_wf_clean(expected)
-            and not str(expected.get('serial_number') or '').strip()
-            and actual.get('hardware') == _MAX_WF_18_20_5[1]
+            and (not str(expected.get('serial_number') or '').strip()
+                 or actual.get('serial_number') == expected.get('serial_number'))
+            and actual.get('hardware') == _MAX_WF_NORMAL[1]
             and str(actual.get('device_name') or '').lower() in ('ascent_vrx_max_wf', 'ascent_vrx_max')):
         return True
     keys = ('hardware',) if usb_identity_proven and not str(expected.get('serial_number') or '').strip() else ('serial_number', 'hardware')
@@ -1528,7 +1531,10 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str, *, usb_
     complete = all(str(before.get(key) or '').strip() for key in keys)
     # Accept this exact clean-mode transition only with fresh USB continuity.
     known_clean_transition = (stage == 'verify_clean' and usb_identity_proven
-                              and _max_wf_profile(before) == _MAX_WF_18_20_5
+                              and _max_wf_identity(before) == _MAX_WF_NORMAL
+                              and before.get('firmware') == after.get('firmware')
+                              and (not str(before.get('serial_number') or '').strip()
+                                   or before.get('serial_number') == after.get('serial_number'))
                               and is_observed_max_wf_clean(after))
     identity_matches = identity_matches_across_firmware(before, after, usb_identity_proven=usb_identity_proven)
     if not complete or after.get('status') != 0 or not (identity_matches or known_clean_transition):
@@ -1557,9 +1563,10 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     identity = session.find_device()
     fields = {'device_name': 'device name', 'serial_number': 'serial number', 'hardware': 'hardware ID'}
     missing = [label for name, label in fields.items() if not str(identity.get(name) or '').strip()]
-    usb_identity_proven = (missing == ['serial number'] and prove_usb_identity is not None
-                           and prove_usb_identity(session.port) is True)
-    if usb_identity_proven:
+    exact_max_profile = is_legacy_max_wf_usb_profile(identity)
+    usb_identity_proven = ((missing == ['serial number'] or (not missing and exact_max_profile))
+                           and prove_usb_identity is not None and prove_usb_identity(session.port) is True)
+    if usb_identity_proven and missing == ['serial number']:
         missing = []
 
     def require_usb_continuity(stage):
