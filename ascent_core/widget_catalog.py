@@ -32,8 +32,8 @@ def _row(name, status):
             'source_name': name if _safe_name(name) else None, 'status': status}
 
 
-def _inspect(data):
-    result = inspect_package_bytes(data)
+def _inspect(data, *, include_view=False):
+    result = inspect_package_bytes(data, include_view=True) if include_view else inspect_package_bytes(data)
     # Discovery output is bounded even when an older provisional inspector
     # accepts unusually long version strings. No free-form view text is returned.
     if (not re.fullmatch(r'[a-z][a-z0-9-]{2,63}', result['id']) or
@@ -42,6 +42,18 @@ def _inspect(data):
             result['executable'] is not False or result['publisher_verified'] is not False):
         raise PackageInvalid('Catalog metadata outside preview contract')
     return result
+
+
+def read_declarative_view(library, name, expected):
+    """Revalidate a user-selected SDK ZIP snapshot before displaying its text."""
+    if (not isinstance(name, str) or not _safe_name(name) or not name.lower().endswith('.zip')
+            or not isinstance(expected, str) or not re.fullmatch(r'[a-f0-9]{64}', expected)):
+        raise ValueError('Invalid declarative view selection')
+    with open_folder(library) as folder:
+        data = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError('Widget package changed since discovery')
+    return _inspect(data, include_view=True)
 
 
 def scan_folder(path):
