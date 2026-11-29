@@ -1081,7 +1081,7 @@
       "source": "ascent_core/widget_sdk.py",
       "target": "ascent_core/widget_sdk.py",
       "sha256": "b4fecc42e47044b3e6e5383ee6a817f6a5a06c22a47a7b7216bf1fa671d40477",
-      "bytes": 9485
+      "bytes": 9930
     },
     {
       "source": "ascent_core/widget_catalog.py",
