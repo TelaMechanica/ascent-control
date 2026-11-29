@@ -94,6 +94,16 @@ checks pass. Local privacy review uses 39 identifiers, zero known matches and th
 same seven exact-current-source dispositions. No new suppression is introduced.
 No browser isolation, receiver operation, production MSI or hardware PASS is claimed.
 
+## SDK candidate compatibility check
+
+Widget repositories can run `python tools/widget_sdk.py check ZIP` against a
+pinned desktop source revision. The command uses the same SDK inspector as
+desktop catalog discovery and emits the whole archive digest and validated
+metadata from one immutable read. An optional `--sha256` compares that
+snapshot with an independently recorded digest. A passing check establishes
+declarative package compatibility. Publisher admission and executable
+runtime capability require their own contracts.
+
 ## Standalone widget inventory profile
 
 Picker/Netrunner extraction now has an explicit source-inventory profile in the

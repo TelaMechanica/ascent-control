@@ -1335,11 +1335,11 @@
     "docs/SHARED_SOURCE_IMPORT.json": "76206d3ceab3302c76e17a3afd2531f6e06b41655c5c932dc7f1236793b993ee",
     "docs/SOURCE_REVIEW.md": "6f08de97f00d27fc1a8094d516cee51032bc696b671de1b930b6822c5fe9a731",
     "docs/STANDALONE_WIDGET_INVENTORY.md": "aacfd6823d1741077fa54a17a71c797ca9e6d7da3dfc8d1668aaf98fca8aba87",
-    "docs/STATUS.md": "27e3cb0e7e24c67046ccb12ba330ea8542ae698df5b095d12a2b5aa2fa7cf924",
+    "docs/STATUS.md": "87139a6a7b1a49bd160def34808874372329fed4cbec7760bc6ccdd81b7c1082",
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "c30da8d0c84f442858a09bef03012bf1c091da10a1a4700b764c5fcd8aad9f95",
     "docs/sdk/PUBLISHER_TRUST.md": "681143d4ebf1c41280d7698a89ab21e8b710efbf87d404d70cd1f13343ca70fe",
-    "docs/sdk/README.md": "097fa3a937c2db57d04c0fe02bc581b8338bf200076b0e41da7704be0d37c6f6",
+    "docs/sdk/README.md": "764f74139a39e5401ca93553e492f6751553bb8a416a6c7147f8c3bbedbbb1cf",
     "firmware/hdpro/README.md": "2137ae7da86a6f723765d08549495585f3a93ac4bbdd16dca7a8b13b806f0b0c",
     "firmware/hdpro/assets.json": "02125930eb46334d11619d0f51d75505fa6c6560438ca8b790add20307a10645",
     "firmware/hdpro/hdpro_build.py": "4b56721cff332920774dfad4db1031626d64b01da7dc3da2b09d33bb86aeb071",
@@ -1598,7 +1598,7 @@
     "tests/test_shared_import.py": "ca3c244f53ed026db7533c9c0f54b5971f14abdb9980406503db42d2f0cf0178",
     "tests/test_tracker_package_lifecycle.py": "434a427f9d252c777aa14f5d4a9bc50b6a634c80801dec76c9649677d816db72",
     "tests/test_vtx_recovery.py": "fea8c3d79585099ee307d472f7c99db1cf275573f203df040dd4dc7fb8605223",
-    "tests/test_widget_catalog.py": "8ab992e9c1f7f82ccbf3a7da26a2db79588346a79f2c27e03d2b006656604afe",
+    "tests/test_widget_catalog.py": "7d1edf6b6b1b1b7506601ec8c2ec5a741c9a03553330f79c78cdc929d15b0182",
     "tests/test_widget_catalog_host.py": "2d1234c6681eb5dc681ab0c66a0a92b4e51231da99ef6fc827354476ac3a3e35",
     "tests/test_widget_catalog_http.py": "b404c82d63f2ba2bc9241cc79de8d0bf5420294ab482441bdbd01122370f1731",
     "tests/test_widget_catalog_packaging.py": "4e93189a7ffb319ab2f052dd8414250f79222f7bae110ce7bbe275730583f723",
@@ -2135,7 +2135,7 @@
     "tools/testing/widget_catalog_windows_worker.py": "a17f978e59a2a7779ce734f4999db4235e43fc0115d39f85971c5370062e23de",
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
     "tools/verify_public_build.py": "bb6f2a3494fa1492cd6c6f4f760a898dc5999e21b75cb6c73efdbcff0d9317c3",
-    "tools/widget_sdk.py": "c9655333d6d5c580cf79660f33bcfee1ff493e4d17ed3db2e0ebe094cf435f3e"
+    "tools/widget_sdk.py": "ace1a9782cd968998299d1c90d5186fe5119ab66b7fb2ced1a649adcc656a05e"
   },
   "release_channel": "public"
 }
