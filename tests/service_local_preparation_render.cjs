@@ -66,3 +66,33 @@ assert(!content.innerHTML.includes('id="serviceReceiverInspect"'));
 assert(!content.innerHTML.includes('id="serviceActivate"'));
 assert(content.innerHTML.includes('id="serviceLocalCheck"'));
 assert(content.innerHTML.includes('id="backgroundChoose"'));
+
+
+async function checkActivationProgress(){
+  let complete;
+  const pending=new Promise(resolve=>{complete=resolve;});
+  const run=boot({
+    window:{confirm:()=>true},
+    fetch:(path,request)=>{
+      assert.equal(path,'/api/service-mode/local/activate');
+      assert.equal(request.method,'POST');
+      assert.equal(request.body,'{}');
+      return pending;
+    }
+  });
+  require('vm').runInContext('render=()=>{};',run);
+  const flow=run.__ui;
+  flow.state.app={local_credential_preparation:true};
+  flow.state.capabilities={connection_state:'connected_recognized',role:'ground'};
+  flow.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_Max',firmware:'19.2.14'}};
+  const activation=flow.localServiceActivate();
+  const busy=flow.localServicePanel();
+  assert(busy.includes('id="serviceActivate" disabled'));
+  assert(busy.includes('<progress aria-label="Activating Service Mode"></progress>'));
+  complete({ok:true,json:async()=>({ok:true,verification:{receiver_name:'synthetic'}})});
+  await activation;
+  const finished=flow.localServicePanel();
+  assert(!finished.includes('<progress'));
+  assert(finished.includes('Set up and verified'));
+}
+checkActivationProgress().catch(error=>{console.error(error);process.exitCode=1;});

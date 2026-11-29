@@ -2656,16 +2656,19 @@ function localServiceState(){
   return state.localService;
 }
 
+const SERVICE_ACTIVATION_PROGRESS='Activating Service Mode…';
+
 function localServicePanel(){
   const receiverSelected=deviceOwnsServiceMode(),advanced=advancedOn();
   if(!state.app?.local_credential_preparation||(!receiverSelected&&!advanced))return '';
   const w=localServiceState();
   let body='';
   if(receiverSelected){
-    body='<p>Use the selected USB receiver to set up and verify Service Mode.</p>';
-    body+=`<div class="actions"><button id="serviceActivate" ${w.busy?'disabled':''}>ACTIVATE SERVICE MODE</button></div>`;
+    body=`<div class="actions"><button id="serviceActivate" ${w.busy?'disabled':''}>ACTIVATE SERVICE MODE</button></div>`;
+    if(w.busy&&w.phase===SERVICE_ACTIVATION_PROGRESS)
+      body+='<div role="status"><progress aria-label="Activating Service Mode"></progress> '+SERVICE_ACTIVATION_PROGRESS+'</div>';
   }
-  if(w.busy)body+=notice(w.phase||'Checking Service Mode');
+  if(w.busy&&w.phase!==SERVICE_ACTIVATION_PROGRESS)body+=notice(w.phase||'Checking Service Mode');
   if(w.error)body+=notice(esc(w.error),'warn');
   if(receiverSelected&&w.activation){
     const a=w.activation,v=a.verification||{};
@@ -2760,7 +2763,7 @@ async function receiverServiceRequest(action){
 async function localServiceActivate(){
   const w=localServiceState();if(w.busy)return;
   if(!window.confirm('Set up Service Mode on the selected receiver? This performs first access over the physical USB/serial connection, installs this computer’s managed key, then authenticates it. It needs a physical connection to the receiver you selected.'))return;
-  w.busy=true;w.phase='Setting up Service Mode (first access, then verify)';w.error=null;w.activation=null;render();
+  w.busy=true;w.phase=SERVICE_ACTIVATION_PROGRESS;w.error=null;w.activation=null;render();
   try{
     const response=await fetch('/api/service-mode/local/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     const doc=await response.json();
