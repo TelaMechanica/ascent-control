@@ -17,6 +17,11 @@ internal static class ServiceHostRequestPolicy
             page.AbsolutePath is not ("/" or "/index.html")) return false;
         return (method, request.AbsolutePath) switch
         {
+            ("GET", "/api/acplus/fcc/status") => true,
+            ("POST", "/api/acplus/fcc/apply") => true,
+            ("GET", "/api/acplus/background/review") => true,
+            ("POST", "/api/acplus/background/stage") => true,
+            ("POST", "/api/wallpaper/prepare") => true,
             ("GET", "/api/vtx-recovery") => true,
             ("POST", "/api/vtx-recovery/action") => true,
             ("GET", "/api/widgets/packages/discover") => true,

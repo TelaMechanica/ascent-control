@@ -589,7 +589,7 @@ function renderRf(){
   // Host-local, so it is offered whether or not this firmware answers command 120.
   out+=vendorRfPanel();
   out+=rfPlansPanel();
-  out+='';
+  out+=fccControlPanel();
   out+=`<div class="metric-grid"><div class="metric"><label>SERIAL CONFIG</label><strong class="${ident()?.device_name?'good':'muted'}">${ident()?.device_name?'CONNECTED':'UNAVAILABLE'}</strong></div><div class="metric"><label>BB TABLE</label><strong class="${bands.available?'good':(bands.state==='unsupported_by_device_firmware'?'warnc':'muted')}">${bands.available?'LOADED':(bands.state==='unsupported_by_device_firmware'?'UNSUPPORTED':'UNAVAILABLE')}</strong></div><div class="metric"><label>GROUND LINK</label><strong class="${state.status?'good':'muted'}">${state.status?'RESPONDING':'UNAVAILABLE'}</strong></div><div class="metric"><label>CONTROL UDP</label><strong class="${live?.available?'good':'muted'}">${live?.available?'RESPONDING':'UNAVAILABLE'}</strong></div></div>`;
   const raw=['frequency','wireless_status','power_index'].map(k=>{const x=q[k]||{};return `<tr><td>${esc(k.toUpperCase())}</td><td><code>${esc(x.command!==undefined?hx(x.command):'—')}</code></td><td>${x.ok?'<span class="good">VALID FRAME</span>':'<span class="muted">UNAVAILABLE</span>'}</td><td><code>${esc(x.payload_hex||humanError(x.error)||'—')}</code></td></tr>`}).join('');
   out+=panel('LIVE RF STATE — GROUND CONFIGURATION UDP',`<table><thead><tr><th>QUERY</th><th>CMD</th><th>STATE</th><th>RESPONSE</th></tr></thead><tbody>${raw}</tbody></table>`);
@@ -597,7 +597,95 @@ function renderRf(){
   bindRfEditor();
   bindVendorRf();
   bindPlans();
+  bindFccControl();
   '';
+}
+
+function fccControlPanel(){
+  if(state.app?.service_mode_available!==true)return '';
+  const identity=vendorRfIdentity();
+  const f=state.fccControl?.identity===identity?state.fccControl:null;
+  if(!f?.doc){
+    return panel('EXPANDED RF (FCC) MODE',notice('Read the selected receiver through Service Mode.')
+      +'<button class="secondary" id="fccRead">READ FCC MODE</button>');
+  }
+  const d=f.doc;
+  let body=f.error?notice(f.error,'warn'):'';
+  if(d.receiver){
+    const mode=d.observed_mode==='fcc'?'FCC flag set':d.observed_mode==='stock'?'Stock flag set':'Unknown flag';
+    body+=kv('Receiver',d.receiver.device_name+' · '+d.receiver.serial_number)+kv('Firmware',d.receiver.firmware)
+      + (d.observed_mode?kv('Observed flag',mode)+kv('Expanded band table',d.expanded_table_present?'Present':'Absent'):'');
+  }
+  const outcomes={
+    confirmed:'The requested flag matched on the same receiver after reboot.',
+    readback_differs:'The same receiver rebooted. Its regional flag differs from the request or is unknown.',
+    unconfirmed:'The vendor request result is unknown. Read the same receiver to check its state.',
+    write_acknowledged:'The request file was written. The reboot and final state are unverified.',
+    reboot_requested:'Reboot requested. Reconnect the same receiver and read FCC Mode to verify.'
+  };
+  if(outcomes[d.request_outcome])body+=notice(outcomes[d.request_outcome],d.request_outcome==='confirmed'?'':'warn');
+  if(d.vendor_request_pending)body+=notice('A vendor regional-mode request is still pending on the receiver.','warn');
+  if(d.review_id&&d.observed_mode!=='unknown'&&!f.busy){
+    const enable=d.observed_mode==='stock';
+    if(f.confirm){
+      body+=notice((enable?'Enable FCC Mode':'Restore stock regional mode')+' on the receiver shown above. The receiver will reboot.','warn')
+        +`<button class="action" id="fccApply">${enable?'ENABLE FCC MODE':'RESTORE STOCK MODE'}</button>`
+        +'<button class="secondary" id="fccCancel">CANCEL</button>';
+    }else{
+      body+=`<button class="secondary" id="fccReview">${enable?'REVIEW ENABLE FCC MODE':'REVIEW RESTORE STOCK MODE'}</button>`;
+    }
+  }
+  if(!f.confirm&&!f.busy)body+='<button class="secondary" id="fccRead">REFRESH FCC MODE</button>';
+  if(f.busy)body+=notice(f.request?'Sending the request to the selected receiver…':'Reading the selected receiver…');
+  return panel('EXPANDED RF (FCC) MODE',body);
+}
+
+function fccControlError(doc){
+  const copy={
+    FCC_PROFILE_UNSUPPORTED:'FCC Mode is unavailable for this receiver model, hardware or firmware.',
+    RECEIVER_SELECTION_REQUIRED:'Connect and select the receiver first.',
+    RECEIVER_ENROLLMENT_REQUIRED:'Activate or verify Service Mode on the selected receiver first.',
+    ENROLLMENT_CREDENTIAL_CHANGED:'Verify the selected receiver with the current Service Mode credential.',
+    FCC_RECEIVER_REPLY_UNVERIFIED:'The receiver response could not be verified through Service Mode. For a pending request, reconnect the same receiver and read FCC Mode.',
+    FCC_REVIEW_EXPIRED:'The review has expired. Read FCC Mode again.',
+    FCC_REVIEW_CHANGED:'The receiver state changed after review. Read FCC Mode again.',
+    FCC_WRITE_UNCONFIRMED:'The request write could not be confirmed. Read the same receiver to check its state.',
+    FCC_REBOOT_UNCONFIRMED:'The request file was written. Reboot and final readback are still unverified.'
+  };
+  return copy[doc?.error]||humanError(doc);
+}
+
+function bindFccControl(){
+  $('#fccRead')?.addEventListener('click',()=>requestFccControl(false));
+  $('#fccReview')?.addEventListener('click',()=>{state.fccControl.confirm=true;render();});
+  $('#fccCancel')?.addEventListener('click',()=>{state.fccControl.confirm=false;render();});
+  $('#fccApply')?.addEventListener('click',()=>requestFccControl(true));
+}
+
+async function requestFccControl(apply){
+  const identity=vendorRfIdentity();
+  const previous=state.fccControl?.identity===identity?state.fccControl:null;
+  if(previous?.busy||(apply&&(!previous?.confirm||!previous.doc?.review_id)))return;
+  const w={identity,doc:apply?{receiver:previous.doc.receiver}:{},busy:true,request:apply};
+  state.fccControl=w;
+  if(state.view==='rf')render();
+  try{
+    if(apply){
+      const doc=previous.doc;
+      const {ok,data}=await rfPost('/api/acplus/fcc/apply',{review_id:doc.review_id,
+        enable:doc.observed_mode==='stock',confirmed:true});
+      if(ok&&data.ok)w.doc={request_outcome:data.request_outcome};
+      else w.error=fccControlError(data);
+    }else{
+      const doc=await fetchJson('/api/acplus/fcc/status',true,20000,'FCC Mode read timed out.');
+      if(doc.ok)w.doc=doc;
+      else w.error=fccControlError(doc);
+    }
+  }catch(error){w.error=fccControlError(error);}
+  finally{
+    w.busy=false;
+    if(state.view==='rf'&&vendorRfIdentity()===identity&&state.fccControl===w)render();
+  }
 }
 
 function vendorRfClock(){ return globalThis.performance?.now?.()??Date.now(); }
@@ -2653,7 +2741,7 @@ function backgroundImageState(){
 function backgroundImagePanel(){
   const w=backgroundImageState();
   let body='<p>Prepare a 1920×1080 JPEG for the goggles no-signal background.</p>'
-    +`<button class="action" id="backgroundChoose"${w.busy?' disabled':''}>${w.busy?'PREPARING…':'CHOOSE IMAGE…'}</button>`;
+    +`<button class="action" id="backgroundChoose"${w.busy?' disabled':''}>CHOOSE IMAGE…</button>`;
   if(w.error)body+=notice(w.error,'error');
   if(w.prepared){
     const p=w.prepared;
@@ -2662,6 +2750,10 @@ function backgroundImagePanel(){
     body+=`<img alt="Prepared no-signal background" style="max-width:100%;height:auto" src="data:image/jpeg;base64,${esc(p.jpeg_base64)}">`
       +`<div class="toolbar"><button class="action" id="backgroundSave">SAVE JPEG</button><span>${esc(p.filename)}</span></div>`;
   }
+  if(state.app?.background_receiver_stage&&w.prepared?.preparation_id){
+    body+=`<button class="secondary" id="backgroundStage"${w.busy?' disabled':''}>SEND TO RECEIVER</button>`;
+  }
+  if(w.busy)body+=`<div role="status"><progress aria-label="Working on background image"></progress></div>`;
   if(w.message)body+=notice(w.message);
   return panel('GOGGLES BACKGROUND IMAGE',body);
 }
@@ -2679,6 +2771,24 @@ async function prepareBackgroundImage(){
       w.prepared=prepared;
     }
   }catch(e){w.error=humanError(e);}
+  finally{w.busy=false;if(state.view==='settings')render();}
+}
+
+async function stageBackgroundImage(){
+  const w=backgroundImageState(),image=w.prepared;
+  if(w.busy||!image?.preparation_id)return;
+  w.busy=true;w.error=null;w.message=null;render();
+  try{
+    const review=await fetchJson('/api/acplus/background/review',true,15000);
+    if(!review?.ok||!review.receiver)throw new Error(humanError(review));
+    const target=review.receiver;
+    if(!window.confirm('Send this background to '+target.device_name+' (serial '+target.serial_number+')? The receiver applies it after reboot.'))return;
+    const response=await rfPost('/api/acplus/background/stage',{
+      preparation_id:image.preparation_id,expected_target:target
+    });
+    if(!response.ok||!response.data?.ok)throw new Error(humanError(response.data));
+    w.message=response.data.message;
+  }catch(error){w.error=humanError(error);}
   finally{w.busy=false;if(state.view==='settings')render();}
 }
 
@@ -2927,6 +3037,7 @@ function renderSettings(){
   '';
   '';
   $('#backgroundChoose')?.addEventListener('click',prepareBackgroundImage);
+  $('#backgroundStage')?.addEventListener('click',stageBackgroundImage);
   $('#backgroundSave')?.addEventListener('click',saveBackgroundImage);
   if(!deviceOwnsServiceMode())bindLocalServicePanel();
   $('#nightBtn').onclick=()=>setTheme('night'); $('#dayBtn').onclick=()=>setTheme('day');

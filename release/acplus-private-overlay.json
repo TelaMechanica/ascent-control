@@ -1,0 +1,41 @@
+{
+  "schema": "ascent.acplus.private_overlay.v1",
+  "public_manifest_sha256": "fba87a1d3574e1a4b142bc2aaadd80bb7b7ab91f3e35dc85c76ad6d634a8c42c",
+  "files": {
+    "src/Ascent.Desktop/Ascent.Desktop.csproj": {
+      "public_sha256": "9cd372a9b04032b2c1e0adba8fc07342a70bbaede177eddd192bee1dd56bc6a9",
+      "private_sha256": "fa14b74deb17c05960405b78211e4a4e79636e3076b48d009603d48834cfd172",
+      "publish": false
+    },
+    "src/Ascent.Desktop/ServiceHostRequestPolicy.cs": {
+      "public_sha256": "bc17137dad5f4a85806b744212bae45b6211add0a5ba311e03040a7e3fc342e1",
+      "private_sha256": "d22867666d58f8667719ccf9b4dd1d283f7eab9ded9bea6a5038756543d9e827",
+      "publish": false
+    },
+    "runtime/dev_harness.py": {
+      "public_sha256": "cf87cd7d545201669e93a3fc8dde416d146786d9411bc05fcdd3bb6e282efd6b",
+      "private_sha256": "41dc61511c2429d679be9a71405836ef8a54fe1e0ae5ef7bddf772df3fafbd4b",
+      "publish": true
+    },
+    "runtime/www/app.js": {
+      "public_sha256": "59e666b1a303cb7d6219b611d36a5f3f66d953f560da0f610201ce8ddc0e9d1e",
+      "private_sha256": "bf5f919b62e36c654864851c3f0fda4c5237fb26422a855d98f30ec76c0bc3dd",
+      "publish": true
+    },
+    "runtime/acplus_fcc.py": {
+      "public_sha256": null,
+      "private_sha256": "33cfe4b3a588945296f37ca0aec6e673c8abd94b45222ca90ca334872d2c909f",
+      "publish": true
+    },
+    "runtime/caddx_fcc_unlock.py": {
+      "public_sha256": null,
+      "private_sha256": "6cc9282658114fe779da3500cbd5b3653e26ad9d30b4a2ff6a0b38117cf9b78a",
+      "publish": true
+    },
+    "runtime/acplus_wallpaper.py": {
+      "publish": true,
+      "public_sha256": null,
+      "private_sha256": "fe9c46263ec7030723e29803ba1132bf62337f57ef72ea07110e610c341a0c34"
+    }
+  }
+}
