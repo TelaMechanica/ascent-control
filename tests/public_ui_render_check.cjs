@@ -62,7 +62,7 @@ function boot(options={}) {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync('runtime/www/i18n.js', 'utf8'), ctx, { filename: 'i18n.js' });
   vm.runInContext(require(require('path').join(process.cwd(),'tests/helpers/ui_source.js'))() +
-                  '\n;globalThis.__ui={state,localServicePanel,localServiceState,localServiceRequest,fwVariantPanel,fwVariantBuildGate,netState,reloadDeviceHistory,backgroundImagePanel,prepareBackgroundImage,backgroundImageState,saveBackgroundImage,advancedOn,renderDevice,renderFirmware,renderFleet,renderSettings,renderDiagnostics,renderLive,liveState,startLivePoll,paintLiveTelemetry,paintLiveVideoStatus,setMode,setNav,pageVisible,renderWidgetManager,render};\n',
+                  '\n;globalThis.__ui={state,localServicePanel,localServiceState,localServiceRequest,fwVariantPanel,fwVariantBuildGate,netState,reloadDeviceHistory,backgroundImagePanel,prepareBackgroundImage,backgroundImageState,saveBackgroundImage,advancedOn,renderDevice,renderFirmware,renderFleet,renderSettings,renderDiagnostics,renderLive,liveState,startLivePoll,paintLiveTelemetry,paintLiveVideoStatus,setMode,setNav,pageVisible,renderWidgetManager,renderWidgetLayout,render};\n',
                   ctx, { filename: 'app.js' });
   return ctx;
 }
@@ -71,7 +71,7 @@ function boot(options={}) {
 module.exports={boot};
 if(require.main===module){
 const ctx=boot(),ui=ctx.__ui;
-for(const fn of ['renderDevice','renderFleet','renderSettings','renderDiagnostics']){
+for(const fn of ['renderDevice','renderFleet','renderSettings','renderDiagnostics','renderWidgetLayout']){
  try{ui[fn]();ok(ctx.document.querySelector('#content').innerHTML.length>10,fn+' renders');}
  catch(error){ok(false,fn+': '+error.stack);}
 }
@@ -81,7 +81,7 @@ for(const view of ['device','firmware','rf','hub','rc','fleet'])ok(html.includes
 ok(html.includes('data-view="widgetmanager"'),'read-only Widget Manager navigation present');
 for(const view of ['maps','netrunner','picker','widgetlayout'])ok(html.includes('data-view="'+view+'"'),view+' widget navigation present');
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
-const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action']);
+const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
 const restrictedRequests=code.match(/\/api\/(?:service-mode|widgets|picker|netrunner|cot|relay\/press)[A-Za-z0-9_/-]*/g)||[];
 ok(restrictedRequests.every(path=>reviewedLocalPaths.has(path)),'Only reviewed desktop host preparation and Widget Manager requests');
 const hdpro={target:'hdpro',plan:{target:'hdpro',buildable:true,stage1:{mode:'bundled_support',complete:true}},job:null};
