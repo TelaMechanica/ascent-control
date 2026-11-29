@@ -4518,14 +4518,17 @@ function closeWidgetCatalogPage(){
   if(widgetCatalogPage){widgetCatalogPage.close();widgetCatalogPage=null;}
 }
 function renderWidgetManager(){
-  const receiver=ident()?.device_name||null;
-  if(widgetCatalogPage&&widgetCatalogReceiver===receiver)return;
+  const selected=state.activeConnection?.connected===true&&state.capabilities?.role==='receiver'?ident():null;
+  const receiver=selected?.device_name||null;
+  const key=receiver?vendorRfIdentity():null;
+  if(widgetCatalogPage&&widgetCatalogReceiver===key)return;
   closeWidgetCatalogPage();
-  widgetCatalogReceiver=receiver;
+  widgetCatalogReceiver=key;
   if(!globalThis.AscentWidgetCatalog){$('#content').textContent='Widget catalog interface is unavailable.';return;}
   widgetCatalogPage=globalThis.AscentWidgetCatalog.mount({root:$('#content'),document,
     advanced:advancedOn(),
     selectedReceiver:()=>receiver,
+    selectedTarget:selected?{model:receiver,name:productDoc()?.display_name||receiver,serial_number:selected.serial_number}:null,
     receiverActions:state.app?.service_mode_available===true,
     confirmAction:message=>window.confirm(message),
     onLoadedWidgets:syncLoadedWidgetMenu,

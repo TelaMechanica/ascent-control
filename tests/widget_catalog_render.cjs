@@ -166,27 +166,46 @@ function mount(request, options={}){
      {id:'netrunner',kind:'receiver',source:imported?'library':'downloads',name:'bundle.zip',
        version:'2.10.2',profiles:[{profile:'max',manager_release:'netrunner-max-2.10.2'}]}]};
    if(path.endsWith('/packages/import')){imported=true;return {ok:true};}
-   if(path==='/api/widgets/manager')return {ok:true,receiver:{serial_number:'0123'},
-     available_releases:[{id:'netrunner-max-2.10.2',version:'2.10.2',action:'install'}]};
+   if(path==='/api/widgets/manager')return {ok:true,receiver:{device_name:'Ascent_VRX_max_WF',serial_number:'0123'},
+     installed_version:mutation?'2.10.2':null,
+     release_archives:[{id:'netrunner-max-2.10.2',version:'2.10.2',state:'verified'}],
+     available_releases:mutation?[]:[{id:'netrunner-max-2.10.2',version:'2.10.2',action:'install'}]};
    if(path==='/api/widgets/manager/action'){mutation=body;return {ok:true};}
    return doc();
  },{advanced:false,observePackages:true,receiverActions:true,selectedReceiver:()=> 'Ascent_VRX_max_WF',
    confirmAction:prompt=>{assert(prompt.includes('0123'));return confirmed;}});
  await flush();
  const widgetTable=label=>walk(managed.root).find(el=>el.tagName==='table'&&el.attrs['aria-label']===label);
- assert(button(widgetTable('Import packages'),'Import to Widgets'));
- assert(!button(widgetTable('Widgets library'),'Install or update'));
- await button(widgetTable('Import packages'),'Import to Widgets').onclick();
- assert(!button(widgetTable('Import packages'),'Import to Widgets'));
- await button(widgetTable('Widgets library'),'Install or update').onclick();
- const install=button(managed.root,'Install 2.10.2');
- assert(install);
- await install.onclick();
+ const widths=table=>walk(table).filter(el=>el.tagName==='col').map(el=>el.style.width);
+ assert.deepEqual(widths(widgetTable('PC packages')),widths(widgetTable('VRX widgets')));
+ assert.equal(widths(widgetTable('VRX widgets')).length,5);
+ assert(button(widgetTable('PC packages'),'Import to Widgets'));
+ assert(!button(widgetTable('VRX widgets'),'Load'));
+ await button(widgetTable('PC packages'),'Import to Widgets').onclick();
+ assert(!button(widgetTable('PC packages'),'Import to Widgets'));
+ const libraryGear=walk(widgetTable('VRX widgets')).find(el=>el.tagName==='button'&&el.attrs['aria-label']==='Actions for NetRunner');
+ assert(libraryGear.attrs.popovertarget);
+ const panel=walk(widgetTable('VRX widgets')).find(el=>el.id===libraryGear.attrs.popovertarget);
+ assert.equal(panel.attrs.popover,'auto');
+ const load=button(panel,'Load');
+ assert(load);
+ await load.onclick();
  assert.equal(mutation,null);
+ assert(!button(managed.root,'Install 2.10.2'));
  confirmed=true;
- await install.onclick();
+ await load.onclick();
  assert.equal(mutation.release_id,'netrunner-max-2.10.2');
  assert.equal(mutation.expected_target.serial_number,'0123');
+ assert(widgetTable('VRX widgets').textContent.includes('Loaded'));
+ const disconnected=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
+   {id:'netrunner',kind:'receiver',source:'library',name:'bundle.zip',version:'2.10.2'},
+   {id:'tracker',kind:'host',source:'downloads',name:'tracker.zip',version:'0.1.3'}
+ ]}:doc(),{advanced:false,observePackages:true});
+ await flush();
+ assert(!walk(disconnected.root).some(el=>el.attrs['aria-label']==='VRX widgets'));
+ assert(button(disconnected.root,'Import to Widgets'));
+ assert(disconnected.root.textContent.includes('Connect a VRX to manage its widgets.'));
+ disconnected.page.close();
  managed.page.close();
 
  const sha256='a'.repeat(64);
@@ -208,14 +227,15 @@ function mount(request, options={}){
  },{advanced:false,observePackages:true,onLoadedWidgets:value=>{navigation=value;}});
  await flush();
  assert(!preview.root.textContent.includes(text));
- await button(preview.root,'Load').onclick();
+ await button(preview.root,'Open desktop view').onclick();
  assert(!preview.root.textContent.includes(text));
  assert.equal(navigation.declarative[0].text,text);
  assert(!walk(preview.root).some(node=>node.tagName==='img'));
- assert(!button(preview.root,'Load'));
- await button(preview.root,'Unload').onclick();
- assert(!preview.root.textContent.includes(text));assert(button(preview.root,'Load'));
+ assert(!button(preview.root,'Open desktop view'));
+ await button(preview.root,'Close desktop view').onclick();
+ assert(!preview.root.textContent.includes(text));assert(button(preview.root,'Open desktop view'));
  assert.equal(navigation.declarative.length,0);
+ assert(preview.root.textContent.includes('Imported'));
  preview.page.close();
 
  let trackerLoaded=false;
@@ -231,12 +251,13 @@ function mount(request, options={}){
  const gears=()=>walk(tracker.root).filter(node=>node.attrs['aria-label']==='Actions for Tracker');
  assert.equal(gears().length,0);
  assert(!button(tracker.root,'Import to Widgets'));
- await button(tracker.root,'Load').onclick();
- assert.equal(gears().length,1);
+ assert(tracker.root.textContent.includes('Tracker Desktop widget 0.1.3 Imported'));
+ await button(tracker.root,'Open desktop view').onclick();
+ assert.equal(gears().length,0);
  assert(walk(tracker.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43210/'));
- assert(tracker.root.textContent.includes('Tracker Desktop widget 0.1.3 Loaded'));
- await button(tracker.root,'Unload').onclick();
- assert(tracker.root.textContent.includes('Tracker Desktop widget 0.1.3 Not loaded'));
+ assert(tracker.root.textContent.includes('Tracker Desktop widget 0.1.3 Imported · View open'));
+ await button(tracker.root,'Close desktop view').onclick();
+ assert(tracker.root.textContent.includes('Tracker Desktop widget 0.1.3 Imported'));
  tracker.page.close();
 
 
@@ -250,11 +271,11 @@ function mount(request, options={}){
  },{advanced:false,observePackages:true,onLoadedWidgets:value=>{monitorNavigation=value;}});
  await flush();
  assert(!monitorNavigation.monitors.length);
- assert(monitor.root.textContent.includes('Picker Desktop widget — Not loaded'));
- await button(monitor.root,'Load').onclick();
+ assert(monitor.root.textContent.includes('Picker Desktop widget — Imported'));
+ await button(monitor.root,'Open desktop view').onclick();
  assert.equal(monitorNavigation.monitors[0].id,'picker');
  assert(walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));
- await button(monitor.root,'Unload').onclick();
+ await button(monitor.root,'Close desktop view').onclick();
  assert(!monitorNavigation.monitors.length);
  monitor.page.close();
 
