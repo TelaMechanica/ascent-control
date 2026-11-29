@@ -69,6 +69,32 @@ oversized archives. These protections are not a completed installer security
 review. Atomic updates, rollback, signed provenance, user-grant persistence,
 confinement and independently released end-to-end updates remain unimplemented.
 
+## Required receiver widget lifecycle
+
+Every widget that AC or AC+ can load onto a receiver must support **Load**,
+**Update**, **Unload**, and receiver status through the SDK. This applies to
+headless widgets as well as widgets with a desktop view. A receiver widget
+is eligible for Load only when its version supplies a reviewed Unload
+implementation and verification for the same receiver profile.
+
+- **Load** applies the widget and its dependencies to the selected receiver.
+- **Update** replaces the installed widget with a newer supported version.
+- **Unload** stops the widget and removes its receiver files, services, and
+  startup hooks. Shared or pre-existing dependencies stay in place. Unload
+  preserves the imported ZIP in the PC's Widgets library.
+- **Status** reports receiver observations for that widget and receiver. AC
+  shows **Unloaded** and removes the widget's tab after verification succeeds.
+  A partial failure must be reported as such. Retrying Unload must be safe.
+
+The widget author supplies the profile-specific cleanup and proves that it
+removes the widget's owned resources. The host binds every lifecycle operation
+to the selected receiver and owns authorization, action labels, and status
+presentation.
+
+This is a requirement for the receiver lifecycle SDK. The provisional text-view
+manifest above does not expose these operations. Existing receiver-specific
+installers still need to migrate to this contract, including NetRunner.
+
 ## Reviewed first-party desktop views
 
 Widget Manager can explicitly load two independently distributed, exact
