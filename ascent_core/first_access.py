@@ -102,7 +102,16 @@ def install_key(*, target: dict, public_key, tool_path, serial_port: str,
                                   "directory; the key was not placed."}
             commands = _ec.squashfs_enrollment_commands(keys, home=device_home)
         else:
-            commands = [_ec.authorized_keys_append_command(k, keys_path) for k in keys]
+            # Re-derive root's home rather than assume /root: a firmware base can
+            # resolve it elsewhere, and dropbear then reads authorized_keys from the
+            # new home and silently refuses a key written to /root. (Same reason the
+            # Gnd485 branch probes; MAX needs it once the base moves past the 18.x the
+            # /root fact came from.) No bind mount -- MAX's home is writable directly.
+            probed = _ec.parse_root_home(sess.run(_ec.root_home_probe_command()))
+            device_home = probed if (probed and _ec.mount_target_is_safe(probed)) \
+                else _ec.DEFAULT_ROOT_HOME
+            keys_path = device_home.rstrip("/") + "/.ssh/authorized_keys"
+            commands = _ec.home_enrollment_commands(keys, home=device_home)
 
         transcript = [sess.run(c) for c in commands]
 
