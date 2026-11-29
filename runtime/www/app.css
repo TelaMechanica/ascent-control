@@ -218,3 +218,8 @@ body.day .connectbar{background:var(--paper);color:var(--carbon);border-bottom-c
 .portable-key-import{display:flex;align-items:center;gap:8px;min-width:0;width:100%;overflow-x:auto}
 .portable-key-import>input{flex:1 0 180px;min-width:0}
 .portable-key-import>button{flex:0 0 auto;white-space:nowrap}
+
+.widget-package-actions{width:1%;text-align:right}
+.widget-package-menu summary{cursor:pointer;list-style:none;font-size:1.25rem;line-height:1}
+.widget-package-menu-items{display:grid;justify-items:end;gap:6px;margin-top:8px;white-space:nowrap}
+.widget-package-filename{max-width:15rem;overflow-wrap:anywhere;white-space:normal;font:11px var(--mono)}
