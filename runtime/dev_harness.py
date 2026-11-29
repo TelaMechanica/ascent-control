@@ -5669,11 +5669,10 @@ def _upgrade_firmware_locked(body: dict) -> dict:
                 "The open serial port cannot be correlated with the selected USB device.",
                 stage="qualification")
 
-    # This exact firmware/model pair has repeatable blank Command 60 serials.
+    # These observed normal and clean profiles omit the Command 60 serial.
     usb_parent = None
-    if (expected_identity.get('device_name'), expected_identity.get('firmware'), expected_identity.get('hardware')) == (
-            'Ascent_VRX_max_WF', 'Ascent_VRX_Max_18_20_5', 'Ascent-VRX-Max-V2.2-10.0'
-    ) and not str(expected_identity.get('serial_number') or '').strip():
+    if (fwupg.is_legacy_max_wf_usb_profile(expected_identity)
+            and not str(expected_identity.get('serial_number') or '').strip()):
         usb_parent = _firmware_unique_usb_parent(port, container_id, vid, pid)
 
     def prove_usb_identity(open_port):

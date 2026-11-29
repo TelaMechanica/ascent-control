@@ -433,6 +433,22 @@ def flashed_version_matches(file_label: str, device_label: str) -> bool:
     return versions_equal(file_label, device_label)
 
 
+_MAX_WF_18_20_5 = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0', 'Ascent_VRX_Max_18_20_5')
+_MAX_WF_18_20_5_CLEAN = ('Ascent_VRX_max', 'Ascent-VRX-Max-V2.2-0.0', 'Ascent_VRX_Max_18_20_5')
+
+
+def _max_wf_profile(identity):
+    return tuple(identity.get(key) for key in ('device_name', 'hardware', 'firmware'))
+
+
+def is_observed_max_wf_clean(identity):
+    return _max_wf_profile(identity) == _MAX_WF_18_20_5_CLEAN
+
+
+def is_legacy_max_wf_usb_profile(identity):
+    return _max_wf_profile(identity) in (_MAX_WF_18_20_5, _MAX_WF_18_20_5_CLEAN)
+
+
 def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identity_proven: bool = False) -> bool:
     """Same physical unit, when the firmware string is legitimately allowed to change.
 
@@ -441,6 +457,11 @@ def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identi
     firmware string, and after a successful flash it certainly does. device_name,
     serial_number and hardware are the fields that must not move.
     """
+    if (usb_identity_proven and is_observed_max_wf_clean(expected)
+            and not str(expected.get('serial_number') or '').strip()
+            and actual.get('hardware') == _MAX_WF_18_20_5[1]
+            and str(actual.get('device_name') or '').lower() in ('ascent_vrx_max_wf', 'ascent_vrx_max')):
+        return True
     keys = ('hardware',) if usb_identity_proven and not str(expected.get('serial_number') or '').strip() else ('serial_number', 'hardware')
     if not all((str((expected or {}).get(k) or '') == str((actual or {}).get(k) or ''))
                for k in keys):
@@ -1505,15 +1526,10 @@ class FirmwareUpgradeSession:
 def _require_reconnected_identity(before: dict, after: dict, stage: str, *, usb_identity_proven=False) -> None:
     keys = ('device_name', 'hardware') if usb_identity_proven else ('device_name', 'serial_number', 'hardware')
     complete = all(str(before.get(key) or '').strip() for key in keys)
-    expected_max_wf = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0', 'Ascent_VRX_Max_18_20_5')
-    observed_clean = ('Ascent_VRX_max', 'Ascent-VRX-Max-V2.2-0.0', 'Ascent_VRX_Max_18_20_5')
-    def profile(identity):
-        return tuple(identity.get(key) for key in ('device_name', 'hardware', 'firmware'))
-
-    # This boot mode reports generic model/board values on the bench. Accept
-    # that exact transition only after freshly proving the same unique USB parent.
+    # Accept this exact clean-mode transition only with fresh USB continuity.
     known_clean_transition = (stage == 'verify_clean' and usb_identity_proven
-                              and profile(before) == expected_max_wf and profile(after) == observed_clean)
+                              and _max_wf_profile(before) == _MAX_WF_18_20_5
+                              and is_observed_max_wf_clean(after))
     identity_matches = identity_matches_across_firmware(before, after, usb_identity_proven=usb_identity_proven)
     if not complete or after.get('status') != 0 or not (identity_matches or known_clean_transition):
         raise FirmwareUpgradeError(
@@ -1572,10 +1588,15 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     if correlate_port is not None:
         correlate_port(session.port)
     require_usb_continuity('qualification')
-    session.reboot_clean()
-    clean_reconnect = session._reconnect('reconnect_clean')
-    if correlate_port is not None:
-        correlate_port(session.port)
+    resume_clean = usb_identity_proven and is_observed_max_wf_clean(identity)
+    if resume_clean:
+        clean_reconnect = {'strategy': 'verified_existing_clean_mode'}
+        session.stages.append({'stage': 'RESUME_CLEAN', 'strategy': 'verified_existing_clean_mode'})
+    else:
+        session.reboot_clean()
+        clean_reconnect = session._reconnect('reconnect_clean')
+        if correlate_port is not None:
+            correlate_port(session.port)
     try:
         clean = session.reread_identity(phase='verify_clean')
     except (ProbeError, OSError) as exc:
