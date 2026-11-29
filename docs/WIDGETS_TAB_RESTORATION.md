@@ -33,8 +33,8 @@ are.
 
 | Widget | view | render fn | frontend closure | backend routes | host modules | coupling |
 |---|---|---|---|---|---|---|
-| Widget Layout | `widgetlayout` | `renderWidgetLayout` L11823 (20) | `layoutState` L8005, `reloadLayout` L8012, `reloadLayoutMap` L8023, `reloadRuntime` L8406, `bindRuntime` L8472, `renderLayoutEditor` L8502, `bindLayoutEditor` L8626, `pickerResultContext` L12087 (~650 lines) | **present**: `/api/widgets/layout` (dev_harness widget_layout_document/save/migrate/apply); `/api/vrx-runtime` needed | none | Picker (cells geometry), Fleet (nicknames) |
-| Mapster | `maps` | `renderMaps` L8802 (310) | mapsState/mapsFormPanel/mapsLibraryPanel/mapsBuildPanel/mapsDeployPanel/mapsEstimatePanel/mapsPickerPanel/mapStoragePanel/cotPanel/cotState/rcZoomPanel + bindMaps/bindDeploy/bindCot/bindMapsView/bindRcZoom/initMapPicker/mapRedraw/mapSetCentre + setup* (large) | **present**: `/api/maps`, `/api/maps/tile`, `/api/maps/deploy/server`, `/api/maps/*`; **missing**: `/api/cot` | `caddx_map_tiles.py`, `widget_layout_store.py` (already in runtime/) | COT, Service Mode (setup), layout |
+| Widget Layout | `widgetlayout` | `renderWidgetLayout` L11823 (20) | `layoutState` L8005, `reloadLayout` L8012, `reloadLayoutMap` L8023, `reloadRuntime` L8406, `bindRuntime` L8472, `renderLayoutEditor` L8502, `bindLayoutEditor` L8626, `pickerResultContext` L12087 (~650 lines, self-contained) | **MISSING — port from consolidated**: `/api/widgets/layout[/map-status]`, `/api/vrx-runtime`; modules `widget_layout_store.py`, `caddx_widget_config.py` | none | Picker (cells geometry, degrades), Fleet (nicknames) |
+| Mapster | `maps` | `renderMaps` L8802 (310) | mapsState/mapsFormPanel/mapsLibraryPanel/mapsBuildPanel/mapsDeployPanel/mapsEstimatePanel/mapsPickerPanel/mapStoragePanel/cotPanel/cotState/rcZoomPanel + bindMaps/bindDeploy/bindCot/bindMapsView/bindRcZoom/initMapPicker/mapRedraw/mapSetCentre + setup* (large) | **MISSING — port from consolidated**: `/api/maps[/tile|/deploy/server]`, `/api/cot[/interfaces]`; modules `caddx_map_tiles.py` + tiles sources | from consolidated | COT, Service Mode (setup), layout |
 | NetRunner | `netrunner` | `renderNetrunner` L10800 (150) | netrunnerPanel/netrunnerBootModal/bindNetrunner + the **widget-manager** closure: widgetManagerState/Card/PrimaryAction/SharedRuntime/Verified/ActionButton/ActionStatus, reloadWidgetManager, receiverReadToken | **missing**: `/api/netrunner`, `/api/netrunner/usb-handoff`, `/api/netrunner/standard[/operation]`, `/api/netrunner/rtsp-encoding` | import `netrunner_config.py`→`runtime/netrunner.py` (**note:** `network_validation.py` imports `ipaddress`, which the desktop widget import-closure `{__future__,math,re,struct}` forbids — relax or avoid) | Widget-manager deployment subsystem (receiver), Pro radio |
 | Picker | `picker` | `renderPicker` L11843 (1217) | the largest page; config/fleet/layout surface is host-side (works with no receiver); switch needs connected receiver | **missing**: `/api/picker[/save|/ack|/projection|/runtime|/discover|/rc]` | import `cells_projection.py`→`runtime/caddx_picker_cells.py`, `picker_projection.py`→`runtime/caddx_picker_projection.py` (pure, `re` only — import-closure OK) | Fleet (nicknames), layout, receiver switch transport |
 
@@ -50,10 +50,25 @@ are.
 6. Verify: `node tests/public_ui_render_check.cjs` renders the view with no ReferenceError;
    `python3 -m pytest tests/`; `tools/check_public_runtime.py`. Re-pin locked UI.
 
+## Reconciliation of trees (settled)
+Public (`ascent-control-public`) has **NO** widget backend routes and **NO** widget runtime
+modules — every widget is a full-stack port. The **consolidated tree**
+`~/ascent-consolidated-2026-10-05` is the authoritative reference: its `app.js` was updated
+**2026-11-26**, it carries all four widget views AND all backend routes
+(`/api/picker/*`, `/api/netrunner/*`, `/api/maps[/tile|/deploy/server]`, `/api/cot`,
+`/api/widgets/layout[/map-status]`, `/api/vrx-runtime`), and it is internally self-consistent.
+The firmware monorepo `/home/user/ascent` is **stale for widgets** (app.js 2026-09-30,
+`renderMaps` only, no picker/netrunner) — do NOT port widgets from it. Picker/NetRunner host
+Python modules come from their repos (`ascent-picker`, `ascent-netrunner`); their page UI +
+routes come from the consolidated tree.
+
 ## Recommended order
-Widget Layout (backend present, self-contained-ish) → Mapster (backend mostly present) →
-Picker (host-side config, pure modules, big page) → NetRunner (widget-manager subsystem +
-ipaddress import-closure issue — do last / with the deployment subsystem).
+Widget Layout (frontend closure self-contained; backend `/api/widgets/layout` small;
+pickerResultContext reads optional state so it degrades cleanly) → Mapster (bigger map/COT/deploy
+closure) → Picker (host-side config, pure `re`-only modules, 1217-line page) → NetRunner
+(widget-manager subsystem + `ipaddress` import-closure issue — do last). Backend ports are
+pytest-verifiable; frontend ports are node-DOM-shim-verifiable; full runtime verification needs
+the Windows app.
 
 ## Verification constraint (important)
 The WPF app runs on Windows only; this workstation is WSL. Every step here is verified via the
