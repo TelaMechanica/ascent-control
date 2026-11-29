@@ -1062,8 +1062,8 @@
     {
       "source": "ascent_core/receiver_ssh.py",
       "target": "ascent_core/receiver_ssh.py",
-      "sha256": "050799ae78373a4cc39292996cfa55a33d691605b95db95986776a4200045b5d",
-      "bytes": 25456
+      "sha256": "4fb2930a8f5afc04dfaa1176e0b5773ec3efbbe47450effa830d4eee8868179b",
+      "bytes": 26456
     },
     {
       "source": "ascent_core/service_enrollment.py",
@@ -1104,8 +1104,8 @@
     {
       "source": "runtime/www/domains/widget_catalog.js",
       "target": "runtime/www/domains/widget_catalog.js",
-      "sha256": "9daab1c0575b0932546c9e87681e3c6877320031a8cddf2bfa06cb6735ca4a6a",
-      "bytes": 33276
+      "sha256": "2c1489135549378805fe9009848d4887bb9e47cc4276cea1d08b4bdafb98480a",
+      "bytes": 33336
     },
     {
       "source": "ascent_core/service_key_policy.py",
@@ -1313,7 +1313,7 @@
     "ascent_core/first_access.py": "855a37ab080a257edc68271de3db401d906a92ace7667904e26f7f894dc69d30",
     "ascent_core/first_access_session.py": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
-    "ascent_core/receiver_ssh.py": "050799ae78373a4cc39292996cfa55a33d691605b95db95986776a4200045b5d",
+    "ascent_core/receiver_ssh.py": "4fb2930a8f5afc04dfaa1176e0b5773ec3efbbe47450effa830d4eee8868179b",
     "ascent_core/reviewed_views.py": "9bc243e3961520486ee34f6fb1231f6ae510d7e9967a25164313e3120ed21816",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
     "ascent_core/service_channel.py": "daa66ffebb4c749b030604c5a2e77ab32960eea0a2511ac0f85a75af7aa11191",
@@ -1364,7 +1364,7 @@
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "c30da8d0c84f442858a09bef03012bf1c091da10a1a4700b764c5fcd8aad9f95",
     "docs/sdk/PUBLISHER_TRUST.md": "681143d4ebf1c41280d7698a89ab21e8b710efbf87d404d70cd1f13343ca70fe",
-    "docs/sdk/README.md": "e53fd2a54056859da5e4b107f31bdaa7289ce9f70e7b4dbff2364a3e74c99a6d",
+    "docs/sdk/README.md": "82a4aa02896b585de969c629cb7d44ef31627eea052930f3fdd681fb68a3dc07",
     "firmware/hdpro/README.md": "2137ae7da86a6f723765d08549495585f3a93ac4bbdd16dca7a8b13b806f0b0c",
     "firmware/hdpro/assets.json": "02125930eb46334d11619d0f51d75505fa6c6560438ca8b790add20307a10645",
     "firmware/hdpro/hdpro_build.py": "4b56721cff332920774dfad4db1031626d64b01da7dc3da2b09d33bb86aeb071",
@@ -1541,7 +1541,7 @@
     "runtime/www/assets/rc/svg/tbs_tango_2.svg": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
     "runtime/www/domains/rc_source.js": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
     "runtime/www/domains/rf_diagnostics.js": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-    "runtime/www/domains/widget_catalog.js": "9daab1c0575b0932546c9e87681e3c6877320031a8cddf2bfa06cb6735ca4a6a",
+    "runtime/www/domains/widget_catalog.js": "2c1489135549378805fe9009848d4887bb9e47cc4276cea1d08b4bdafb98480a",
     "runtime/www/i18n.js": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
     "runtime/www/i18n/en.json": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
     "runtime/www/i18n/ru.json": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",
@@ -1572,7 +1572,7 @@
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "345f28150759c502f9c98b9b94b04d5791c39311b482ff9ddbd5a935f42c0eed",
+    "tests/locked_ui.py": "efbf71a81290e7558b895a66aec1149cdda75cfe9a594fe7258002e1982c5663",
     "tests/max_ethernet_ui_check.cjs": "d58d83ae3ec16c0a616d6c54786a3b906ceb4aca225eefb51e9d36faea27f316",
     "tests/public_diagnostics_flow.cjs": "b1c40b704ebefe6f73544fd8eb20d8797e5e8418f5094247227fab2e1ff28c0b",
     "tests/public_live_interaction.cjs": "56a71f9bb168ab0af163cde6c0bed1e26e1102dcf9bb2ad95b026630f71b51ae",

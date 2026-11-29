@@ -101,8 +101,9 @@ profile. The desktop must separately review and register the implementations.
 
 The provisional text-view manifest does not expose these operations. NetRunner
 in AC+ can remove a verified idle installation, including its receiver-side
-settings, an approved startup hook, and approved tool backups. Removal refuses
-active Wi-Fi and files with unverified ownership. Other receiver widgets still
+settings, an approved startup hook, approved tool backups, and its temporary
+files. Removal requires idle NetRunner Wi-Fi and verified file ownership. Other
+receiver widgets still
 need their lifecycle adapters.
 
 ## Reviewed first-party desktop views

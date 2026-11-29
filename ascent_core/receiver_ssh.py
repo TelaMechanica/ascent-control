@@ -336,6 +336,7 @@ class ReadinessSsh:
             raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
         startup_cases = '|'.join(sorted(set(startup_hashes))) or 'no-approved-startup'
         transient_files = ' '.join(_NETRUNNER_TEMP_FILES)
+        config_args = ' '.join(f'-e {path}' for path in (*_NETRUNNER_TEMP_FILES, f'{root}/wpa.conf'))
         control = _NETRUNNER_CONTROL_DIR
         socket = f'{control}/wlan0'
         command = rf"""set -e
@@ -358,11 +359,26 @@ class ReadinessSsh:
             echo NETRUNNER_OWNERSHIP_UNVERIFIED
             exit 0
         fi
-        command -v pidof >/dev/null
-        if pidof wpa_supplicant hostapd udhcpd >/dev/null; then
+        network_idle() {{
+            command -v pidof >/dev/null || return 2
+            pids=$(pidof wpa_supplicant hostapd udhcpd) || {{ [ "$?" -eq 1 ] && return 0; return 2; }}
+            [ -n "$pids" ] || return 2
+            for pid in $pids; do
+                case "$pid" in *[!0-9]*) return 2;; esac
+                exe=$(readlink "/proc/$pid/exe") || {{ [ ! -d "/proc/$pid" ] && continue; return 2; }}
+                case "$exe" in {root}/wpa_supplicant|'{root}/wpa_supplicant (deleted)') return 1;; esac
+                argv=$(tr '\000' '\n' < "/proc/$pid/cmdline") || {{ [ ! -d "/proc/$pid" ] && continue; return 2; }}
+                if printf '%s\n' "$argv" | grep -Fxq {config_args}; then return 1; fi
+            done
+        }}
+        if network_idle; then
+            :
+        elif [ "$?" -eq 1 ]; then
             echo NETRUNNER_NETWORK_ACTIVE
             exit 0
-        else test "$?" -eq 1
+        else
+            echo NETRUNNER_NETWORK_STATE_UNVERIFIED
+            exit 0
         fi
         {'; '.join(tests)}
         verified_backup() {{
@@ -435,6 +451,7 @@ class ReadinessSsh:
         }}
         trap restore 0
         trap 'exit 73' HUP INT TERM
+        network_idle
         verify_startup
         if [ -f {_NETRUNNER_STARTUP} ]; then mv {_NETRUNNER_STARTUP} {retired_startup}; fi
         for name in {tool_names}; do mv "{root}/$name" {retired}/; done
@@ -445,6 +462,7 @@ class ReadinessSsh:
                 mv "{root}/$name" {retired}/
             fi
         done
+        network_idle
         for previous in {root}/.previous-*; do
             if [ -d "$previous" ]; then
                 verified_backup "$previous"
@@ -473,7 +491,8 @@ class ReadinessSsh:
                                       enrollment.credential, enrollment.check) as (args, env):
             code, output = self._capture([*args, command], env)
         receipt = output.strip()
-        if code == 0 and receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_ACTIVE'):
+        if code == 0 and receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_ACTIVE',
+                                     b'NETRUNNER_NETWORK_STATE_UNVERIFIED'):
             raise AccessDenied(receipt.decode('ascii'))
         if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
             raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')

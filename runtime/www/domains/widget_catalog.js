@@ -318,7 +318,8 @@
       WIDGET_DOWNLOAD_REQUIRED:'Import the NetRunner bundle to prepare its receiver files.',
       WIDGET_ARCHIVE_INVALID:'The receiver package could not be verified.',
       DEVICE_BUSY:'Another receiver operation is running.',
-      NETRUNNER_NETWORK_ACTIVE:'The receiver has active Wi-Fi processes. Stop NetRunner Wi-Fi before unloading.',
+      NETRUNNER_NETWORK_ACTIVE:'Stop NetRunner Wi-Fi before unloading.',
+      NETRUNNER_NETWORK_STATE_UNVERIFIED:'AC+ could not verify whether NetRunner Wi-Fi is running.',
       NETRUNNER_OWNERSHIP_UNVERIFIED:'AC+ could not verify ownership of a startup file or other receiver files. Nothing was removed.',
       NETRUNNER_REMOVAL_UNCONFIRMED:'The receiver did not verify removal.'
     };

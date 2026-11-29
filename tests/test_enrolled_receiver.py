@@ -313,7 +313,7 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
     assert service.netrunner_widget_status(**args)['files_present'] is False
 
 
-@pytest.mark.parametrize('condition', ['clear', 'approved-backup', 'unknown-backup', 'known-hook', 'hook', 'linked-config', 'transient', 'unowned-control', 'unexpected', 'stale', 'network', 'interrupted', 'interrupted-hook'])
+@pytest.mark.parametrize('condition', ['clear', 'approved-backup', 'unknown-backup', 'known-hook', 'hook', 'linked-config', 'transient', 'unowned-control', 'unexpected', 'stale', 'network', 'vendor-process', 'owned-process', 'interrupted', 'interrupted-hook'])
 def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     import hashlib
     import subprocess
@@ -365,9 +365,20 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
 
     def capture(args, env):
         prefix = 'pidof() { return '+('0' if condition == 'network' else '1')+'; }; '
+        command = args[-1]
+        if condition in ('vendor-process', 'owned-process'):
+            fake = tmp_path / 'proc' / '321'
+            fake.mkdir(parents=True)
+            vendor = tmp_path / 'vendor'
+            vendor.write_text('fixture binary')
+            current = vendor if condition == 'vendor-process' else root / 'wpa_supplicant'
+            (fake / 'exe').symlink_to(current)
+            (fake / 'cmdline').write_bytes(str(current).encode() + b'\0')
+            prefix = 'pidof() { echo 321; }; '
+            command = command.replace('/proc/', str(fake.parent) + '/')
         if condition in ('interrupted', 'interrupted-hook'):
             prefix += 'mv() { case "$1" in */wpa_cli) return 9;; esac; command mv "$@"; }; '
-        result = subprocess.run(['sh', '-c', prefix + args[-1]], capture_output=True, timeout=10)
+        result = subprocess.run(['sh', '-c', prefix + command], capture_output=True, timeout=10)
         return result.returncode, result.stdout
 
     ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
@@ -376,14 +387,14 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     request = {'transaction': '0123456789abcdef', 'expected_files': digests,
                'approved_backups': [digests],
                'startup_hashes': [hashlib.sha256(b'reviewed startup hook').hexdigest()]}
-    if condition in ('clear', 'approved-backup', 'known-hook', 'transient'):
+    if condition in ('clear', 'approved-backup', 'known-hook', 'transient', 'vendor-process'):
         ssh.remove_netrunner(enrollment, **request)
         assert not root.exists()
         assert not hook.exists()
         assert not logs.exists()
         assert not control.exists()
     else:
-        with pytest.raises(AccessDenied, match='OWNERSHIP_UNVERIFIED|NETWORK_ACTIVE|REMOVAL_UNCONFIRMED'):
+        with pytest.raises(AccessDenied, match='OWNERSHIP_UNVERIFIED|NETWORK_ACTIVE|NETWORK_STATE_UNVERIFIED|REMOVAL_UNCONFIRMED'):
             ssh.remove_netrunner(enrollment, **request)
         assert all((root / name).is_file() for name in names)
         assert not (root / '.install-lock').exists()
