@@ -79,7 +79,15 @@ class SelectedSshChannel:
                         live_check()
                         (upstream if source is client else client).sendall(data)
             except Exception as error:
-                # Keep only a stable category; socket exceptions can contain paths/IPs.
+                # Keep only a stable category in the audit/UI; socket exceptions can
+                # contain paths/IPs. But log the real error to the operator-local host
+                # log so a channel failure is diagnosable instead of opaque.
+                try:
+                    import sys as _sys
+                    print(f"[service-channel] relay failed: {type(error).__name__}: {error}",
+                          file=_sys.stderr, flush=True)
+                except Exception:
+                    pass
                 failure.append('RECEIVER_BINDING_CHANGED' if isinstance(error, AccessDenied) else 'RECEIVER_CHANNEL_FAILED')
             finally:
                 for stream in sockets:

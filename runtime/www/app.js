@@ -2863,7 +2863,7 @@ function localServicePanel(){
   }
   if(advanced){
     const credential=w.doc?.local_credential,checked=credential?.credential_present;
-    body+=`<details id="serviceManual" ${w.manualOpen?'open':''}><summary>Manual enrollment and SSH checks</summary>`;
+    body+='<h3>Manual enrollment and SSH checks</h3>';
     body+='<p>Prepare or check a Windows account credential for a receiver that already authorizes its public key.</p>';
     body+=`<label>Credential type <select id="serviceKeyType" ${w.busy?'disabled':''}><option value="ed25519" ${w.keyType==='ed25519'?'selected':''}>Ed25519</option><option value="ecdsa" ${w.keyType==='ecdsa'?'selected':''}>ECDSA P-256</option></select></label>`;
     body+=kv('Credential for this setup',w.busy?(w.phase||'Checking local preparation'):checked===true?'Protected for your Windows account':checked===false?'Not prepared':'Not checked');
@@ -2892,7 +2892,6 @@ function localServicePanel(){
         body+='<p>Pinned SSH authentication and the fixed no-op completed for that receiver. Its trust record was saved on this PC. This result is not a live session or authorization for receiver changes.</p>';
       }
     }
-    body+='</details>';
   }
   return panel(receiverSelected?'SERVICE MODE':'SERVICE MODE CREDENTIALS',body);
 }
