@@ -1154,6 +1154,24 @@
       "target": "ascent_core/service_gate2.py",
       "sha256": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
       "bytes": 13547
+    },
+    {
+      "source": "runtime/widget_layout_store.py",
+      "target": "runtime/widget_layout_store.py",
+      "sha256": "4f59ddde3474d68058ee2f1340a579eb77e317f374edd200ac84fc2da0684862",
+      "bytes": 12670
+    },
+    {
+      "source": "runtime/caddx_widget_config.py",
+      "target": "runtime/caddx_widget_config.py",
+      "sha256": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
+      "bytes": 16378
+    },
+    {
+      "source": "runtime/caddx_display_profiles.py",
+      "target": "runtime/caddx_display_profiles.py",
+      "sha256": "78027a6b6854ba9281a44dc9f38a15361da24e8e233509fbe27b4bddb5b26044",
+      "bytes": 25456
     }
   ],
   "dependencies": {
@@ -1485,7 +1503,7 @@
     "runtime/www/index.html": "992a1bf7aff369b97270d93e3bb0a5190614dc28d8e22fc5ac889a845a8b71ff",
     "src/Ascent.Desktop/App.xaml": "c224747501fff732ca28f968e11c59109f726e60d69c9668843a3f232552c054",
     "src/Ascent.Desktop/App.xaml.cs": "c6011d45cdad7c170a0c4c0c3038316f2db8313183e0354dab943b2a9cfe0b93",
-    "src/Ascent.Desktop/Ascent.Desktop.csproj": "c13a26757bce2d0ae8442b8024d6516a0850a0681a5ba072d75b1c5e39b2871b",
+    "src/Ascent.Desktop/Ascent.Desktop.csproj": "39fd1bd8963f1524b5192892ce5f707d660aa2cfa0e354c8396977e6da3c4157",
     "src/Ascent.Desktop/Assets/AscentControl.ico": "b1bb2afcf46f9fbf8d233ff84958ccf17596021ab639f11313801ae5f3da652e",
     "src/Ascent.Desktop/Assets/AscentControlIcon.png": "03d93cfd69f86cfe17591f04de53afbdb0d49113e22016838089e9271cb36060",
     "src/Ascent.Desktop/BackendHost.cs": "3e61de3af500c9203cc4c858b4d7415ad038e3b6f6d9aa74a71f9ad18ea12fba",
@@ -2096,7 +2114,12 @@
     "tools/verify_public_build.py": "ba951965d3b187988324379c3c6150cf32e7ce9ef187e6bbd0fbb3d33ce74c45",
     "tools/widget_sdk.py": "c9655333d6d5c580cf79660f33bcfee1ff493e4d17ed3db2e0ebe094cf435f3e",
     "runtime/netrunner-download-pins.json": "98b3b79f8caf90e9e2462501696dda4e59c7f8b4383fe33288fcc4e59fd33187",
-    "ascent_core/activation_orchestrator.py": "1a1978a08c4eff0199146a6f6540889111689646077146560e9d99d91011a649"
+    "ascent_core/activation_orchestrator.py": "1a1978a08c4eff0199146a6f6540889111689646077146560e9d99d91011a649",
+    "runtime/widget_layout_store.py": "4f59ddde3474d68058ee2f1340a579eb77e317f374edd200ac84fc2da0684862",
+    "runtime/caddx_widget_config.py": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
+    "runtime/caddx_display_profiles.py": "78027a6b6854ba9281a44dc9f38a15361da24e8e233509fbe27b4bddb5b26044",
+    "tests/test_widget_layout_store.py": "33c4b57aaa2ec348f140d8117ec931520b0aa7bf1486b2d9aa0d0b58ba2f56d0",
+    "tests/test_widget_layout_atomic_write.py": "55c3fb2aedc09f0e5f5ee6fd80b33e76f34e3371c95b8f503d357637c67ced6c"
   },
   "release_channel": "public"
 }
