@@ -70,7 +70,7 @@ assert(content.innerHTML.includes('id="backgroundChoose"'));
 
 async function checkActivationProgress(){
   let complete;
-  const pending=new Promise(resolve=>{complete=resolve;});
+  let pending=new Promise(resolve=>{complete=resolve;});
   const run=boot({
     window:{confirm:()=>true},
     fetch:(path,request)=>{
@@ -94,5 +94,18 @@ async function checkActivationProgress(){
   const finished=flow.localServicePanel();
   assert(!finished.includes('<progress'));
   assert(finished.includes('Set up and verified'));
+  pending=Promise.resolve({ok:false,json:async()=>({
+    ok:false,stage:'INITIAL_ACCESS',failure_class:'INITIAL_ACCESS_UNAVAILABLE',
+    detail:'Automatic setup is not qualified.',
+    steps:[{step:'INITIAL_ACCESS',status:'BLOCKED',reason:'First access is unproven on this firmware.'}],
+    verification:{receiver_name:'synthetic'},modification_state:'untouched'
+  })});
+  await flow.localServiceActivate();
+  const blocked=flow.localServicePanel();
+  assert(blocked.includes('First access is unproven on this firmware.'));
+  assert(blocked.includes('Selected receiver'));
+  assert(!blocked.includes('Verified receiver'));
+  assert(blocked.includes('The receiver was not modified.'));
+
 }
 checkActivationProgress().catch(error=>{console.error(error);process.exitCode=1;});
