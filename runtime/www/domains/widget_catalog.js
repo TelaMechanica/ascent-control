@@ -351,10 +351,10 @@
         const ids=receiverReleaseIds(row.item);
         const loaded=archives.some(archive=>ids.has(archive.id)&&archive.version===info.installed_version);
         row.setState(loaded?'Loaded':'Imported');
-        row.setActions(releases.filter(release=>receiverActionsAllowed.has(release.action)&&
+        row.setActions(releases.filter(release=>Object.hasOwn(receiverActionLabels,release.action)&&
           (loaded ? release.action==='update'&&importedIds.has(release.id) : ids.has(release.id)))
-          .map(release=>({label:release.action==='install'?'Load':
-            (release.action==='update'?'Update to ':'Roll Back to ')+release.version,
+          .map(release=>({label:release.action==='install'?receiverActionLabels.install:
+            receiverActionLabels[release.action]+' to '+release.version,
           run:()=>inspectReceiver(row.item,null,release)})));
         if(loaded&&!installed.length)installed.push({id:'netrunner',name:'NetRunner',
           version:info.installed_version,serial:info.receiver.serial_number});
@@ -362,12 +362,13 @@
       library?.drawRows();
       if(desktopViews)onLoadedWidgets?.({...desktopViews,receiverWidgets:installed});
     }
-    const receiverActionsAllowed=new Set(['install','update','rollback']);
+    const receiverActionLabels={install:'Load',update:'Update',rollback:'Roll Back'};
+    const receiverActionProgress={install:'Loading',update:'Updating',rollback:'Rolling back'};
     async function inspectReceiver(item,verifyVersion,requestedRelease){
       if(closed||receiverBusy||packageBusy)return;
       receiverBusy=true;
       review.hidden=false;review.replaceChildren();
-      review.appendChild(node('strong','NetRunner '+item.version));
+      const title=node('strong','NetRunner '+item.version);review.appendChild(title);
       const status=node('p','Checking selected receiver…');status.setAttribute('role','status');review.appendChild(status);
       try{
         const info=await request('/api/widgets/manager','GET');
@@ -384,7 +385,6 @@
         }
         status.textContent=(serial?'Receiver '+serial+'. ':'')+(info.installed_version?'Installed version '+info.installed_version+'.':
           info.files_present?'Installed version could not be verified.':'NetRunner is not installed.');
-        const ids=receiverReleaseIds(item);
         publishReceiverStatus(info);
         if(verifyVersion){
           if(info.installed_version!==verifyVersion)status.textContent+=' Requested version was not verified.';
@@ -392,22 +392,9 @@
         }
         const releases=(info.available_releases||[]).filter(release=>requestedRelease&&
           release.id===requestedRelease.id&&release.action===requestedRelease.action&&
-          release.version===requestedRelease.version&&receiverActionsAllowed.has(release.action));
-        if(requestedRelease&&!releases.length){
-          status.textContent+=' That action is no longer available. Open the gear menu again.';
-          return;
-        }
-        if(!releases.length){
-          if(info.installed_version!==item.version){
-            const archives=(info.release_archives||[]).filter(archive=>ids.has(archive.id));
-            status.textContent+=archives.some(archive=>archive.state==='invalid')?' The receiver ZIP failed verification.':
-              archives.some(archive=>archive.state==='missing')?' Import the bundle again to prepare the receiver ZIP.':
-              ' No verified action is available for this package.';
-          }
-          return;
-        }
+          release.version===requestedRelease.version&&Object.hasOwn(receiverActionLabels,release.action));
         if(releases.length!==1){
-          status.textContent+=' More than one receiver version matched this package. No files were changed.';
+          status.textContent+=' That action is no longer available. Open the gear menu again.';
           return;
         }
         const release=releases[0];
@@ -415,14 +402,19 @@
           status.textContent+=' The receiver did not report a serial. No files were changed.';
           return;
         }
-        status.textContent='Loading '+release.version+' onto receiver '+serial+'…';
+        const verb=receiverActionLabels[release.action];
+        const progress=receiverActionProgress[release.action];
+        const destination=release.action==='install'?release.version+' onto receiver '+serial:
+          'receiver '+serial+' to '+release.version;
+        title.textContent='NetRunner '+release.version;
+        status.textContent=progress+' '+destination+'…';
         const result=await request('/api/widgets/manager/action','POST',{widget_id:'netrunner',action:release.action,
           release_id:release.id,confirm:true,expected_target:target});
         if(closed)return;
         if(result?.ok===true){
           receiverBusy=false;
-          await inspectReceiver(item,release.version);
-        }else status.textContent=receiverErrors[result?.error]||'Load was not confirmed. Check the receiver before retrying.';
+          await inspectReceiver({...item,version:release.version},release.version);
+        }else status.textContent=receiverErrors[result?.error]||verb+' was not confirmed. Check the receiver before retrying.';
       }catch{
         if(!closed)status.textContent='The receiver did not confirm the request. Check its status before retrying.';
       }finally{receiverBusy=false;}
