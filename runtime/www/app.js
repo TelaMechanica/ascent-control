@@ -1752,7 +1752,7 @@ function renderDevice(){
   $('#content').innerHTML=out;
   bindDeviceNickname(aliasBb);
   bindDeviceRfAndServiceMode();
-  if(deviceOwnsServiceMode())bindLocalServicePanel();
+  if(deviceOwnsServiceMode()){ bindLocalServicePanel(); if(state.app?.local_credential_preparation)loadServiceEnrollment(); }
   bindNet();
 }
 
@@ -2826,6 +2826,19 @@ function localServiceState(){
 
 const SERVICE_ACTIVATION_PROGRESS='Activating Service Mode…';
 
+function loadServiceEnrollment(){
+  const identity=vendorRfIdentity(), w=localServiceState();
+  const previous=state.serviceEnrollment;
+  if(previous?.identity===identity&&previous.activation===w.activation&&previous.verification===w.receiverResult)return;
+  const status={identity,activation:w.activation,verification:w.receiverResult,label:'CHECKING…'};
+  state.serviceEnrollment=status;
+  fetchJson('/api/service-mode/local/status?view=enrollment',true,8000)
+    .then(doc=>{status.label=doc?.enrolled===true?'ACTIVE':
+      doc?.enrolled===false?'INACTIVE':'ENROLLMENT STATUS UNAVAILABLE';})
+    .catch(()=>{status.label='ENROLLMENT STATUS UNAVAILABLE';})
+    .finally(()=>{if(state.view==='device'&&state.serviceEnrollment===status&&vendorRfIdentity()===identity)render();});
+}
+
 function localServicePanel(){
   const receiverSelected=deviceOwnsServiceMode(),advanced=advancedOn();
   if(!state.app?.local_credential_preparation||(!receiverSelected&&!advanced))return '';
@@ -2898,6 +2911,11 @@ function localServicePanel(){
         body+='<p>Pinned SSH authentication and the fixed no-op completed for that receiver. Its trust record was saved on this PC. This result is not a live session or authorization for receiver changes.</p>';
       }
     }
+  }
+  if(receiverSelected){
+    const status=state.serviceEnrollment;
+    const label=status?.identity===vendorRfIdentity()?status.label:'CHECKING…';
+    body=kv('Enrollment',val(label,label==='ACTIVE'?'good':label==='INACTIVE'?'muted':'warnc'),false)+body;
   }
   return panel(receiverSelected?'SERVICE MODE':'SERVICE MODE CREDENTIALS',body);
 }
