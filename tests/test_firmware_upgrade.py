@@ -1023,6 +1023,23 @@ def test_blank_serial_requires_reverified_unique_usb_anchor(image_file, same_usb
     assert checks[:3] == ['COM10', 'COM10', 'COM11']
 
 
+@pytest.mark.parametrize('changed', [None, 'hardware', 'firmware', 'status'])
+def test_exact_max_wf_clean_alias_requires_the_same_usb_identity(changed):
+    before = {'device_name': 'Ascent_VRX_max_WF', 'hardware': 'Ascent-VRX-Max-V2.2-10.0',
+              'firmware': 'Ascent_VRX_Max_18_20_5', 'serial_number': ''}
+    clean = dict(before, device_name='Ascent_VRX_max', hardware='Ascent-VRX-Max-V2.2-0.0', status=0)
+    if changed:
+        clean[changed] = 'wrong'
+        with pytest.raises(fw.FirmwareUpgradeError):
+            fw._require_reconnected_identity(before, clean, 'verify_clean', usb_identity_proven=True)
+    else:
+        fw._require_reconnected_identity(before, clean, 'verify_clean', usb_identity_proven=True)
+        with pytest.raises(fw.FirmwareUpgradeError):
+            fw._require_reconnected_identity(before, clean, 'verify_final', usb_identity_proven=True)
+    with pytest.raises(fw.FirmwareUpgradeError):
+        fw._require_reconnected_identity(before, clean, 'verify_clean')
+
+
 def test_topology_loss_after_clean_identity_read_stops_before_command_114(image_file):
     dev = FakeDevice()
     checks = []

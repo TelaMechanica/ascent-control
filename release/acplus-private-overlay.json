@@ -1,6 +1,6 @@
 {
   "schema": "ascent.acplus.private_overlay.v1",
-  "public_manifest_sha256": "209f0fe8fc056f6eab288b4b1121662c676559eaced8639992b51f1db53c3f2b",
+  "public_manifest_sha256": "738db92345dae290f9770f3e38aa9c6b9d364a967454908ae47d3e867f4a8d52",
   "files": {
     "src/Ascent.Desktop/Ascent.Desktop.csproj": {
       "public_sha256": "9cd372a9b04032b2c1e0adba8fc07342a70bbaede177eddd192bee1dd56bc6a9",

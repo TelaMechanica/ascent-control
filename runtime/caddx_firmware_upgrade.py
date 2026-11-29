@@ -1505,11 +1505,24 @@ class FirmwareUpgradeSession:
 def _require_reconnected_identity(before: dict, after: dict, stage: str, *, usb_identity_proven=False) -> None:
     keys = ('device_name', 'hardware') if usb_identity_proven else ('device_name', 'serial_number', 'hardware')
     complete = all(str(before.get(key) or '').strip() for key in keys)
-    if not complete or after.get('status') != 0 or not identity_matches_across_firmware(before, after, usb_identity_proven=usb_identity_proven):
+    expected_max_wf = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0', 'Ascent_VRX_Max_18_20_5')
+    observed_clean = ('Ascent_VRX_max', 'Ascent-VRX-Max-V2.2-0.0', 'Ascent_VRX_Max_18_20_5')
+    def profile(identity):
+        return tuple(identity.get(key) for key in ('device_name', 'hardware', 'firmware'))
+
+    # This boot mode reports generic model/board values on the bench. Accept
+    # that exact transition only after freshly proving the same unique USB parent.
+    known_clean_transition = (stage == 'verify_clean' and usb_identity_proven
+                              and profile(before) == expected_max_wf and profile(after) == observed_clean)
+    identity_matches = identity_matches_across_firmware(before, after, usb_identity_proven=usb_identity_proven)
+    if not complete or after.get('status') != 0 or not (identity_matches or known_clean_transition):
         raise FirmwareUpgradeError(
             'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
             'The device identity after reboot could not be matched to the selected unit.',
-            stage=stage)
+            stage=stage, evidence={
+                'expected_device_name': before.get('device_name'), 'observed_device_name': after.get('device_name'),
+                'expected_hardware': before.get('hardware'), 'observed_hardware': after.get('hardware'),
+            })
 
 
 def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
@@ -1570,6 +1583,8 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
             'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
             'The device identity could not be read after the clean reboot.',
             stage='verify_clean') from exc
+    if correlate_port is not None:
+        correlate_port(session.port)
     require_usb_continuity('verify_clean')
     _require_reconnected_identity(identity, clean, 'verify_clean', usb_identity_proven=usb_identity_proven)
     if clean.get('receive_max_size') != identity.get('receive_max_size'):
@@ -1580,9 +1595,6 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
                 'before': identity.get('receive_max_size'),
                 'after': clean.get('receive_max_size'),
             })
-    if correlate_port is not None:
-        correlate_port(session.port)
-    require_usb_continuity('verify_clean')
     session.remote_upgrade()
     session.send_file_start(plan)
     committed = True
