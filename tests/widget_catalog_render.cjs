@@ -120,7 +120,7 @@ function mount(request, options={}){
  assert.equal(walk(netrunner.root).filter(node=>node.tagName==='button'&&/scan/i.test(node.textContent)).length,1);
  assert(!netrunner.root.textContent.includes('VRX Classic'));
  assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
-   ['Name','Version','Status','Compatibility','']);
+   ['Name','Version','Status','Compatibility','','Name','Version','Status','Compatibility','']);
  assert(!walk(netrunner.root).some(node=>node.attrs['aria-label']==='Actions for NetRunner'));
  assert(netrunner.root.textContent.includes('NetRunner Receiver bundle 2.10.2 Available in Downloads Compatible'));
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
@@ -159,6 +159,35 @@ function mount(request, options={}){
   assert(bundle.root.textContent.includes('Receiver bundle'));
   bundle.page.close();
  }
+
+ let imported=false, mutation=null, confirmed=false;
+ const managed=mount(async(path,method,body)=>{
+   if(path.endsWith('/packages/discover'))return {ok:true,packages:[
+     {id:'netrunner',kind:'receiver',source:imported?'library':'downloads',name:'bundle.zip',
+       version:'2.10.2',profiles:[{profile:'max',manager_release:'netrunner-max-2.10.2'}]}]};
+   if(path.endsWith('/packages/import')){imported=true;return {ok:true};}
+   if(path==='/api/widgets/manager')return {ok:true,receiver:{serial_number:'0123'},
+     available_releases:[{id:'netrunner-max-2.10.2',version:'2.10.2',action:'install'}]};
+   if(path==='/api/widgets/manager/action'){mutation=body;return {ok:true};}
+   return doc();
+ },{advanced:false,observePackages:true,receiverActions:true,selectedReceiver:()=> 'Ascent_VRX_max_WF',
+   confirmAction:prompt=>{assert(prompt.includes('0123'));return confirmed;}});
+ await flush();
+ const widgetTable=label=>walk(managed.root).find(el=>el.tagName==='table'&&el.attrs['aria-label']===label);
+ assert(button(widgetTable('Import packages'),'Import to Widgets'));
+ assert(!button(widgetTable('Widgets library'),'Manage receiver'));
+ await button(widgetTable('Import packages'),'Import to Widgets').onclick();
+ assert(!button(widgetTable('Import packages'),'Import to Widgets'));
+ await button(widgetTable('Widgets library'),'Manage receiver').onclick();
+ const install=button(managed.root,'Install 2.10.2');
+ assert(install);
+ await install.onclick();
+ assert.equal(mutation,null);
+ confirmed=true;
+ await install.onclick();
+ assert.equal(mutation.release_id,'netrunner-max-2.10.2');
+ assert.equal(mutation.expected_target.serial_number,'0123');
+ managed.page.close();
 
  const sha256='a'.repeat(64);
  const text='<img src=x onerror=synthetic()>';

@@ -18,7 +18,7 @@
     PACKAGE_LIMIT:'Folder has too many ZIP packages. No complete catalog is available.',
     BYTE_LIMIT:'Package bytes exceed the scan limit. No complete catalog is available.'
   });
-  function mount({root, document, request, advanced=false, selectedReceiver=()=>null, onLoadedWidgets, schedule=global.setTimeout, cancel=global.clearTimeout}) {
+  function mount({root, document, request, advanced=false, selectedReceiver=()=>null, receiverActions=false, confirmAction, onLoadedWidgets, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
     root.replaceChildren();
@@ -30,38 +30,46 @@
     const rescan=node('button','Scan for widgets','secondary');rescan.type='button';actions.appendChild(rescan);
     const open=node('button','Open Widgets folder','secondary');open.type='button';actions.appendChild(open);
     const packageStatus=node('p');packageStatus.setAttribute('role','status');packagesBody.appendChild(packageStatus);
-    const packageTable=node('table');
-    const packageHeader=node('thead'),packageHeadRow=node('tr');
-    const sortHeaders=[];
-    const catalogRows=[];
-    const sortCollator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
-    let sortColumn=0, sortDirection=1;
-    for(const [index,label] of ['Name','Version','Status','Compatibility',''].entries()){
-      const cell=node('th');cell.setAttribute('scope','col');
-      if(label){
+    function packageTable(title, emptyLabel){
+      const panel=node('section',undefined,'panel');root.appendChild(panel);
+      panel.appendChild(node('div',title,'panel-title'));
+      const body=node('div',undefined,'panel-body');panel.appendChild(body);
+      const table=node('table');table.setAttribute('aria-label',title);body.appendChild(table);
+      const head=node('thead'), heading=node('tr');head.appendChild(heading);table.appendChild(head);
+      const rows=node('tbody');table.appendChild(rows);
+      const empty=node('p',emptyLabel,'muted');body.appendChild(empty);
+      const data=[], headers=[];
+      let column=0, direction=1;
+      for(const [index,label] of ['Name','Version','Status','Compatibility',''].entries()){
+        const cell=node('th');cell.setAttribute('scope','col');heading.appendChild(cell);
+        if(!label){cell.setAttribute('aria-label','Widget actions');continue;}
         const button=node('button',label,'widget-package-sort');button.type='button';
-        button.onclick=()=>{
-          sortDirection=sortColumn===index?-sortDirection:1;
-          sortColumn=index;sortPackages();
-        };
-        sortHeaders.push(cell);cell.appendChild(button);
-      }else cell.setAttribute('aria-label','Widget actions');
-      packageHeadRow.appendChild(cell);
-    }
-    function sortPackages(){
-      for(const [index,header] of sortHeaders.entries()){
-        if(index===sortColumn)header.setAttribute('aria-sort',sortDirection===1?'ascending':'descending');
-        else header.removeAttribute('aria-sort');
+        button.onclick=()=>{direction=column===index?-direction:1;column=index;drawRows();};
+        headers.push(cell);cell.appendChild(button);
       }
-      const sorted=[...catalogRows].sort((a,b)=>{
-        const left=a.values[sortColumn], right=b.values[sortColumn];
-        if(sortColumn===1&&(!left||!right))return Number(!left)-Number(!right);
-        return sortDirection*sortCollator.compare(left,right);
-      });
-      packageRows.replaceChildren(...sorted.map(item=>item.row));
+      const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+      function drawRows(){
+        for(const [index,header] of headers.entries()){
+          if(index===column)header.setAttribute('aria-sort',direction===1?'ascending':'descending');
+          else header.removeAttribute('aria-sort');
+        }
+        const sorted=[...data].sort((a,b)=>{
+          const left=a.values[column], right=b.values[column];
+          if(column===1&&(!left||!right))return Number(!left)-Number(!right);
+          return direction*collator.compare(left,right);
+        });
+        rows.replaceChildren(...sorted.map(item=>item.row));
+        empty.hidden=data.length>0||packageBusy;
+      }
+      return {title,body,data,drawRows};
     }
-    packageHeader.appendChild(packageHeadRow);packageTable.appendChild(packageHeader);
-    const packageRows=node('tbody');packageTable.appendChild(packageRows);packagesBody.appendChild(packageTable);
+    let packageBusy=false;
+    const imports=packageTable('Import packages','No packages available to import.');
+    const library=packageTable('Widgets library','No widgets imported.');
+    const review=node('section',undefined,'notice');review.hidden=true;
+    library.body.appendChild(review);
+    let receiverBusy=false;
+    function drawPackages(){imports.drawRows();library.drawRows();}
     const result=node('p');result.setAttribute('role','status');packagesBody.appendChild(result);
     const details=node('details',undefined,'panel');
     details.appendChild(node('summary','Package validation details','panel-title'));
@@ -93,6 +101,7 @@
       return [supported?'Compatible':'Incompatible',supported?'good':'bad',detail];
     }
     function packageRow(name, build, state, item, entries, filename, loaded=false){
+      const table=item.source&&item.source!=='library'?imports:library;
       const row=node('tr');
       const commit=/^[a-f0-9]{7,40}$/i.test(build||'');
       const buildLabel=commit||!build?'—':build;
@@ -121,11 +130,11 @@
       if(!loaded){
         for(const entry of entries){
           const button=node('button',entry.label,'secondary');button.type='button';
-          button.onclick=()=>refreshPackages(entry.action,entry.body);actions.appendChild(button);
+          button.onclick=entry.run||(()=>refreshPackages(entry.action,entry.body));actions.appendChild(button);
         }
       }else if(entries.length){
         const menu=node('div',undefined,'widget-package-menu-items');
-        menu.id='widget-package-menu-'+catalogRows.length;
+        menu.id='widget-package-menu-'+library.data.length;
         menu.setAttribute('popover','auto');
         const gear=node('button','⚙','secondary widget-package-gear');gear.type='button';
         gear.setAttribute('aria-label','Actions for '+name);
@@ -148,13 +157,12 @@
         }
         actions.appendChild(gear);actions.appendChild(menu);
       }
-      catalogRows.push({row,values:[name,buildLabel==='—'||commit?'':buildLabel,state,label]});
+      table.data.push({row,values:[name,buildLabel==='—'||commit?'':buildLabel,state,label]});
     }
-    let packageBusy=false;
     async function refreshPackages(action, body){
-      if(closed||packageBusy)return;
+      if(closed||packageBusy||receiverBusy)return;
       packageBusy=true;rescan.disabled=true;packageStatus.textContent='Scanning for widget packages…';
-      catalogRows.length=0;sortPackages();
+      review.hidden=true;
       try{
         if(action){
           const result=await request('/api/widgets/packages/'+action,'POST',body);
@@ -164,6 +172,7 @@
         const result=await request('/api/widgets/packages/discover','GET');
         if(closed)return;
         if(result?.ok!==true||!Array.isArray(result.packages))throw Error('Widget packages are unavailable.');
+        imports.data.length=0;library.data.length=0;
         const declarative=Array.isArray(result.declarative)?result.declarative:[];
         const monitors=Array.isArray(result.monitors)?result.monitors:[];
         onLoadedWidgets?.({tracker:result.tracker,declarative,monitors});
@@ -216,7 +225,10 @@
           }else if(item.kind==='monitor'){
             actions.push({label:'Load desktop view',action:'load',body:{name:item.name}});
           }else if(item.kind==='receiver'){
-            state='In Widgets library';
+            state='Imported';
+            if(item.id==='netrunner'&&receiverActions){
+              actions.push({label:'Manage receiver',run:()=>inspectReceiver(item)});
+            }
           }else if(preview){
             state='Preview loaded';listedPreviews.add(preview);
             actions.push({label:'Unload preview',action:'unload',body:{id:preview.id,sha256:preview.sha256}});
@@ -238,10 +250,72 @@
             packageRow(view.display_name,view.version,'Preview loaded',{kind:'preview'},[
               {label:'Unload preview',action:'unload',body:{id:view.id,sha256:view.sha256}}],view.name,true);
         }
-        sortPackages();
+        drawPackages();
       }catch(problem){
         if(!closed)packageStatus.textContent=problem.message||'Widget package action was not confirmed.';
-      }finally{packageBusy=false;if(!closed)draw();}
+      }finally{packageBusy=false;if(!closed){drawPackages();draw();}}
+    }
+    const receiverErrors={
+      RECEIVER_SELECTION_REQUIRED:'Connect and select a receiver.',
+      RECEIVER_ENROLLMENT_REQUIRED:'Verify the selected receiver in Service Mode first.',
+      ENROLLMENT_CREDENTIAL_CHANGED:'Verify the selected receiver with the current Service Mode key.',
+      RECEIVER_BINDING_CHANGED:'The selected receiver changed. Check it again.',
+      NETRUNNER_PROFILE_UNSUPPORTED:'NetRunner installation is unavailable for this receiver.',
+      WIDGET_DOWNLOAD_REQUIRED:'Import the NetRunner bundle to prepare its receiver files.',
+      WIDGET_ARCHIVE_INVALID:'The receiver package could not be verified.',
+      DEVICE_BUSY:'Another receiver operation is running.'
+    };
+    const receiverActionLabels={install:'Install',update:'Update to',rollback:'Roll back to'};
+    async function inspectReceiver(item){
+      if(closed||receiverBusy||packageBusy)return;
+      receiverBusy=true;
+      review.hidden=false;review.replaceChildren();
+      review.appendChild(node('strong','NetRunner '+item.version));
+      const status=node('p','Checking selected receiver…');status.setAttribute('role','status');review.appendChild(status);
+      try{
+        const info=await request('/api/widgets/manager','GET');
+        if(closed)return;
+        if(info?.ok!==true||!info.receiver){
+          status.textContent=receiverErrors[info?.error]||'NetRunner status is unavailable.';
+          return;
+        }
+        const target=info.receiver;
+        const serial=target.serial_number;
+        status.textContent=(serial?'Receiver '+serial+'. ':'')+(info.installed_version?'Installed version '+info.installed_version+'.':
+          info.files_present?'Installed version could not be verified.':'NetRunner is not installed.');
+        const profiles=Array.isArray(item.profiles)?item.profiles:[];
+        const ids=new Set(profiles.map(profile=>profile?.manager_release).filter(Boolean));
+        if(!ids.size&&item.name.startsWith('netrunner-'))ids.add(item.name.slice(0,-4));
+        const releases=(info.available_releases||[]).filter(release=>ids.has(release.id)&&receiverActionLabels[release.action]);
+        if(!releases.length){
+          if(info.installed_version!==item.version){
+            const archives=(info.release_archives||[]).filter(archive=>ids.has(archive.id));
+            status.textContent+=archives.some(archive=>archive.state==='invalid')?' The receiver ZIP failed verification.':
+              archives.some(archive=>archive.state==='missing')?' Import the bundle again to prepare the receiver ZIP.':
+              ' No verified action is available for this package.';
+          }
+          return;
+        }
+        const controls=node('div',undefined,'toolbar');review.appendChild(controls);
+        for(const release of releases){
+          const label=receiverActionLabels[release.action]+' '+release.version;
+          const button=node('button',label,'secondary');button.type='button';controls.appendChild(button);
+          button.onclick=async()=>{
+            if(closed||receiverBusy||packageBusy||!confirmAction?.(label+' on receiver '+serial+'?'))return;
+            receiverBusy=true;controls.replaceChildren();status.textContent=label+' requested…';
+            try{
+              const result=await request('/api/widgets/manager/action','POST',{widget_id:'netrunner',action:release.action,
+                release_id:release.id,confirm:true,expected_target:target});
+              if(!closed)status.textContent=result?.ok===true?'NetRunner files verified. Select Manage receiver to check the installed version.':
+                receiverErrors[result?.error]||'The action was not confirmed. Check the receiver before retrying.';
+            }catch{
+              if(!closed)status.textContent='The action was not confirmed. Check the receiver before retrying.';
+            }finally{receiverBusy=false;}
+          };
+        }
+      }catch{
+        if(!closed)status.textContent='NetRunner status is unavailable.';
+      }finally{receiverBusy=false;}
     }
     function valid(doc){
       if(!doc||doc.schema!=='ascent.widget_catalog_host.v0'||!phases.has(doc.phase)||

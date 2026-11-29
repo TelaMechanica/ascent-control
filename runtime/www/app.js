@@ -4526,8 +4526,10 @@ function renderWidgetManager(){
   widgetCatalogPage=globalThis.AscentWidgetCatalog.mount({root:$('#content'),document,
     advanced:advancedOn(),
     selectedReceiver:()=>receiver,
+    receiverActions:state.app?.service_mode_available===true,
+    confirmAction:message=>window.confirm(message),
     onLoadedWidgets:syncLoadedWidgetMenu,
-    request:(path,method,body)=>fetchJson(path,true,15000,
+    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?120000:15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
 }
