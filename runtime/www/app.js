@@ -242,6 +242,7 @@ function kvControl(k, html){
 }
 
 const VIEW_RELOADS = {
+  widgetlayout: ["layout"],
   netrunner:    ['netrunner'],
   picker:       ['picker','pickerDiscover'],
   widgetlayout: ['layout'],
@@ -259,7 +260,7 @@ function loadingValues(){
 }
 
 function setNav(view){
- const allowed=['device','firmware','rf','hub','rc','fleet','repeater','widgetmanager','settings','diagnostics'];
+ const allowed=['device','firmware','rf','hub','rc','fleet','repeater','widgetmanager','settings','diagnostics','widgetlayout'];
  if(!allowed.includes(view))return;state.view=view;
  $$('.nav').forEach(n=>n.classList.toggle('active',n.dataset.view===view));
  for(const key of (VIEW_RELOADS[view]||[]))state[key]=null;
@@ -295,7 +296,7 @@ function connectionState(){
 // disclosure never opens onto an empty box. Host-local widgets (MAPSTER, WIDGET
 // LAYOUT) need no receiver; PICKER/NETRUNNER gate on the widget catalog.
 const WIDGET_VIEWS=['maps','netrunner','picker','widgetlayout'];
-const PORTED_WIDGETS=new Set();
+const PORTED_WIDGETS=new Set(['widgetlayout']);
 function widgetHostPageAvailable(view){
   if(!PORTED_WIDGETS.has(view))return false;
   if(view==='maps'||view==='widgetlayout')return true;
@@ -4169,10 +4170,836 @@ function renderWidgetManager(){
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
 }
 
+function layoutState(){
+  state.layout=state.layout||{doc:null,draft:null,error:null,busy:false,
+    sel:null,grid:8,snapEdges:true,snapCenter:true,aspect:false,
+    adapt:null,result:null,drag:null};
+  return state.layout;
+}
+
+async function reloadLayout(){
+  const L=layoutState();
+  const doc=await fetchJson('/api/widgets/layout',true);
+  if(!doc||doc.error||doc.ok===false){
+    L.doc=null; L.error=doc?.message||doc?.error||'LAYOUT UNAVAILABLE'; return;
+  }
+  L.doc=doc; L.error=null;
+  if(!L.draft) layoutResetDraft();
+}
+
+// Layout owns this observation; the disconnected builder never supplies it.
+async function reloadLayoutMap(){
+  const L=layoutState(), context=pickerResultContext();
+  if(L.mapLoading)return L.mapPromise;
+  L.mapLoading=true; L.mapContext=context; L.mapReadAt=Date.now();
+  L.mapDoc=null; L.mapError=null;
+  L.mapPromise=(async()=>{try{
+    const d=await fetchJson('/api/widgets/layout/map-status',true,12000);
+    if(context!==pickerResultContext())return;
+    if(!d||d.error||d.ok===false){L.mapError=d?.message||d?.error||'Receiver map status unavailable.';return;}
+    L.mapDoc=d.vrx||null;
+  }finally{
+    L.mapLoading=false;
+    if(state.view==='widgetlayout'&&layoutState()===L)render();
+  }})();
+  return L.mapPromise;
+}
+
+/* The draft is the editable copy. It is seeded from the saved document and is the
+   only thing the canvas and the number fields read or write, so an unsaved edit is
+   never confused with stored state. */
+/* The default Mapster placement: a third of the screen, centred, sized from
+   the profile and never from a hard-coded 1920x1080 guess. One definition,
+   used both to seed an empty layout and by REVERT TO DEFAULT. */
+function layoutDefaultWidget(profileId){
+  const p=(layoutState().doc?.profiles||[]).find(x=>x.id===profileId)
+        ||layoutProfile();
+  const w=p&&p.usable?Math.round(p.width/3):640,
+        h=p&&p.usable?Math.round(p.height/3):360;
+  const x=p&&p.usable?Math.round((p.width-w)/2):0,
+        y=p&&p.usable?Math.round((p.height-h)/2):0;
+  return {id:'map-main',type:'map',enabled:true,display_profile:profileId,
+          geometry_px:{x,y,w,h},
+          display:{opacity:1.0,refresh_hz:15,hide_during_system_menu:true},
+          map:{dataset:'default',default_zoom:null,show_scale:true,
+               show_aircraft:true,show_waypoints:true,show_external_objects:true}};
+}
+
+function layoutResetDraft(){
+  const L=layoutState(), d=L.doc; if(!d) return;
+  L.draft={display_profile:d.display_profile,
+           customs:(d.custom_profiles||[]).map(p=>({id:p.id,name:p.name,width:p.width,height:p.height})),
+           widgets:(d.widgets||[]).map(w=>JSON.parse(JSON.stringify(w)))};
+  /* MAPSTER IS NOT SOMETHING YOU ADD. It was behind an ADD MAPSTER button in
+     the canvas corner, which the bench read as "shouldn't that be implied" --
+     it is. This page exists to place the map widget; there is exactly one and
+     no way to make a second. An empty layout is seeded with it instead. */
+  if(!L.draft.widgets.length)
+    L.draft.widgets=[layoutDefaultWidget(L.draft.display_profile)];
+  L.sel=L.draft.widgets.some(w=>w.id===L.sel)?L.sel:(L.draft.widgets[0]?.id||null);
+  L.adapt=null; L.result=null; L.applied=null;
+}
+
+function layoutProfile(){
+  const L=layoutState();
+  return (L.doc?.profiles||[]).find(p=>p.id===L.draft?.display_profile)||null;
+}
+function layoutSelected(){
+  const L=layoutState();
+  return (L.draft?.widgets||[]).find(w=>w.id===L.sel)||null;
+}
+function layoutDirty(){
+  const L=layoutState(); if(!L.doc||!L.draft) return false;
+  const saved={display_profile:L.doc.display_profile,
+               widgets:(L.doc.widgets||[]).map(w=>({id:w.id,enabled:w.enabled,
+                 geometry_px:w.geometry_px,display:w.display,map:w.map}))};
+  const now={display_profile:L.draft.display_profile,
+             widgets:L.draft.widgets.map(w=>({id:w.id,enabled:w.enabled,
+               geometry_px:w.geometry_px,display:w.display,map:w.map}))};
+  return JSON.stringify(saved)!==JSON.stringify(now);
+}
+
+/* ---- snapping ------------------------------------------------------------
+   Applied in NATIVE pixels, never in canvas pixels, so the same drag snaps to the
+   same place whatever width the window happens to be. */
+function layoutSnapValue(v, targets, grid, tol){
+  let best=null, bestD=tol;
+  targets.forEach(t=>{ const d=Math.abs(v-t); if(d<=bestD){ bestD=d; best=t; } });
+  if(best!==null) return {v:best,snapped:true};
+  if(grid>1) return {v:Math.round(v/grid)*grid,snapped:false};
+  return {v,snapped:false};
+}
+function layoutSnapTargets(profile, axis){
+  const L=layoutState(); const out=[];
+  const size=axis==='x'?profile.width:profile.height;
+  if(L.snapEdges){ out.push(0,size); }
+  if(L.snapCenter){ out.push(Math.round(size/2)); }
+  return out;
+}
+
+/* ---- the canvas ---------------------------------------------------------- */
+
+/* The canvas now shares a row with WIDGET PROPERTIES (.split), so it has to fit
+   HALF the content width, not a fixed 760 px -- a canvas wider than its column
+   is clipped by overflow:hidden and the widgets past the edge cannot be reached.
+   .split collapses to one column at 1100 px (app.css), and this follows it.
+   Measured at render time; with no measurable host (the render checks) it is the
+   old fixed maximum. */
+function layoutCanvasMaxPx(){
+  const host=(typeof document!=='undefined'&&document.getElementById)
+    ? document.getElementById('content') : null;
+  const w=Number(host&&host.clientWidth)||0;
+  if(!w) return LAYOUT_CANVAS_MAX;
+  const narrow=typeof window!=='undefined'&&window.matchMedia
+    &&window.matchMedia('(max-width:1100px)').matches;
+  const col=narrow ? w : (w-15)/2;           // 15 px = .split gap
+  return Math.max(240, Math.min(LAYOUT_CANVAS_MAX, Math.floor(col-34)));  // panel padding
+}
+
+function layoutCanvasPanel(){
+  const L=layoutState(); const p=layoutProfile();
+  if(!p) return panel('SCREEN CANVAS',notice('SELECT A DISPLAY PROFILE FIRST.','warn'));
+  if(!p.usable){
+    return panel('SCREEN CANVAS',
+      notice('THIS PROFILE HAS NO ESTABLISHED RESOLUTION, SO THERE IS NOTHING TO DRAW AGAINST. '
+            +'Connect the unit and auto-detect, or choose a custom resolution. This build asserts no '
+            +'Ascent panel size — guessing one would produce a layout that is wrong on the only screen that matters.','warn')
+      +kv('Profile',p.name,false)+kv('Resolution','NOT ESTABLISHED',false));
+  }
+  const scale=Math.min(1, layoutCanvasMaxPx()/p.width);
+  const cw=Math.round(p.width*scale), ch=Math.round(p.height*scale);
+  const sa=p.safe_area||{left:0,top:0,right:p.width,bottom:p.height};
+  const gridPx=Math.max(4, Math.round(L.grid*scale));
+
+  // The panel background and line tokens are the app's own; nothing new is defined.
+  const gridLayer=L.grid>1
+    ? `<div style="position:absolute;inset:0;pointer-events:none;opacity:.5;`
+      +`background-image:linear-gradient(to right,var(--line) 1px,transparent 1px),`
+      +`linear-gradient(to bottom,var(--line) 1px,transparent 1px);`
+      +`background-size:${gridPx}px ${gridPx}px"></div>` : '';
+  const safeLayer=`<div style="position:absolute;pointer-events:none;`
+    +`left:${Math.round(sa.left*scale)}px;top:${Math.round(sa.top*scale)}px;`
+    +`width:${Math.round((sa.right-sa.left)*scale)}px;height:${Math.round((sa.bottom-sa.top)*scale)}px;`
+    +`border:1px dashed var(--line-strong)"></div>`;
+  const guides=`<div style="position:absolute;pointer-events:none;left:${Math.round(cw/2)}px;top:0;`
+    +`width:1px;height:${ch}px;background:var(--line-strong);opacity:.6"></div>`
+    +`<div style="position:absolute;pointer-events:none;left:0;top:${Math.round(ch/2)}px;`
+    +`width:${cw}px;height:1px;background:var(--line-strong);opacity:.6"></div>`;
+
+  const rects=(L.draft?.widgets||[]).map(w=>{
+    const g=w.geometry_px; const on=w.id===L.sel;
+    const x=Math.round(g.x*scale), y=Math.round(g.y*scale);
+    const ww=Math.max(2,Math.round(g.w*scale)), hh=Math.max(2,Math.round(g.h*scale));
+    const dim=w.enabled?1:.45;
+    const handles=on?['nw','n','ne','e','se','s','sw','w'].map(dir=>{
+      const pos={nw:[0,0],n:[.5,0],ne:[1,0],e:[1,.5],se:[1,1],s:[.5,1],sw:[0,1],w:[0,.5]}[dir];
+      const cur={nw:'nwse',n:'ns',ne:'nesw',e:'ew',se:'nwse',s:'ns',sw:'nesw',w:'ew'}[dir];
+      return `<div data-lhandle="${esc(dir)}" data-lwidget="${esc(w.id)}" `
+        +`style="position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;`
+        +`left:${Math.round(pos[0]*ww)}px;top:${Math.round(pos[1]*hh)}px;`
+        +`background:var(--orange);cursor:${cur}-resize;z-index:3"></div>`;
+    }).join(''):'';
+    return `<div data-lrect="${esc(w.id)}" style="position:absolute;box-sizing:border-box;`
+      +`left:${x}px;top:${y}px;width:${ww}px;height:${hh}px;opacity:${dim};`
+      +`border:${on?2:1}px solid ${on?'var(--orange)':'var(--line-strong)'};`
+      +`background:rgba(255,90,31,${on?.14:.06});cursor:move;z-index:${on?2:1}">`
+      +`<div class="canvas-label" style="position:absolute;left:4px;top:3px;`
+      +`color:var(--paper);letter-spacing:.06em;pointer-events:none">${esc(w.id.toUpperCase())}</div>`
+      +handles+`</div>`;
+  }).join('');
+
+  const canvas=`<div id="layoutCanvas" data-scale="${scale}" `
+    +`style="position:relative;width:${cw}px;height:${ch}px;max-width:100%;`
+    +`background:var(--carbon);border:1px solid var(--line-strong);`
+    +`margin:0 0 12px;user-select:none;overflow:hidden">`
+    +gridLayer+safeLayer+guides+rects+`</div>`;
+
+  const bar=`<div class="toolbar" style="justify-content:flex-start">`
+    +`<span class="rf-hint">CANVAS DRAWN AT ${Math.round(scale*100)}% — VALUES ARE ${esc(p.width)}×${esc(p.height)} NATIVE PIXELS.</span></div>`;
+
+  const opts=(L.doc?.grid_sizes||[1,4,8,16,32]).map(g=>
+    `<option value="${g}"${g===L.grid?' selected':''}>${g} PX</option>`).join('');
+  const snapRow=kvControl('Snapping',
+     `<select class="text-input" id="layoutGrid" style="width:auto">${opts}</select>`
+    +`<label class="muted"><input type="checkbox" id="layoutSnapEdges"${L.snapEdges?' checked':''}> EDGES</label>`
+    +`<label class="muted"><input type="checkbox" id="layoutSnapCenter"${L.snapCenter?' checked':''}> CENTRE</label>`
+    +`<label class="muted"><input type="checkbox" id="layoutAspect"${L.aspect?' checked':''}> LOCK ASPECT</label>`);
+
+  const outside=(L.draft?.widgets||[]).filter(w=>{
+    const g=w.geometry_px;return g.x<0||g.y<0||g.x+g.w>p.width||g.y+g.h>p.height;
+  });
+  const recovery=outside.length?notice('Placement is outside this screen. Fit the draft, then APPLY to send it.','warn')
+    +outside.map(w=>`<div class="toolbar"><span>${esc(w.type==='picker'?'VTX Picker':'Mapster')} — ${esc(w.geometry_px.x)}, ${esc(w.geometry_px.y)}; ${esc(w.geometry_px.w)}×${esc(w.geometry_px.h)}</span><button class="secondary" data-layout-fit="${esc(w.id)}">FIT INSIDE SCREEN</button></div>`).join(''):'';
+  return panel(`SCREEN CANVAS — ${p.width}×${p.height}`, bar+canvas+recovery+snapRow
+    +notice('Preview shows this computer’s draft placement. Receiver placement may differ.'));
+}
+
+/* ---- properties ---------------------------------------------------------- */
+
+function layoutNum(id,label,value,extra=''){
+  return kvControl(label,`<input class="text-input" id="${id}" type="text" inputmode="numeric" `
+    +`style="width:110px" value="${esc(value)}"${extra}>`);
+}
+
+/* Default zoom, as the levels the loaded map actually has.
+   It was a free-typed number and the bench put the problem exactly: "I don't
+   know what these numbers mean ... IDK if bigger number means higher zoom or
+   not. That's just confusing for a non expert." So the control offers the
+   levels in the deployed package, lowest to highest, each one labelled with
+   what it shows, and the ends are named MIN and MAX.
+   When no map has been read the range is unknown and this says so rather than
+   offering a made-up 0-20 ladder: the engine clamps to whatever the database
+   holds, so a level outside it is silently not what you asked for. */
+function layoutZoomRow(current){
+  const L=layoutState();
+  const v=L.mapContext===pickerResultContext()?L.mapDoc:null;
+  const lo=v?.zoom_min, hi=v?.zoom_max;
+  const retry='<button class="secondary" id="layoutReadMap">RETRY MAP STATUS</button>';
+  if(L.mapLoading)return kvControl('Zoom on APPLY','<span class="muted">READING RECEIVER MAP…</span>');
+  if(!v?.connected||!v?.map||v?.map_file_missing||!Number.isInteger(lo)||!Number.isInteger(hi)||lo<0||hi<lo||hi>30){
+    return kvControl('Zoom on APPLY','<span class="muted">RECEIVER MAP RANGE UNAVAILABLE</span>'+retry)
+      +notice(esc(L.mapError||v?.reason||'No current loaded-map zoom range was reported by the receiver.'),'warn');
+  }
+  let opts=`<option value=""${current==null?' selected':''}>LEAVE RECEIVER ZOOM UNCHANGED</option>`;
+  for(let z=lo; z<=hi; z++){
+    const tag=z===lo?' — MIN (WIDEST AREA)':z===hi?' — MAX (CLOSEST IN)':'';
+    opts+=`<option value="${z}"${String(current)===String(z)?' selected':''}>`
+         +`z${z}${esc(tag)}</option>`;
+  }
+  return kvControl('Zoom on APPLY',
+      `<select class="text-input" id="layoutZoom" style="width:auto;max-width:100%">${opts}</select>`)
+    +notice(`This map has z${lo} to z${hi}. HIGHER IS CLOSER IN: z${lo} shows the widest `
+           +`area, z${hi} the most detail over the smallest area. APPLY requests the selected level; `
+           +`this field does not report current receiver zoom. The blank option sends no zoom change.`);
+}
+
+/* Opacity as a plain percentage. 100% is the solid map that shipped. */
+function layoutOpacityRow(current){
+  const pct=Math.round((current==null?1:Number(current))*100);
+  let opts='';
+  for(const v of [100,90,80,70,60,50,40,30])
+    opts+=`<option value="${v}"${v===pct?' selected':''}>${v}%`
+         +(v===100?' — SOLID':'')+`</option>`;
+  return kvControl('Map opacity',
+      `<select class="text-input" id="layoutOpacity" style="width:auto">${opts}</select>`);
+}
+
+function layoutPropsPanel(){
+  const L=layoutState(); const w=layoutSelected(); const p=layoutProfile();
+  if(!w) return '';
+  const g=w.geometry_px, d=w.display||{}, m=w.map||{};
+  const findings=(L.doc?.widgets||[]).find(x=>x.id===w.id)?.findings||[];
+  let body=layoutNum('layoutX','X (px)',g.x)+layoutNum('layoutY','Y (px)',g.y)
+    +layoutNum('layoutW','Width (px)',g.w)+layoutNum('layoutH','Height (px)',g.h);
+  if(p&&p.usable){
+    const n={x:(g.x/p.width).toFixed(3),y:(g.y/p.height).toFixed(3),
+             w:(g.w/p.width).toFixed(3),h:(g.h/p.height).toFixed(3)};
+    body+=kv('Normalized',`${n.x}, ${n.y}, ${n.w} × ${n.h}`,false);
+  }
+  /* REFRESH (Hz) AND MAP DATASET ARE GONE FROM THIS FORM.
+     Refresh was a number an operator was invited to choose and the system has
+     always owned: the engine runs its own tick and set_widget_refresh is not
+     carried by the bridge at all, so the box could never do anything. Asked
+     from the bench as "is Refresh user controlled? this should kind of be
+     managed by the system" -- it is, and now it says so by not being here.
+     Map dataset was a free-text box whose value went to set_map_dataset,
+     which the bridge also does not carry. A text field that names a thing on
+     the device, accepts anything, and is never sent is three bad ideas. The
+     fields stay in the stored document and keep their defaults; what is
+     removed is the invitation to type into them. */
+  if(w.type==='map') body+=layoutOpacityRow(d.opacity)
+    +layoutZoomRow(m.default_zoom);
+  if(findings.length) body+=notice('SAVED GEOMETRY: '+findings.join(' '),'warn');
+  return panel('WIDGET PROPERTIES',body+notice('Geometry controls send position and size. Other saved map preferences are not proof of receiver application.'));
+}
+
+/* ---- profile + adaptation ------------------------------------------------ */
+
+function layoutProfilePanel(){
+  const L=layoutState(); const d=L.doc||{};
+  const opts=(d.profiles||[]).map(p=>{
+    const tag=p.usable?` — ${p.width}×${p.height}`:' — RESOLUTION NOT ESTABLISHED';
+    return `<option value="${esc(p.id)}"${p.id===L.draft?.display_profile?' selected':''}>${esc(p.name)}${esc(tag)}</option>`;
+  }).join('');
+  let body=kvControl('Display profile',
+      `<select class="text-input" id="layoutProfile" style="width:auto;max-width:100%">${opts}</select>`)
+    +kvControl('Add a custom resolution',
+      `<input class="text-input" id="layoutCustomW" type="text" inputmode="numeric" style="width:90px" placeholder="width">`
+     +`<input class="text-input" id="layoutCustomH" type="text" inputmode="numeric" style="width:90px" placeholder="height">`
+     +`<button class="secondary" id="layoutAddCustom">ADD PROFILE</button>`);
+  /* THREE STATES, NOT TWO. This read 'NOT AVAILABLE -- NOT CONNECTED TO A
+     VRX' whenever detection was empty, which printed a flat falsehood to an
+     operator with a bridge connected and the diagnostics panel on the same
+     page saying REACHABLE. Being connected and not being told the resolution
+     are different facts, and the second one is the true one here: the bridge
+     reads the framebuffer size from sysfs and this unit does not report it. */
+  const observed=state.runtime?.probe?.reachable?state.runtime.probe.display:null;
+  const measured=observed&&Number.isInteger(observed.width)&&Number.isInteger(observed.height)
+    &&observed.width>0&&observed.height>0;
+  body+=kv('Auto-detected',
+    measured?`${observed.width}×${observed.height}`
+    : d.detected?`${d.detected.name} — ${d.detected.label}`
+    : (state.runtime?.connected
+        ? 'CONNECTED, BUT THE UNIT DID NOT REPORT ITS DISPLAY SIZE — CHOOSE A PROFILE BELOW'
+        : 'NOT READ — NO WIDGET SERVICE CONNECTED'),false);
+  const p=layoutProfile();
+  if(p) body+=kv('Target',p.usable?`${p.width}×${p.height} (${p.source.toUpperCase()})`:'RESOLUTION NOT ESTABLISHED',false);
+  if(p&&!p.usable) body+=notice(esc(p.note||''),'warn');
+
+  if(L.adapt){
+    const a=L.adapt;
+    const rows=(a.preview?.widgets||[]).map(x=>
+      `<tr><td>${esc(x.id)}</td><td><code>${esc(JSON.stringify(x.from))}</code></td>`
+      +`<td><code>${esc(JSON.stringify(x.to))}</code></td>`
+      +`<td>${x.clipped?'<span class="bad">CLIPPED</span>':(x.warnings||[]).length?'<span class="warnc">'+esc((x.warnings||[]).join(' '))+'</span>':'<span class="good">OK</span>'}</td></tr>`).join('');
+    const modeBtn=(id,label)=>`<button class="${a.mode===id?'action':'secondary'}" data-ladapt="${id}">${esc(label)}</button>`;
+    body+=notice(`MOVING THIS LAYOUT TO ${esc(a.to_name||a.to)}. CHOOSE HOW — NOTHING IS RESCALED UNTIL YOU DO.`,'warn')
+      +`<div class="toolbar" style="justify-content:flex-start">`
+      +modeBtn('keep_pixels','KEEP EXACT PIXELS')+modeBtn('scale','SCALE PROPORTIONALLY')
+      +modeBtn('recenter_fit','RE-CENTRE AND FIT')+`</div>`;
+    if(rows) body+=`<table><thead><tr><th>WIDGET</th><th>FROM</th><th>TO</th><th>RESULT</th></tr></thead><tbody>${rows}</tbody></table>`;
+    if(a.preview?.note) body+=kv('Result',a.preview.note,false);
+    body+=`<div class="toolbar" style="justify-content:flex-start">`
+      +`<button class="action" id="layoutAdaptCommit"${a.preview?'':' disabled'}>APPLY THIS ADAPTATION</button>`
+      +`<button class="secondary" id="layoutAdaptCancel">CANCEL</button></div>`;
+  }
+  return panel('DISPLAY PROFILE',body);
+}
+
+/* ---- capability gating + save/apply --------------------------------------- */
+
+function layoutApplyPanel(){
+  const L=layoutState(); const d=L.doc||{};
+  const w=(d.widgets||[])[0];
+  const plan=w?.apply_plan;
+  let body='';
+  /* THE CAPABILITY TABLE IS NOT IN THE INTERFACE AT ALL, and the bench put it
+     better than I did: "it's like a list of merit badges. Who cares for
+     users." It was six rows of LIVE STATE with a provenance paragraph each --
+     PROVEN ON VRX, hardware-proven on a date, seven of seven cases, shim
+     hashes. That is this project showing its work. An operator pressing APPLY
+     learns which actions this receiver refuses at the moment they press it,
+     from the receiver, which is both later and more true.
+     It is not deleted. It moves to the support bundle, which is where
+     provenance belongs: fetched on request, attached to a report, read by
+     somebody debugging. See support_bundle() -> widget_apply_plan. */
+  /* ONE SENTENCE, AND ONLY WHEN IT IS TRUE.
+     The old paragraph asserted flatly that the layout "is not sent to a VRX:
+     that needs a live link configuration transport and none is connected".
+     That was written when no adapter existed and was still printed after the
+     bridge shipped -- stating as fact something the application no longer
+     knows. It is said only when there is genuinely no link. */
+  if(!state.runtime?.connected){
+    body+=notice('Saving stores this layout on this computer. Sending it to a '
+      +'receiver needs the widget service connected, which it is not.');
+  }
+  if(L.applied) body+=notice(esc(L.applied),'ok');
+  if(L.result) body+=notice('APPLY RESULT — '+safeErr(L.result),'error');
+  if(L.applyDetails?.length){
+    const rows=L.applyDetails.map(r=>{
+      const observation=(r.observations||[])[0], reported=observation?.last_reported;
+      const geometry=reported?.fresh?`${reported.x}, ${reported.y}; ${reported.width}×${reported.height} (last reported)`:'No current consumer geometry observation';
+      return `<tr><td>${esc(r.widget)}</td><td>${esc((r.applied||[]).join(', ')||'Nothing acknowledged')}</td><td>${esc(geometry)}</td><td>${esc((r.refused||[]).map(x=>x.message).join('; '))}</td></tr>`;
+    }).join('');
+    body+=`<table><thead><tr><th>WIDGET</th><th>RECEIVER ACKNOWLEDGED</th><th>CONSUMER OBSERVATION</th><th>REFUSAL / UNKNOWN</th></tr></thead><tbody>${rows}</tbody></table>`;
+    body+=notice('An acknowledgement is not confirmation of visible placement. Reported geometry may lag the request.');
+  }
+  const dirty=layoutDirty();
+  /* ONE BUTTON. It was SAVE LAYOUT / REVERT TO SAVED / APPLY TO VRX, and the
+     bench found the trap in it: "if I press apply nothing happens. I have to
+     press save first then apply. What's the point." Exactly right -- APPLY
+     read the SAVED document, so applying an unsaved change sent the previous
+     one and reported success. A two-step where step one is mandatory and
+     unexplained is not a choice, it is a way to get it wrong.
+     APPLY now saves and then sends, in that order, and says which it did.
+     REVERT TO DEFAULT puts the layout back to the centred default. */
+  body+=`<div class="toolbar" style="justify-content:flex-start">`
+    +`<button class="action" id="layoutApply"${L.busy?' disabled':''}>${L.busy?'APPLYING…':'APPLY'}</button>`
+    +`<button class="secondary" id="layoutSaveLocal"${L.busy?' disabled':''}>SAVE ON THIS COMPUTER</button>`
+    +`<button class="secondary" id="layoutRevert"${L.busy?' disabled':''}>REVERT TO DEFAULT</button>`
+    +`<span class="rf-hint">${dirty?'UNSAVED CHANGES':'NO UNSAVED CHANGES'}${d.updated_at?' — LAST SAVED '+esc(d.updated_at):''}</span></div>`;
+  return panel('APPLY',body);
+}
+
+/* ---- VRX runtime bridge ---------------------------------------------------
+   The first real runtime adapter. What it carries is read from the bridge, because
+   zoom is the only capability this hardware has been shown to have.
+
+   Connecting is a deliberate act. The bridge is a program an operator staged to a
+   unit's tmpfs; discovering it and adopting it automatically would mean driving
+   whatever answered on a port, and multiple Ascent units share a device-side
+   address. The backend binds every socket to the interface correlated by USB
+   ContainerId and refuses when there is none. ------------------------------ */
+
+async function reloadRuntime(){
+  const doc=await fetchJson('/api/vrx-runtime',true);
+  state.runtime=(doc&&!doc.error&&doc.ok!==false)?doc:null;
+  if(!state.runtime) state.runtimeError=doc?.message||doc?.error||null;
+}
+
+function runtimePanel(){
+  const r=state.runtime; const L=layoutState();
+  if(!r) return panel('VRX LINK — DIAGNOSTICS',
+    notice('LINK STATE UNAVAILABLE — '+safeErr(state.runtimeError||'NOT READ'),'warn'));
+  const p=r.probe||{};
+  const connected=!!r.connected;
+  /* The ADAPTER row used to print r.adapter, which is a class attribute --
+     "NULL" when nothing is attached. The question it answers is whether this
+     computer can drive the receiver's widgets, so it says that. */
+  let body=kv('Adapter',connected?'CONNECTED':'NOT CONNECTED',false)
+    +kv('Bridge',p.reachable?`REACHABLE — v${p.version||'?'}`:'NOT REACHABLE',false)
+    +kv('Endpoint',`${p.host||'—'}:${p.port||r.default_port}`,false)
+    +kv('Correlated interface',r.binding?.source_ip
+        ||'NONE — A SOCKET WOULD NOT BE PINNED TO THIS UNIT',false);
+  if(p.display&&p.display.width) body+=kv('Reported display',`${p.display.width}×${p.display.height}`,false);
+  else if(p.reachable) body+=kv('Reported display','NOT REPORTED BY THE UNIT',false);
+
+  /* One table of what each flag means, so the prose and the grid cannot disagree. */
+  const CAPNAMES=[['supports_dynamic_zoom','zoom'],['supports_widget_position','position'],
+                  ['supports_widget_resize','resize'],['supports_menu_aware_overlay','menu-aware hiding'],
+                  ['supports_opacity','opacity'],['supports_map_datasets','dataset selection']];
+  const CAPS=p.capabilities||{};
+  const CARRIED=CAPNAMES.filter(([k])=>CAPS[k]===true).map(([,n])=>n);
+  const ABSENT =CAPNAMES.filter(([k])=>CAPS[k]!==true).map(([,n])=>n);
+  if(p.capabilities){
+    const rows=Object.entries(p.capabilities).map(([k,v])=>
+      `<tr><td><code>${esc(k)}</code></td><td><span class="${v?'good':'muted'}">${v?'YES':'NO'}</span></td></tr>`).join('');
+    body+=`<table><thead><tr><th>DEVICE REPORTS</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  body+=notice('You do not need to press anything here. Deploying a map connects '
+    +'to the VRX by itself. This panel is for checking the link on its own when '
+    +'something is wrong.');
+  if(!r.binding) body+=notice('NO CORRELATED INTERFACE. Multiple Ascent units expose the same device-side address, so an '
+    +'unpinned socket could drive a different aircraft. Connect a device first; the interface is chosen by USB topology, never by route.','warn');
+  else if(!p.reachable) body+=notice('NO BRIDGE IS ANSWERING. Stage and start ascent_runtime_bridge on the unit — see the deployment steps in '
+    +'the runtime bridge document. Nothing is sent until one answers.','warn');
+  if(state.runtimeError) body+=notice('RUNTIME — '+safeErr(state.runtimeError),'error');
+
+  body+=`<div class="toolbar" style="justify-content:flex-start">`
+    +`<button class="${connected?'secondary':'action'}" id="runtimeConnect"${(!p.reachable||!r.binding||connected||state.runtimeBusy)?' disabled':''}>`
+    +`${state.runtimeBusy?'CHECKING…':'TEST CONNECTION'}</button>`
+    +`<button class="secondary" id="runtimeDisconnect"${connected?'':' disabled'}>RELEASE</button>`
+    +`<span class="rf-hint">${connected?(CARRIED.length?CARRIED.join(', ').toUpperCase()+' CAN BE APPLIED.':'THE UNIT REPORTS NOTHING THIS EDITOR CAN APPLY.'):'NOT REQUIRED — DEPLOYING A MAP CONNECTS BY ITSELF.'}</span></div>`;
+  /* Derived from what the bridge reported, never hardcoded. This notice used to read
+     "THIS BRIDGE CARRIES MAP ZOOM ONLY", which was true when written and false the
+     moment position and resize were proven -- the same stale-by-construction mistake
+     the bridge made with its own capability constants. */
+  if(!p.reachable)
+    body+=notice('NO BRIDGE IS ANSWERING, SO NOTHING IS KNOWN ABOUT WHAT THIS UNIT CARRIES. '
+      +'The flags above read NO because nothing reported them, which means UNKNOWN — not unsupported. '
+      +'Releasing the adapter changes nothing on the unit; a bridge keeps running if one is there.');
+  else
+    body+=notice('THIS BRIDGE CARRIES '+(CARRIED.length?CARRIED.join(', ').toUpperCase():'NOTHING THIS EDITOR DRIVES')+'.'
+      +(ABSENT.length?' '+ABSENT.join(', ')+' '+(ABSENT.length>1?'are':'is')+' absent because '
+        +(ABSENT.length>1?'those mechanisms have':'that mechanism has')+' not been demonstrated on the VRX — not because '
+        +'the client lacks the calls.':'')
+      +' Releasing the adapter changes nothing on the unit; the bridge keeps running.');
+  return panel('VRX LINK — DIAGNOSTICS',body);
+}
+
+function bindRuntime(){
+  $('#runtimeConnect')?.addEventListener('click',async()=>{
+    state.runtimeBusy=true; state.runtimeError=null; render();
+    const r=await fetch('/api/vrx-runtime/connect',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});
+    let d={}; try{d=await r.json()}catch{}
+    state.runtimeBusy=false;
+    if(!r.ok||d.ok===false) state.runtimeError=d.message||d.error||`${r.status}`;
+    else { state.runtime=d.runtime; layoutState().doc=d.layout; layoutResetDraft(); }
+    await reloadRuntime(); render();
+  });
+  $('#runtimeDisconnect')?.addEventListener('click',async()=>{
+    const r=await fetch('/api/vrx-runtime/disconnect',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});
+    let d={}; try{d=await r.json()}catch{}
+    if(d.layout){ layoutState().doc=d.layout; layoutResetDraft(); }
+    await reloadRuntime(); render();
+  });
+}
+
+function layoutMigrationPanel(){
+  const L=layoutState(), m=L.doc?.migration;
+  if(!m?.required)return '';
+  const rows=[['Map Layout',L.doc.widgets||[]],['Widget Layout',m.overlay_widgets||[]]].flatMap(([source,widgets])=>widgets.map(w=>`<tr><td>${esc(source)}</td><td>${esc(w.id)}</td><td>${esc(w.display_profile)}</td><td>${esc(JSON.stringify(w.geometry_px))}</td></tr>`)).join('');
+  return panel('SAVED LAYOUT REVIEW',notice(m.reason||'Review the imported saved geometry. Originals will remain unchanged.')
+    +`<table><thead><tr><th>SAVED SOURCE</th><th>WIDGET</th><th>AUTHORED PROFILE</th><th>NATIVE PIXELS</th></tr></thead><tbody>${rows}</tbody></table>`
+    +(m.conflict?`<div class="toolbar">${(m.choices||[]).map(c=>`<button class="secondary" data-layout-migration="${c}">USE ${c==='map_layout'?'MAP LAYOUT':'WIDGET LAYOUT'} PLACEMENT</button>`).join('')}</div>`:'')
+    +(L.migrationChoice?notice('Selected '+L.migrationChoice+'. Save or apply to retain this choice locally.') : ''));
+}
+
+function renderLayoutEditor(){
+  const L=layoutState();
+  let out='';
+  if(L.error) out+=notice(humanError(L.error),'error');
+  /* THE CANVAS IS THE PAGE. It opened with the VRX LINK diagnostics table
+     first -- eight capability rows and two paragraphs about what the bridge
+     carries -- then the display profile, and the thing an operator came here
+     to do was the third panel down. Asked from the bench as "just put the
+     canvas up top, that's what people want", which is right.
+     Nothing is deleted. Diagnostics move to the bottom, where you go looking
+     when something is wrong rather than reading past them every time. */
+  /* SIDE BY SIDE: "Screen real estate is at a premium and there is a lot of
+     scrolling." The canvas and the properties of the widget selected on it are
+     used together, so they share a row; .split is the existing two-column rule
+     and drops to one column on a narrow window. */
+  out+=layoutMigrationPanel();
+  if(!(L.draft?.widgets||[]).some(w=>w.type==='picker'))out+='<button class="secondary" id="layoutAddPicker">ADD PICKER PLACEMENT</button>';
+  out+=`<div class="toolbar">${(L.draft?.widgets||[]).map(w=>`<button class="secondary" data-layout-select="${esc(w.id)}">${esc(w.type==='picker'?'VTX Picker':'Mapster')}</button>`).join('')}</div>`;
+  out+=`<div class="split"><div>${layoutCanvasPanel()}</div><div>${layoutPropsPanel()}</div></div>`;
+  out+=layoutApplyPanel();
+  out+=layoutProfilePanel();
+  out+=runtimePanel();
+  return out;
+}
+
+/* ---- interaction ---------------------------------------------------------
+   A drag must not re-render: render() replaces #content wholesale and would
+   destroy the element under the pointer mid-gesture. So a drag writes the rect's
+   inline style directly and only commits to state + render on release. */
+
+async function layoutPost(action, body){
+  const L=layoutState();
+  const url='/api/widgets/layout'+(action?'/'+action:'');
+  const controller=typeof AbortController!=='undefined'?new AbortController():null;
+  const timer=controller?setTimeout(()=>controller.abort(),30000):null;
+  try{
+    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+                             body:JSON.stringify(body||{}),cache:'no-store',...(controller?{signal:controller.signal}:{})});
+    let d;try{d=await r.json();}catch{throw Error('The layout response could not be read.');}
+    if(!r.ok||d?.ok!==true){L.error=d?.message||d?.error||'The layout request was not acknowledged.';return null;}
+    L.error=null;return d;
+  }catch(e){
+    L.error='Layout response lost; save or receiver application outcome is unknown. Reopen Widget Layout and inspect receiver placement before retrying. '+String(e.message||e);
+    return null;
+  }finally{if(timer!==null)clearTimeout(timer);}
+}
+
+function layoutFitWidget(w){
+  const p=layoutProfile();if(!p?.usable||!w)return;
+  layoutClampDraft(w);
+  const g=w.geometry_px;
+  g.x=Math.max(0,Math.min(g.x,p.width-g.w));
+  g.y=Math.max(0,Math.min(g.y,p.height-g.h));
+}
+
+function layoutClampDraft(w){
+  const p=layoutProfile(); if(!p||!p.usable) return;
+  const g=w.geometry_px;
+  g.w=Math.max(1,Math.min(Math.round(g.w),p.width));
+  g.h=Math.max(1,Math.min(Math.round(g.h),p.height));
+  g.x=Math.round(g.x); g.y=Math.round(g.y);
+}
+
+function layoutBeginDrag(ev, widgetId, handle){
+  const L=layoutState(); const p=layoutProfile();
+  const w=(L.draft?.widgets||[]).find(x=>x.id===widgetId);
+  const canvas=$('#layoutCanvas');
+  if(!w||!p||!p.usable||!canvas) return;
+  ev.preventDefault(); ev.stopPropagation();
+  L.sel=widgetId;
+  const scale=Number(canvas.dataset.scale)||1;
+  const start={mx:ev.clientX,my:ev.clientY,g:{...w.geometry_px}};
+  const el=$$('[data-lrect]').find(n=>n.dataset.lrect===widgetId)||null;
+  const tol=Math.max(2, Math.round(6/scale));      // snap tolerance in NATIVE px
+  const ratio=start.g.h?start.g.w/start.g.h:1;
+
+  const move=e=>{
+    // Pointer delta is in canvas pixels; every value below is native.
+    const dx=(e.clientX-start.mx)/scale, dy=(e.clientY-start.my)/scale;
+    let g={...start.g};
+    if(handle==='move'){
+      g.x=start.g.x+dx; g.y=start.g.y+dy;
+      const sx=layoutSnapValue(g.x,layoutSnapTargets(p,'x').concat(
+                 L.snapCenter?[Math.round((p.width-g.w)/2)]:[]).concat(
+                 L.snapEdges?[p.width-g.w]:[]),L.grid,tol);
+      const sy=layoutSnapValue(g.y,layoutSnapTargets(p,'y').concat(
+                 L.snapCenter?[Math.round((p.height-g.h)/2)]:[]).concat(
+                 L.snapEdges?[p.height-g.h]:[]),L.grid,tol);
+      g.x=sx.v; g.y=sy.v;
+    } else {
+      if(handle.includes('e')) g.w=start.g.w+dx;
+      if(handle.includes('s')) g.h=start.g.h+dy;
+      if(handle.includes('w')){ g.x=start.g.x+dx; g.w=start.g.w-dx; }
+      if(handle.includes('n')){ g.y=start.g.y+dy; g.h=start.g.h-dy; }
+      if(L.aspect){
+        // The dragged axis leads; the other follows, so the gesture stays predictable.
+        if(handle==='n'||handle==='s') g.w=g.h*ratio; else g.h=g.w/ratio;
+        if(handle.includes('w')) g.x=start.g.x+(start.g.w-g.w);
+        if(handle.includes('n')) g.y=start.g.y+(start.g.h-g.h);
+      }
+      if(L.grid>1){ g.w=Math.round(g.w/L.grid)*L.grid; g.h=Math.round(g.h/L.grid)*L.grid; }
+      g.w=Math.max(L.grid>1?L.grid:1,g.w); g.h=Math.max(L.grid>1?L.grid:1,g.h);
+    }
+    g.x=Math.round(g.x); g.y=Math.round(g.y);
+    g.w=Math.max(1,Math.round(g.w)); g.h=Math.max(1,Math.round(g.h));
+    w.geometry_px=g;
+    if(el){
+      el.style.left=Math.round(g.x*scale)+'px'; el.style.top=Math.round(g.y*scale)+'px';
+      el.style.width=Math.max(2,Math.round(g.w*scale))+'px';
+      el.style.height=Math.max(2,Math.round(g.h*scale))+'px';
+    }
+    // Keep the number fields live during the gesture without re-rendering.
+    const set=(id,v)=>{ const n=$('#'+id); if(n) n.value=v; };
+    set('layoutX',g.x); set('layoutY',g.y); set('layoutW',g.w); set('layoutH',g.h);
+  };
+  const up=()=>{
+    document.removeEventListener('mousemove',move);
+    document.removeEventListener('mouseup',up);
+    layoutClampDraft(w); render();
+  };
+  document.addEventListener('mousemove',move);
+  document.addEventListener('mouseup',up);
+}
+
+function bindLayoutEditor(){
+  $$('[data-layout-fit]').forEach(b=>b.addEventListener('click',()=>{
+    const L=layoutState(),w=L.draft?.widgets.find(w=>w.id===b.dataset.layoutFit);
+    layoutFitWidget(w);L.sel=w?.id||L.sel;L.result=null;L.applied=null;render();
+  }));
+  $('#layoutReadMap')?.addEventListener('click',()=>{reloadLayoutMap();render();});
+  $('#layoutAddPicker')?.addEventListener('click',()=>{
+    const L=layoutState(),p=layoutProfile();if(!p?.usable)return;
+    const w=layoutDefaultWidget(L.draft.display_profile);
+    w.id='picker';w.type='picker';w.geometry_px={x:0,y:0,w:Math.min(600,p.width),h:Math.min(90,p.height)};
+    L.draft.widgets.push(w);L.sel='picker';render();
+  });
+
+  $$('[data-layout-select]').forEach(b=>b.addEventListener('click',()=>{layoutState().sel=b.dataset.layoutSelect;render();}));
+  $$('[data-layout-migration]').forEach(b=>b.addEventListener('click',()=>{
+    const L=layoutState(), choice=b.dataset.layoutMigration;
+    L.migrationChoice=choice;
+    const overlay=L.doc.migration.overlay_widgets||[];
+    if(choice==='overlay_layout'){
+      L.draft.display_profile='custom-1920x1080';
+      L.draft.widgets=overlay.map(w=>JSON.parse(JSON.stringify(w)));
+    }else{
+      L.draft.widgets=(L.doc.widgets||[]).map(w=>JSON.parse(JSON.stringify(w)));
+      L.draft.widgets.push(...overlay.filter(w=>w.type==='picker').map(w=>JSON.parse(JSON.stringify(w))));
+    }
+    render();
+  }));
+  $('#layoutSaveLocal')?.addEventListener('click',async()=>{
+    const L=layoutState();
+    const d=await layoutPost('',{display_profile:L.draft.display_profile,custom_profiles:L.draft.customs,
+      widgets:L.draft.widgets,migration_choice:L.migrationChoice});
+    if(d){L.doc=d.store;L.draft=null;layoutResetDraft();L.applied='Saved on this computer. Nothing was sent.';}render();
+  });
+
+  const L=layoutState();
+
+  $$('[data-lrect]').forEach(el=>{
+    el.addEventListener('mousedown',e=>{
+      if(e.target!==el&&e.target.dataset.lhandle) return;   // handled below
+      layoutBeginDrag(e,el.dataset.lrect,'move');
+    });
+  });
+  $$('[data-lhandle]').forEach(el=>{
+    el.addEventListener('mousedown',e=>layoutBeginDrag(e,el.dataset.lwidget,el.dataset.lhandle));
+  });
+
+  $('#layoutGrid')?.addEventListener('change',e=>{ L.grid=Number(e.target.value)||1; render(); });
+  ['snapEdges','snapCenter','aspect'].forEach(k=>{
+    const id='layout'+k.charAt(0).toUpperCase()+k.slice(1);
+    $('#'+id)?.addEventListener('change',e=>{ L[k]=e.target.checked; render(); });
+  });
+
+  // ---- numeric + switch fields --------------------------------------------
+  const w=layoutSelected();
+  const num=(id,apply)=>{
+    const el=$('#'+id); if(!el||!w) return;
+    el.addEventListener('change',()=>{
+      const n=Number(String(el.value).trim());
+      if(!Number.isFinite(n)){ render(); return; }   // refuse, do not coerce to 0
+      apply(n); layoutClampDraft(w); render();
+    });
+  };
+  num('layoutX',n=>w.geometry_px.x=Math.round(n));
+  num('layoutY',n=>w.geometry_px.y=Math.round(n));
+  num('layoutW',n=>w.geometry_px.w=Math.max(1,Math.round(n)));
+  num('layoutH',n=>w.geometry_px.h=Math.max(1,Math.round(n)));
+  /* Opacity is a percentage picker now, not a 0-1 text box. */
+  const opEl=$('#layoutOpacity');
+  if(opEl&&w) opEl.addEventListener('change',()=>{
+    const n=Number(opEl.value);
+    if(!Number.isFinite(n)){ render(); return; }
+    w.display.opacity=Math.min(1,Math.max(0,n/100)); render();
+  });
+  /* No layoutRefresh handler: the field is gone and refresh is the engine's. */
+  const zoomEl=$('#layoutZoom');
+  if(zoomEl&&w) zoomEl.addEventListener('change',()=>{
+    const t=String(zoomEl.value).trim();
+    // Empty means "no default" — a real state, not zero.
+    if(t===''){ w.map.default_zoom=null; render(); return; }
+    const n=Number(t); if(!Number.isFinite(n)){ render(); return; }
+    w.map.default_zoom=Math.round(n); render();
+  });
+  const chk=(id,apply)=>{ const el=$('#'+id); if(el&&w) el.addEventListener('change',()=>{apply(el.checked);render();}); };
+  chk('layoutEnabled',v=>w.enabled=v);
+  chk('layoutHideMenu',v=>w.display.hide_during_system_menu=v);
+  chk('layoutScale',v=>w.map.show_scale=v);
+  chk('layoutAircraft',v=>w.map.show_aircraft=v);
+  chk('layoutWaypoints',v=>w.map.show_waypoints=v);
+  chk('layoutExternal',v=>w.map.show_external_objects=v);
+
+  // ---- profile switching + adaptation --------------------------------------
+  $('#layoutProfile')?.addEventListener('change',async e=>{
+    const to=e.target.value;
+    const from=layoutProfile();
+    const target=(L.doc?.profiles||[]).find(p=>p.id===to);
+    // With no widgets, or when either side has no established resolution, there is
+    // nothing to adapt: just retarget. Otherwise the operator must choose a rule.
+    if(!L.draft.widgets.length||!from?.usable||!target?.usable){
+      L.draft.display_profile=to; L.draft.widgets.forEach(x=>x.display_profile=to); render(); return;
+    }
+    L.adapt={to,to_name:target.name,mode:'scale',preview:null};
+    await layoutAdaptPreview(); render();
+  });
+  $$('[data-ladapt]').forEach(b=>b.addEventListener('click',async()=>{
+    L.adapt.mode=b.dataset.ladapt; await layoutAdaptPreview(); render();
+  }));
+  $('#layoutAdaptCancel')?.addEventListener('click',()=>{ L.adapt=null; render(); });
+  $('#layoutAdaptCommit')?.addEventListener('click',async()=>{
+    const d=await layoutPost('migrate',{to_profile:L.adapt.to,mode:L.adapt.mode,commit:true});
+    if(d){ L.doc=d.store; L.draft=null; layoutResetDraft(); }
+    render();
+  });
+  $('#layoutAddCustom')?.addEventListener('click',()=>{
+    const wv=Number(String($('#layoutCustomW')?.value||'').trim());
+    const hv=Number(String($('#layoutCustomH')?.value||'').trim());
+    if(!Number.isInteger(wv)||!Number.isInteger(hv)||wv<1||hv<1||wv>16384||hv>16384){
+      L.error='A custom profile needs a whole-number width and height in pixels, 1–16384.';
+      render(); return;
+    }
+    const id=`custom-${wv}x${hv}`;
+    if(!L.draft.customs.some(c=>c.id===id))
+      L.draft.customs.push({id,name:`Custom ${wv}×${hv}`,width:wv,height:hv});
+    // Show it immediately: it is only persisted when the layout is saved.
+    L.doc.profiles=[...L.doc.profiles.filter(p=>p.id!==id),
+      {id,name:`Custom ${wv}×${hv}`,width:wv,height:hv,usable:true,source:'custom',
+       resolution_known:true,label:`${wv}×${hv}`,note:'',
+       safe_area:{left:0,top:0,right:wv,bottom:hv},capabilities:L.doc.capabilities}];
+    L.error=null; render();
+  });
+
+  // ---- save / revert / apply ----------------------------------------------
+  $('#layoutRevert')?.addEventListener('click',()=>{
+    const map=layoutDefaultWidget(L.draft.display_profile);
+    L.draft.widgets=L.draft.widgets.map(w=>w.type==='map'?map:w);
+    L.sel='map-main'; L.result=null; L.applied=null; render();
+  });
+  $('#layoutApply')?.addEventListener('click',async()=>{
+    /* SAVE, THEN SEND. apply reads the saved document, so sending without
+       saving first sent the PREVIOUS layout and called it applied. */
+    const reviewedTarget=L.doc?.receiver_context;
+    L.busy=true; L.result=null; L.applied=null; L.applyDetails=null; render();
+    const saved=await layoutPost('',{display_profile:L.draft.display_profile,
+                                     custom_profiles:L.draft.customs,
+                                     widgets:L.draft.widgets,migration_choice:L.migrationChoice});
+    if(!saved){ L.busy=false; L.result=L.error; render(); return; }
+    L.doc=saved.store; L.draft=null; layoutResetDraft();
+    const d=await layoutPost('apply',reviewedTarget?{expected_target:reviewedTarget}:{});
+    L.applyDetails=d?.results||null;
+    L.busy=false;
+    // A refusal is the adapter's own words, never a message composed here. With a
+    // bridge connected this is where zoom actually reaches the unit.
+    if(!d){ L.result=L.error; }
+    else if(d.applied){
+      const done=(d.results||[]).flatMap(x=>x.applied).join(', ');
+      L.result=null;
+      /* Say which of the two halves happened. "Saved" is always true by the
+         time we are here; "sent" is only as much as the unit took. */
+      L.applied=done
+        ? `Saved locally; receiver acknowledged: ${done}. Consumer geometry and reboot persistence require their separate observations. ${d.store_sync?.persisted?'Map geometry persistence acknowledged.':'Receiver persistence not confirmed.'}`
+        : 'Saved on this computer. Nothing needed sending to the receiver — '
+          +'the placement is held here and the unit already matches it.';
+    } else {
+      L.applied=null;
+      L.result=d.blocker||(d.results||[]).flatMap(x=>(x.refused||[]).concat(x.plan?.blocked||[])).map(x=>x.message||x.reason)[0]||d.note;
+    }
+    await reloadRuntime();
+    render();
+  });
+}
+
+async function layoutAdaptPreview(){
+  const L=layoutState();
+  const d=await layoutPost('migrate',{to_profile:L.adapt.to,mode:L.adapt.mode});
+  if(d) L.adapt.preview=d;
+}
+
+
+function renderWidgetLayout(){
+  const L=layoutState();
+  if(!L.mapLoading&&(!L.mapReadAt||L.mapContext!==pickerResultContext()||Date.now()-L.mapReadAt>30000))reloadLayoutMap();
+  if(!L.doc&&!L.error){
+    $('#content').innerHTML=pageHead('WIDGET LAYOUT','SHARED RECEIVER GEOMETRY')+loadingValues();
+    if(!L.loading){ L.loading=true; Promise.all([reloadLayout(),reloadRuntime()])
+      .finally(()=>{L.loading=false;if(state.view==='widgetlayout')render();}); }
+    return;
+  }
+  if(L.error&&!L.doc){$('#content').innerHTML=pageHead('WIDGET LAYOUT','SHARED RECEIVER GEOMETRY')+notice(esc(L.error),'error');return;}
+  $('#content').innerHTML=pageHead('WIDGET LAYOUT','SHARED RECEIVER GEOMETRY')+renderLayoutEditor();
+  bindLayoutEditor();bindRuntime();
+}
+
+/* THE PICKER PAGE -- a widget alongside MAPSTER and NETRUNNER.
+
+   The whole config/fleet/layout surface is host-side (ack, hopper cells drawn
+   from Fleet Management nicknames, LIGHT/DARK bar layout), so it works with no
+   receiver attached. Selecting a VTX to switch to needs a connected receiver
+   with the on-unit picker; the page says so rather than pretending. */
+
+// Picker result context (map-cache key). Reads optional state; degrades when Picker absent.
+function pickerResultContext(){
+  return JSON.stringify([state.widgetCatalogEpoch||0,state.connections?.active_candidate_id??null,
+                         state.receivers?.current?.device_id??null]);
+}
+
+
 function render(){
  if(state.mode==='live'){closeWidgetCatalogPage();renderLive();return;}
  if(state.view!=='widgetmanager')closeWidgetCatalogPage();
- const views={device:renderDevice,firmware:renderFirmware,rf:renderRf,hub:renderHub,rc:renderRc,fleet:renderFleet,repeater:renderRepeater,widgetmanager:renderWidgetManager,settings:renderSettings,diagnostics:renderDiagnostics};
+ const views={device:renderDevice,firmware:renderFirmware,rf:renderRf,hub:renderHub,rc:renderRc,fleet:renderFleet,repeater:renderRepeater,widgetmanager:renderWidgetManager,widgetlayout:renderWidgetLayout,settings:renderSettings,diagnostics:renderDiagnostics};
  applyNavVisibility();(views[state.view]||renderDevice)();
 }
 
