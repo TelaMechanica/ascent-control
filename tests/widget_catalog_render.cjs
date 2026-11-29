@@ -160,7 +160,7 @@ function mount(request, options={}){
   bundle.page.close();
  }
 
- let imported=false, mutation=null, selectedSerial="0123", receiverWidgets, newBundle=false, removedFromLibrary=false;
+ let imported=false, mutation=null, selectedSerial="0123", receiverWidgets, newBundle=false, removedFromLibrary=false, statusUnavailable=false;
  const managed=mount(async(path,method,body)=>{
    if(path.endsWith('/packages/discover'))return {ok:true,packages:removedFromLibrary?[]:[
      {id:'netrunner',kind:'receiver',source:imported?'library':'downloads',name:'bundle.zip',
@@ -168,7 +168,7 @@ function mount(request, options={}){
      ...(newBundle?[{id:'netrunner',kind:'receiver',source:'library',name:'new-bundle.zip',
        version:'2.10.3',profiles:[{profile:'max',manager_release:'netrunner-max-2.10.3'}]}]:[])]};
    if(path.endsWith('/packages/import')){imported=true;return {ok:true};}
-   if(path==='/api/widgets/manager')return {ok:true,receiver:{device_name:'Ascent_VRX_max_WF',serial_number:selectedSerial},
+   if(path==='/api/widgets/manager')return statusUnavailable?{ok:false,error:'DEVICE_BUSY'}:{ok:true,receiver:{device_name:'Ascent_VRX_max_WF',serial_number:selectedSerial},
      installed_version:mutation&&mutation.action!=='unload'?mutation.release_id.split('-').at(-1):null,
      files_present:!!mutation&&mutation.action!=='unload',
      release_archives:[{id:'netrunner-max-2.10.2',version:'2.10.2',state:'verified'},
@@ -232,6 +232,11 @@ function mount(request, options={}){
  assert.equal(mutation.expected_target.serial_number,'0123');
  assert.deepEqual(receiverWidgets,[]);
  assert(managed.root.textContent.includes('Unloaded from receiver 0123.'));
+ removedFromLibrary=false;
+ statusUnavailable=true;
+ await button(managed.root,'Scan for widgets').onclick();
+ assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Status unavailable'));
+ assert(!button(widgetTable('VRX widgets'),'Load'));
  const disconnected=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
    {id:'netrunner',kind:'receiver',source:'library',name:'bundle.zip',version:'2.10.2'},
    {id:'tracker',kind:'host',source:'downloads',name:'tracker.zip',version:'0.1.3'}

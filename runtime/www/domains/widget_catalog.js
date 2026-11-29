@@ -352,6 +352,11 @@
       const releases=verified&&Array.isArray(info.available_releases)?info.available_releases:[];
       for(const row of rows){
         if(row.item.id!=='netrunner')continue;
+        if(!verified&&compatibility(row.item)[0]==='Compatible'){
+          row.setState('Status unavailable');
+          row.setActions([]);
+          continue;
+        }
         const ids=receiverReleaseIds(row.item);
         const loaded=archives.some(archive=>ids.has(archive.id)&&archive.version===info.installed_version);
         row.setState(loaded?'Loaded':verified&&info.files_present===false&&row.item.version===(info.unloaded_version||unloadedVersion)?'Unloaded':'Imported');
