@@ -23,6 +23,7 @@ import socket
 import platform
 import re
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -338,6 +339,21 @@ def make_mechanism(tool_path, *, serial_port: str, listen_addr: str,
     """
     tool = Path(tool_path).expanduser() if tool_path else None
     prefix = [str(a) for a in (argv_prefix or ())]
+
+    # A .py tool is not directly executable on Windows (no shebang is honoured), so
+    # name its interpreter explicitly when the caller supplied no argv_prefix --
+    # otherwise the OS refuses it with WinError 193. The backend runs under
+    # pythonw.exe, which has no stdout; use its console sibling python.exe for a tool
+    # whose output we capture and stream. This changes how the existing tool is
+    # launched, nothing about the tool or the first-access policy itself.
+    if not prefix and tool is not None and tool.suffix.lower() == '.py':
+        interpreter = sys.executable
+        if interpreter and os.path.basename(interpreter).lower() == 'pythonw.exe':
+            console = os.path.join(os.path.dirname(interpreter), 'python.exe')
+            if os.path.isfile(console):
+                interpreter = console
+        if interpreter:
+            prefix = [interpreter]
 
     # Pin the child's stdio encoding. We capture its output as text, and on Windows
     # the inherited console codepage is cp1252, which cannot encode characters a
