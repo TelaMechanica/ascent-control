@@ -321,7 +321,8 @@ function applyWidgetMenu(){
   }
 }
 function pageVisible(view){
-  if(view==='widgetmanager'||view==='recovery')return true;
+  if(view==='widgetmanager')return true;
+  if(view==='recovery')return advancedOn();
   if(WIDGET_VIEWS.includes(view))return widgetHostPageAvailable(view);
   if(state.activeConnection?.connected&&state.activeConnection?.network_target){
     if(view==='repeater')return state.activeConnection.network_target.kind==='repeater';

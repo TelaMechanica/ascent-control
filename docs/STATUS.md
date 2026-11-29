@@ -515,7 +515,7 @@ its saved settings still need Windows testing.
 
 ### Guided VTX Recovery
 
-AC and AC+ expose VTX Recovery as a desktop maintenance page. Place the
+AC and AC+ expose VTX Recovery under Advanced, including when disconnected. Place the
 matching vendor kit in `%LOCALAPPDATA%\Ascent Control\RecoveryKit`. The page
 lists the required layout, sizes, and SHA-256 digests. Obtain the kit through
 your approved vendor or support channel. Each tool action prepares a fresh

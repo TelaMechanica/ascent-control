@@ -85,8 +85,12 @@ for(const fn of ['renderDevice','renderFleet','renderSettings','renderDiagnostic
 const html=fs.readFileSync('runtime/www/index.html','utf8');
 ok(html.includes('id="modeConfiguration"')&&html.includes('id="modeLive"'),'Config and Live remain present');
 for(const view of ['device','firmware','rf','hub','rc','fleet'])ok(html.includes('data-view="'+view+'"'),view+' navigation retained');
-ok(html.includes('data-view="recovery"')&&ui.pageVisible('recovery')&&!ui.advancedOn(),
-   'VTX Recovery is reachable with Advanced off');
+const advancedMenu=html.match(/<div id="advancedMenu"[^>]*>([\s\S]*?)<\/div>/)?.[1]||'';
+ok(advancedMenu.includes('data-view="recovery"')&&!ui.pageVisible('recovery'),
+   'VTX Recovery is listed under Advanced and hidden while Advanced is off');
+ctx.document.querySelector('#advanced').checked=true;
+ui.state.capabilities={connection_state:'no_device'};
+ok(ui.pageVisible('recovery'),'VTX Recovery is reachable from Advanced without a connected device');
 ui.state.recoveryLoading=true;
 ui.setNav('recovery');
 ui.state.recovery={windows:true,artifacts_ok:false,artifacts:[],bootrom:{state:'NOT_DETECTED',device_count:0}};
@@ -94,6 +98,9 @@ ui.render();
 const kitUnavailable=ctx.document.querySelector('#content').innerHTML;
 ok(kitUnavailable.includes('LOCAL RECOVERY KIT')&&kitUnavailable.includes('data-recovery-action="launch_tool" disabled'),
    'Recovery shows kit status and blocks tool launch while the kit is missing');
+ctx.document.querySelector('#advanced').checked=false;
+ui.render();
+ok(ui.state.view==='device','Closing Advanced returns from VTX Recovery to Device Info');
 ok(html.includes('data-view="widgetmanager"'),'read-only Widget Manager navigation present');
 for(const view of ['maps','netrunner','picker','widgetlayout'])ok(html.includes('data-view="'+view+'"'),view+' widget navigation present');
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
