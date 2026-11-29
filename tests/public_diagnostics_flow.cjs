@@ -64,7 +64,7 @@ function setup(){
   const wallpaper=setup();wallpaper.ui.setNav('settings');
   assert.match(wallpaper.html(),/GOGGLES BACKGROUND IMAGE/);
   assert.match(wallpaper.html(),/CHOOSE IMAGE/);
-  assert.match(wallpaper.html(),/Receiver upload and apply use Service Mode in AC\+/);
+  assert.doesNotMatch(wallpaper.html(),/SEND TO RECEIVER/);
   const requests=[];
   const prepared={ok:true,prepared:true,source:{width:1200,height:800},plan:{mode:'crop'},jpeg_base64:'/9j/',filename:'fpv_new_bg_1920x1080.jpg'};
   const image=boot({fetch:async(url,options)=>{
