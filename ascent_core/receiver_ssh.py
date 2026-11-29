@@ -301,7 +301,7 @@ class ReadinessSsh:
         if code != 0 or output.strip() != b'NETRUNNER_BUNDLE_ACTIVATED':
             raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
 
-    def remove_unconfigured_netrunner(self, enrollment, *, transaction, expected_files):
+    def remove_unconfigured_netrunner(self, enrollment, *, transaction, expected_files, approved_backups=()):
         """Remove only a verified tool-only install with no receiver Wi-Fi configuration."""
         if set(expected_files) != set(_NETRUNNER_TOOLS):
             raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
@@ -318,6 +318,16 @@ class ReadinessSsh:
             tests.extend((f'test -f {path}', f'test ! -L {path}',
                           f"""test "$(sha256sum {path} | cut -d ' ' -f1)" = {digest}"""))
         names = '|'.join(_NETRUNNER_TOOLS)
+        signatures = set()
+        for inventory in approved_backups:
+            if set(inventory) != set(_NETRUNNER_TOOLS) or any(
+                not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest)
+                for digest in inventory.values()
+            ):
+                raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
+            signatures.add(':'.join(inventory[name] for name in _NETRUNNER_TOOLS))
+        backup_cases = '|'.join(sorted(signatures)) or 'no-approved-backup'
+        tool_names = ' '.join(_NETRUNNER_TOOLS)
         command = rf"""set -e
         test ! -L {root}
         test "$(readlink -f {root})" = {root}
@@ -336,6 +346,21 @@ class ReadinessSsh:
         else test "$?" -eq 1
         fi
         {'; '.join(tests)}
+        verified_backup() {{
+            [ -z "$(ls -A "$1")" ] && return 0
+            signature=
+            for tool in {tool_names}; do
+                file="$1/$tool"
+                if [ ! -f "$file" ] || [ -L "$file" ]; then return 1; fi
+                digest=$(sha256sum "$file") || return 1
+                signature="${{signature:+$signature:}}${{digest%% *}}"
+            done
+            for file in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+                if [ ! -e "$file" ] && [ ! -L "$file" ]; then continue; fi
+                case "${{file##*/}}" in {names}) ;; *) return 1;; esac
+            done
+            case "$signature" in {backup_cases}) return 0;; *) return 1;; esac
+        }}
         for entry in {root}/* {root}/.[!.]* {root}/..?*; do
             if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then continue; fi
             name=${{entry##*/}}
@@ -344,7 +369,7 @@ class ReadinessSsh:
                 .previous-*)
                     if [ ! -d "$entry" ] || [ -L "$entry" ] ||
                        ! printf '%s\n' "$name" | grep -Eq '^\.previous-[0-9a-f]{{16}}$' ||
-                       [ -n "$(ls -A "$entry")" ]; then
+                       ! verified_backup "$entry"; then
                         echo NETRUNNER_MANAGED_CONFIGURATION_PRESENT
                         exit 0
                     fi;;
@@ -361,9 +386,13 @@ class ReadinessSsh:
         }}
         trap restore 0
         trap 'exit 73' HUP INT TERM
-        for name in {' '.join(_NETRUNNER_TOOLS)}; do mv "{root}/$name" {retired}/; done
+        for name in {tool_names}; do mv "{root}/$name" {retired}/; done
         for previous in {root}/.previous-*; do
-            if [ -d "$previous" ]; then rmdir "$previous"; fi
+            if [ -d "$previous" ]; then
+                verified_backup "$previous"
+                for name in {tool_names}; do rm -f "$previous/$name"; done
+                rmdir "$previous"
+            fi
         done
         rm -f {' '.join(f'{retired}/{name}' for name in _NETRUNNER_TOOLS)}
         rmdir {retired}

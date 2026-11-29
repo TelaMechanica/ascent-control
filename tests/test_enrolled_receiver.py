@@ -300,8 +300,9 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
     status = service.netrunner_widget_status(**args)
     assert any(action['action']=='unload' and action['id']==release_id for action in status['available_releases'])
     observed = []
-    def remove(_, *, transaction, expected_files):
+    def remove(_, *, transaction, expected_files, approved_backups):
         assert expected_files == pin['files']
+        assert pin['files'] in approved_backups
         observed.append(transaction)
         installed.update(dict.fromkeys(installed))
     service._transport.remove_unconfigured_netrunner = remove
@@ -311,7 +312,7 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
     assert service.netrunner_widget_status(**args)['files_present'] is False
 
 
-@pytest.mark.parametrize('condition', ['clear', 'hook', 'unexpected', 'stale', 'network', 'interrupted'])
+@pytest.mark.parametrize('condition', ['clear', 'approved-backup', 'unknown-backup', 'hook', 'unexpected', 'stale', 'network', 'interrupted'])
 def test_remove_unconfigured_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     import hashlib
     import subprocess
@@ -327,8 +328,12 @@ def test_remove_unconfigured_netrunner_verifies_ownership(tmp_path, monkeypatch,
     names = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
     for name in names:
         (root / name).write_text(name)
-    (root / '.previous-0123456789abcdef').mkdir()
+    backup = root / '.previous-0123456789abcdef'
+    backup.mkdir()
     digests = {name: hashlib.sha256(name.encode()).hexdigest() for name in names}
+    if condition in ('approved-backup', 'unknown-backup'):
+        for name in names:
+            (backup / name).write_text(name if condition == 'approved-backup' else 'unknown')
     if condition == 'hook':
         hook.write_text('unreviewed startup hook')
     elif condition == 'unexpected':
@@ -350,8 +355,9 @@ def test_remove_unconfigured_netrunner_verifies_ownership(tmp_path, monkeypatch,
     ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
     monkeypatch.setattr(ssh, '_authenticated_args', authenticated)
     enrollment = SimpleNamespace(target=None, host_public_key=None, credential=None, check=None)
-    request = {'transaction': '0123456789abcdef', 'expected_files': digests}
-    if condition == 'clear':
+    request = {'transaction': '0123456789abcdef', 'expected_files': digests,
+               'approved_backups': [digests]}
+    if condition in ('clear', 'approved-backup'):
         ssh.remove_unconfigured_netrunner(enrollment, **request)
         assert not root.exists()
     else:
