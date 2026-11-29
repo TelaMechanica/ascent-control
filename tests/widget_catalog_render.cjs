@@ -199,6 +199,8 @@ function mount(request, options={}){
  assert.equal(mutation.release_id,'netrunner-max-2.10.2');
  assert.equal(mutation.expected_target.serial_number,'0123');
  assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Loaded'&&el.className==='good'));
+ assert(walk(panel).some(el=>el.hidden&&button(el,'Load')));
+ assert(walk(panel).some(el=>!el.hidden&&el.textContent==='Unload is unavailable in this build.'));
  assert.equal(receiverWidgets[0].version,'2.10.2');
  assert.equal(receiverWidgets[0].serial,'0123');
  await button(managed.root,'Scan for widgets').onclick();

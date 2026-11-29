@@ -145,6 +145,7 @@
       }
       if(filename)nameCell.title=filename;
       const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
+      let receiverLoadActions, unloadNotice;
       if(table===imports){
         for(const entry of entries)appendAction(actions,entry);
       }else{
@@ -169,7 +170,12 @@
             label==='Unknown'?reason:'Compatible with the selected VRX. This build cannot load this receiver package.';
           menu.appendChild(node('p',message,'muted'));
         }
-        for(const entry of entries)appendAction(menu,entry,()=>menu.hidePopover?.());
+        if(entries.length){
+          receiverLoadActions=node('div');
+          for(const entry of entries)appendAction(receiverLoadActions,entry,()=>menu.hidePopover?.());
+          unloadNotice=node('p','Unload is unavailable in this build.','muted');
+          menu.appendChild(receiverLoadActions);menu.appendChild(unloadNotice);
+        }
 
         actions.appendChild(gear);actions.appendChild(menu);
       }
@@ -178,6 +184,10 @@
       setState(state);
       function setState(value){
         stateCell.textContent=value;record.values[2]=value;
+        if(receiverLoadActions){
+          receiverLoadActions.hidden=value==='Loaded';
+          unloadNotice.hidden=value!=='Loaded';
+        }
         stateCell.className=onReceiver?({'Loaded':'good','Unloaded':'bad'}[value]||'muted'):'';
       }
       function appendAction(container,entry,before=()=>{}){
