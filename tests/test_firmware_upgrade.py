@@ -975,6 +975,25 @@ def test_resolved_port_disappearing_before_open_has_structured_outcome(
         assert 'device_flash_complete' not in failure.value.evidence
 
 
+def test_missing_serial_is_reported_before_clean_reboot(image_file):
+    dev = FakeDevice()
+    with make_session(dev, resolver=instant_resolver('COM11')) as session:
+        original = session.find_device
+
+        def blank_serial():
+            identity = original()
+            identity['serial_number'] = ''
+            return identity
+
+        session.find_device = blank_serial
+        with pytest.raises(fw.FirmwareUpgradeError, match='did not report a serial number') as failure:
+            fw.run_upgrade(session, fw.inspect_image(image_file))
+    assert failure.value.code == 'FIRMWARE_INITIAL_IDENTITY_INCOMPLETE'
+    assert failure.value.stage == 'qualification'
+    assert failure.value.evidence['device_mutation_started'] is False
+    assert [entry['command'] for entry in dev.log] == [60]
+
+
 def test_topology_loss_after_clean_identity_read_stops_before_command_114(image_file):
     dev = FakeDevice()
     checks = []

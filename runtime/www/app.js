@@ -1953,9 +1953,12 @@ function fwErrorPanel(){
   const stages=(ev.stages||[]).map(s=>s.stage).join(' → ');
   if(stages) b+=kv('Stages reached',stages,false);
   const flashComplete=ev.device_flash_complete===true;
-  b+=notice('Check the selected device’s firmware version before retrying.',flashComplete?'warn':'error');
+  const blockedBeforeMutation=ev.device_mutation_started===false;
+  b+=notice(blockedBeforeMutation?'The upgrade stopped before reboot or transfer. No firmware was written.':
+    'Check the selected device’s firmware version before retrying.',flashComplete?'warn':'error');
   b+=`<div class="toolbar" style="justify-content:flex-start"><button class="secondary" id="fwDone">CLOSE</button></div>`;
-  return panel(flashComplete?'FLASH COMPLETE — VERIFICATION INCOMPLETE':'FIRMWARE UPGRADE FAILED',b);
+  return panel(flashComplete?'FLASH COMPLETE — VERIFICATION INCOMPLETE':
+    blockedBeforeMutation?'FIRMWARE UPGRADE BLOCKED':'FIRMWARE UPGRADE FAILED',b);
 }
 
 function fwResultPanel(){
