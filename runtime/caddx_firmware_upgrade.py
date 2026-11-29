@@ -433,7 +433,7 @@ def flashed_version_matches(file_label: str, device_label: str) -> bool:
     return versions_equal(file_label, device_label)
 
 
-def identity_matches_across_firmware(expected: dict, actual: dict) -> bool:
+def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identity_proven: bool = False) -> bool:
     """Same physical unit, when the firmware string is legitimately allowed to change.
 
     `caddx_vendor_write.stable_identity_matches` also compares `firmware`, which is
@@ -441,7 +441,7 @@ def identity_matches_across_firmware(expected: dict, actual: dict) -> bool:
     firmware string, and after a successful flash it certainly does. device_name,
     serial_number and hardware are the fields that must not move.
     """
-    keys = ('serial_number', 'hardware')
+    keys = ('hardware',) if usb_identity_proven and not str(expected.get('serial_number') or '').strip() else ('serial_number', 'hardware')
     if not all((str((expected or {}).get(k) or '') == str((actual or {}).get(k) or ''))
                for k in keys):
         return False
@@ -1502,10 +1502,10 @@ class FirmwareUpgradeSession:
         return info
 
 
-def _require_reconnected_identity(before: dict, after: dict, stage: str) -> None:
-    keys = ('device_name', 'serial_number', 'hardware')
+def _require_reconnected_identity(before: dict, after: dict, stage: str, *, usb_identity_proven=False) -> None:
+    keys = ('device_name', 'hardware') if usb_identity_proven else ('device_name', 'serial_number', 'hardware')
     complete = all(str(before.get(key) or '').strip() for key in keys)
-    if not complete or after.get('status') != 0 or not identity_matches_across_firmware(before, after):
+    if not complete or after.get('status') != 0 or not identity_matches_across_firmware(before, after, usb_identity_proven=usb_identity_proven):
         raise FirmwareUpgradeError(
             'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
             'The device identity after reboot could not be matched to the selected unit.',
@@ -1515,7 +1515,8 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str) -> None
 def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
                 open_image: Callable[[str], object] | None = None,
                 on_before_transfer: Callable[[dict], dict] | None = None,
-                correlate_port: Callable[[str], None] | None = None) -> dict:
+                correlate_port: Callable[[str], None] | None = None,
+                prove_usb_identity: Callable[[str], bool] | None = None) -> dict:
     """The complete vendor firmware lane, in vendor order.
 
     `on_before_transfer` runs after command 60 and BEFORE the first mutating command
@@ -1527,6 +1528,17 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     identity = session.find_device()
     fields = {'device_name': 'device name', 'serial_number': 'serial number', 'hardware': 'hardware ID'}
     missing = [label for name, label in fields.items() if not str(identity.get(name) or '').strip()]
+    usb_identity_proven = (missing == ['serial number'] and prove_usb_identity is not None
+                           and prove_usb_identity(session.port) is True)
+    if usb_identity_proven:
+        missing = []
+
+    def require_usb_continuity(stage):
+        if usb_identity_proven and prove_usb_identity(session.port) is not True:
+            raise FirmwareUpgradeError(
+                'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
+                'The unique USB identity could not be reverified for the selected receiver.', stage=stage)
+
     if missing or identity.get('status') != 0:
         message = ('The receiver did not report a ' + ', '.join(missing) + '.'
                    if missing else 'The receiver did not report a successful identity response.')
@@ -1546,6 +1558,7 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     committed = False
     if correlate_port is not None:
         correlate_port(session.port)
+    require_usb_continuity('qualification')
     session.reboot_clean()
     clean_reconnect = session._reconnect('reconnect_clean')
     if correlate_port is not None:
@@ -1557,7 +1570,8 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
             'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
             'The device identity could not be read after the clean reboot.',
             stage='verify_clean') from exc
-    _require_reconnected_identity(identity, clean, 'verify_clean')
+    require_usb_continuity('verify_clean')
+    _require_reconnected_identity(identity, clean, 'verify_clean', usb_identity_proven=usb_identity_proven)
     if clean.get('receive_max_size') != identity.get('receive_max_size'):
         raise FirmwareUpgradeError(
             'FIRMWARE_RECEIVE_MAX_SIZE_UNSAFE',
@@ -1568,6 +1582,7 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
             })
     if correlate_port is not None:
         correlate_port(session.port)
+    require_usb_continuity('verify_clean')
     session.remote_upgrade()
     session.send_file_start(plan)
     committed = True
@@ -1599,7 +1614,8 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
         if correlate_port is not None:
             correlate_port(session.port)
         post = session.reread_identity()
-        _require_reconnected_identity(identity, post, final_stage)
+        require_usb_continuity(final_stage)
+        _require_reconnected_identity(identity, post, final_stage, usb_identity_proven=usb_identity_proven)
         if correlate_port is not None:
             correlate_port(session.port)
     except (FirmwareUpgradeError, ProbeError, OSError) as exc:
@@ -1614,6 +1630,7 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     return {
         'ok': True,
         'device_flash_complete': True,
+        'usb_identity_proven': usb_identity_proven,
         'operation_id': OPERATION_ID,
         'plan': plan.document(),
         'identity_before': identity,

@@ -994,6 +994,35 @@ def test_missing_serial_is_reported_before_clean_reboot(image_file):
     assert [entry['command'] for entry in dev.log] == [60]
 
 
+@pytest.mark.parametrize('same_usb', [True, False])
+def test_blank_serial_requires_reverified_unique_usb_anchor(image_file, same_usb):
+    dev = FakeDevice()
+    checks = []
+
+    def prove(port):
+        checks.append(port)
+        return same_usb or port == 'COM10'
+
+    with make_session(dev, resolver=instant_resolver('COM11')) as session:
+        original = session.find_device
+
+        def blank_serial():
+            identity = original()
+            identity['serial_number'] = ''
+            return identity
+
+        session.find_device = blank_serial
+        if same_usb:
+            result = fw.run_upgrade(session, fw.inspect_image(image_file), prove_usb_identity=prove)
+            assert result['device_flash_complete'] and result['usb_identity_proven']
+        else:
+            with pytest.raises(fw.FirmwareUpgradeError, match='unique USB identity') as failure:
+                fw.run_upgrade(session, fw.inspect_image(image_file), prove_usb_identity=prove)
+            assert failure.value.stage == 'verify_clean'
+            assert 114 not in [entry['command'] for entry in dev.log]
+    assert checks[:3] == ['COM10', 'COM10', 'COM11']
+
+
 def test_topology_loss_after_clean_identity_read_stops_before_command_114(image_file):
     dev = FakeDevice()
     checks = []

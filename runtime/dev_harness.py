@@ -5589,6 +5589,41 @@ def _firmware_search_port(container_id: str, expected_vid: str, expected_pid: st
 
 
 
+def _firmware_unique_usb_parent(port: str, container: str, vid: str, pid: str) -> str | None:
+    """Re-read the hardware-reported unique USB parent for the correlated COM interface."""
+    if os.name != 'nt' or not re.fullmatch(r'COM[0-9]+', port.upper()):
+        return None
+    try:
+        inv = INVENTORY_CACHE.get(max_age=0.0).inventory or {}
+        instances = {str(row.get('PNPDeviceID') or '').upper() for row in inv.get('usb', [])
+                     if _extract_com(str(row.get('Name') or '')) == port.upper()
+                     and str(row.get('ContainerId') or '').upper() == container}
+        if len(instances) != 1:
+            return None
+        instance, = instances
+        if not re.fullmatch(r'[A-Z0-9_&\\-]+', instance) or _vid_pid(instance) != (vid, pid):
+            return None
+        rows = _run_powershell_json(
+            "$ErrorActionPreference='Stop'; "
+            f"$id='{instance}'; "
+            "$parent=(Get-PnpDeviceProperty -InstanceId $id -KeyName 'DEVPKEY_Device_Parent').Data; "
+            "$cap=(Get-PnpDeviceProperty -InstanceId $parent -KeyName 'DEVPKEY_Device_Capabilities').Data; "
+            "$cid=(Get-PnpDeviceProperty -InstanceId $parent -KeyName 'DEVPKEY_Device_ContainerId').Data; "
+            "[pscustomobject]@{parent=$parent;unique=[bool]($cap -band 16);container=([guid]$cid).ToString('B')}|ConvertTo-Json -Compress"
+        )
+        if len(rows) != 1:
+            return None
+        result = rows[0]
+        parent = str(result.get('parent') or '').upper()
+        expected = rf'USB\\VID_{vid}&PID_{pid}\\[A-Z0-9_-]+'
+        if (result.get('unique') is True and str(result.get('container') or '').upper() == container
+                and re.fullmatch(expected, parent)):
+            return parent
+    except (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError):
+        return None
+    return None
+
+
 def _upgrade_firmware_locked(body: dict) -> dict:
     """The qualified flash. Every gate is re-proven here from fresh state."""
     if body.get('apply') is not True:
@@ -5634,6 +5669,16 @@ def _upgrade_firmware_locked(body: dict) -> dict:
                 "The open serial port cannot be correlated with the selected USB device.",
                 stage="qualification")
 
+    # This exact firmware/model pair has repeatable blank Command 60 serials.
+    usb_parent = None
+    if (expected_identity.get('device_name'), expected_identity.get('firmware'), expected_identity.get('hardware')) == (
+            'Ascent_VRX_max_WF', 'Ascent_VRX_Max_18_20_5', 'Ascent-VRX-Max-V2.2-10.0'
+    ) and not str(expected_identity.get('serial_number') or '').strip():
+        usb_parent = _firmware_unique_usb_parent(port, container_id, vid, pid)
+
+    def prove_usb_identity(open_port):
+        return usb_parent is not None and _firmware_unique_usb_parent(open_port, container_id, vid, pid) == usb_parent
+
     backup_holder: dict = {}
 
     def before_transfer(ctx: dict) -> dict:
@@ -5653,7 +5698,7 @@ def _upgrade_firmware_locked(body: dict) -> dict:
     try:
         with session:
             result = firmware_run_upgrade(session, image, on_before_transfer=before_transfer,
-                                          correlate_port=correlate_port)
+                                          correlate_port=correlate_port, prove_usb_identity=prove_usb_identity)
     except FirmwareUpgradeError as exc:
         ev = dict(exc.evidence or {})
         ev.setdefault('backup', backup_holder or None)
@@ -5661,7 +5706,8 @@ def _upgrade_firmware_locked(body: dict) -> dict:
         raise FirmwareUpgradeError(exc.code, str(exc), stage=exc.stage, evidence=ev) from exc
     after = result['identity_after']
     verify = _enrich_fresh_identity(after, session.port)
-    identity_stable = fwupg.identity_matches_across_firmware(expected_identity, verify)
+    identity_stable = fwupg.identity_matches_across_firmware(
+        expected_identity, verify, usb_identity_proven=result.get('usb_identity_proven') is True)
     expected_label = validation.get('file_version_label')
     observed_label = fwupg.device_version_label_strict(str(verify.get('firmware') or ''))
     version_check = {'method': 'command-60 firmware string vs the version the selected filename declares', 'expected_from_filename': expected_label, 'observed_device_version': observed_label, 'comparable': bool(expected_label and observed_label and (expected_label != fwupg._UNRECOGNISED_VERSION)), 'match': None, 'parity_note': "Ours, not the PC Tool's. AscentUpdataFrm re-reads command 60 on completion and repaints the firmware label without comparing it."}

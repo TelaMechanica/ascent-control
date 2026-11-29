@@ -1,6 +1,6 @@
 {
   "schema": "ascent.acplus.private_overlay.v1",
-  "public_manifest_sha256": "3ad6b87450221e47f4a2ccc1faee8420401e36db6305276a6ec88a87ebc81833",
+  "public_manifest_sha256": "209f0fe8fc056f6eab288b4b1121662c676559eaced8639992b51f1db53c3f2b",
   "files": {
     "src/Ascent.Desktop/Ascent.Desktop.csproj": {
       "public_sha256": "9cd372a9b04032b2c1e0adba8fc07342a70bbaede177eddd192bee1dd56bc6a9",
@@ -13,8 +13,8 @@
       "publish": false
     },
     "runtime/dev_harness.py": {
-      "public_sha256": "b5e5d1590f774fc04a016a08ad8ee96cdc7871b091912572cd2a97466ec115d5",
-      "private_sha256": "2622c21d3aa053451fb5ae1bdc752dedee0b91ab3b30f0a440d3dc85be9d4fcc",
+      "public_sha256": "a009e8601ce695c1fd5167ea95b826cefa5c587db1a77ea6f11aead4d9ca8e0f",
+      "private_sha256": "0e766a6cd1ff1c3680fcee9be88e61086d041452afd3ef72e936d70fdb957298",
       "publish": true
     },
     "runtime/www/app.js": {
