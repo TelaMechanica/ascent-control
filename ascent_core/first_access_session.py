@@ -323,7 +323,7 @@ class CallbackListener:
 
 
 def make_mechanism(tool_path, *, serial_port: str, listen_addr: str,
-                   listen_port: int = 4444, timeout: float = 45.0,
+                   listen_port: int = 4444, timeout: float = 150.0,
                    callback_grace: float = 5.0, argv_prefix=(),
                    identity_probe: bool = False, keep_session: bool = False,
                    runner=subprocess.run, on_line=None, on_diagnostics=None):
@@ -418,9 +418,18 @@ def make_mechanism(tool_path, *, serial_port: str, listen_addr: str,
             process_status["tool_sha256"] = hashlib.sha256(tool.read_bytes()).hexdigest()
             try:
                 if on_line is None:
+                    # Hidden like every other child. Without this the capture path
+                    # opens a visible console window for the whole first-access run.
+                    hide = {}
+                    if platform.system().lower() == "windows":
+                        si = subprocess.STARTUPINFO()
+                        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                        si.wShowWindow = 0  # SW_HIDE
+                        hide = {"startupinfo": si,
+                                "creationflags": subprocess.CREATE_NO_WINDOW}
                     proc = runner(prefix + [str(tool)], capture_output=True, text=True,
                                   timeout=timeout, cwd=str(tool.parent),
-                                  env=child_env, errors="replace")
+                                  env=child_env, errors="replace", **hide)
                     for number, line in enumerate(
                             ((proc.stdout or "") + "\n" + (proc.stderr or "")).splitlines(), 1):
                         diagnostics.line(number, line)
