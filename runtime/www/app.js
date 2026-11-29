@@ -325,7 +325,7 @@ function syncLoadedWidgetMenu({tracker,declarative,monitors,receiverWidgets}){
     const item=document.createElement(view.url?'a':'button');
     item.className='nav sub';
     item.dataset.view=key;item.dataset.loadedWidget='';
-    item.textContent=view.name;
+    item.textContent=view.name.toUpperCase();
     if(view.url){
       item.href=view.url;item.target='_blank';item.rel='noopener noreferrer';
     }else{

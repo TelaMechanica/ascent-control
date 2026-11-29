@@ -121,7 +121,7 @@ ok(items.length===0,'no widget names appear before a view is loaded');
 const widgetText='<img src=x onerror=synthetic()>';
 ui.syncLoadedWidgetMenu({tracker:{loaded:true,url:'http://127.0.0.1:43210/'},
  declarative:[{id:'fixture',display_name:'Fixture',text:widgetText}]});
-ok(items.map(item=>item.textContent).join(',')==='Tracker,Fixture'&&items[0].href==='http://127.0.0.1:43210/',
+ok(items.map(item=>item.textContent).join(',')==='TRACKER,FIXTURE'&&items[0].href==='http://127.0.0.1:43210/',
  'only the two loaded widget names appear and Tracker opens its own GUI');
 const widgetContent=ctx.document.querySelector('#content');
 widgetContent.replaceChildren=(...children)=>{widgetContent.children=children;};
@@ -133,13 +133,13 @@ ok(items.length===0&&ui.state.view==='device','Unload removes the navigation ent
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[
  {id:'picker',url:'http://127.0.0.1:43212/'},{id:'netrunner',url:'https://example.invalid/'}],
  declarative:[{id:'picker',display_name:'Picker SDK preview',text:'Fixture'}]});
-ok(items.length===1&&items[0].textContent==='Picker'&&items[0].href==='http://127.0.0.1:43212/',
+ok(items.length===1&&items[0].textContent==='PICKER'&&items[0].href==='http://127.0.0.1:43212/',
  'reviewed loopback desktop views get one widget link and foreign URLs are refused');
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[],declarative:[]});
 ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_max_WF',serial_number:'0123'}};
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[],declarative:[],
  receiverWidgets:[{id:'netrunner',name:'NetRunner',version:'2.10.2',serial:'0123'}]});
-ok(items.length===1&&items[0].textContent==='NetRunner','Verified headless widget gets a Widgets tab');
+ok(items.length===1&&items[0].textContent==='NETRUNNER','Verified headless widget gets a Widgets tab');
 items[0].onclick();
 ok(widgetContent.children[1].textContent.includes('Loaded version 2.10.2'),'Headless tab displays verified receiver version');
 ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_max_WF',serial_number:'9999'}};
