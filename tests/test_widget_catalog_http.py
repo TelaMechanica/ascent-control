@@ -298,3 +298,56 @@ def test_declarative_view_load_checks_exact_library_snapshot(server, monkeypatch
     assert action('load', {'name': name, 'sha256': updated}) == 200
     server.server_close()
     assert server.declarative_widget_views.status() == []
+
+def test_reviewed_desktop_widget_lifecycle_keeps_receiver_and_secrets_out(server, monkeypatch, tmp_path):
+    from hashlib import sha256
+    from urllib.request import urlopen
+    from zipfile import ZipFile
+    from ascent_core import reviewed_views
+
+    library = tmp_path / 'Widgets'
+    library.mkdir()
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: library)
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    monkeypatch.setattr(app, '_receiver_service', lambda: pytest.fail('widget accessed receiver'))
+    monkeypatch.setenv('ASCENT_HOST_SESSION_TOKEN', 'synthetic-secret')
+    name = 'reviewed-view-test.zip'
+    entry = 'host/widget_server.py'
+    code = """import os, sys
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+assert sys.argv[1:] == ['--parent-pipe']
+assert 'ASCENT_HOST_SESSION_TOKEN' not in os.environ
+with ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler) as server:
+    Thread(target=lambda: (sys.stdin.buffer.read(), server.shutdown()), daemon=True).start()
+    print(f'http://127.0.0.1:{server.server_port}/', flush=True)
+    server.serve_forever()
+"""
+    archive = library / name
+    with ZipFile(archive, 'w') as bundle:
+        bundle.writestr(entry, code)
+        bundle.writestr('index.html', 'Reviewed test GUI')
+    approved = archive.read_bytes()
+    review = reviewed_views.Review('picker', 'e37f654-test', sha256(approved).hexdigest(),
+                                   (entry, 'index.html'))
+    monkeypatch.setitem(reviewed_views.REVIEWS, name, review)
+    paths = '/api/widgets/packages/'
+    assert request(server, 'POST', paths + 'load', token=None, body={'name': name})[0] == 403
+    assert request(server, 'POST', paths + 'load', token=TOKEN,
+                   body={'name': name, 'receiver': 'synthetic'})[0] == 409
+    archive.write_bytes(b'tampered')
+    assert request(server, 'POST', paths + 'load', token=TOKEN, body={'name': name})[0] == 409
+    archive.write_bytes(approved)
+    assert request(server, 'POST', paths + 'load', token=TOKEN, body={'name': name})[0] == 200
+
+    def discover():
+        status, doc = request(server, 'GET', paths + 'discover', token=TOKEN)
+        assert status == 200
+        return doc
+
+    assert any(row['kind'] == 'monitor' and row['name'] == name for row in discover()['packages'])
+    [running] = discover()['monitors']
+    with urlopen(running['url'], timeout=3) as response:
+        assert response.read() == b'Reviewed test GUI'
+    assert request(server, 'POST', paths + 'unload', token=TOKEN, body={'name': name})[0] == 200
+    assert discover()['monitors'] == []

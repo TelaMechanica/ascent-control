@@ -104,6 +104,15 @@ snapshot with an independently recorded digest. A passing check establishes
 declarative package compatibility. Publisher admission and executable
 runtime capability require their own contracts.
 
+## Reviewed Picker and NetRunner desktop views
+
+The desktop can load the pinned standalone Picker e37f654 and NetRunner
+ebd26a0 bench archives through Widget Manager. Each view runs as a child on
+its own loopback origin. Picker works with host configuration and projection,
+and NetRunner works with the host USB handoff draft. Receiver operations stay
+gated. Mapster and general executable SDK admission remain separate. See the
+[SDK package notes](sdk/README.md#reviewed-first-party-desktop-views).
+
 ## Standalone widget inventory profile
 
 Picker/Netrunner extraction now has an explicit source-inventory profile in the

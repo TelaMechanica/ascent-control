@@ -1,8 +1,8 @@
 # Widget SDK 0.1 development preview
 
-This is a source-review scaffold, not a released SDK or an installed widget runtime.
-Its package inspection tool runs offline using Python's standard library. The
-example is declarative text; no package code is loaded or executed.
+The provisional SDK 0.1 describes declarative widget previews. Its package
+inspection tool runs offline using Python's standard library. The example
+contains only a text view.
 
 From the repository root:
 
@@ -68,6 +68,30 @@ duplicate JSON keys, unsupported fields, undeclared/mismatched payloads and
 oversized archives. These protections are not a completed installer security
 review. Atomic updates, rollback, signed provenance, user-grant persistence,
 confinement and independently released end-to-end updates remain unimplemented.
+
+## Reviewed first-party desktop views
+
+Widget Manager can explicitly load two independently distributed, exact
+public-source bench builds.
+
+| Package filename | Source revision | Host scope |
+| --- | --- | --- |
+| `ascent-picker-bench-e37f654.zip` | [Picker e37f654](https://github.com/TelaMechanica/ascent-picker/commit/e37f654dbacb2ad2076068d9a7492f241e762cb6) | Host configuration and projection |
+| `ascent-netrunner-bench-ebd26a0.zip` | [NetRunner ebd26a0](https://github.com/TelaMechanica/ascent-netrunner/commit/ebd26a00890a6528a4f153f839ddd63594395a4a) | Local USB handoff draft and unavailable receiver status |
+
+Place the exact bytes in the Widgets library, or import them through Widget
+Manager. Use **Load desktop view**, then open the view from Widgets. The app
+verifies the whole ZIP against its trusted inventory and stages only the
+reviewed host and view files. Each process serves its own loopback origin,
+keeps its local settings under the app's `WidgetViewData` directory and exits
+on unload or app shutdown. The launch supplies neither receiver parameters nor
+session tokens. Receiver selection, commands and deployment require their
+existing supported workflows.
+
+This first-party admission applies to these exact archives. A passing SDK
+candidate check is a declarative check and does not grant executable admission.
+The installer carries the review digests and host launcher, with widget ZIPs
+distributed independently.
 
 ## Service Mode boundary
 

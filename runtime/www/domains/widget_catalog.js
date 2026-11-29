@@ -99,12 +99,13 @@
         if(closed)return;
         if(result?.ok!==true||!Array.isArray(result.packages))throw Error('Widget packages are unavailable.');
         const declarative=Array.isArray(result.declarative)?result.declarative:[];
-        onLoadedWidgets?.({tracker:result.tracker,declarative});
+        const monitors=Array.isArray(result.monitors)?result.monitors:[];
+        onLoadedWidgets?.({tracker:result.tracker,declarative,monitors});
         const isPreviewAction=typeof body?.sha256==='string';
         packageStatus.textContent=action==='import'?'Package is in the Widgets library.':
-          action==='load'?(isPreviewAction?'Widget preview loaded.':'Tracker view loaded.'):
-          action==='unload'?(isPreviewAction?'Widget preview unloaded.':'Tracker view unloaded.'):
-          (result.packages.length||result.tracker?.loaded||declarative.length)?'':'No supported widget ZIPs found.';
+          action==='load'?(isPreviewAction?'Widget preview loaded.':'Desktop view loaded.'):
+          action==='unload'?(isPreviewAction?'Widget preview unloaded.':'Desktop view unloaded.'):
+          (result.packages.length||result.tracker?.loaded||declarative.length||monitors.length)?'':'No supported widget ZIPs found.';
         const packages=new Map();
         for(const item of result.packages){
           if(!item||typeof item.name!=='string'||typeof item.id!=='string'||!Object.hasOwn(sources,item.source))continue;
@@ -117,17 +118,29 @@
           trackerActions.unshift({label:'Open Tracker',url:activeTracker.url});
         let trackerListed=false;
         const listedPreviews=new Set();
+        const listedMonitors=new Set();
+        function monitorActions(view){
+          const actions=[{label:'Unload',action:'unload',body:{name:view.name}}];
+          if(typeof view.url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))
+            actions.unshift({label:'Open desktop view',url:view.url});
+          return actions;
+        }
         for(const item of packages.values()){
           const inLibrary=item.source==='library';
           const actions=[];
           const preview=declarative.find(view=>view?.id===item.id&&view.name===item.name&&view.sha256===item.sha256);
           const tracker=inLibrary&&item.kind==='host'&&activeTracker?.name===item.name;
+          const monitor=inLibrary&&item.kind==='monitor'&&monitors.find(view=>view?.name===item.name);
           let state=inLibrary?'Not loaded':'Available in '+sources[item.source];
           if(!inLibrary)actions.push({label:'Import to Widgets',action:'import',body:{source:item.source,name:item.name}});
           else if(tracker){
             state='Loaded';trackerListed=true;actions.push(...trackerActions);
           }else if(item.kind==='host'){
             actions.push({label:'Load',action:'load',body:{name:item.name}});
+          }else if(monitor){
+            state='Desktop view loaded';listedMonitors.add(monitor);actions.push(...monitorActions(monitor));
+          }else if(item.kind==='monitor'){
+            actions.push({label:'Load desktop view',action:'load',body:{name:item.name}});
           }else if(item.kind==='receiver'){
             state='Receiver package';
           }else if(preview){
@@ -140,6 +153,10 @@
           packageRow(preview?.display_name||(Object.hasOwn(titles,item.id)?titles[item.id]:item.id),item.version,state,actions,item.name);
         }
         if(activeTracker&&!trackerListed)packageRow('Tracker','','Loaded',trackerActions,activeTracker.name);
+        for(const view of monitors){
+          if(view&&Object.hasOwn(titles,view.id)&&!listedMonitors.has(view))
+            packageRow(titles[view.id],view.build,'Desktop view loaded',monitorActions(view),view.name);
+        }
         for(const view of declarative){
           if(!view||typeof view.id!=='string'||typeof view.text!=='string'||typeof view.display_name!=='string'
             ||!/^[a-f0-9]{64}$/.test(view.sha256))continue;
