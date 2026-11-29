@@ -114,6 +114,33 @@ function mount(request, options={}){
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
  netrunner.page.close();
 
+ const sha256='a'.repeat(64);
+ const text='<img src=x onerror=synthetic()>';
+ let loaded=false;
+ const preview=mount(async(path,method,body)=>{
+  const item={source:'library',name:'fixture.zip',id:'fixture',version:'0.1.0',kind:'preview',sha256};
+  if(path.endsWith('/packages/discover'))return {ok:true,packages:[item],
+    declarative:loaded?[{id:item.id,display_name:'Fixture',text,sha256}]:[]};
+  if(path.endsWith('/packages/load')){
+   assert.equal(method,'POST');assert.equal(body.name,item.name);assert.equal(body.sha256,sha256);
+   loaded=true;return {ok:true};
+  }
+  if(path.endsWith('/packages/unload')){
+   assert.equal(method,'POST');assert.equal(body.id,item.id);assert.equal(body.sha256,sha256);
+   loaded=false;return {ok:true};
+  }
+  return doc();
+ });
+ await flush();await button(preview.root,'Scan for widget packages').onclick();
+ assert(!preview.root.textContent.includes(text));
+ await button(preview.root,'Load preview').onclick();
+ assert(preview.root.textContent.includes(text));
+ assert(!walk(preview.root).some(node=>node.tagName==='img'));
+ assert(!button(preview.root,'Load preview'));
+ await button(preview.root,'Unload preview').onclick();
+ assert(!preview.root.textContent.includes(text));assert(button(preview.root,'Load preview'));
+ preview.page.close();
+
  const target={serial_number:'1234',device_name:'Ascent_VRX_pro'};
  const receiverCalls=[];
  let confirm=false;

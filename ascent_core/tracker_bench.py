@@ -97,7 +97,8 @@ def _package(folder, name, pins, budget):
                 'kind': 'host' if pin else 'receiver'}
     else:
         package = _inspect(data)
-        item = {'id': package['id'], 'version': package['version'], 'kind': 'preview'}
+        item = {'id': package['id'], 'version': package['version'], 'kind': 'preview',
+                'sha256': sha256(data).hexdigest()}
     return data, item
 
 

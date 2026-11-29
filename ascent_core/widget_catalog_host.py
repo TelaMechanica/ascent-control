@@ -6,7 +6,7 @@ from pathlib import Path
 from threading import RLock, Thread
 from time import monotonic
 
-from .widget_catalog import scan_folder
+from .widget_catalog import read_declarative_view, scan_folder
 
 MAX_RESULT_BYTES = 256 * 1024
 SCAN_DELAY_SECONDS = 5.0
@@ -159,3 +159,49 @@ def open_catalog_folder(folder, *, opener=None, platform=os.name):
         return {'ok': True, 'open_requested': True}
     except (OSError, ValueError, NotImplementedError):
         return {'ok': False, 'error': 'FOLDER_OPEN_REFUSED'}
+
+
+class DeclarativeViews:
+    """Session-local, text-only SDK views loaded from an exact library snapshot."""
+
+    def __init__(self):
+        self._lock = RLock()
+        self._views = {}
+        self._closed = False
+
+    def status(self):
+        with self._lock:
+            return [dict(view) for view in self._views.values()]
+
+    def load(self, library, name, expected):
+        package = read_declarative_view(library, name, expected)
+        with self._lock:
+            if self._closed:
+                raise ValueError('Widget session is closed')
+            identity = package['id']
+            if identity in self._views:
+                active = self._views[identity]
+                if active['name'] == name and active['sha256'] == expected:
+                    return
+                raise ValueError('Unload the active version before loading another')
+            if len(self._views) >= 16:
+                raise ValueError('Too many loaded widget views')
+            self._views[identity] = {
+                'id': identity, 'name': name, 'sha256': expected,
+                'version': package['version'], 'display_name': package['display_name'],
+                'text': package['text'],
+            }
+
+    def unload(self, identity, expected):
+        if not isinstance(identity, str) or not isinstance(expected, str):
+            raise ValueError('Invalid declarative view selection')
+        with self._lock:
+            view = self._views.get(identity)
+            if self._closed or view is None or view['sha256'] != expected:
+                raise ValueError('Widget view changed since discovery')
+            del self._views[identity]
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            self._views.clear()

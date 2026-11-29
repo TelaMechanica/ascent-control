@@ -534,3 +534,12 @@ Import checks for a conflicting library file before writing any variant, then
 publishes the complete receiver ZIP after its admitted files. Receiver
 deployment and standalone desktop activation are outside this compatibility
 increment.
+
+### Declarative widget views
+
+Widget Manager can load a validated provisional SDK text view from the local
+Widgets library. Loading checks that the archive still matches the scanned
+digest. The desktop session holds one view per widget identity until Unload
+or shutdown. The view is displayed as text. The action does not verify the
+publisher, execute package code, or change a receiver. Receiver-only releases
+are still separate from SDK desktop packages.

@@ -243,3 +243,58 @@ def test_catalog_preview_at_pinned_release_path_cannot_authorize_deployment(
                    body=action | {'archive': archive.name}) == (
         409, {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'})
     assert archive.read_bytes() == before
+
+
+def test_declarative_view_load_checks_exact_library_snapshot(server, monkeypatch, tmp_path):
+    from test_widget_catalog import package, tree
+
+    library = tmp_path / 'Widgets'
+    library.mkdir()
+    name = 'fixture.zip'
+    file = library / name
+    view_text = '<script>synthetic()</script>'
+    package(file, text=view_text)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: library)
+    monkeypatch.setattr(app, 'ROOT', tmp_path)
+    (tmp_path / 'netrunner-download-pins.json').write_text('{}', encoding='utf-8')
+    monkeypatch.setattr(app.Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(app.local_settings, 'save_root', lambda: pytest.fail('declarative view touched save root'))
+    monkeypatch.setattr(app, '_receiver_service', lambda: pytest.fail('declarative view touched receiver'))
+
+    paths = '/api/widgets/packages/'
+    def discover():
+        code, result = request(server, 'GET', paths + 'discover', token=TOKEN)
+        assert code == 200
+        return result
+
+    def action(verb, body, token=TOKEN):
+        return request(server, 'POST', paths + verb, token=token, body=body)[0]
+
+    first = discover()
+    assert first['declarative'] == [] and view_text not in json.dumps(first)
+    [row] = first['packages']
+    selection = {'name': name, 'sha256': row['sha256']}
+    assert action('load', selection, token=None) == 403
+    assert action('load', {**selection, 'name': '../outside.zip'}) == 409
+    package(file, version='0.2.0', text=view_text)
+    assert action('load', selection) == 409
+
+    selection['sha256'] = discover()['packages'][0]['sha256']
+    before = tree(tmp_path)
+    assert action('load', selection) == 200
+    assert action('load', selection) == 200
+    [loaded] = discover()['declarative']
+    assert loaded == {'id': 'example-hello', **selection, 'version': '0.2.0',
+                      'text': view_text, 'display_name': 'Synthetic widget'}
+    assert tree(tmp_path) == before
+
+    package(file, version='0.3.0')
+    updated = discover()['packages'][0]['sha256']
+    assert action('load', {'name': name, 'sha256': updated}) == 409
+    assert action('unload', {'id': loaded['id'], 'sha256': updated}) == 409
+    assert discover()['declarative'] == [loaded]
+    assert action('unload', {'id': loaded['id'], 'sha256': selection['sha256']}) == 200
+    assert discover()['declarative'] == []
+    assert action('load', {'name': name, 'sha256': updated}) == 200
+    server.server_close()
+    assert server.declarative_widget_views.status() == []

@@ -143,8 +143,11 @@
         const result=await request('/api/widgets/packages/discover','GET');
         if(closed)return;
         if(result?.ok!==true||!Array.isArray(result.packages))throw Error('Widget packages are unavailable.');
+        const declarative=Array.isArray(result.declarative)?result.declarative:[];
+        const isPreviewAction=typeof body?.sha256==='string';
         packageStatus.textContent=action==='import'?'Package is in the Widgets library.':
-          action==='load'?'Tracker view loaded.':action==='unload'?'Tracker view unloaded.':
+          action==='load'?(isPreviewAction?'Widget preview loaded.':'Tracker view loaded.'):
+          action==='unload'?(isPreviewAction?'Widget preview unloaded.':'Tracker view unloaded.'):
           result.packages.length?'':'No supported widget ZIPs found.';
         for(const item of result.packages){
           if(!item||typeof item.name!=='string'||!Object.hasOwn(sources,item.source))continue;
@@ -162,7 +165,24 @@
             const button=node('button','Load','secondary');button.type='button';
             button.onclick=()=>refreshPackages('load',{name:item.name});row.appendChild(button);
           }
+          if(item.source==='library'&&item.kind==='preview'&&/^[a-f0-9]{64}$/.test(item.sha256)
+            &&!declarative.some(view=>view?.id===item.id)){
+            const button=node('button','Load preview','secondary');button.type='button';
+            button.onclick=()=>refreshPackages('load',{name:item.name,sha256:item.sha256});
+            row.appendChild(button);
+          }
           packageRows.appendChild(row);
+        }
+        for(const view of declarative){
+          if(!view||typeof view.id!=='string'||typeof view.text!=='string'||typeof view.display_name!=='string'
+            ||!/^[a-f0-9]{64}$/.test(view.sha256))continue;
+          const row=node('section',undefined,'panel');
+          row.appendChild(node('div',view.display_name,'panel-title'));
+          const contents=node('div',undefined,'panel-body');row.appendChild(contents);
+          contents.appendChild(node('p',view.text));
+          const button=node('button','Unload preview','secondary');button.type='button';
+          button.onclick=()=>refreshPackages('unload',{id:view.id,sha256:view.sha256});
+          contents.appendChild(button);packageRows.appendChild(row);
         }
         if(result.tracker?.loaded===true){
           const row=node('div',undefined,'toolbar');

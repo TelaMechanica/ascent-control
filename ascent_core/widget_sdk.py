@@ -65,12 +65,12 @@ def inspect_package(path):
     return _inspect_archive(path)
 
 
-def inspect_package_bytes(data):
-    """Inspect an immutable, already bounded snapshot; never reopen a pathname."""
+def inspect_package_bytes(data, *, include_view=False):
+    """Inspect an immutable snapshot. Include literal view text only on request."""
     if not isinstance(data, bytes) or len(data) > MAX_ARCHIVE_BYTES:
         raise PackageInvalid('Archive exceeds limit or is not immutable bytes')
     with io.BytesIO(data) as stream:
-        return _inspect_archive(stream)
+        return _inspect_archive(stream, include_view=include_view)
 
 
 def _archive_names(archive, *, max_expanded_bytes=MAX_EXPANDED_BYTES):
@@ -142,7 +142,7 @@ def stage_release_payload(path, *, archive_digest, file_digests, max_expanded_by
         yield root
 
 
-def _inspect_archive(source):
+def _inspect_archive(source, *, include_view=False):
     try:
         with zipfile.ZipFile(source) as archive:
             names = _archive_names(archive)
@@ -182,8 +182,11 @@ def _inspect_archive(source):
                 raise PackageInvalid('Unsupported declarative view')
             if set(pins) != {view}:
                 raise PackageInvalid('This prototype accepts only a declarative view')
-            return {'id': manifest['id'], 'version': manifest['version'], 'sdk': SDK_VERSION,
-                    'validated': True, 'publisher_verified': False, 'executable': False}
+            result = {'id': manifest['id'], 'version': manifest['version'], 'sdk': SDK_VERSION,
+                      'validated': True, 'publisher_verified': False, 'executable': False}
+            if include_view:
+                result.update(display_name=manifest['display_name'], text=definition['text'])
+            return result
     except PackageInvalid:
         raise
     except (zipfile.BadZipFile, zlib.error, EOFError, KeyError, UnicodeError, ValueError,

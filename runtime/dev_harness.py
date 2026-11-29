@@ -6248,7 +6248,8 @@ class Handler(SimpleHTTPRequestHandler):
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         if action == 'discover':
             return {'ok': True, 'packages': tracker_bench.discover(roots, pins),
-                    'tracker': tracker_bench.view.status()}
+                    'tracker': tracker_bench.view.status(),
+                    'declarative': self.server.declarative_widget_views.status()}
         target = urlparse(self.path)
         lengths = self.headers.get_all('Content-Length', [])
         if (target.params or target.query or target.fragment or len(lengths) != 1
@@ -6263,6 +6264,12 @@ class Handler(SimpleHTTPRequestHandler):
         if action == 'load' and set(body) == {'name'} and isinstance(body['name'], str):
             tracker_bench.view.open(library, local_settings.save_root() / 'tracker-status.json', body['name'])
             return {'ok': True, 'tracker': tracker_bench.view.status()}
+        if action == 'load' and set(body) == {'name', 'sha256'}:
+            self.server.declarative_widget_views.load(library, body['name'], body['sha256'])
+            return {'ok': True}
+        if action == 'unload' and set(body) == {'id', 'sha256'}:
+            self.server.declarative_widget_views.unload(body['id'], body['sha256'])
+            return {'ok': True}
         if action == 'unload' and not body:
             tracker_bench.view.unload()
             return {'ok': True, 'tracker': tracker_bench.view.status()}
@@ -7245,6 +7252,9 @@ class AscentHTTPServer(ThreadingHTTPServer):
     disconnect_errors = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
 
     def __init__(self, *a, **kw):
+        from ascent_core.widget_catalog_host import DeclarativeViews
+
+        self.declarative_widget_views = DeclarativeViews()
         self._catalog_lock = threading.RLock()
         self._catalog = None
         self._catalog_closed = False
@@ -7287,6 +7297,7 @@ class AscentHTTPServer(ThreadingHTTPServer):
             self._catalog_closed = True
             if self._catalog is not None:
                 self._catalog.close()
+        self.declarative_widget_views.close()
         super().server_close()
 
     def handle_error(self, request, client_address):
