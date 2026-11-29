@@ -105,7 +105,7 @@ function mount(request, options={}){
  const netrunner=mount(async path=>{
   scanPaths.push(path);
   if(path.endsWith('/packages/discover'))return {ok:true,packages:[
-   {id:'netrunner',source:'downloads',name:'ascent-netrunner-2.10.2-bundle.zip',kind:'receiver',profiles:[
+   {id:'netrunner',version:'2.10.2',source:'downloads',name:'ascent-netrunner-2.10.2-bundle.zip',kind:'receiver',profiles:[
     {profile:'classic',version:'2.10.1',manager_release:null},
     {profile:'max',version:'2.10.2',manager_release:'netrunner-max-2.10.2'},
     {profile:'pro',version:'2.10.1',manager_release:'netrunner-pro-2.10.1'}]}]};
@@ -117,7 +117,11 @@ function mount(request, options={}){
  assert(!netrunner.root.textContent.includes('Last scan completed at'));
  assert(!netrunner.root.textContent.includes('Package validation details'));
  assert.equal(walk(netrunner.root).filter(node=>node.tagName==='button'&&/scan/i.test(node.textContent)).length,1);
- assert(netrunner.root.textContent.includes('VRX Classic 2.10.1 (package only) · VRX MAX 2.10.2 · VRX Pro 2.10.1'));
+ assert(!netrunner.root.textContent.includes('VRX Classic'));
+ assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
+   ['Name','Build','Status','']);
+ assert(walk(netrunner.root).some(node=>node.tagName==='summary'&&node.attrs['aria-label']==='Actions for NetRunner'));
+ assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Available in Downloads'));
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
  netrunner.page.close();
 
@@ -127,7 +131,7 @@ function mount(request, options={}){
  const preview=mount(async(path,method,body)=>{
   const item={source:'library',name:'fixture.zip',id:'fixture',version:'0.1.0',kind:'preview',sha256};
   if(path.endsWith('/packages/discover'))return {ok:true,packages:[item],
-    declarative:loaded?[{id:item.id,display_name:'Fixture',text,sha256}]:[]};
+    declarative:loaded?[{id:item.id,name:item.name,version:item.version,display_name:'Fixture',text,sha256}]:[]};
   if(path.endsWith('/packages/load')){
    assert.equal(method,'POST');assert.equal(body.name,item.name);assert.equal(body.sha256,sha256);
    loaded=true;return {ok:true};
@@ -147,6 +151,27 @@ function mount(request, options={}){
  await button(preview.root,'Unload preview').onclick();
  assert(!preview.root.textContent.includes(text));assert(button(preview.root,'Load preview'));
  preview.page.close();
+
+ let trackerLoaded=false;
+ const trackerName='ascent-tracker-standalone-0.1.3.zip';
+ const tracker=mount(async(path,method,body)=>{
+  const item={name:trackerName,id:'tracker',version:'0.1.3',kind:'host'};
+  if(path.endsWith('/packages/load')){assert.equal(body.name,trackerName);trackerLoaded=true;return {ok:true};}
+  if(path.endsWith('/packages/unload')){assert.deepEqual(Object.keys(body),[]);trackerLoaded=false;return {ok:true};}
+  return {ok:true,packages:[{...item,source:'downloads'},{...item,source:'library'}],
+    tracker:{loaded:trackerLoaded,name:trackerName,url:'http://127.0.0.1:43210/'}};
+ },{advanced:false,observePackages:true});
+ await flush();
+ const gears=()=>walk(tracker.root).filter(node=>node.attrs['aria-label']==='Actions for Tracker');
+ assert.equal(gears().length,1);
+ assert(!button(tracker.root,'Import to Widgets'));
+ await button(tracker.root,'Load').onclick();
+ assert(walk(tracker.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43210/'));
+ assert(tracker.root.textContent.includes('Tracker 0.1.3 Loaded'));
+ await button(tracker.root,'Unload').onclick();
+ assert(tracker.root.textContent.includes('Tracker 0.1.3 Not loaded'));
+ tracker.page.close();
+
 
  const {boot}=require('./public_ui_render_check.cjs');const ui=boot().__ui;
  ui.state.connections={candidates:[]};ui.state.capabilities={pages:{widgetmanager:{visible:false}}};

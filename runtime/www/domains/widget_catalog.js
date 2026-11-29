@@ -24,14 +24,21 @@
     root.replaceChildren();
     root.appendChild(node('h2','WIDGET MANAGER','page-head'));
     const packagesPanel=node('div',undefined,'panel');
-    packagesPanel.appendChild(node('div','WIDGET PACKAGES','panel-title'));
     const packagesBody=node('div',undefined,'panel-body');
     packagesPanel.appendChild(packagesBody);root.appendChild(packagesPanel);
     const actions=node('div',undefined,'toolbar');packagesBody.appendChild(actions);
     const rescan=node('button','Scan for widgets','secondary');rescan.type='button';actions.appendChild(rescan);
     const open=node('button','Open Widgets folder','secondary');open.type='button';actions.appendChild(open);
     const packageStatus=node('p');packageStatus.setAttribute('role','status');packagesBody.appendChild(packageStatus);
-    const packageRows=node('div');packagesBody.appendChild(packageRows);
+    const packageTable=node('table');
+    const packageHeader=node('thead'),packageHeadRow=node('tr');
+    for(const label of ['Name','Build','Status','']){
+      const cell=node('th',label);cell.setAttribute('scope','col');
+      if(!label)cell.setAttribute('aria-label','Widget actions');
+      packageHeadRow.appendChild(cell);
+    }
+    packageHeader.appendChild(packageHeadRow);packageTable.appendChild(packageHeader);
+    const packageRows=node('tbody');packageTable.appendChild(packageRows);packagesBody.appendChild(packageTable);
     const result=node('p');result.setAttribute('role','status');packagesBody.appendChild(result);
     const details=node('details',undefined,'panel');
     details.appendChild(node('summary','Package validation details','panel-title'));
@@ -45,14 +52,30 @@
     body.appendChild(node('p','Publisher identity and receiver installation have not been verified.','notice'));
     const sources={library:'Widgets library', downloads:'Downloads',
       application:'AC / AC+ folder',application_widgets:'AC / AC+ Widgets folder'};
-    const receiverProfiles={classic:'VRX Classic', max:'VRX MAX', pro:'VRX Pro'};
-    function profileDetails(item){
-      if(item.kind!=='receiver'||item.id!=='netrunner'||!Array.isArray(item.profiles))return '';
-      return item.profiles.filter(entry=>entry&&Object.hasOwn(receiverProfiles,entry.profile)&&
-        typeof entry.version==='string'&&/^\d+\.\d+\.\d+$/.test(entry.version)).map(entry=>{
-          const profile=receiverProfiles[entry.profile]+' '+entry.version;
-          return entry.manager_release?profile:profile+' (package only)';
-        }).join(' · ');
+    const titles={tracker:'Tracker',picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
+    function packageRow(name, build, state, entries, filename){
+      const row=node('tr');
+      for(const value of [name,build,state])row.appendChild(node('td',value));
+      const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
+      if(entries.length||filename){
+        const menu=node('details',undefined,'widget-package-menu');
+        const gear=node('summary','⚙');gear.setAttribute('aria-label','Actions for '+name);
+        gear.title='Actions for '+name;
+        menu.appendChild(gear);
+        const list=node('div',undefined,'widget-package-menu-items');menu.appendChild(list);
+        if(filename)list.appendChild(node('bdi',filename,'widget-package-filename'));
+        for(const entry of entries){
+          if(entry.url){
+            const link=node('a',entry.label,'secondary');link.href=entry.url;link.target='_blank';
+            link.rel='noopener noreferrer';list.appendChild(link);
+          }else{
+            const button=node('button',entry.label,'secondary');button.type='button';
+            button.onclick=()=>refreshPackages(entry.action,entry.body);list.appendChild(button);
+          }
+        }
+        actions.appendChild(menu);
+      }
+      packageRows.appendChild(row);
     }
     let packageBusy=false;
     async function refreshPackages(action, body){
@@ -73,52 +96,50 @@
         packageStatus.textContent=action==='import'?'Package is in the Widgets library.':
           action==='load'?(isPreviewAction?'Widget preview loaded.':'Tracker view loaded.'):
           action==='unload'?(isPreviewAction?'Widget preview unloaded.':'Tracker view unloaded.'):
-          result.packages.length?'':'No supported widget ZIPs found.';
+          (result.packages.length||result.tracker?.loaded||declarative.length)?'':'No supported widget ZIPs found.';
+        const packages=new Map();
         for(const item of result.packages){
-          if(!item||typeof item.name!=='string'||!Object.hasOwn(sources,item.source))continue;
-          const row=node('div',undefined,'kv');
-          row.appendChild(node('bdi',item.name,'mono'));
-          row.appendChild(node('span',sources[item.source]+' · '+(item.kind==='preview'?'Catalog preview':
-            item.kind==='receiver'?'Receiver package':'Desktop widget')));
-          const details=profileDetails(item);
-          if(details)row.appendChild(node('span',details));
-          if(item.source!=='library'){
-            const button=node('button','Import to Widgets','secondary');button.type='button';
-            button.onclick=()=>refreshPackages('import',{source:item.source,name:item.name});
-            row.appendChild(button);
-          }else if(item.kind==='host'&&result.tracker?.name!==item.name){
-            const button=node('button','Load','secondary');button.type='button';
-            button.onclick=()=>refreshPackages('load',{name:item.name});row.appendChild(button);
-          }
-          if(item.source==='library'&&item.kind==='preview'&&/^[a-f0-9]{64}$/.test(item.sha256)
-            &&!declarative.some(view=>view?.id===item.id)){
-            const button=node('button','Load preview','secondary');button.type='button';
-            button.onclick=()=>refreshPackages('load',{name:item.name,sha256:item.sha256});
-            row.appendChild(button);
-          }
-          packageRows.appendChild(row);
+          if(!item||typeof item.name!=='string'||typeof item.id!=='string'||!Object.hasOwn(sources,item.source))continue;
+          const key=JSON.stringify([item.name,item.sha256||null]);
+          if(!packages.has(key)||item.source==='library')packages.set(key,item);
         }
+        const activeTracker=result.tracker?.loaded===true?result.tracker:null;
+        const trackerActions=activeTracker?[{label:'Unload',action:'unload',body:{}}]:[];
+        if(typeof activeTracker?.url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(activeTracker.url))
+          trackerActions.unshift({label:'Open Tracker',url:activeTracker.url});
+        let trackerListed=false;
+        const listedPreviews=new Set();
+        for(const item of packages.values()){
+          const inLibrary=item.source==='library';
+          const actions=[];
+          const preview=declarative.find(view=>view?.id===item.id&&view.name===item.name&&view.sha256===item.sha256);
+          const tracker=inLibrary&&item.kind==='host'&&activeTracker?.name===item.name;
+          let state=inLibrary?'Not loaded':'Available in '+sources[item.source];
+          if(!inLibrary)actions.push({label:'Import to Widgets',action:'import',body:{source:item.source,name:item.name}});
+          else if(tracker){
+            state='Loaded';trackerListed=true;actions.push(...trackerActions);
+          }else if(item.kind==='host'){
+            actions.push({label:'Load',action:'load',body:{name:item.name}});
+          }else if(item.kind==='receiver'){
+            state='Receiver package';
+          }else if(preview){
+            state='Preview loaded';listedPreviews.add(preview);
+            actions.push({label:'Unload preview',action:'unload',body:{id:preview.id,sha256:preview.sha256}});
+          }else if(item.kind==='preview'&&/^[a-f0-9]{64}$/.test(item.sha256)
+            &&!declarative.some(view=>view?.id===item.id)){
+            actions.push({label:'Load preview',action:'load',body:{name:item.name,sha256:item.sha256}});
+          }
+          packageRow(preview?.display_name||(Object.hasOwn(titles,item.id)?titles[item.id]:item.id),item.version,state,actions,item.name);
+        }
+        if(activeTracker&&!trackerListed)packageRow('Tracker','','Loaded',trackerActions,activeTracker.name);
         for(const view of declarative){
           if(!view||typeof view.id!=='string'||typeof view.text!=='string'||typeof view.display_name!=='string'
             ||!/^[a-f0-9]{64}$/.test(view.sha256))continue;
-          const row=node('section',undefined,'panel');
-          row.appendChild(node('div',view.display_name,'panel-title'));
-          const contents=node('div',undefined,'panel-body');row.appendChild(contents);
-          contents.appendChild(node('p',view.text));
-          const button=node('button','Unload preview','secondary');button.type='button';
-          button.onclick=()=>refreshPackages('unload',{id:view.id,sha256:view.sha256});
-          contents.appendChild(button);packageRows.appendChild(row);
-        }
-        if(result.tracker?.loaded===true){
-          const row=node('div',undefined,'toolbar');
-          const url=result.tracker.url;
-          if(typeof url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(url)){
-            const link=node('a','Open Tracker','secondary');link.href=url;link.target='_blank';
-            link.rel='noopener noreferrer';row.appendChild(link);
-          }
-          const button=node('button','Unload Tracker','secondary');button.type='button';
-          button.onclick=()=>refreshPackages('unload',{});row.appendChild(button);
-          packageRows.appendChild(row);
+          if(!listedPreviews.has(view))
+            packageRow(view.display_name,view.version,'Preview loaded',[
+              {label:'Unload preview',action:'unload',body:{id:view.id,sha256:view.sha256}}],view.name);
+          const row=node('tr'),cell=node('td',view.text);
+          cell.colSpan=4;row.appendChild(cell);packageRows.appendChild(row);
         }
       }catch(problem){
         if(!closed)packageStatus.textContent=problem.message||'Widget package action was not confirmed.';
