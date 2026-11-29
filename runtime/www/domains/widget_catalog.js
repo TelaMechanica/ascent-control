@@ -32,10 +32,33 @@
     const packageStatus=node('p');packageStatus.setAttribute('role','status');packagesBody.appendChild(packageStatus);
     const packageTable=node('table');
     const packageHeader=node('thead'),packageHeadRow=node('tr');
-    for(const label of ['Name','Build','Status','']){
-      const cell=node('th',label);cell.setAttribute('scope','col');
-      if(!label)cell.setAttribute('aria-label','Widget actions');
+    const sortHeaders=[];
+    const catalogRows=[];
+    const sortCollator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+    let sortColumn=0, sortDirection=1;
+    for(const [index,label] of ['Name','Build','Status','Compatibility',''].entries()){
+      const cell=node('th');cell.setAttribute('scope','col');
+      if(label){
+        const button=node('button',label,'widget-package-sort');button.type='button';
+        button.onclick=()=>{
+          sortDirection=sortColumn===index?-sortDirection:1;
+          sortColumn=index;sortPackages();
+        };
+        sortHeaders.push(cell);cell.appendChild(button);
+      }else cell.setAttribute('aria-label','Widget actions');
       packageHeadRow.appendChild(cell);
+    }
+    function sortPackages(){
+      for(const [index,header] of sortHeaders.entries()){
+        if(index===sortColumn)header.setAttribute('aria-sort',sortDirection===1?'ascending':'descending');
+        else header.removeAttribute('aria-sort');
+      }
+      const sorted=[...catalogRows].sort((a,b)=>{
+        const left=a.values[sortColumn], right=b.values[sortColumn];
+        if(sortColumn===1&&(!left||!right))return Number(!left)-Number(!right);
+        return sortDirection*sortCollator.compare(left,right);
+      });
+      packageRows.replaceChildren(...sorted.map(item=>item.row));
     }
     packageHeader.appendChild(packageHeadRow);packageTable.appendChild(packageHeader);
     const packageRows=node('tbody');packageTable.appendChild(packageRows);packagesBody.appendChild(packageTable);
@@ -53,13 +76,27 @@
     const sources={library:'Widgets library', downloads:'Downloads',
       application:'AC / AC+ folder',application_widgets:'AC / AC+ Widgets folder'};
     const titles={tracker:'Tracker',picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
-    function packageRow(name, build, state, entries, filename){
+    const profileLabels={classic:'Classic',max:'MAX',pro:'Pro',industrial:'Industrial'};
+    function compatibility(item){
+      if(item.kind==='host'||item.kind==='monitor'||item.kind==='preview')return 'Desktop view';
+      const profiles=Array.isArray(item.profiles)?item.profiles:[];
+      const labels=[...new Set(profiles.map(profile=>profileLabels[profile?.profile]).filter(label=>typeof label==='string'))];
+      return labels.length?labels.join(', ')+' (declared)':'Unknown';
+    }
+    function packageRow(name, build, state, compatible, entries, filename, loaded=false){
       const row=node('tr');
-      for(const value of [name,build,state])row.appendChild(node('td',value));
+      const buildLabel=/^[a-f0-9]{7,40}$/i.test(build||'')?(advanced?'Commit '+build:'—'):(build||'—');
+      for(const value of [name,buildLabel,state,compatible])row.appendChild(node('td',value));
+      if(advanced&&filename)row.title=filename;
       const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
-      if(entries.length||filename){
+      if(!loaded){
+        for(const entry of entries){
+          const button=node('button',entry.label,'secondary');button.type='button';
+          button.onclick=()=>refreshPackages(entry.action,entry.body);actions.appendChild(button);
+        }
+      }else if(entries.length){
         const menu=node('div',undefined,'widget-package-menu-items');
-        menu.id='widget-package-menu-'+packageRows.children.length;
+        menu.id='widget-package-menu-'+catalogRows.length;
         menu.setAttribute('popover','auto');
         const gear=node('button','⚙','secondary widget-package-gear');gear.type='button';
         gear.setAttribute('aria-label','Actions for '+name);
@@ -82,13 +119,13 @@
         }
         actions.appendChild(gear);actions.appendChild(menu);
       }
-      packageRows.appendChild(row);
+      catalogRows.push({row,values:[name,buildLabel==='—'?'':buildLabel,state,compatible]});
     }
     let packageBusy=false;
     async function refreshPackages(action, body){
       if(closed||packageBusy)return;
       packageBusy=true;rescan.disabled=true;packageStatus.textContent='Scanning for widget packages…';
-      packageRows.replaceChildren();
+      catalogRows.length=0;sortPackages();
       try{
         if(action){
           const result=await request('/api/widgets/packages/'+action,'POST',body);
@@ -150,20 +187,21 @@
             &&!declarative.some(view=>view?.id===item.id)){
             actions.push({label:'Load preview',action:'load',body:{name:item.name,sha256:item.sha256}});
           }
-          packageRow(preview?.display_name||(Object.hasOwn(titles,item.id)?titles[item.id]:item.id),item.version,state,actions,item.name);
+          packageRow(preview?.display_name||(Object.hasOwn(titles,item.id)?titles[item.id]:item.id),item.version,state,compatibility(item),actions,item.name,!!(tracker||monitor||preview));
         }
-        if(activeTracker&&!trackerListed)packageRow('Tracker','','Loaded',trackerActions,activeTracker.name);
+        if(activeTracker&&!trackerListed)packageRow('Tracker','','Loaded','Desktop view',trackerActions,activeTracker.name,true);
         for(const view of monitors){
           if(view&&Object.hasOwn(titles,view.id)&&!listedMonitors.has(view))
-            packageRow(titles[view.id],view.build,'Desktop view loaded',monitorActions(view),view.name);
+            packageRow(titles[view.id],view.build,'Desktop view loaded','Desktop view',monitorActions(view),view.name,true);
         }
         for(const view of declarative){
           if(!view||typeof view.id!=='string'||typeof view.text!=='string'||typeof view.display_name!=='string'
             ||!/^[a-f0-9]{64}$/.test(view.sha256))continue;
           if(!listedPreviews.has(view))
-            packageRow(view.display_name,view.version,'Preview loaded',[
-              {label:'Unload preview',action:'unload',body:{id:view.id,sha256:view.sha256}}],view.name);
+            packageRow(view.display_name,view.version,'Preview loaded','Desktop view',[
+              {label:'Unload preview',action:'unload',body:{id:view.id,sha256:view.sha256}}],view.name,true);
         }
+        sortPackages();
       }catch(problem){
         if(!closed)packageStatus.textContent=problem.message||'Widget package action was not confirmed.';
       }finally{packageBusy=false;if(!closed)draw();}

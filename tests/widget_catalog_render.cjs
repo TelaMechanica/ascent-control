@@ -9,6 +9,7 @@ class Element {
   appendChild(child){this.children.push(child);return child;}
   replaceChildren(...children){this._text='';this.children=children;}
   setAttribute(name,value){this.attrs[name]=value;}
+  removeAttribute(name){delete this.attrs[name];}
   focus(){document.activeElement=this;}
 }
 const document={createElement:tag=>new Element(tag)};
@@ -119,11 +120,29 @@ function mount(request, options={}){
  assert.equal(walk(netrunner.root).filter(node=>node.tagName==='button'&&/scan/i.test(node.textContent)).length,1);
  assert(!netrunner.root.textContent.includes('VRX Classic'));
  assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
-   ['Name','Build','Status','']);
- assert(walk(netrunner.root).some(node=>node.tagName==='button'&&node.attrs['aria-label']==='Actions for NetRunner'&&node.attrs.popovertarget));
- assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Available in Downloads'));
+   ['Name','Build','Status','Compatibility','']);
+ assert(!walk(netrunner.root).some(node=>node.attrs['aria-label']==='Actions for NetRunner'));
+ assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Available in Downloads Classic, MAX, Pro (declared)'));
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
  netrunner.page.close();
+
+ const sorting=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
+   {id:'picker',version:'1.10.0',source:'downloads',name:'ten.zip',kind:'receiver'},
+   {id:'tracker',version:'1.2.0',source:'downloads',name:'two.zip',kind:'host'},
+   {id:'mapster',version:'012abcd',source:'downloads',name:'hash.zip',kind:'receiver'}
+ ]}:doc(),{advanced:false,observePackages:true});
+ await flush();
+ const order=()=>walk(sorting.root).filter(node=>node.tagName==='tr'&&node.children[0]?.tagName==='td')
+   .map(row=>row.children[0].textContent);
+ assert.deepEqual(order(),['Mapster','Picker','Tracker']);
+ button(sorting.root,'Build').onclick();
+ assert.deepEqual(order(),['Tracker','Picker','Mapster']);
+ assert.equal(walk(sorting.root).find(node=>node.tagName==='th'&&node.textContent==='Build').attrs['aria-sort'],'ascending');
+ button(sorting.root,'Build').onclick();
+ assert.deepEqual(order(),['Picker','Tracker','Mapster']);
+ assert(sorting.root.textContent.includes('Desktop view'));
+ assert(sorting.root.textContent.includes('Unknown'));
+ sorting.page.close();
 
  const sha256='a'.repeat(64);
  const text='<img src=x onerror=synthetic()>';
@@ -165,9 +184,10 @@ function mount(request, options={}){
  },{advanced:false,observePackages:true});
  await flush();
  const gears=()=>walk(tracker.root).filter(node=>node.attrs['aria-label']==='Actions for Tracker');
- assert.equal(gears().length,1);
+ assert.equal(gears().length,0);
  assert(!button(tracker.root,'Import to Widgets'));
  await button(tracker.root,'Load').onclick();
+ assert.equal(gears().length,1);
  assert(walk(tracker.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43210/'));
  assert(tracker.root.textContent.includes('Tracker 0.1.3 Loaded'));
  await button(tracker.root,'Unload').onclick();
@@ -185,6 +205,7 @@ function mount(request, options={}){
  },{advanced:false,observePackages:true,onLoadedWidgets:value=>{monitorNavigation=value;}});
  await flush();
  assert(!monitorNavigation.monitors.length);
+ assert(monitor.root.textContent.includes('Picker — Not loaded'));
  await button(monitor.root,'Load desktop view').onclick();
  assert.equal(monitorNavigation.monitors[0].id,'picker');
  assert(walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));
