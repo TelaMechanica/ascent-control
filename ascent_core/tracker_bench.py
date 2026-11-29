@@ -2,9 +2,11 @@
 from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
+from io import BytesIO
 from os import fsync, name as os_name
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 from .widget_catalog_io import open_folder
 from .widget_catalog import _inspect, _safe_name
@@ -24,6 +26,14 @@ BUNDLES = {
     FLASH_BUNDLE: ('d619b80', '3bf66f3eea9d1e3b6a32547b4d359404eeb6faac44b763e317a72c16ea193315'),
     MAX_BUNDLE: ('9e10d47', '8e21399abefe6e8fa36152a8ff8b4a7c0edd84859b209abad7caf8452181545b'),
 }
+RECEIVER_BUNDLES = {
+    'ascent-picker-1.2.1-bundle.zip': ('picker', '1.2.1',
+        '5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a'),
+    'ascent-netrunner-2.10.2-bundle.zip': ('netrunner', '2.10.2',
+        '41859e6c676adcf99c709143d0ff1770913a29d3bcead22cf3860366dbd6764e'),
+}
+NETRUNNER_BUNDLE = 'ascent-netrunner-2.10.2-bundle.zip'
+NETRUNNER_VARIANTS = {'max': 'netrunner-max-2.10.2', 'pro': 'netrunner-pro-2.10.1'}
 MAX_BYTES = 128 * 1024
 MAX_CONSOLIDATED_BYTES = 10 * 1024 * 1024
 
@@ -66,10 +76,16 @@ def _package(folder, name, pins, budget):
     release = pins.get(name[:-4])
     pin = BUNDLES.get(name)
     limit = MAX_CONSOLIDATED_BYTES if name == MAX_BUNDLE else MAX_ARCHIVE_BYTES
-    if release:
+    receiver = RECEIVER_BUNDLES.get(name)
+    if release or receiver:
         limit = MAX_CONSOLIDATED_BYTES
     data = folder.read(name, folder.stat(name), min(limit, budget))
-    if pin or release:
+    if receiver:
+        widget, version, expected = receiver
+        if sha256(data).hexdigest() != expected:
+            raise ValueError('Widget ZIP digest differs')
+        item = {'id': widget, 'version': version, 'kind': 'receiver'}
+    elif pin or release:
         expected = pin[1] if pin else release['sha256']
         if sha256(data).hexdigest() != expected:
             raise ValueError('Widget ZIP digest differs')
@@ -107,12 +123,43 @@ def discover(roots, pins):
     return sorted(rows, key=lambda row: (row['id'], row['version'], row['name'], row['source']))
 
 
+
+def _netrunner_flat_archives(data, pins):
+    """Derive only the flat archives already admitted by the receiver manager."""
+    derived = {}
+    try:
+        with ZipFile(BytesIO(data)) as outer:
+            for profile, release_id in NETRUNNER_VARIANTS.items():
+                release = pins[release_id]
+                target = BytesIO()
+                with (ZipFile(BytesIO(outer.read(f'variants/{profile}.zip'))) as variant,
+                      ZipFile(target, 'w') as flat):
+                    for name, expected in release['files'].items():
+                        blob = variant.read(f'payload/{name}')
+                        if sha256(blob).hexdigest() != expected:
+                            raise ValueError('NetRunner variant file differs from the application pin')
+                        entry = ZipInfo(name)
+                        entry.create_system = 3
+                        entry.external_attr = 0o100644 << 16
+                        flat.writestr(entry, blob, compress_type=ZIP_DEFLATED, compresslevel=9)
+                archive = target.getvalue()
+                if sha256(archive).hexdigest() != release['sha256']:
+                    raise ValueError('NetRunner archive differs from the application pin')
+                derived[release_id + '.zip'] = archive
+    except (KeyError, BadZipFile) as error:
+        raise ValueError('NetRunner bundle inventory differs') from error
+    return derived
+
 def import_candidate(roots, library, source, name, pins):
     if source not in ('downloads', 'application', 'application_widgets'):
         raise ValueError('Unknown widget source')
     with open_folder(roots[source]) as folder:
         data, _ = _package(folder, name, pins, MAX_CONSOLIDATED_BYTES)
-    return _store(library, name, data)
+    derived = _netrunner_flat_archives(data, pins) if name == NETRUNNER_BUNDLE else {}
+    copied = _store(library, name, data)
+    for filename, archive in derived.items():
+        copied = _store(library, filename, archive) or copied
+    return copied
 
 
 VIEW_FILES = (

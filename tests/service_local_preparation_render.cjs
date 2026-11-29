@@ -32,3 +32,17 @@ ui.localServiceState().observation.compatible_client_key_types=['ecdsa'];
 html=ui.localServicePanel();
 assert(html.includes('This receiver requires ECDSA P-256'));
 assert(html.includes('id="serviceReceiverVerify" disabled'));
+
+const content=ctx.document.querySelector('#content');
+ui.state.capabilities={connection_state:'connected_recognized',role:'ground'};
+ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_Max',firmware:'19.2.14'}};
+ui.renderDevice();
+assert(content.innerHTML.includes('id="serviceActivate"'));
+assert(content.innerHTML.includes('id="backgroundChoose"'));
+ui.renderSettings();
+assert(!content.innerHTML.includes('id="serviceActivate"'));
+ui.state.activeConnection=null;
+ui.state.capabilities={connection_state:'no_device'};
+ui.renderSettings();
+assert(content.innerHTML.includes('id="serviceLocalCheck"'));
+assert(content.innerHTML.includes('id="backgroundChoose"'));
