@@ -37,6 +37,7 @@ RECEIVER_BUNDLES = {
     'ascent-netrunner-2.10.2-bundle.zip': ('netrunner', '2.10.2',
         '41859e6c676adcf99c709143d0ff1770913a29d3bcead22cf3860366dbd6764e'),
 }
+PICKER_BUNDLE = 'ascent-picker-1.2.1-bundle.zip'
 NETRUNNER_BUNDLE = 'ascent-netrunner-2.10.2-bundle.zip'
 NETRUNNER_VARIANTS = {'max': 'netrunner-max-2.10.2', 'pro': 'netrunner-pro-2.10.1'}
 MAX_BYTES = 128 * 1024
@@ -94,8 +95,8 @@ def _package(folder, name, pins, budget):
         if sha256(data).hexdigest() != expected:
             raise ValueError('Widget ZIP digest differs')
         item = {'id': widget, 'version': version, 'kind': 'receiver'}
-        if name == NETRUNNER_BUNDLE:
-            item['profiles'] = _netrunner_profiles(data, pins, version)
+        if name in (PICKER_BUNDLE, NETRUNNER_BUNDLE):
+            item['profiles'] = _receiver_profiles(data, widget, pins, version)
     elif pin or release:
         expected = pin[1] if pin else release['sha256']
         if sha256(data).hexdigest() != expected:
@@ -103,6 +104,11 @@ def _package(folder, name, pins, budget):
         item = {'id': 'tracker' if pin else release['widget_id'],
                 'version': pin[0] if pin else release['version'],
                 'kind': 'host' if pin else 'receiver'}
+        if release and release.get('widget_id') == 'netrunner':
+            profile = release.get('profile', 'max')
+            family = {'max': 'max', 'pro-18.21.10': 'pro'}.get(profile)
+            if family:
+                item['profiles'] = [{'profile': family, 'version': release['version']}]
     else:
         package = _inspect(data)
         item = {'id': package['id'], 'version': package['version'], 'kind': 'preview',
@@ -135,26 +141,27 @@ def discover(roots, pins):
     return sorted(rows, key=lambda row: (row['id'], row['version'], row['name'], row['source']))
 
 
-def _netrunner_profiles(data, pins, version):
+def _receiver_profiles(data, widget, pins, version):
     """Describe the reviewed receiver bundle independently of any receiver."""
     try:
         with ZipFile(BytesIO(data)) as outer:
             manifest = json.loads(outer.read('bundle.json'))
         if (manifest['schema'], manifest['id'], manifest['version']) != (
-                'ascent.receiver_widget_bundle.v1', 'netrunner', version):
-            raise ValueError('NetRunner bundle descriptor differs')
+                'ascent.receiver_widget_bundle.v1', widget, version):
+            raise ValueError('Receiver bundle descriptor differs')
+        allowed = ('classic', 'max') if widget == 'picker' else ('classic', 'max', 'pro')
         profiles = []
         for profile, info in manifest['profiles'].items():
-            if profile not in ('classic', 'max', 'pro') or info['file'] != f'variants/{profile}.zip':
-                raise ValueError('NetRunner profile differs')
-            release_id = NETRUNNER_VARIANTS.get(profile)
+            if profile not in allowed or info['file'] != f'variants/{profile}.zip':
+                raise ValueError('Receiver bundle profile differs')
+            release_id = NETRUNNER_VARIANTS.get(profile) if widget == 'netrunner' else None
             release = pins.get(release_id)
             profiles.append({'profile': profile, 'version': info['version'],
                              'manager_release': release_id if release and
                              release['version'] == info['version'] else None})
         return profiles
     except (KeyError, BadZipFile, TypeError, AttributeError) as error:
-        raise ValueError('NetRunner bundle inventory differs') from error
+        raise ValueError('Receiver bundle inventory differs') from error
 
 
 def _netrunner_flat_archives(data, pins):
@@ -180,7 +187,7 @@ def _netrunner_flat_archives(data, pins):
                     raise ValueError('NetRunner archive differs from the application pin')
                 derived[release_id + '.zip'] = archive
     except (KeyError, BadZipFile) as error:
-        raise ValueError('NetRunner bundle inventory differs') from error
+        raise ValueError('Receiver bundle inventory differs') from error
     return derived
 
 def import_candidate(roots, library, source, name, pins):

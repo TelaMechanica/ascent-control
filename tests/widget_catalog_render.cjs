@@ -111,7 +111,7 @@ function mount(request, options={}){
     {profile:'max',version:'2.10.2',manager_release:'netrunner-max-2.10.2'},
     {profile:'pro',version:'2.10.1',manager_release:'netrunner-pro-2.10.1'}]}]};
   return doc();
- },{advanced:false,observePackages:true});
+ },{advanced:false,observePackages:true,selectedReceiver:()=> 'Ascent_VRX_max_WF'});
  await flush();
  assert.deepEqual(scanPaths,['/api/widgets/packages/discover']);
  assert(!button(netrunner.root,'Check selected receiver'));
@@ -122,26 +122,28 @@ function mount(request, options={}){
  assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
    ['Name','Build','Status','Compatibility','']);
  assert(!walk(netrunner.root).some(node=>node.attrs['aria-label']==='Actions for NetRunner'));
- assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Available in Downloads Classic, MAX, Pro (declared)'));
+ assert(netrunner.root.textContent.includes('NetRunner Receiver bundle 2.10.2 Available in Downloads Compatible'));
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
  netrunner.page.close();
 
  const sorting=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
-   {id:'picker',version:'1.10.0',source:'downloads',name:'ten.zip',kind:'receiver'},
+   {id:'picker',version:'1.10.0',source:'downloads',name:'ten.zip',kind:'receiver',profiles:[{profile:'classic'}]},
    {id:'tracker',version:'1.2.0',source:'downloads',name:'two.zip',kind:'host'},
    {id:'mapster',version:'012abcd',source:'downloads',name:'hash.zip',kind:'receiver'}
- ]}:doc(),{advanced:false,observePackages:true});
+ ]}:doc(),{advanced:false,observePackages:true,selectedReceiver:()=> 'Ascent_VRX_max_WF'});
  await flush();
  const order=()=>walk(sorting.root).filter(node=>node.tagName==='tr'&&node.children[0]?.tagName==='td')
-   .map(row=>row.children[0].textContent);
+   .map(row=>row.children[0].children[0].textContent);
  assert.deepEqual(order(),['Mapster','Picker','Tracker']);
  button(sorting.root,'Build').onclick();
  assert.deepEqual(order(),['Tracker','Picker','Mapster']);
  assert.equal(walk(sorting.root).find(node=>node.tagName==='th'&&node.textContent==='Build').attrs['aria-sort'],'ascending');
  button(sorting.root,'Build').onclick();
  assert.deepEqual(order(),['Picker','Tracker','Mapster']);
- assert(sorting.root.textContent.includes('Desktop view'));
+ assert(sorting.root.textContent.includes('Desktop widget'));
  assert(sorting.root.textContent.includes('Unknown'));
+ assert(walk(sorting.root).some(el=>el.textContent==='Unknown'&&el.title==='This package has no reviewed receiver-family declaration.'));
+ assert(walk(sorting.root).some(el=>el.textContent==='Incompatible'&&el.className==='bad'));
  sorting.page.close();
 
  const sha256='a'.repeat(64);
@@ -189,9 +191,9 @@ function mount(request, options={}){
  await button(tracker.root,'Load').onclick();
  assert.equal(gears().length,1);
  assert(walk(tracker.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43210/'));
- assert(tracker.root.textContent.includes('Tracker 0.1.3 Loaded'));
+ assert(tracker.root.textContent.includes('Tracker Desktop widget 0.1.3 Loaded'));
  await button(tracker.root,'Unload').onclick();
- assert(tracker.root.textContent.includes('Tracker 0.1.3 Not loaded'));
+ assert(tracker.root.textContent.includes('Tracker Desktop widget 0.1.3 Not loaded'));
  tracker.page.close();
 
 
@@ -205,7 +207,7 @@ function mount(request, options={}){
  },{advanced:false,observePackages:true,onLoadedWidgets:value=>{monitorNavigation=value;}});
  await flush();
  assert(!monitorNavigation.monitors.length);
- assert(monitor.root.textContent.includes('Picker — Not loaded'));
+ assert(monitor.root.textContent.includes('Picker Desktop widget Bench e37f654 Not loaded'));
  await button(monitor.root,'Load desktop view').onclick();
  assert.equal(monitorNavigation.monitors[0].id,'picker');
  assert(walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));

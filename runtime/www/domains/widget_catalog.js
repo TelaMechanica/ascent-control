@@ -18,7 +18,7 @@
     PACKAGE_LIMIT:'Folder has too many ZIP packages. No complete catalog is available.',
     BYTE_LIMIT:'Package bytes exceed the scan limit. No complete catalog is available.'
   });
-  function mount({root, document, request, advanced=false, onLoadedWidgets, schedule=global.setTimeout, cancel=global.clearTimeout}) {
+  function mount({root, document, request, advanced=false, selectedReceiver=()=>null, onLoadedWidgets, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
     root.replaceChildren();
@@ -76,18 +76,39 @@
     const sources={library:'Widgets library', downloads:'Downloads',
       application:'AC / AC+ folder',application_widgets:'AC / AC+ Widgets folder'};
     const titles={tracker:'Tracker',picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
-    const profileLabels={classic:'Classic',max:'MAX',pro:'Pro',industrial:'Industrial'};
+    const profileLabels={classic:'Classic',max:'MAX',pro:'Pro'};
     function compatibility(item){
-      if(item.kind==='host'||item.kind==='monitor'||item.kind==='preview')return 'Desktop view';
-      const profiles=Array.isArray(item.profiles)?item.profiles:[];
-      const labels=[...new Set(profiles.map(profile=>profileLabels[profile?.profile]).filter(label=>typeof label==='string'))];
-      return labels.length?labels.join(', ')+' (declared)':'Unknown';
+      if(item.kind!=='receiver')return ['Compatible','good','This package runs on the desktop.'];
+      const model=String(selectedReceiver()||'').toLowerCase();
+      const receiver={
+        ascent_vrx:'classic',ascent_vrx_max:'max',ascent_vrx_max_hf:'max',
+        ascent_vrx_max_wf:'max',ascent_vrx_pro:'pro'
+      }[model];
+      const profiles=(Array.isArray(item.profiles)?item.profiles:[])
+        .map(profile=>profile?.profile).filter(profile=>Object.hasOwn(profileLabels,profile));
+      if(!receiver)return ['Unknown','muted',model?'This receiver family is not identified by the catalog.':'Connect a receiver to check compatibility.'];
+      if(!profiles.length)return ['Unknown','muted','This package has no reviewed receiver-family declaration.'];
+      const supported=profiles.includes(receiver);
+      const detail='Declared receiver families: '+profiles.map(profile=>profileLabels[profile]).join(', ')+'.';
+      return [supported?'Compatible':'Incompatible',supported?'good':'bad',detail];
     }
-    function packageRow(name, build, state, compatible, entries, filename, loaded=false){
+    function packageRow(name, build, state, item, entries, filename, loaded=false){
       const row=node('tr');
-      const buildLabel=/^[a-f0-9]{7,40}$/i.test(build||'')?(advanced?'Commit '+build:'—'):(build||'—');
-      for(const value of [name,buildLabel,state,compatible])row.appendChild(node('td',value));
-      if(advanced&&filename)row.title=filename;
+      const commit=/^[a-f0-9]{7,40}$/i.test(build||'');
+      const buildLabel=commit?'Bench '+build.slice(0,7):(build||'—');
+      const packageType=item.kind==='receiver'?(item.profiles?.length>1?'Receiver bundle':'Receiver package')
+        :item.kind==='preview'?'SDK preview':'Desktop widget';
+      const nameCell=node('td');
+      nameCell.appendChild(node('div',name));
+      nameCell.appendChild(node('small',packageType,'muted'));
+      row.appendChild(nameCell);
+      row.appendChild(node('td',buildLabel));row.appendChild(node('td',state));
+      const [label,color,reason]=compatibility(item);
+      const compatibilityCell=node('td');
+      const marker=node('span',label,color);marker.title=reason;
+      marker.setAttribute('aria-label',label+'. '+reason);
+      compatibilityCell.appendChild(marker);row.appendChild(compatibilityCell);
+      if(filename)nameCell.title=filename;
       const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
       if(!loaded){
         for(const entry of entries){
@@ -119,7 +140,7 @@
         }
         actions.appendChild(gear);actions.appendChild(menu);
       }
-      catalogRows.push({row,values:[name,buildLabel==='—'?'':buildLabel,state,compatible]});
+      catalogRows.push({row,values:[name,buildLabel==='—'||commit?'':buildLabel,state,label]});
     }
     let packageBusy=false;
     async function refreshPackages(action, body){
@@ -179,7 +200,7 @@
           }else if(item.kind==='monitor'){
             actions.push({label:'Load desktop view',action:'load',body:{name:item.name}});
           }else if(item.kind==='receiver'){
-            state='Receiver package';
+            state='In Widgets library';
           }else if(preview){
             state='Preview loaded';listedPreviews.add(preview);
             actions.push({label:'Unload preview',action:'unload',body:{id:preview.id,sha256:preview.sha256}});
@@ -187,18 +208,18 @@
             &&!declarative.some(view=>view?.id===item.id)){
             actions.push({label:'Load preview',action:'load',body:{name:item.name,sha256:item.sha256}});
           }
-          packageRow(preview?.display_name||(Object.hasOwn(titles,item.id)?titles[item.id]:item.id),item.version,state,compatibility(item),actions,item.name,!!(tracker||monitor||preview));
+          packageRow(preview?.display_name||(Object.hasOwn(titles,item.id)?titles[item.id]:item.id),item.version,state,item,actions,item.name,!!(tracker||monitor||preview));
         }
-        if(activeTracker&&!trackerListed)packageRow('Tracker','','Loaded','Desktop view',trackerActions,activeTracker.name,true);
+        if(activeTracker&&!trackerListed)packageRow('Tracker','','Loaded',{kind:'host'},trackerActions,activeTracker.name,true);
         for(const view of monitors){
           if(view&&Object.hasOwn(titles,view.id)&&!listedMonitors.has(view))
-            packageRow(titles[view.id],view.build,'Desktop view loaded','Desktop view',monitorActions(view),view.name,true);
+            packageRow(titles[view.id],view.build,'Desktop view loaded',{kind:'monitor'},monitorActions(view),view.name,true);
         }
         for(const view of declarative){
           if(!view||typeof view.id!=='string'||typeof view.text!=='string'||typeof view.display_name!=='string'
             ||!/^[a-f0-9]{64}$/.test(view.sha256))continue;
           if(!listedPreviews.has(view))
-            packageRow(view.display_name,view.version,'Preview loaded','Desktop view',[
+            packageRow(view.display_name,view.version,'Preview loaded',{kind:'preview'},[
               {label:'Unload preview',action:'unload',body:{id:view.id,sha256:view.sha256}}],view.name,true);
         }
         sortPackages();

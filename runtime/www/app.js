@@ -4513,15 +4513,19 @@ function bindRepeater(){
   });
 }
 
-let widgetCatalogPage=null;
+let widgetCatalogPage=null, widgetCatalogReceiver=null;
 function closeWidgetCatalogPage(){
   if(widgetCatalogPage){widgetCatalogPage.close();widgetCatalogPage=null;}
 }
 function renderWidgetManager(){
-  if(widgetCatalogPage)return;
+  const receiver=ident()?.device_name||null;
+  if(widgetCatalogPage&&widgetCatalogReceiver===receiver)return;
+  closeWidgetCatalogPage();
+  widgetCatalogReceiver=receiver;
   if(!globalThis.AscentWidgetCatalog){$('#content').textContent='Widget catalog interface is unavailable.';return;}
   widgetCatalogPage=globalThis.AscentWidgetCatalog.mount({root:$('#content'),document,
     advanced:advancedOn(),
+    selectedReceiver:()=>receiver,
     onLoadedWidgets:syncLoadedWidgetMenu,
     request:(path,method,body)=>fetchJson(path,true,15000,
       'Widget Manager request timed out.',method==='POST'?
