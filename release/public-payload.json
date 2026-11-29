@@ -1553,7 +1553,7 @@
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
     "tests/locked_ui.py": "cf3f27d6d466aba0654c9f51e780f75b404e89a721ca39f6ea6ea9bc9f38709c",
     "tests/max_ethernet_ui_check.cjs": "d58d83ae3ec16c0a616d6c54786a3b906ceb4aca225eefb51e9d36faea27f316",
-    "tests/public_diagnostics_flow.cjs": "d2fd1468bce578182bc81dac7d16fd40b49071f77a411790479f62b0786b4396",
+    "tests/public_diagnostics_flow.cjs": "b1c40b704ebefe6f73544fd8eb20d8797e5e8418f5094247227fab2e1ff28c0b",
     "tests/public_live_interaction.cjs": "56a71f9bb168ab0af163cde6c0bed1e26e1102dcf9bb2ad95b026630f71b51ae",
     "tests/public_ui_render_check.cjs": "f28bfa9a683a52aa670d7ef9195623ea7381a70296ea31fbe4e4f1c76178e0cf",
     "tests/service_local_preparation_render.cjs": "76ec28a09b312ce7964bfc1fb35c9ea911bfef326619cae9f93e8a67f5113fcf",
