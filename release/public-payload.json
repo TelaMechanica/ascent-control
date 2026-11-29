@@ -2131,7 +2131,7 @@
     "tools/testing/Test-InterpreterProbe.ps1": "5d6294c10bc2e1ca7614848a24f7c0350fb0f30f6bebdd100bbb97b85645fd6c",
     "tools/testing/Test-ServiceTokenPolicy.ps1": "ceceddee872f2dec2f4bdc8a380fdf7775548b382d74332d712dc804f7af1814",
     "tools/testing/interpreter_probe/InterpreterProbe.csproj": "30dd07de9c2120b14ad658c131d6536d7852875ce907ca01198340e9e7c53bd8",
-    "tools/testing/interpreter_probe/Program.cs": "a7f33d8c82eccadd2b32fe2a7fbaa996fce3d65a2bd66859312666f855489174",
+    "tools/testing/interpreter_probe/Program.cs": "f0cfa5224f772d51258380402683f28eddb158b80bb8bba22cffcb156a4f40ce",
     "tools/testing/widget_catalog_windows_worker.py": "a17f978e59a2a7779ce734f4999db4235e43fc0115d39f85971c5370062e23de",
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
     "tools/verify_public_build.py": "bb6f2a3494fa1492cd6c6f4f760a898dc5999e21b75cb6c73efdbcff0d9317c3",
