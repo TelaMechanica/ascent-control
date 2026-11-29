@@ -2657,7 +2657,6 @@ function backgroundImagePanel(){
       +`<div class="toolbar"><button class="action" id="backgroundSave">SAVE JPEG</button><span>${esc(p.filename)}</span></div>`;
   }
   if(w.message)body+=notice(w.message);
-  body+=notice('Image preparation runs on this PC. Receiver upload and apply use Service Mode in AC+.');
   return panel('GOGGLES BACKGROUND IMAGE',body);
 }
 
@@ -2704,7 +2703,7 @@ function localServicePanel(){
       body+='<div role="status"><progress aria-label="Activating Service Mode"></progress> '+SERVICE_ACTIVATION_PROGRESS+'</div>';
   }
   if(w.busy&&w.phase!==SERVICE_ACTIVATION_PROGRESS)body+=notice(w.phase||'Checking Service Mode');
-  if(w.error)body+=notice(esc(w.error),'warn');
+  if(w.error)body+=notice(w.error,'warn');
   if(receiverSelected&&w.activation){
     const a=w.activation,v=a.verification||{};
     body+=kv('Service Mode setup',a.ok?(a.already_verified?'Already set up (verified)':'Set up and verified'):'Did not complete');
