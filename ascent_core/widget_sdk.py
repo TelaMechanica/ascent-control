@@ -15,11 +15,26 @@ import zipfile
 import zlib
 
 SDK_VERSION = '0.1.0-dev'
+MANIFEST_SCHEMA = 'ascent.widget.v0'
+MANIFEST_SDK = '0.1'
+VIEW_TYPE = 'text'
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024
 MAX_EXPANDED_BYTES = 4 * 1024 * 1024
 MAX_PINNED_EXPANDED_BYTES = 5 * 1024 * 1024
 MAX_FILES = 64
 ALLOWED_CAPABILITIES = frozenset({'host.version.read'})
+
+
+def package_contract():
+    """Describe the local package inspector without granting runtime access."""
+    return {
+        'sdk': SDK_VERSION,
+        'manifest_schema': MANIFEST_SCHEMA,
+        'manifest_sdk': MANIFEST_SDK,
+        'allowed_capabilities': sorted(ALLOWED_CAPABILITIES),
+        'view_types': [VIEW_TYPE],
+        'executable': False,
+    }
 
 
 class PackageInvalid(ValueError):
@@ -154,7 +169,7 @@ def _inspect_archive(source, *, include_view=False):
             fields = {'schema', 'id', 'version', 'sdk', 'display_name', 'capabilities', 'files', 'view'}
             if not isinstance(manifest, dict) or set(manifest) != fields:
                 raise PackageInvalid('Manifest fields differ from SDK contract')
-            if manifest['schema'] != 'ascent.widget.v0' or manifest['sdk'] != '0.1':
+            if manifest['schema'] != MANIFEST_SCHEMA or manifest['sdk'] != MANIFEST_SDK:
                 raise PackageInvalid('Unsupported SDK/schema')
             if not isinstance(manifest['id'], str) or not re.fullmatch(r'[a-z][a-z0-9-]{2,63}', manifest['id']):
                 raise PackageInvalid('Invalid widget identity')
@@ -178,7 +193,7 @@ def _inspect_archive(source, *, include_view=False):
             if not isinstance(view, str) or view not in pins or not view.endswith('.json'):
                 raise PackageInvalid('Declarative view missing')
             definition = _json(archive.read(view))
-            if not isinstance(definition, dict) or set(definition) != {'type', 'text'} or definition['type'] != 'text' or not isinstance(definition['text'], str) or len(definition['text']) > 200:
+            if not isinstance(definition, dict) or set(definition) != {'type', 'text'} or definition['type'] != VIEW_TYPE or not isinstance(definition['text'], str) or len(definition['text']) > 200:
                 raise PackageInvalid('Unsupported declarative view')
             if set(pins) != {view}:
                 raise PackageInvalid('This prototype accepts only a declarative view')
