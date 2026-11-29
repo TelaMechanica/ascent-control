@@ -20,7 +20,8 @@ if (args.Length == 1 && args[0] == "token-policy")
         ("GET", "/api/widgets/local/catalog"), ("POST", "/api/widgets/local/rescan"), ("POST", "/api/widgets/local/open-folder"),
         ("GET", "/api/widgets/packages/discover"), ("POST", "/api/widgets/packages/import"),
         ("POST", "/api/widgets/packages/load"), ("POST", "/api/widgets/packages/unload"),
-        ("GET", "/api/vtx-recovery"), ("POST", "/api/vtx-recovery/action")
+        ("GET", "/api/vtx-recovery"), ("POST", "/api/vtx-recovery/action"),
+        ("POST", "/api/service-mode/local/activate")
     })
     {
         passed.Add(Check(Origin("/"), Origin(entry.Item2), entry.Item1));
