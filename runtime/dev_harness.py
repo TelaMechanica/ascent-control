@@ -6224,7 +6224,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
     def _local_widget_package_request(self, action):
-        from ascent_core import tracker_bench
+        from ascent_core import reviewed_views, tracker_bench
 
         library = local_settings.widget_library_root().absolute()
         roots = {'library': library, 'downloads': Path.home() / 'Downloads',
@@ -6233,6 +6233,7 @@ class Handler(SimpleHTTPRequestHandler):
         if action == 'discover':
             return {'ok': True, 'packages': tracker_bench.discover(roots, pins),
                     'tracker': tracker_bench.view.status(),
+                    'monitors': self.server.reviewed_widget_views.status(),
                     'declarative': self.server.declarative_widget_views.status()}
         target = urlparse(self.path)
         lengths = self.headers.get_all('Content-Length', [])
@@ -6246,10 +6247,19 @@ class Handler(SimpleHTTPRequestHandler):
             self.server.widget_catalog_status(rescan=True)
             return {'ok': True, 'copied': copied}
         if action == 'load' and set(body) == {'name'} and isinstance(body['name'], str):
+            if body['name'] in reviewed_views.REVIEWS:
+                config_root = local_settings.config_root() / 'WidgetViewData'
+                self.server.reviewed_widget_views.load(library, config_root, body['name'])
+                return {'ok': True}
             tracker_bench.view.open(library, local_settings.save_root() / 'tracker-status.json', body['name'])
             return {'ok': True, 'tracker': tracker_bench.view.status()}
         if action == 'load' and set(body) == {'name', 'sha256'}:
             self.server.declarative_widget_views.load(library, body['name'], body['sha256'])
+            return {'ok': True}
+        if action == 'unload' and set(body) == {'name'} and isinstance(body['name'], str):
+            if body['name'] not in reviewed_views.REVIEWS:
+                raise ValueError('Unknown reviewed desktop view')
+            self.server.reviewed_widget_views.unload(body['name'])
             return {'ok': True}
         if action == 'unload' and set(body) == {'id', 'sha256'}:
             self.server.declarative_widget_views.unload(body['id'], body['sha256'])
@@ -7237,8 +7247,10 @@ class AscentHTTPServer(ThreadingHTTPServer):
     disconnect_errors = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
 
     def __init__(self, *a, **kw):
+        from ascent_core.reviewed_views import ReviewedViews
         from ascent_core.widget_catalog_host import DeclarativeViews
 
+        self.reviewed_widget_views = ReviewedViews()
         self.declarative_widget_views = DeclarativeViews()
         self._catalog_lock = threading.RLock()
         self._catalog = None
@@ -7283,6 +7295,7 @@ class AscentHTTPServer(ThreadingHTTPServer):
             if self._catalog is not None:
                 self._catalog.close()
         self.declarative_widget_views.close()
+        self.reviewed_widget_views.close()
         super().server_close()
 
     def handle_error(self, request, client_address):

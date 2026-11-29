@@ -120,6 +120,13 @@ ok(ui.state.view==='loaded-widget:fixture'&&widgetContent.children[1].textConten
  'loaded SDK view opens its own page and renders literal text');
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},declarative:[]});
 ok(items.length===0&&ui.state.view==='device','Unload removes the navigation entry and clears the selected view');
+ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[
+ {id:'picker',url:'http://127.0.0.1:43212/'},{id:'netrunner',url:'https://example.invalid/'}],
+ declarative:[{id:'picker',display_name:'Picker SDK preview',text:'Fixture'}]});
+ok(items.length===1&&items[0].textContent==='Picker'&&items[0].href==='http://127.0.0.1:43212/',
+ 'reviewed loopback desktop views get one widget link and foreign URLs are refused');
+ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[],declarative:[]});
+
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
 const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
 const restrictedRequests=code.match(/\/api\/(?:service-mode|widgets|picker|netrunner|cot|relay\/press)[A-Za-z0-9_/-]*/g)||[];

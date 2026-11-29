@@ -291,13 +291,19 @@ function connectionState(){
 }
 
 const loadedWidgetPages=new Map();
-function syncLoadedWidgetMenu({tracker,declarative}){
+function syncLoadedWidgetMenu({tracker,declarative,monitors}){
   const menu=$('#widgetsMenu');
   if(!menu)return;
   const trackerUrl=tracker?.loaded===true&&typeof tracker.url==='string'&&
     /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(tracker.url)?tracker.url:null;
   loadedWidgetPages.clear();
   if(trackerUrl)loadedWidgetPages.set('loaded-widget:tracker',{name:'Tracker',url:trackerUrl});
+  const monitorNames={picker:'Picker',netrunner:'NetRunner'};
+  for(const view of Array.isArray(monitors)?monitors:[]){
+    if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
+      !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
+    loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url});
+  }
   for(const view of Array.isArray(declarative)?declarative:[]){
     if(typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
     const key='loaded-widget:'+view.id;

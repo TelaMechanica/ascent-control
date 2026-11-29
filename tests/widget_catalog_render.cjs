@@ -175,6 +175,23 @@ function mount(request, options={}){
  tracker.page.close();
 
 
+ let monitorLoaded=false,monitorNavigation;
+ const monitorName='ascent-picker-bench-e37f654.zip';
+ const monitor=mount(async(path,method,body)=>{
+  if(path.endsWith('/packages/load')){assert.equal(body.name,monitorName);monitorLoaded=true;return {ok:true};}
+  if(path.endsWith('/packages/unload')){assert.equal(body.name,monitorName);monitorLoaded=false;return {ok:true};}
+  return {ok:true,packages:[{name:monitorName,id:'picker',version:'e37f654',kind:'monitor',source:'library'}],
+   monitors:monitorLoaded?[{id:'picker',name:monitorName,build:'e37f654',url:'http://127.0.0.1:43211/'}]:[]};
+ },{advanced:false,observePackages:true,onLoadedWidgets:value=>{monitorNavigation=value;}});
+ await flush();
+ assert(!monitorNavigation.monitors.length);
+ await button(monitor.root,'Load desktop view').onclick();
+ assert.equal(monitorNavigation.monitors[0].id,'picker');
+ assert(walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));
+ await button(monitor.root,'Unload').onclick();
+ assert(!monitorNavigation.monitors.length);
+ monitor.page.close();
+
  const {boot}=require('./public_ui_render_check.cjs');const ui=boot().__ui;
  ui.state.connections={candidates:[]};ui.state.capabilities={pages:{widgetmanager:{visible:false}}};
  assert.equal(ui.pageVisible('widgetmanager'),true);

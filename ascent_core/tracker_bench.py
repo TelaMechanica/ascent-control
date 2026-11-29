@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
+from . import reviewed_views
 from .widget_catalog_io import open_folder
 from .widget_catalog import _inspect, _safe_name
 from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid
@@ -78,13 +79,17 @@ def _package(folder, name, pins, budget):
     if not isinstance(name, str) or not _safe_name(name) or not name.lower().endswith('.zip'):
         raise ValueError('Invalid widget ZIP name')
     release = pins.get(name[:-4])
+    monitor = reviewed_views.REVIEWS.get(name)
     pin = BUNDLES.get(name)
     limit = MAX_CONSOLIDATED_BYTES if name == MAX_BUNDLE else MAX_ARCHIVE_BYTES
     receiver = RECEIVER_BUNDLES.get(name)
     if release or receiver:
         limit = MAX_CONSOLIDATED_BYTES
     data = folder.read(name, folder.stat(name), min(limit, budget))
-    if receiver:
+    if monitor:
+        reviewed_views.verify_view(data, monitor)
+        item = {'id': monitor.widget, 'version': monitor.build, 'kind': 'monitor'}
+    elif receiver:
         widget, version, expected = receiver
         if sha256(data).hexdigest() != expected:
             raise ValueError('Widget ZIP digest differs')
@@ -107,7 +112,7 @@ def _package(folder, name, pins, budget):
 
 def discover(roots, pins):
     rows = []
-    reviewed = set(BUNDLES) | set(RECEIVER_BUNDLES) | {key + '.zip' for key in pins}
+    reviewed = set(BUNDLES) | set(RECEIVER_BUNDLES) | set(reviewed_views.REVIEWS) | {key + '.zip' for key in pins}
     for source, path in roots.items():
         try:
             with open_folder(path) as folder, folder.entries() as entries:
