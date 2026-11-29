@@ -7,7 +7,7 @@ import stat
 import sys
 import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'runtime'))
-import widget_layout_store as store
+import caddx_layout_store as store
 import caddx_widget_config as wc
 
 @pytest.fixture

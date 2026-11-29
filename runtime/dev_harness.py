@@ -696,6 +696,9 @@ def _device_operation_progress() -> dict:
 HOST_STATE = {"shutting_down": False}
 
 import operation_audit as smaudit
+import caddx_display_profiles as dispprof
+import caddx_widget_config as widgetcfg
+import caddx_layout_store as layoutstore
 
 import firmware_builder
 import wallpaper_image
@@ -5717,6 +5720,427 @@ def load_template(name: str) -> dict:
         "data": obj,
     }
 
+# ---- WIDGET LAYOUT (host-local authoring of MAPSTER geometry on the VRX screen) -----
+# Ported from the authoritative reference. Host-local: the layout store persists on this
+# computer; applying to a receiver needs the widget runtime (absent in this build, so
+# APPLY refuses honestly). No receiver/service-mode dependency.
+WIDGET_OPERATION_ID = "widget_layout"
+_RESTORE_TARGET_FIELDS = ('device_id', 'device_name', 'serial_number', 'hardware',
+                          'firmware', 'host', 'source_ip')
+
+
+def _service_mode_target():
+    # Host-local layout authoring binds to no receiver in this build; receiver context is
+    # informational only and stays empty until a layout is deployed to a unit.
+    return None
+
+
+def _try_attach_runtime():
+    # No receiver widget-runtime adapter in this build: the NullAdapter stays.
+    return None
+
+
+def _layout_profile(layout, customs):
+    """The target profile for a layout, or None when it names one we cannot resolve."""
+    try:
+        return layoutstore.resolve_profile(layout.display_profile, customs)
+    except dispprof.ProfileError:
+        return None
+
+
+def _deployment_note() -> str:
+    """What saving does, and whether applying can reach a unit right now.
+
+    Keyed on the adapter actually installed, not on an assumption. The
+    NullAdapter case is the one the original constant described; the connected
+    case is the one it got wrong.
+    """
+    adapter = widgetcfg.ACTIVE_ADAPTER
+    if isinstance(adapter, widgetcfg.NullAdapter):
+        return ("Saving writes this layout to this computer only. Applying it to a "
+                "VRX needs a runtime configuration transport, and none is connected.")
+    return (f"Saving writes this layout to this computer. Applying it sends the "
+            f"supported parts to the connected unit through {adapter.name}; what "
+            f"each widget can actually apply is on its own row.")
+
+
+
+
+def _layout_response(state: dict) -> dict:
+    """The saved layout, its target, and exactly what could be applied to a unit."""
+    layout, customs = state["layout"], state["custom_profiles"]
+    profile = _layout_profile(layout, customs)
+    adapter = widgetcfg.ACTIVE_ADAPTER
+    caps = adapter.get_capabilities()
+    # One eligibility observation describes this response. Command execution
+    # still rechecks the current target and capabilities through the adapter.
+    operation_readiness = getattr(adapter, "layout_readiness", lambda: None)()
+    widgets = []
+    for w in layout.widgets:
+        entry = w.as_dict(profile)
+        # Per-widget findings, so a rectangle that bleeds off the panel says so on its
+        # own row rather than as one page-level warning that names no widget.
+        if profile is not None and profile.usable:
+            check = dispprof.validate_geometry(w.geometry, profile, allow_offscreen=True)
+            entry["findings"] = check["warnings"]
+            entry["clipped"] = check["clipped"]
+        else:
+            entry["findings"] = []
+            entry["clipped"] = False
+        entry["apply_plan"] = widgetcfg.apply_plan(w, caps, operation_readiness=operation_readiness)
+        widgets.append(entry)
+    receiver = _service_mode_target() or {}
+    return {
+        "ok": True, "operation_id": WIDGET_OPERATION_ID, "schema": layoutstore.SCHEMA,
+        "receiver_context": {k: receiver.get(k) for k in _RESTORE_TARGET_FIELDS},
+        "stored": state["stored"], "updated_at": state["updated_at"],
+        "display_profile": layout.display_profile,
+        "profile": profile.describe() if profile is not None else None,
+        "profile_resolved": profile is not None,
+        "widgets": widgets,
+        "profiles": [p.describe() for p in layoutstore.available_profiles(customs)],
+        "custom_profiles": [p.describe() for p in customs],
+        "capabilities": caps.as_dict(),
+        "capability_provenance": dispprof.CAPABILITY_PROVENANCE,
+        "adapter": widgetcfg.ACTIVE_ADAPTER.name,
+        "grid_sizes": list(dispprof.GRID_SIZES), "default_grid": dispprof.DEFAULT_GRID,
+        "adapt_modes": list(dispprof.ADAPT_MODES),
+        "limits": {"max_widgets": layoutstore.MAX_WIDGETS,
+                   "max_custom_profiles": layoutstore.MAX_CUSTOM_PROFILES,
+                   "refresh_hz": list(widgetcfg.REFRESH_HZ_RANGE)},
+        # Said on every response, because the page must never imply more than is
+        # true -- but it must not claim LESS either. This sentence was a constant
+        # ending "and none is connected", written when NullAdapter was the only
+        # adapter there was. With a VRX bridge live the same response carries
+        # adapter "vrx-bridge", populated capabilities, and an apply path that
+        # really does drive the unit, so the constant had become false on exactly
+        # the responses where it mattered. widget_layout_apply next door gets this
+        # right by testing the adapter; this now does the same.
+        "deployment": _deployment_note(),
+        "captured_at": utc_now(),
+    }
+
+
+def widget_layout_document() -> dict:
+    stored = layoutstore.load()
+    result = _layout_response(stored)
+    result["migration"] = stored.get("migration")
+    return result
+
+
+def _customs_from_body(body: dict):
+    """Operator-supplied resolutions travelling with a save. Refused, never rounded."""
+    raw = body.get("custom_profiles")
+    if raw is None:
+        return layoutstore.load()["custom_profiles"]
+    if not isinstance(raw, list):
+        raise layoutstore.LayoutStoreError("CUSTOM_PROFILES_INVALID",
+                                           "custom_profiles must be a list")
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise layoutstore.LayoutStoreError("CUSTOM_PROFILE_INVALID",
+                                               "each custom profile must be an object")
+        width, height = item.get("width"), item.get("height")
+        if isinstance(width, bool) or isinstance(height, bool) or \
+           not isinstance(width, int) or not isinstance(height, int):
+            raise layoutstore.LayoutStoreError(
+                "CUSTOM_PROFILE_SIZE_INVALID",
+                "a custom profile needs an integer width and height in pixels")
+        prof = dispprof.custom_profile(width, height, name=item.get("name") or None)
+        if isinstance(item.get("id"), str) and item["id"].strip():
+            prof.id = item["id"].strip()
+        out.append(prof)
+    return out
+
+
+
+def widget_layout_save(body: dict) -> dict:
+    if not isinstance(body, dict):
+        raise layoutstore.LayoutStoreError("BODY_INVALID", "a JSON object is required")
+    migration = layoutstore.load().get("migration") or {}
+    if migration.get("conflict") and body.get("migration_choice") not in migration.get("choices", []):
+        raise layoutstore.LayoutStoreError("LAYOUT_MIGRATION_CONFLICT",
+            "Choose the saved map placement to retain before saving or applying.", migration)
+    customs = _customs_from_body(body)
+    profile_id = body.get("display_profile")
+    if not isinstance(profile_id, str) or not profile_id.strip():
+        raise layoutstore.LayoutStoreError("DISPLAY_PROFILE_REQUIRED",
+                                           "name the display profile this layout targets")
+    raw_widgets = body.get("widgets")
+    if not isinstance(raw_widgets, list):
+        raise layoutstore.LayoutStoreError("WIDGETS_INVALID", "widgets must be a list")
+    widgets = [widgetcfg.widget_from_dict(w) for w in raw_widgets]
+    layout = widgetcfg.Layout(display_profile=profile_id.strip(), widgets=widgets)
+    layoutstore.save(layout, customs)
+    return {"ok": True, "saved": True, "store": widget_layout_document()}
+
+
+def widget_layout_migrate(body: dict) -> dict:
+    """
+    Preview -- or commit -- moving the saved layout to another display.
+
+    Nothing rescales unless a mode is named, and the response reports what happened to
+    every widget individually so the operator sees the cost before committing.
+    """
+    state = layoutstore.load()
+    customs = state["custom_profiles"]
+    mode = body.get("mode") or "scale"
+    target_id = body.get("to_profile")
+    if not isinstance(target_id, str) or not target_id.strip():
+        raise layoutstore.LayoutStoreError("TARGET_PROFILE_REQUIRED",
+                                           "name the profile to move this layout to")
+    src = _layout_profile(state["layout"], customs)
+    if src is None:
+        raise layoutstore.LayoutStoreError(
+            "SOURCE_PROFILE_UNRESOLVED",
+            f"the saved layout targets {state['layout'].display_profile!r}, which is "
+            "not a profile this build knows")
+    dst = layoutstore.resolve_profile(target_id.strip(), customs)
+    result = widgetcfg.migrate_layout(state["layout"], src, dst, mode=mode)
+    out = {"ok": True, "committed": False, "mode": result["mode"],
+           "from_profile": result["from_profile"], "to_profile": result["to_profile"],
+           "widgets": result["widgets"], "any_clipped": result["any_clipped"],
+           "note": result["note"]}
+    if body.get("commit"):
+        layoutstore.save(result["layout"], customs)
+        out["committed"] = True
+        out["store"] = widget_layout_document()
+    return out
+
+
+
+def widget_layout_apply(body: dict) -> dict:
+    """
+    Apply the saved layout to the connected unit.
+
+    This is a real call into the runtime adapter. The docstring here used to say
+    it was "expected to fail today: NullAdapter refuses every operation" -- true
+    when it was written, and not since the bridge existed. It never called
+    ensure_vrx_runtime(), so it refused with NO_RUNTIME_ADAPTER against a
+    receiver that was answering on 50140, and APPLY did nothing on hardware.
+
+    It connects the same way every other operation does: on demand, and
+    silently if it cannot, so a unit with no correlated binding still gets the
+    honest refusal from the transport boundary rather than one this page made
+    up.
+    """
+    state = layoutstore.load()
+    if (state.get("migration") or {}).get("required"):
+        raise layoutstore.LayoutStoreError("LAYOUT_MIGRATION_REQUIRED",
+            "Review and save the shared layout before applying it.")
+    if 'expected_target' in body:
+        current = {k: (_service_mode_target() or {}).get(k) for k in _RESTORE_TARGET_FIELDS}
+        if not current.get('device_id') or body['expected_target'] != current:
+            raise layoutstore.LayoutStoreError('LAYOUT_RECEIVER_CHANGED',
+                'Receiver changed since this layout was reviewed. Reopen Widget Layout before APPLY. No layout changes were sent.')
+    _try_attach_runtime()
+    adapter = widgetcfg.ACTIVE_ADAPTER
+    caps = adapter.get_capabilities()
+    guard = getattr(adapter, 'readiness_guard', None)
+    if guard is not None and runtime_readiness.native_display_target(guard.target):
+        # Native Qt coordinates describe its drawing surface, which can differ
+        # from the host's authored HDMI profile. Never silently send a 1080p
+        # rectangle into a 720p surface or implicitly scale the saved layout.
+        authored = _layout_profile(state['layout'], state['custom_profiles'])
+        detected = adapter.get_display_profile()
+        if authored is None or not authored.usable:
+            raise layoutstore.LayoutStoreError('LAYOUT_PROFILE_UNKNOWN',
+                'The saved layout resolution is unknown. Choose a display profile before applying.')
+        if (authored.width, authored.height) != (detected.width, detected.height):
+            raise layoutstore.LayoutStoreError('LAYOUT_DISPLAY_MISMATCH',
+                f'The saved layout is {authored.width}×{authored.height}; the receiver widget surface is '
+                f'{detected.width}×{detected.height}. Review layout adaptation to that surface, then save and apply. '
+                'No widget changes were sent.')
+    widget_id = body.get("widget_id")
+    targets = [w for w in state["layout"].widgets
+               if widget_id is None or w.id == widget_id]
+    if not targets:
+        raise layoutstore.LayoutStoreError("WIDGET_NOT_FOUND",
+                                           "no saved widget by that id")
+    results = []
+    identity_lost = False
+    for w in targets:
+        if identity_lost:
+            results.append({"widget":w.id,"applied":[],"refused":[{"action":"geometry",
+                "error":"RUNTIME_TARGET_CHANGED","message":"Target changed; remaining widgets were not sent."}],
+                "observations":[],"plan":{"allowed":[],"blocked":[]}})
+            continue
+        plan = widgetcfg.apply_plan(w, caps, operation_readiness=(getattr(adapter, "layout_readiness", lambda: None)()))
+        applied, refused, observations = [], [], []
+        geometry_sent = False
+        for action in plan["allowed"]:
+            try:
+                if action["action"] in ("move", "resize"):
+                    # ONE atomic call covers both. set_widget_geometry carries the
+                    # whole rectangle, so sending it per-action would issue the same
+                    # command twice and let the unit sit briefly in a rectangle
+                    # nobody asked for. Both actions are still reported applied,
+                    # because both were.
+                    if not geometry_sent:
+                        observations.append(adapter.set_widget_geometry(w.id, w.geometry))
+                        geometry_sent = True
+                elif action["action"] == "opacity":
+                    # 100% must also be sent: the receiver may still hold a
+                    # previous non-opaque request in its persistent control file.
+                    adapter.set_widget_opacity(w.id, w.display.opacity)
+                elif action["action"] == "zoom":
+                    # A widget with no default zoom has nothing to send. Skipping is
+                    # not a failure and must not be reported as one.
+                    if w.map.default_zoom is None:
+                        continue
+                    adapter.set_map_zoom(w.id, w.map.default_zoom)
+                elif action["action"] == "dataset":
+                    adapter.set_map_dataset(w.id, w.map.dataset)
+                else:
+                    continue
+                applied.append(action["action"])
+            except widgetcfg.WidgetConfigError as e:
+                # VrxRuntimeError subclasses this, so a transport failure is reported
+                # against the action that caused it rather than failing the whole apply.
+                refused.append({"action": action["action"], "error": e.code,
+                                "message": sanitize_error(str(e)),
+                                "effects": "unknown", "evidence": e.evidence})
+                if e.code in ("RUNTIME_TARGET_CHANGED", "IDENTITY_CHANGED", "IDENTITY_MISMATCH"):
+                    identity_lost = True
+                    break
+        results.append({"widget": w.id, "applied": applied, "refused": refused,
+                        "observations": observations, "plan": plan})
+    any_applied = any(r["applied"] for r in results)
+    # Persist to the receiver's widget store so the layout survives a reboot --
+    # the live set_widget_geometry above is tmpfs-only. Only when something
+    # actually reached the device; best effort, never fatal to APPLY.
+    store_targets = [w for w in targets if any(r["widget"] == w.id and
+        ("move" in r["applied"] or "resize" in r["applied"]) for r in results)]
+    store_sync = (_persist_layout_to_receiver_store(store_targets, adapter=adapter) if any_applied and not identity_lost
+                  else {"attempted": False, "reason": "NOTHING_APPLIED"})
+    guard = getattr(adapter,"readiness_guard",None)
+    return {"ok": True, "applied": any_applied,
+            "receiver_context": dict(guard.target) if guard else None,
+            "adapter": adapter.name,
+            "results": results,
+            "store_sync": store_sync,
+            "blocker": (widgetcfg.NullAdapter.REASON
+                        if isinstance(widgetcfg.ACTIVE_ADAPTER, widgetcfg.NullAdapter)
+                        else None),
+            "note": ("Nothing was sent to a device." if not any_applied
+                     else "Applied through the connected runtime adapter.")}
+
+
+# --------------------------------------------------------------------------------------
+# COMMUNITY WIDGET PACKAGES
+#
+# A thin layer over the deployment path that has actually run on hardware. It adds
+# three things the map widget never needed because it was the only one: a package
+# can be IMPORTED from a file, VALIDATED before anything is attempted, and told
+# apart from the widgets already installed.
+#
+# It adds no second deployment mechanism. Installing a map package is the existing
+# map deploy, which already knows how to serve, verify, activate and roll back.
+# --------------------------------------------------------------------------------------
+
+#: Which widgets have a page of their own, and what it is called. A widget with
+#: no view is manageable here but has nothing to open, which is the honest state
+#: for a package this build cannot deploy.
+#: widget id -> the page it owns in the WIDGETS menu.
+#:
+#: A widget an operator USES gets its own page here. WIDGET MANAGER is the
+#: plumbing -- install, remove, where packages come from -- and lives under
+#: ADVANCED; nobody should have to go through it to use a widget.
+#:
+#: `picker` now has a page: the config/fleet/layout surface is entirely host-side
+#: (acknowledgement, hopper cells from Fleet Management, LIGHT/DARK bar layout),
+#: so it is useful with no receiver attached. Executing a selection (PARK the old
+#: VTX, switch, unpark the new) still needs a connected receiver with the on-unit
+#: picker; the page reports RECEIVER_REQUIRED rather than pretending otherwise.
+WIDGET_MENU_VIEWS = {"map": "maps", "netrunner": "netrunner", "picker": "picker"}
+WIDGET_HOST_ENTRY_MODULES = {
+    "picker": "caddx_picker_projection",
+    "netrunner": "netrunner_observation",
+}
+
+#: Built-in widgets whose PAGE needs nothing installed on the receiver.
+#:
+#: BOTH OF THEM, and the map one was a chicken-and-egg. The gate asked "are
+#: there files under the widget directory", which a map deployment never
+#: creates -- so MAPSTER stayed out of the menu no matter how many maps were
+#: deployed, and the only route to the page that DEPLOYS a map was through
+#: WIDGET MANAGER under ADVANCED. Reported from the bench exactly that way:
+#: "I'm able to load a map in mapster by getting there through the WIDGET
+#: MANAGER of the Advanced Tab".
+#:
+#: NETRUNNER reads interfaces over a shell and needs nothing either.
+#:
+#: These are PAGES, not deployable packages. An imported third-party package
+#: is a different thing and stays gated on the receiver actually holding it;
+#: that is what the gate was written for and it still applies there.
+
+
+def widget_profiles_document() -> dict:
+    caps = widgetcfg.ACTIVE_ADAPTER.get_capabilities()
+    detected = None
+    try:
+        detected = widgetcfg.ACTIVE_ADAPTER.get_display_profile().describe()
+    except Exception:
+        # No adapter, so no auto-detection. That is the truthful state, and the UI
+        # says so rather than falling back to a guessed panel size.
+        detected = None
+    return {
+        "ok": True, "operation_id": WIDGET_OPERATION_ID,
+        "schema": dispprof.SCHEMA,
+        "profiles": [p.describe() for p in layoutstore.available_profiles()],
+        "detected": detected,
+        "adapter": widgetcfg.ACTIVE_ADAPTER.name,
+        "capabilities": caps.as_dict(),
+        "grid_sizes": list(dispprof.GRID_SIZES),
+        "default_grid": dispprof.DEFAULT_GRID,
+        "adapt_modes": list(dispprof.ADAPT_MODES),
+        "note": ("No Ascent panel resolution is asserted by this build. A variant with "
+                 "no established resolution cannot be authored against until a "
+                 "connected unit reports its mode or one is entered as a custom "
+                 "profile."),
+    }
+
+
+
+def widget_capabilities_document() -> dict:
+    """What the receiver can do -- or that we have not been able to ask.
+
+    NOT ASKED IS NOT A DENIAL. The NullAdapter exists precisely because nothing
+    is connected, and its Capabilities() reports every flag as an explicit
+    False. compatibility() reads an explicit False as "the receiver says it
+    cannot", so every widget on every page printed "This receiver reports it
+    does not have: supports_custom_widgets" about a unit that had reported
+    nothing and had never been asked. That is a false statement about the
+    operator's hardware, repeated once per widget, and it was the whole of the
+    FEATURE COMPATIBILITY wall of text.
+
+    With no adapter the capability map is EMPTY. compatibility() already has
+    the right path for that: an absent flag is `unknown`, unknown is not
+    permission, and it fails closed exactly as before. The difference is only
+    in what the operator is told -- and now it is true.
+    """
+    # TRY BEFORE REPORTING. This read ACTIVE_ADAPTER without ever attempting a
+    # connection, so the capability table said "VRX link: NULL" and every row
+    # read NO TRANSPORT about a receiver that was answering. Connecting is what
+    # every operation does anyway; describing the link without trying it
+    # described a state this application had chosen not to leave.
+    _try_attach_runtime()
+    adapter = widgetcfg.ACTIVE_ADAPTER
+    connected = not isinstance(adapter, widgetcfg.NullAdapter)
+    caps = adapter.get_capabilities()
+    probe = widgetcfg.Widget(id="map-main")
+    return {"ok": True, "operation_id": WIDGET_OPERATION_ID,
+            "adapter": adapter.name,
+            "connected": connected,
+            "capabilities": caps.as_dict() if connected else {},
+            "apply_plan": widgetcfg.apply_plan(probe, caps, operation_readiness=getattr(adapter,"layout_readiness",lambda:None)()),
+            "blocker": widgetcfg.NullAdapter.REASON
+                       if isinstance(widgetcfg.ACTIVE_ADAPTER, widgetcfg.NullAdapter) else None}
+
+
+
+
 class Handler(SimpleHTTPRequestHandler):
     def parse_request(self):
         if not super().parse_request():
@@ -5837,6 +6261,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             result = netrunner_widget_status()
             self.json_response(result, 200 if result.get('ok') else 409)
+            return
+        if p == "/api/widgets/layout":
+            self.json_response(widget_layout_document())
+            return
+        if p == "/api/widgets/profiles":
+            self.json_response(widget_profiles_document())
+            return
+        if p == "/api/widgets/capabilities":
+            self.json_response(widget_capabilities_document())
             return
         if p == '/api/app/host-proof':
             values = parse_qs(urlparse(self.path).query).get('challenge', [])
@@ -6097,6 +6530,32 @@ class Handler(SimpleHTTPRequestHandler):
             except (ValueError, UnicodeError):
                 result = {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
             self.json_response(result, 200 if result.get('ok') else 409)
+            return
+        if p == "/api/widgets/layout" or p.startswith("/api/widgets/layout/"):
+            # Host-local authoring. Save and migrate touch a file on this computer;
+            # apply goes to the runtime adapter, which refuses in this build and says why.
+            action = "save" if p == "/api/widgets/layout" else p[len("/api/widgets/layout/"):]
+            handler = {"save": widget_layout_save, "migrate": widget_layout_migrate,
+                       "apply": widget_layout_apply}.get(action)
+            if handler is None:
+                self.json_response({"ok": False, "error": "UNKNOWN_LAYOUT_ACTION",
+                                    "message": "No such layout action."}, 404)
+                return
+            try:
+                self.json_response(handler(self._read_json_body()))
+            except (layoutstore.LayoutStoreError, widgetcfg.WidgetConfigError,
+                    dispprof.ProfileError) as e:
+                status = 409 if e.code in {"NO_RUNTIME_ADAPTER", "WIDGET_NOT_FOUND",
+                                           "SOURCE_PROFILE_UNRESOLVED"} else 400
+                self.json_response({"ok": False, "error": e.code,
+                                    "message": sanitize_error(str(e)),
+                                    "evidence": e.evidence}, status)
+            except OSError as e:
+                self.json_response({"ok": False, "error": "LAYOUT_STORE_UNWRITABLE",
+                                    "message": sanitize_error(f"{type(e).__name__}: {e}")}, 500)
+            except Exception as e:
+                self.json_response({"ok": False, "error": "LAYOUT_OPERATION_FAILED",
+                                    "message": sanitize_error(f"{type(e).__name__}: {e}")}, 400)
             return
         if p == '/api/service-mode/local/credential':
             if not self._require_service_mode(): return

@@ -343,8 +343,8 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
-    <Content Include="..\..\runtime\widget_layout_store.py">
-      <Link>runtime\widget_layout_store.py</Link>
+    <Content Include="..\..\runtime\caddx_layout_store.py">
+      <Link>runtime\caddx_layout_store.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
