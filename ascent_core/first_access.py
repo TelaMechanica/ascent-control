@@ -46,7 +46,7 @@ class _Session:
 
 
 def install_key(*, target: dict, public_key, tool_path, serial_port: str,
-                listen_addr: str, listen_port: int = 4444, timeout: float = 45.0,
+                listen_addr: str, listen_port: int = 4444, timeout: float = 150.0,
                 on_line=None) -> dict:
     """Run first access and install `public_key` on the selected receiver.
 
