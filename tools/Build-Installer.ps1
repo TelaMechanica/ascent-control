@@ -121,7 +121,12 @@ try{
 # Administrative extraction validates contents without installing the application.
 $extract=Join-Path $WorkDir 'extracted'
 $log=Join-Path $WorkDir 'administrative-extraction.log'
-$process=Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/a',('"'+$msi+'"'),'/qn',('TARGETDIR="'+$extract+'"'),'/L*v',('"'+$log+'"')) -Wait -PassThru
+# Windows Installer serializes administrative extraction across edition builds.
+for($attempt=0;$attempt -lt 12;$attempt++){
+ $process=Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/a',('"'+$msi+'"'),'/qn',('TARGETDIR="'+$extract+'"'),'/L*v',('"'+$log+'"')) -Wait -PassThru
+ if($process.ExitCode -ne 1618){break}
+ Start-Sleep -Seconds 5
+}
 if($process.ExitCode -ne 0){throw 'Public MSI administrative extraction failed'}
 $executables=@(Get-ChildItem -LiteralPath $extract -Recurse -File -Filter 'AscentControl.exe')
 if($executables.Count -ne 1){throw 'Expected exactly one extracted desktop executable'}

@@ -2115,7 +2115,7 @@
     "third_party/native-ubifs-source/firmware/native_ubifs/upstream/ubifs-utils/mkfs.ubifs/sign.h": "3d1450dd9bb4160689b9d160d5a7876e37b61b6c894641f794fa591f67069ddf",
     "third_party/native-ubifs-source/firmware/native_ubifs/upstream/ubifs-utils/mkfs.ubifs/ubifs.h": "610a90a227b27e3c22c2ab7f12e947dd2355f1361d09c41bfc9d0ee331398af3",
     "third_party/native-ubifs-source/firmware/native_ubifs/upstream/ubifs-utils/mount.ubifs": "175df527fa9406e1dc8784d34112dc624ce7e2bd6eee70dfd75ddc2cecb967c4",
-    "tools/Build-Installer.ps1": "473695b685c5886e8b65bf79c3bc945bcfafc9fb8d69a8cfaab931c0cf4c0d20",
+    "tools/Build-Installer.ps1": "904119ae2a7c178d4307a7f763bdd332449f384efcacb443f6a3a0b93fc4ba6b",
     "tools/PreservedBuildOutputs.targets": "2656fa2b9d11961684626c052d0c62d01192202be6b34ffca5f06d2ce32fa378",
     "tools/Stage-GStreamer.ps1": "e7f9bd809b4ce27522855ba3c75183bf6dffca379458db3d6c219836ce52e927",
     "tools/Stage-PythonRuntime.ps1": "a59f170e595a8824242d114ac702afc28c7d599628f47feca1ee59e29233b643",
