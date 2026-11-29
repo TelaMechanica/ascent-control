@@ -7232,6 +7232,7 @@ class Handler(SimpleHTTPRequestHandler):
                 elif e.code in {"OPERATION_NOT_QUALIFIED", "PHYSICAL_IDENTITY_INCOMPLETE",
                                 "FRESH_IDENTITY_MISMATCH", "LEGACY_LITE_BRIDGE_REQUIRED",
                                 "FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED",
+                                "FIRMWARE_INITIAL_IDENTITY_INCOMPLETE",
                                 "FIRMWARE_RECEIVE_MAX_SIZE_UNSAFE"}:
                     status = 403
                 elif e.code in {"DEVICE_BUSY", "HOST_SHUTTING_DOWN",

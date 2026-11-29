@@ -1525,7 +1525,14 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     opener = open_image or (lambda p: open(p, 'rb'))
     started = time.time()
     identity = session.find_device()
-    _require_reconnected_identity(identity, identity, 'qualification')
+    fields = {'device_name': 'device name', 'serial_number': 'serial number', 'hardware': 'hardware ID'}
+    missing = [label for name, label in fields.items() if not str(identity.get(name) or '').strip()]
+    if missing or identity.get('status') != 0:
+        message = ('The receiver did not report a ' + ', '.join(missing) + '.'
+                   if missing else 'The receiver did not report a successful identity response.')
+        raise FirmwareUpgradeError(
+            'FIRMWARE_INITIAL_IDENTITY_INCOMPLETE', message, stage='qualification',
+            evidence={'missing_identity_fields': missing, 'device_mutation_started': False})
     bridge_refusal = _legacy_lite_bridge_refusal(image['path'], identity)
     if bridge_refusal:
         raise FirmwareUpgradeError(
