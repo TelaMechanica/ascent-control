@@ -313,7 +313,7 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
     assert service.netrunner_widget_status(**args)['files_present'] is False
 
 
-@pytest.mark.parametrize('condition', ['clear', 'approved-backup', 'unknown-backup', 'known-hook', 'hook', 'linked-config', 'unexpected', 'stale', 'network', 'interrupted', 'interrupted-hook'])
+@pytest.mark.parametrize('condition', ['clear', 'approved-backup', 'unknown-backup', 'known-hook', 'hook', 'linked-config', 'transient', 'unowned-control', 'unexpected', 'stale', 'network', 'interrupted', 'interrupted-hook'])
 def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     import hashlib
     import subprocess
@@ -326,6 +326,10 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     hook = tmp_path / 'startup'
     monkeypatch.setattr(receiver_ssh, '_NETRUNNER_ROOT', str(root))
     monkeypatch.setattr(receiver_ssh, '_NETRUNNER_STARTUP', str(hook))
+    logs = tmp_path / 'netrunner.log'
+    control = tmp_path / 'control'
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_TEMP_FILES', (str(logs),))
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_CONTROL_DIR', str(control))
     names = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
     for name in names:
         (root / name).write_text(name)
@@ -335,6 +339,11 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     if condition in ('approved-backup', 'unknown-backup'):
         for name in names:
             (backup / name).write_text(name if condition == 'approved-backup' else 'unknown')
+    if condition in ('transient', 'unowned-control'):
+        logs.write_text('widget fixture log')
+        control.mkdir()
+        if condition == 'unowned-control':
+            (control / 'foreign').write_text('retain')
     if condition in ('known-hook', 'interrupted-hook'):
         hook.write_text('reviewed startup hook')
         (root / 'boot.conf').write_text('fixture boot settings')
@@ -367,16 +376,21 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     request = {'transaction': '0123456789abcdef', 'expected_files': digests,
                'approved_backups': [digests],
                'startup_hashes': [hashlib.sha256(b'reviewed startup hook').hexdigest()]}
-    if condition in ('clear', 'approved-backup', 'known-hook'):
+    if condition in ('clear', 'approved-backup', 'known-hook', 'transient'):
         ssh.remove_netrunner(enrollment, **request)
         assert not root.exists()
         assert not hook.exists()
+        assert not logs.exists()
+        assert not control.exists()
     else:
         with pytest.raises(AccessDenied, match='OWNERSHIP_UNVERIFIED|NETWORK_ACTIVE|REMOVAL_UNCONFIRMED'):
             ssh.remove_netrunner(enrollment, **request)
         assert all((root / name).is_file() for name in names)
         assert not (root / '.install-lock').exists()
     assert not (tmp_path / 'netrunner.unload-0123456789abcdef').exists()
+    if condition == 'unowned-control':
+        assert (control / 'foreign').read_text() == 'retain'
+        assert logs.read_text() == 'widget fixture log'
     if condition == 'interrupted-hook':
         assert hook.read_text() == 'reviewed startup hook'
         assert (root / 'boot.conf').read_text() == 'fixture boot settings'

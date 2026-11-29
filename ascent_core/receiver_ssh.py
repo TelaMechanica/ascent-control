@@ -22,6 +22,8 @@ from .windows_tools import _windows_run
 _NETRUNNER_TOOLS = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
 _NETRUNNER_ROOT = '/usrdata/ascent/netrunner'
 _NETRUNNER_STARTUP = '/etc/init.d/S99znetrunner'
+_NETRUNNER_TEMP_FILES = ('/tmp/ascent_hostapd.conf', '/tmp/ascent_udhcpd.conf', '/tmp/ascent_wpa.log')
+_NETRUNNER_CONTROL_DIR = '/tmp/ascent_wpa_ctrl'
 
 
 def _netrunner_stage_path(filename, transaction):
@@ -333,6 +335,9 @@ class ReadinessSsh:
         if any(not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest) for digest in startup_hashes):
             raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
         startup_cases = '|'.join(sorted(set(startup_hashes))) or 'no-approved-startup'
+        transient_files = ' '.join(_NETRUNNER_TEMP_FILES)
+        control = _NETRUNNER_CONTROL_DIR
+        socket = f'{control}/wlan0'
         command = rf"""set -e
         umask 077
         test ! -L {root}
@@ -395,6 +400,23 @@ class ReadinessSsh:
                 *) echo NETRUNNER_OWNERSHIP_UNVERIFIED; exit 0;;
             esac
         done
+        verify_transient() {{
+            for file in {transient_files}; do
+                [ ! -L "$file" ] && {{ [ ! -e "$file" ] || [ -f "$file" ]; }} || return 1
+            done
+            [ ! -L {control} ] || return 1
+            if [ ! -e {control} ]; then return 0; fi
+            [ -d {control} ] && [ ! -L {socket} ] || return 1
+            if [ -e {socket} ] && [ ! -S {socket} ]; then return 1; fi
+            for entry in {control}/* {control}/.[!.]* {control}/..?*; do
+                if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then continue; fi
+                [ "$entry" = {socket} ] || return 1
+            done
+        }}
+        if ! verify_transient; then
+            echo NETRUNNER_OWNERSHIP_UNVERIFIED
+            exit 0
+        fi
         mkdir {retired}
         restore() {{
             failure=$?
@@ -430,6 +452,10 @@ class ReadinessSsh:
                 rmdir "$previous"
             fi
         done
+        verify_transient
+        rm -f {transient_files}
+        if [ -d {control} ]; then rm -f {socket}; rmdir {control}; fi
+        for file in {transient_files} {control}; do test ! -e "$file"; test ! -L "$file"; done
         rm -f {' '.join(f'{retired}/{name}' for name in (*_NETRUNNER_TOOLS, 'boot.conf', 'wpa.conf'))}
         rm -f {retired_startup}
         rmdir {retired}
