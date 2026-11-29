@@ -78,6 +78,22 @@ class SelectedSshChannel:
                         if not data: return
                         live_check()
                         (upstream if source is client else client).sendall(data)
+            except (ConnectionResetError, ConnectionAbortedError) as error:
+                # ssh.exe closing the loopback at the end of a session (or the receiver
+                # closing upstream) surfaces on Windows as a reset (WinError 10054/10053),
+                # not a clean FIN. This is normal teardown, NOT a channel failure: the
+                # authoritative pass/fail signal is the ssh exit code / expected output in
+                # the caller, and a session ssh exits 0 on was encrypted + MAC-verified and
+                # therefore intact. Treat a reset as end-of-stream so a verify that already
+                # authenticated and ran its command (exit 0) is not falsely reported as
+                # RECEIVER_CHANNEL_FAILED. A real mid-session reset still fails the caller
+                # via a non-zero ssh exit / missing output marker.
+                try:
+                    import sys as _sys
+                    print(f"[service-channel] relay closed at teardown (benign): "
+                          f"{type(error).__name__}: {error}", file=_sys.stderr, flush=True)
+                except Exception:
+                    pass
             except Exception as error:
                 # Keep only a stable category in the audit/UI; socket exceptions can
                 # contain paths/IPs. But log the real error to the operator-local host
