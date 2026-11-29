@@ -62,7 +62,7 @@ function boot(options={}) {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync('runtime/www/i18n.js', 'utf8'), ctx, { filename: 'i18n.js' });
   vm.runInContext(require(require('path').join(process.cwd(),'tests/helpers/ui_source.js'))() +
-                  '\n;globalThis.__ui={state,localServicePanel,localServiceState,localServiceRequest,fwVariantPanel,fwVariantBuildGate,netState,reloadDeviceHistory,backgroundImagePanel,prepareBackgroundImage,backgroundImageState,saveBackgroundImage,advancedOn,renderDevice,renderFirmware,renderFleet,renderSettings,renderDiagnostics,renderLive,liveState,startLivePoll,paintLiveTelemetry,paintLiveVideoStatus,setMode,setNav,pageVisible,renderWidgetManager,renderWidgetLayout,render};\n',
+                  '\n;globalThis.__ui={state,renderAppBrand,localServicePanel,localServiceState,localServiceRequest,fwVariantPanel,fwVariantBuildGate,netState,reloadDeviceHistory,backgroundImagePanel,prepareBackgroundImage,backgroundImageState,saveBackgroundImage,advancedOn,renderDevice,renderFirmware,renderFleet,renderSettings,renderDiagnostics,renderLive,liveState,startLivePoll,paintLiveTelemetry,paintLiveVideoStatus,setMode,setNav,pageVisible,renderWidgetManager,renderWidgetLayout,render};\n',
                   ctx, { filename: 'app.js' });
   return ctx;
 }
@@ -71,6 +71,13 @@ function boot(options={}) {
 module.exports={boot};
 if(require.main===module){
 const ctx=boot(),ui=ctx.__ui;
+for(const [edition,title] of [['acplus','Ascent Control+'],['ac','Ascent Control'],['unknown','Ascent Control']]){
+ ui.state.app={edition,version:'fixture'};
+ ui.renderAppBrand();
+ ok(ctx.document.title===title && ctx.document.querySelector('.brand-title').textContent===title.toUpperCase(),
+    'Desktop brand matches the backend edition '+edition);
+}
+ui.state.app=null;
 for(const fn of ['renderDevice','renderFleet','renderSettings','renderDiagnostics','renderWidgetLayout']){
  try{ui[fn]();ok(ctx.document.querySelector('#content').innerHTML.length>10,fn+' renders');}
  catch(error){ok(false,fn+': '+error.stack);}

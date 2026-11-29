@@ -87,6 +87,7 @@ def test_vrx_max_hf_uses_its_own_approved_render():
     sys.path.insert(0, str(ROOT / 'runtime'))
     try:
         from dev_harness import device_image_for_name, device_image_provenance
+        from device_naming import display_name
     finally:
         sys.path.pop(0)
 
@@ -96,3 +97,6 @@ def test_vrx_max_hf_uses_its_own_approved_render():
     assert device_image_for_name('Ascent_VRX_Max_WF') == '/assets/devices/Ascent_VRX_MAX_WF.png'
     assert device_image_for_name('Ascent_VRX_Max') == '/assets/devices/Ascent_VRXMAX.png'
     assert device_image_for_name('Ascent_VRX_Max_XF') is None
+    assert display_name('Ascent_VRX_max_HF') == 'Ascent VRX MAX HF'
+    assert display_name('Ascent_VRX_Max_WF') == 'Ascent VRX MAX WF'
+    assert display_name('Ascent_VRX_MAX_19_2_4') == 'Ascent VRX MAX'
