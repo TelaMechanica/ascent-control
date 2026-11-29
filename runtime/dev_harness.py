@@ -110,11 +110,21 @@ if not re.fullmatch(r'[a-f0-9]{64}', _HOST_SESSION_TOKEN):
     _HOST_SESSION_TOKEN = ''
 if str(ROOT.parent) not in sys.path:
     sys.path.insert(0, str(ROOT.parent))
-from ascent_core.service_credentials import CredentialError, ProtectedCredentialStore, generate_windows_credential
+from ascent_core.service_credentials import (CredentialError, ProtectedCredentialStore,
+                                             PortableKeyStore, generate_windows_credential)
 
 
 def _host_credential_store():
-    return ProtectedCredentialStore(local_settings.config_root() / 'service-credentials-v1')
+    """The receiver-key store for the operator's selected Service Mode key mode.
+
+    Portable (the default) keeps the key as a normal OpenSSH file under ``Keys`` that
+    copies between machines; windows_protected keeps it in a DPAPI envelope locked to
+    this PC. The mode is an operator setting (Settings -> Advanced), not a request input.
+    """
+    root = local_settings.config_root()
+    if local_settings.service_key_mode() == 'windows_protected':
+        return ProtectedCredentialStore(root / 'service-credentials-v1')
+    return PortableKeyStore(root / 'Keys')
 
 
 def local_service_preparation(*, create=False, body=None):
@@ -526,7 +536,11 @@ def _receiver_service():
 
 
 def _selected_service_credential(kind):
-    if kind == 'ed25519': return _host_credential_store()
+    if local_settings.service_key_mode() == 'portable':
+        # One portable key serves every receiver kind; its algorithm is intrinsic to the file.
+        return PortableKeyStore(local_settings.config_root() / 'Keys')
+    if kind == 'ed25519':
+        return ProtectedCredentialStore(local_settings.config_root() / 'service-credentials-v1')
     if kind == 'ecdsa':
         return ProtectedCredentialStore(local_settings.config_root() / 'service-credentials-p256-v1')
     raise CredentialError('CLIENT_KEY_TYPE_UNSUPPORTED')
@@ -6544,6 +6558,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.json_response({"ok": True,
                                 "auto_connect": local_settings.auto_connect()})
             return
+        if p == "/api/settings/service-key-mode":
+            self.json_response({"ok": True,
+                                "service_key_mode": local_settings.service_key_mode(),
+                                "modes": list(local_settings.SERVICE_KEY_MODES),
+                                "default": local_settings.SERVICE_KEY_MODE_DEFAULT})
+            return
         if p == "/api/settings/battery-warnings":
             self.json_response({"ok": True,
                                 "battery_warnings": local_settings.battery_warnings(),
@@ -6844,6 +6864,14 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/settings/auto-connect":
             body = self._read_json_body()
             self.json_response(local_settings.set_auto_connect(body.get("enabled")))
+            return
+        if p == "/api/settings/service-key-mode":
+            body = self._read_json_body()
+            try:
+                self.json_response(local_settings.set_service_key_mode(body.get("mode")))
+            except local_settings.LocalSettingsError as e:
+                self.json_response({"ok": False, "error": e.code,
+                                    "message": str(e), "evidence": e.evidence}, 400)
             return
         if p == "/api/settings/battery-warnings":
             body = self._read_json_body()

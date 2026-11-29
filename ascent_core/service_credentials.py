@@ -184,6 +184,105 @@ class ProtectedCredentialStore(ProtectedEnvelopeStore):
                 'protection': 'dpapi-current-user', 'receiver_access': False}
 
 
+class PortableKeyStore:
+    """Portable Access Key: the receiver key is a normal OpenSSH private key file you can
+    copy between machines (``config_root/Keys/receiver_access``), not a machine-locked DPAPI
+    envelope. Default per owner directive (2026-11-29), restoring the original Portable
+    Access Key behaviour so one key works on every laptop.
+
+    Only the private file is authoritative; the public key is derived from it with
+    ``ssh-keygen -y`` and never trusted from a sidecar. Trade-off vs ProtectedCredentialStore:
+    the private key is plaintext at rest (under the per-user LOCALAPPDATA root), so anyone who
+    can read the file can use it. That is the point of a portable key and is the operator's
+    choice; the Windows-protected store stays selectable in Settings -> Advanced.
+    """
+
+    KEY_NAME = 'receiver_access'
+    protection = 'portable'
+
+    def __init__(self, root):
+        self._root = Path(root)
+        self._path = self._root / self.KEY_NAME
+        self._pub = self._root / (self.KEY_NAME + '.pub')
+        self._lock = RLock()
+
+    def _derive_public(self):
+        executable = 'ssh-keygen'
+        if os.name == 'nt':
+            system = os.environ.get('SystemRoot')
+            if system:
+                candidate = Path(system) / 'System32' / 'OpenSSH' / 'ssh-keygen.exe'
+                if candidate.is_file():
+                    executable = str(candidate)
+        try:
+            result = subprocess.run(
+                [executable, '-y', '-P', '', '-f', str(self._path)],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise CredentialError('PORTABLE_KEY_UNUSABLE') from None
+        public = (result.stdout or '').strip()
+        if result.returncode or not public:
+            raise CredentialError('PORTABLE_KEY_UNUSABLE')
+        return public
+
+    def load(self):
+        with self._lock:
+            try:
+                info = self._path.lstat()
+                if not stat.S_ISREG(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400:
+                    raise CredentialError('CREDENTIAL_FILE_INVALID')
+                private = self._path.read_bytes()
+            except FileNotFoundError:
+                raise CredentialError('CREDENTIAL_NOT_PRESENT') from None
+            except OSError:
+                raise CredentialError('CREDENTIAL_READ_FAILED') from None
+            credential = ManagedCredential(self._derive_public(), private)
+            credential.encode()
+            return credential
+
+    def create(self, credential):
+        with self._lock:
+            if not isinstance(credential, ManagedCredential):
+                raise CredentialError('CREDENTIAL_DATA_INVALID')
+            credential.encode()
+            try:
+                self._root.mkdir(parents=True, exist_ok=True)
+                if self._root.is_symlink():
+                    raise CredentialError('CREDENTIAL_FILE_INVALID')
+                # Create-only: never replace an existing portable key.
+                descriptor = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(descriptor, 'wb') as target:
+                    target.write(credential.private_key)
+                    target.flush()
+                    os.fsync(target.fileno())
+                # Public sidecar is compatibility metadata only; load() re-derives it.
+                try:
+                    self._pub.write_text(credential.public_key.strip() + '\n')
+                except OSError:
+                    pass
+            except FileExistsError:
+                raise CredentialError('CREDENTIAL_ALREADY_PRESENT') from None
+            except CredentialError:
+                raise
+            except OSError:
+                raise CredentialError('CREDENTIAL_WRITE_FAILED') from None
+        return self.status()
+
+    def status(self):
+        try:
+            credential = self.load()
+        except CredentialError as error:
+            if str(error) == 'CREDENTIAL_NOT_PRESENT':
+                return {'credential_present': False, 'receiver_access': False}
+            raise
+        return {'credential_present': True,
+                'fingerprint': host_key_fingerprint(credential.public_key),
+                'protection': self.protection,
+                'key_path': str(self._path),
+                'receiver_access': False}
+
+
 def generate_windows_credential(store, *, key_type='ed25519'):
     """Explicit local preparation; no imported, replacement or alternate plaintext key."""
     if key_type not in {'ed25519', 'ecdsa'}:
