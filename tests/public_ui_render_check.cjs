@@ -103,6 +103,16 @@ ui.render();
 ok(ui.state.view==='device','Closing Advanced returns from VTX Recovery to Device Info');
 ok(html.includes('data-view="widgetmanager"'),'read-only Widget Manager navigation present');
 for(const view of ['maps','netrunner','picker'])ok(!html.includes('data-view="'+view+'"'),view+' has no fixed navigation entry');
+const widgetsMenuMarkup=html.match(/<div id="widgetsMenu"[^>]*>([\s\S]*?)<\/div>/)?.[1]||'';
+ok(widgetsMenuMarkup.includes('data-view="widgetlayout"')&&!advancedMenu.includes('data-view="widgetlayout"'),
+   'Widget Layout is under Widgets');
+ui.state.activeConnection=null;
+ok(!ui.pageVisible('widgetlayout'),'Widget Layout is hidden with no receiver');
+ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_max_WF'}};
+ok(ui.pageVisible('widgetlayout'),'Widget Layout appears with a connected MAX receiver');
+ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX',firmware:'Ascent_G_Gnd_19_2_14'}};
+ok(!ui.pageVisible('widgetlayout'),'Widget Layout stays hidden for the Industrial Ground unit');
+ui.state.activeConnection=null;
 const menu=ctx.document.querySelector('#widgetsMenu'),items=[];
 menu.querySelectorAll=()=>items.slice();
 menu.appendChild=item=>{items.push(item);item.remove=()=>items.splice(items.indexOf(item),1);};

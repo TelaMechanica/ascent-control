@@ -1074,6 +1074,20 @@ def test_existing_max_wf_clean_mode_resumes_only_on_proven_usb(image_file, prove
     assert fw.CMD_REBOOT not in [entry['command'] for entry in dev.log]
 
 
+def test_max_wf_19_2_14_clean_alias_requires_matching_serial_and_usb():
+    normal = {'device_name': 'Ascent_VRX_max_WF', 'hardware': 'Ascent-VRX-Max-V2.2-10.0',
+              'firmware': 'Ascent_VRX_Max_19_2_14', 'serial_number': 'fixture', 'status': 0}
+    clean = {**normal, 'device_name': 'Ascent_VRX_max', 'hardware': 'Ascent-VRX-Max-V2.2-0.0'}
+    fw._require_reconnected_identity(normal, clean, 'verify_clean', usb_identity_proven=True)
+    with pytest.raises(fw.FirmwareUpgradeError):
+        fw._require_reconnected_identity(normal, clean, 'verify_clean')
+    with pytest.raises(fw.FirmwareUpgradeError):
+        fw._require_reconnected_identity(normal, {**clean, 'serial_number': 'other'},
+                                         'verify_clean', usb_identity_proven=True)
+    fw._require_reconnected_identity(clean, {**normal, 'firmware': 'Ascent_VRX_Max_19_2_17'},
+                                     'verify_final', usb_identity_proven=True)
+
+
 def test_topology_loss_after_clean_identity_read_stops_before_command_114(image_file):
     dev = FakeDevice()
     checks = []
