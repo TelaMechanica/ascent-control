@@ -238,7 +238,8 @@ def test_selected_pro_never_uses_max_download_or_unrelated_board(tmp_path, monke
     assert len(selected) == 1
 
 
-def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypatch, tmp_path):
+@pytest.mark.parametrize('device_name', ['Ascent_VRX_max', 'Ascent_VRX_max_HF', 'Ascent_VRX_max_WF'])
+def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypatch, tmp_path, device_name):
     from contextlib import contextmanager
     import hashlib
     import zipfile
@@ -246,7 +247,7 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
     from ascent_core.widget_sdk import PackageInvalid
 
     target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
-        device_name='Ascent_VRX_max_WF', serial_number='fixture-serial',
+        device_name=device_name, serial_number='fixture-serial',
         hardware='fixture-hardware', firmware='fixture-firmware',
         host='127.0.0.1', source_ip='127.0.0.1')
     release_id = 'netrunner-max-2.10.2'

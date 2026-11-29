@@ -132,11 +132,12 @@ class ReceiverService:
         if not target.serial_number:
             raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
 
-        if target.device_name == 'Ascent_VRX_pro':
+        model = target.device_name.lower()
+        if model == 'ascent_vrx_pro':
             if (target.hardware, target.firmware) != ('Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10'):
                 raise AccessDenied('NETRUNNER_PROFILE_UNSUPPORTED')
             profile = 'pro-18.21.10'
-        elif target.device_name in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max'):
+        elif model in ('ascent_vrx_max_hf', 'ascent_vrx_max_wf', 'ascent_vrx_max'):
             profile = 'max'
         else:
             raise AccessDenied('NETRUNNER_PROFILE_UNSUPPORTED')
