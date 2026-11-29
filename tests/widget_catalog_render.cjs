@@ -120,7 +120,7 @@ function mount(request, options={}){
  assert.equal(walk(netrunner.root).filter(node=>node.tagName==='button'&&/scan/i.test(node.textContent)).length,1);
  assert(!netrunner.root.textContent.includes('VRX Classic'));
  assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
-   ['Name','Build','Status','Compatibility','']);
+   ['Name','Version','Status','Compatibility','']);
  assert(!walk(netrunner.root).some(node=>node.attrs['aria-label']==='Actions for NetRunner'));
  assert(netrunner.root.textContent.includes('NetRunner Receiver bundle 2.10.2 Available in Downloads Compatible'));
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
@@ -135,16 +135,30 @@ function mount(request, options={}){
  const order=()=>walk(sorting.root).filter(node=>node.tagName==='tr'&&node.children[0]?.tagName==='td')
    .map(row=>row.children[0].children[0].textContent);
  assert.deepEqual(order(),['Mapster','Picker','Tracker']);
- button(sorting.root,'Build').onclick();
+ button(sorting.root,'Version').onclick();
  assert.deepEqual(order(),['Tracker','Picker','Mapster']);
- assert.equal(walk(sorting.root).find(node=>node.tagName==='th'&&node.textContent==='Build').attrs['aria-sort'],'ascending');
- button(sorting.root,'Build').onclick();
+ assert.equal(walk(sorting.root).find(node=>node.tagName==='th'&&node.textContent==='Version').attrs['aria-sort'],'ascending');
+ button(sorting.root,'Version').onclick();
  assert.deepEqual(order(),['Picker','Tracker','Mapster']);
  assert(sorting.root.textContent.includes('Desktop widget'));
+ assert(walk(sorting.root).some(el=>el.title==='Receiver compatibility does not apply to this desktop package.'&&el.textContent==='—'));
  assert(sorting.root.textContent.includes('Unknown'));
  assert(walk(sorting.root).some(el=>el.textContent==='Unknown'&&el.title==='This package has no reviewed receiver-family declaration.'));
  assert(walk(sorting.root).some(el=>el.textContent==='Incompatible'&&el.className==='bad'));
  sorting.page.close();
+
+ for(const advanced of [false,true]){
+  const bundle=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
+    {id:'netrunner',version:'2.10.2',source:'library',name:'bundle.zip',kind:'receiver',
+      profiles:[{profile:'classic'},{profile:'max',manager_release:'netrunner-max-2.10.2'}]},
+    {id:'netrunner',version:'2.10.2',source:'library',name:'netrunner-max-2.10.2.zip',kind:'receiver',
+      profiles:[{profile:'max'}]}
+  ]}:doc(),{advanced,observePackages:true,selectedReceiver:()=> 'Ascent_VRX_max_WF'});
+  await flush();
+  assert.equal(walk(bundle.root).filter(el=>el.title==='netrunner-max-2.10.2.zip').length,advanced?1:0);
+  assert(bundle.root.textContent.includes('Receiver bundle'));
+  bundle.page.close();
+ }
 
  const sha256='a'.repeat(64);
  const text='<img src=x onerror=synthetic()>';
@@ -207,7 +221,7 @@ function mount(request, options={}){
  },{advanced:false,observePackages:true,onLoadedWidgets:value=>{monitorNavigation=value;}});
  await flush();
  assert(!monitorNavigation.monitors.length);
- assert(monitor.root.textContent.includes('Picker Desktop widget Bench e37f654 Not loaded'));
+ assert(monitor.root.textContent.includes('Picker Desktop widget — Not loaded'));
  await button(monitor.root,'Load desktop view').onclick();
  assert.equal(monitorNavigation.monitors[0].id,'picker');
  assert(walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));

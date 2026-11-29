@@ -36,7 +36,7 @@
     const catalogRows=[];
     const sortCollator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
     let sortColumn=0, sortDirection=1;
-    for(const [index,label] of ['Name','Build','Status','Compatibility',''].entries()){
+    for(const [index,label] of ['Name','Version','Status','Compatibility',''].entries()){
       const cell=node('th');cell.setAttribute('scope','col');
       if(label){
         const button=node('button',label,'widget-package-sort');button.type='button';
@@ -78,7 +78,7 @@
     const titles={tracker:'Tracker',picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
     const profileLabels={classic:'Classic',max:'MAX',pro:'Pro'};
     function compatibility(item){
-      if(item.kind!=='receiver')return ['Compatible','good','This package runs on the desktop.'];
+      if(item.kind!=='receiver')return ['—','muted','Receiver compatibility does not apply to this desktop package.'];
       const model=String(selectedReceiver()||'').toLowerCase();
       const receiver={
         ascent_vrx:'classic',ascent_vrx_max:'max',ascent_vrx_max_hf:'max',
@@ -95,12 +95,20 @@
     function packageRow(name, build, state, item, entries, filename, loaded=false){
       const row=node('tr');
       const commit=/^[a-f0-9]{7,40}$/i.test(build||'');
-      const buildLabel=commit?'Bench '+build.slice(0,7):(build||'—');
+      const buildLabel=commit||!build?'—':build;
       const packageType=item.kind==='receiver'?(item.profiles?.length>1?'Receiver bundle':'Receiver package')
         :item.kind==='preview'?'SDK preview':'Desktop widget';
       const nameCell=node('td');
       nameCell.appendChild(node('div',name));
-      nameCell.appendChild(node('small',packageType,'muted'));
+      const variants={
+        'ascent-tracker-widget-max-9e10d47.zip':'MAX and CrowPanel',
+        'ascent-tracker-widget-bench-d619b80.zip':'CrowPanel flash',
+        'ascent-tracker-widget-bench-f2310b8.zip':'Tracker bridge',
+        'ascent-tracker-widget-bench-7c2c0a9.zip':'Earlier Tracker bridge'
+      };
+      const variant=Object.hasOwn(variants,filename)?' · '+variants[filename]:'';
+      const commitDetail=advanced&&commit?' · Commit '+build.slice(0,7):'';
+      nameCell.appendChild(node('small',packageType+variant+commitDetail,'muted'));
       row.appendChild(nameCell);
       row.appendChild(node('td',buildLabel));row.appendChild(node('td',state));
       const [label,color,reason]=compatibility(item);
@@ -183,7 +191,15 @@
             actions.unshift({label:'Open desktop view',url:view.url});
           return actions;
         }
+        const bundled=new Set();
         for(const item of packages.values()){
+          if(item.kind!=='receiver'||item.source!=='library')continue;
+          for(const profile of Array.isArray(item.profiles)?item.profiles:[]){
+            if(typeof profile.manager_release==='string')bundled.add(profile.manager_release+'.zip');
+          }
+        }
+        for(const item of packages.values()){
+          if(!advanced&&item.kind==='receiver'&&item.source==='library'&&bundled.has(item.name))continue;
           const inLibrary=item.source==='library';
           const actions=[];
           const preview=declarative.find(view=>view?.id===item.id&&view.name===item.name&&view.sha256===item.sha256);
