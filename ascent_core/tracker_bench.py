@@ -4,6 +4,7 @@ from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
 from io import BytesIO
+from itertools import chain, islice
 from os import fsync, name as os_name
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -26,6 +27,8 @@ BUNDLES = {
         '7c2c0a9', '5d0dc861d733abd8e63a962c0ee8f2ecc3d1cb46d769b55066926052352a7027'),
     FLASH_BUNDLE: ('d619b80', '3bf66f3eea9d1e3b6a32547b4d359404eeb6faac44b763e317a72c16ea193315'),
     MAX_BUNDLE: ('9e10d47', '8e21399abefe6e8fa36152a8ff8b4a7c0edd84859b209abad7caf8452181545b'),
+    'ascent-tracker-standalone-0.1.3.zip': (
+        '0.1.3', 'fd7ed6a35f804c0515fa0f17fa9e4f9a854b53aa70088f717cf1b17b1c6b44c9'),
 }
 RECEIVER_BUNDLES = {
     'ascent-picker-1.2.1-bundle.zip': ('picker', '1.2.1',
@@ -104,19 +107,19 @@ def _package(folder, name, pins, budget):
 
 def discover(roots, pins):
     rows = []
+    reviewed = set(BUNDLES) | set(RECEIVER_BUNDLES) | {key + '.zip' for key in pins}
     for source, path in roots.items():
         try:
             with open_folder(path) as folder, folder.entries() as entries:
+                candidates = (entry.name for entry in islice(entries, 8192)
+                              if entry.name not in reviewed and entry.name.lower().endswith('.zip'))
                 budget = 32 * 1024 * 1024
-                for index, entry in enumerate(entries):
-                    if index >= 256 or budget <= 0:
-                        break
-                    name = entry.name
-                    if not name.lower().endswith('.zip'):
-                        continue
+                for name in chain(sorted(reviewed), candidates):
                     try:
-                        info = folder.stat(name)
-                        size = min(max(info.st_size, 1), budget)
+                        size = folder.stat(name).st_size
+                        limit = MAX_CONSOLIDATED_BYTES if name in reviewed else MAX_ARCHIVE_BYTES
+                        if not 0 < size <= min(limit, budget):
+                            continue
                         budget -= size
                         _, item = _package(folder, name, pins, size)
                     except (OSError, ValueError, PackageInvalid):
@@ -125,7 +128,6 @@ def discover(roots, pins):
         except OSError:
             continue
     return sorted(rows, key=lambda row: (row['id'], row['version'], row['name'], row['source']))
-
 
 
 def _netrunner_profiles(data, pins, version):

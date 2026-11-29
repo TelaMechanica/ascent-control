@@ -42,6 +42,30 @@ def test_verified_packages_are_discovered_imported_loaded_and_unloaded(tmp_path,
     assert (library / name).read_bytes() == b'conflict'
 
 
+def test_reviewed_tracker_discovery_does_not_depend_on_directory_listing_order(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    name = 'ascent-tracker-standalone-0.1.3.zip'
+    data = b'synthetic reviewed archive'
+    (tmp_path / name).write_bytes(data)
+    monkeypatch.setitem(tracker_bench.BUNDLES, name, ('0.1.3', sha256(data).hexdigest()))
+    open_folder = tracker_bench.open_folder
+
+    @contextmanager
+    def folder_with_truncated_listing(path):
+        with open_folder(path) as folder:
+            @contextmanager
+            def entries():
+                yield iter(())
+            monkeypatch.setattr(folder, 'entries', entries)
+            yield folder
+
+    monkeypatch.setattr(tracker_bench, 'open_folder', folder_with_truncated_listing)
+    assert tracker_bench.discover({'downloads': tmp_path}, {}) == [
+        {'source': 'downloads', 'name': name, 'id': 'tracker', 'version': '0.1.3', 'kind': 'host'},
+    ]
+
+
 def test_netrunner_bundle_profiles_are_local_and_conflicting_import_is_non_mutating(tmp_path, monkeypatch):
     import json
     from pathlib import Path

@@ -18,107 +18,31 @@
     PACKAGE_LIMIT:'Folder has too many ZIP packages. No complete catalog is available.',
     BYTE_LIMIT:'Package bytes exceed the scan limit. No complete catalog is available.'
   });
-  function mount({root, document, request, receiverActions=false, confirmAction, schedule=global.setTimeout, cancel=global.clearTimeout}) {
+  function mount({root, document, request, advanced=false, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
     root.replaceChildren();
     root.appendChild(node('h2','WIDGET MANAGER','page-head'));
-    const panel=node('div',undefined,'panel');panel.appendChild(node('div','LOCAL WIDGET CATALOG','panel-title'));
-    const body=node('div',undefined,'panel-body');panel.appendChild(body);root.appendChild(panel);
-    body.appendChild(node('p','Add widget ZIPs to this app’s Widgets folder, then Rescan. Discovery does not install or run widgets.'));
-    body.appendChild(node('p','Use Open Widgets folder to view this app’s package directory.'));
-    const actions=node('div',undefined,'toolbar');body.appendChild(actions);
+    const packagesPanel=node('div',undefined,'panel');
+    packagesPanel.appendChild(node('div','WIDGET PACKAGES','panel-title'));
+    const packagesBody=node('div',undefined,'panel-body');
+    packagesPanel.appendChild(packagesBody);root.appendChild(packagesPanel);
+    const actions=node('div',undefined,'toolbar');packagesBody.appendChild(actions);
+    const rescan=node('button','Scan for widgets','secondary');rescan.type='button';actions.appendChild(rescan);
     const open=node('button','Open Widgets folder','secondary');open.type='button';actions.appendChild(open);
-    const rescan=node('button','Rescan','secondary');rescan.type='button';actions.appendChild(rescan);
+    const packageStatus=node('p');packageStatus.setAttribute('role','status');packagesBody.appendChild(packageStatus);
+    const packageRows=node('div');packagesBody.appendChild(packageRows);
+    const result=node('p');result.setAttribute('role','status');packagesBody.appendChild(result);
+    const details=node('details',undefined,'panel');
+    details.appendChild(node('summary','Package validation details','panel-title'));
+    const body=node('div',undefined,'panel-body');details.appendChild(body);
+    if(advanced)root.appendChild(details);
     const status=node('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');body.appendChild(status);
     const time=node('p',undefined,'muted');body.appendChild(time);
-    const result=node('p');body.appendChild(result);
     const table=node('table');table.style.tableLayout='fixed';const header=node('thead');const heading=node('tr');
     for(const label of ['Package','Version','File','Package check']){const column=node('th',label);column.setAttribute('scope','col');heading.appendChild(column);}
     header.appendChild(heading);table.appendChild(header);const rows=node('tbody');table.appendChild(rows);body.appendChild(table);
-    body.appendChild(node('p','Publisher identity is not verified. Receiver installation has not been checked. Widget execution is unavailable in this preview.','notice'));
-    if(receiverActions){
-      const receiverPanel=node('div',undefined,'panel');
-      receiverPanel.appendChild(node('div','NETRUNNER','panel-title'));
-      const controls=node('div',undefined,'panel-body');receiverPanel.appendChild(controls);
-      const inspect=node('button','Check selected receiver','secondary');inspect.type='button';
-      controls.appendChild(inspect);
-      const receiverStatus=node('p');receiverStatus.setAttribute('role','status');
-      receiverStatus.tabIndex=-1;controls.appendChild(receiverStatus);
-      const releases=node('div',undefined,'toolbar');controls.appendChild(releases);
-      root.appendChild(receiverPanel);
-      const errors={
-        RECEIVER_SELECTION_REQUIRED:'Connect and select a receiver.',
-        RECEIVER_ENROLLMENT_REQUIRED:'Verify receiver access in Service Mode first.',
-        RECEIVER_BINDING_CHANGED:'The selected receiver changed. Check it again.',
-        NETRUNNER_PROFILE_UNSUPPORTED:'NetRunner downloads for this receiver are unavailable here.',
-        WIDGET_DOWNLOAD_REQUIRED:'Add the NetRunner ZIP to the Widgets folder.',
-        WIDGET_ARCHIVE_INVALID:'The NetRunner ZIP could not be verified. Replace it with the official download.',
-        NETRUNNER_INSTALLED_RELEASE_UNKNOWN:'The installed files could not be matched to an approved release. Check the receiver state before changing versions.',
-        NETRUNNER_RELEASE_DIRECTION_INVALID:'The installed version no longer matches this action. Check the selected receiver again.',
-        NETRUNNER_ALREADY_PRESENT:'NetRunner files are already present. Check the selected receiver before changing versions.',
-        RECEIVER_ENROLLMENT_CHANGED:'Receiver access changed. Verify access in Service Mode before trying again.',
-        DEVICE_BUSY:'Another receiver operation is active.'
-      };
-      const actionLabels={install:'Install',update:'Update',rollback:'Roll back'};
-      async function readReceiver(){
-        inspect.disabled=true;releases.replaceChildren();receiverStatus.textContent='Checking selected receiver…';
-        try{
-          const info=await request('/api/widgets/manager','GET');
-          if(closed)return;
-          if(info?.ok!==true){
-            receiverStatus.textContent=errors[info?.error]||'NetRunner status is unavailable.';
-            return;
-          }
-          receiverStatus.textContent=info.installed_version?'Installed NetRunner '+info.installed_version:
-            info.files_present?'Installed NetRunner version could not be verified.':'NetRunner files are absent.';
-          for(const archive of info.release_archives||[]){
-            if(typeof archive.id!=='string'||!/^[a-z0-9][a-z0-9.-]{0,63}$/.test(archive.id))continue;
-            const filename=archive.id+'.zip';
-            if(archive.state==='invalid'){
-              receiverStatus.textContent+=' Replace '+filename+' with the official download.';
-            }else if(archive.state==='missing'){
-              receiverStatus.textContent+=' Add '+filename+' to the Widgets folder.';
-            }
-          }
-          if(!info.available_releases?.length)return;
-          for(const release of info.available_releases){
-            const label=actionLabels[release.action];
-            if(!label||typeof release.id!=='string'||typeof release.version!=='string')continue;
-            const button=node('button',label+' '+release.version,'secondary');button.type='button';
-            button.onclick=async()=>{
-              if(inspect.disabled||!confirmAction?.(label+' NetRunner '+release.version+
-                  ' on receiver '+info.receiver.serial_number+'?'))return;
-              inspect.disabled=true;releases.replaceChildren();
-              receiverStatus.textContent=label+' requested for NetRunner '+release.version+'…';
-              receiverStatus.focus();
-              try{
-                const result=await request('/api/widgets/manager/action','POST',{
-                  widget_id:'netrunner',action:release.action,release_id:release.id,
-                  confirm:true,expected_target:info.receiver
-                });
-                if(closed)return;
-                receiverStatus.textContent=result?.ok===true?'NetRunner files verified for '+release.version+'. Check the selected receiver to refresh status.':
-                  errors[result?.error]||'NetRunner action was not confirmed. Check the receiver before retrying.';
-              }catch{
-                if(!closed)receiverStatus.textContent='NetRunner action was not confirmed. Check the receiver before retrying.';
-              }finally{if(!closed)inspect.disabled=false;}
-            };
-            releases.appendChild(button);
-          }
-        }catch{
-          if(!closed)receiverStatus.textContent='NetRunner status is unavailable.';
-        }finally{if(!closed)inspect.disabled=false;}
-      }
-      inspect.onclick=readReceiver;
-    }
-    const packagesPanel=node('div',undefined,'panel');
-    packagesPanel.appendChild(node('div','STANDALONE WIDGET PACKAGES','panel-title'));
-    const packagesBody=node('div',undefined,'panel-body');
-    packagesPanel.appendChild(packagesBody);root.appendChild(packagesPanel);
-    const packageStatus=node('p');packageStatus.setAttribute('role','status');
-    packagesBody.appendChild(packageStatus);
-    const packageRows=node('div');packagesBody.appendChild(packageRows);
+    body.appendChild(node('p','Publisher identity and receiver installation have not been verified.','notice'));
     const sources={library:'Widgets library', downloads:'Downloads',
       application:'AC / AC+ folder',application_widgets:'AC / AC+ Widgets folder'};
     const receiverProfiles={classic:'VRX Classic', max:'VRX MAX', pro:'VRX Pro'};
@@ -133,7 +57,8 @@
     let packageBusy=false;
     async function refreshPackages(action, body){
       if(closed||packageBusy)return;
-      packageBusy=true;packageRows.replaceChildren();
+      packageBusy=true;rescan.disabled=true;packageStatus.textContent='Scanning for widget packages…';
+      packageRows.replaceChildren();
       try{
         if(action){
           const result=await request('/api/widgets/packages/'+action,'POST',body);
@@ -197,10 +122,8 @@
         }
       }catch(problem){
         if(!closed)packageStatus.textContent=problem.message||'Widget package action was not confirmed.';
-      }finally{packageBusy=false;}
+      }finally{packageBusy=false;if(!closed)draw();}
     }
-    const findPackages=node('button','Scan for widget packages','secondary');findPackages.type='button';
-    findPackages.onclick=()=>refreshPackages();packagesBody.appendChild(findPackages);
     function valid(doc){
       if(!doc||doc.schema!=='ascent.widget_catalog_host.v0'||!phases.has(doc.phase)||
          !Number.isSafeInteger(doc.generation)||doc.generation<0||doc.registration_performed!==false||
@@ -219,8 +142,10 @@
     const text=(value,limit)=>typeof value==='string'&&value.length<=limit?value:'Not reported';
     function say(value){if(status.textContent!==value)status.textContent=value;}
     function draw(){
-      open.disabled=rescan.disabled=pending||observation?.phase==='CLOSED';
-      rows.replaceChildren();time.textContent='';result.textContent=actionResult;
+      open.disabled=pending;rescan.disabled=packageBusy||pending;
+      result.textContent=actionResult;
+      if(!advanced)return;
+      rows.replaceChildren();time.textContent='';
       if(error){say(error);return;}
       if(!observation){say(pending?'Reading catalog status…':'Catalog has not been read.');return;}
       const phase=observation.phase;
@@ -269,6 +194,7 @@
         if(action==='open'){
           if(reply?.ok!==true||reply.open_requested!==true)throw {code:'OPEN_NOT_CONFIRMED'};
           actionAccepted=true;actionResult='Folder opening requested.';
+          if(!advanced)return;
           reply=await request(paths.status,'GET');
           if(closed||serial!==epoch)return;
           if(reply?.error)throw {code:reply.error};
@@ -278,6 +204,7 @@
       }catch(problem){
         if(closed||serial!==epoch)return;
         observation=null;error=failure(problem?.code,actionAccepted?null:action);
+        if(!advanced)actionResult=error;
       }finally{
         if(!closed&&serial===epoch){
           pending=false;draw();
@@ -286,8 +213,11 @@
         }
       }
     }
-    open.onclick=()=>read('open');rescan.onclick=()=>{read('rescan');refreshPackages();};
-    draw();read();
+    open.onclick=()=>read('open');
+    rescan.onclick=()=>{if(advanced)read('rescan');return refreshPackages();};
+    draw();
+    if(advanced)read();
+    refreshPackages();
     return {close(){closed=true;epoch++;clearTimer();}};
   }
   global.AscentWidgetCatalog=Object.freeze({mount});
