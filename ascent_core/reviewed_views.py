@@ -49,9 +49,106 @@ _NETRUNNER = Review(
         'netrunner', 'netrunner_channels', 'netrunner_handoff', 'netrunner_host',
         'netrunner_observation', 'netrunner_persist', 'netrunner_pro')),
 )
+_MAPSTER = Review(
+    'mapster', '16e669e0b15c971cca68a38e9de5709dc6dd82de',
+    '3e1fdf2952d8b18fc0b7ed685dfe59fc9552b1510612b15d4eabffaed8a4c495',
+    (
+        'host/caddx_cot.py',
+        'host/caddx_kmz.py',
+        'host/caddx_map_composite.py',
+        'host/caddx_map_feed.py',
+        'host/caddx_map_tiles.py',
+        'host/caddx_mgrs.py',
+        'host/caddx_rc_actions.py',
+        'host/caddx_tile_image.py',
+        'host/caddx_vrx_runtime.py',
+        'host/map_rc_control.py',
+        'host/map_rc_source.py',
+        'host/map_service.py',
+        'host/mapster_storage.py',
+        'host/native_rc_observer.py',
+        'host/runtime_readiness.py',
+        'host/stored_map_names.py',
+        'host/widget_server.py',
+        'host/device_tools/map_compositor.cs',
+        'host/device_tools/map_compositor.ps1',
+        'widget/index.html',
+        'widget/mapster.css',
+        'widget/mapster.js',
+        'widget/vendor/leaflet/leaflet.css',
+        'widget/vendor/leaflet/leaflet.js',
+        'host/map_sources/BLM/blm_land_ownership_sma.xml',
+        'host/map_sources/BLM/blm_satellite_land_ownership.xml',
+        'host/map_sources/Bing/Bing_Hybrid.xml',
+        'host/map_sources/Bing/Bing_Maps.xml',
+        'host/map_sources/Bing/Bing_Satellite.xml',
+        'host/map_sources/ESRI/esri_clarity.xml',
+        'host/map_sources/ESRI/esri_nat_geo_world.xml',
+        'host/map_sources/ESRI/esri_usa_topo_maps.xml',
+        'host/map_sources/ESRI/esri_world_topo.xml',
+        'host/map_sources/GRG/grg_FEMA_NFHL_Flood_Hazard_Zones.xml',
+        'host/map_sources/GRG/grg_bc_wildfire_perimeters_current.xml',
+        'host/map_sources/GRG/grg_blm_public_lands_overlay.xml',
+        'host/map_sources/GRG/grg_google_road_only_overlay.xml',
+        'host/map_sources/GRG/grg_google_terrain_shading_overlay.xml',
+        'host/map_sources/GRG/grg_waymarkedtrails_cycle_routes_overlay.xml',
+        'host/map_sources/Google/google_hybrid.xml',
+        'host/map_sources/Google/google_roadmap_alt.xml',
+        'host/map_sources/Google/google_roadmap_no_poi.xml',
+        'host/map_sources/Google/google_roadmap_standard.xml',
+        'host/map_sources/Google/google_satellite_only.xml',
+        'host/map_sources/Google/google_terrain.xml',
+        'host/map_sources/NAIP/NAIP_USDA_ConusPrime.xml',
+        'host/map_sources/NaturalResourcesCanada/naturalresourcescanada_cbmt.xml',
+        'host/map_sources/NaturalResourcesCanada/naturalresourcescanada_toporama.xml',
+        'host/map_sources/OrdnanceSurvey/os_light_3857.xml',
+        'host/map_sources/OrdnanceSurvey/os_outdoor_3857.xml',
+        'host/map_sources/OrdnanceSurvey/os_road_3857.xml',
+        'host/map_sources/Poland/PL_Geoportal_Ortofoto_Standard_EPSG3857.xml',
+        'host/map_sources/basemapDE/basemapde_raster_farbe.xml',
+        'host/map_sources/basemapDE/basemapde_raster_grau.xml',
+        'host/map_sources/cycleosm/cycleosm_osm_cycle.xml',
+        'host/map_sources/michelin/michelin_osm_michelin.xml',
+        'host/map_sources/mtbmapcz/mtbmapcz_mtb_map_europe.xml',
+        'host/map_sources/openseamap/openseamap_base_chart.xml',
+        'host/map_sources/openseamap/openseamap_seamarks.xml',
+        'host/map_sources/opentopo/opentopo_opentopomap.xml',
+        'host/map_sources/usgs/usgs_usgsbasemap.xml',
+        'host/map_sources/usgs/usgs_usgsimageryonly.xml',
+        'host/map_sources/usgs/usgs_usgsimagerytopo.xml',
+        'host/map_sources/usgs/usgs_usgsshadedrelief.xml',
+    ),
+)
+# Private Mapster admits host-local map work only. Even an explicit request
+# cannot make this process serve on the LAN or communicate with a receiver.
+_MAPSTER_HOST_ONLY = """
+import os
+from pathlib import Path
+import sys
+sys.argv.pop(0)
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+os.environ['MAPSTER_GROUND_IP'] = ''
+import widget_server
+from map_service import ReceiverRequired
+local_actions = {
+    '/api/maps/estimate', '/api/maps/build', '/api/maps/delete',
+    '/api/maps/resolve-point', '/api/maps/verify', '/api/maps/import',
+    '/api/maps/import/browse', '/api/maps/import-overlay',
+    '/api/maps/import-overlay/browse', '/api/maps/grg/preview',
+    '/api/maps/grg/flatten', '/api/maps/cancel',
+}
+def unavailable(body):
+    raise ReceiverRequired('This action is unavailable in the local Mapster view.',
+                           code='MAPSTER_HOST_LOCAL_ONLY')
+for path in widget_server.POST_HANDLERS:
+    if path not in local_actions:
+        widget_server.POST_HANDLERS[path] = unavailable
+widget_server.main()
+"""
+
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, _NETRUNNER)
+    for entry in (_PICKER, _NETRUNNER, _MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -76,8 +173,13 @@ class RunningView:
             # No receiver, SSH settings or desktop secrets cross this boundary.
             env = {key: value for key, value in os.environ.items() if key.upper() in _INHERITED_ENV}
             env['LOCALAPPDATA'] = str(config_root.absolute())
+            launch = [sys.executable, '-I', '-B']
+            if review.widget == 'mapster':
+                private_data = str(config_root.absolute() / 'Mapster')
+                env.update(MAPSTER_DATA_DIR=private_data, HOME=private_data, USERPROFILE=private_data)
+                launch += ['-c', _MAPSTER_HOST_ONLY]
             self.process = subprocess.Popen(
-                [sys.executable, '-I', '-B', str(root / _SERVER), '--parent-pipe'],
+                launch + [str(root / _SERVER), '--parent-pipe'],
                 cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             line = Queue(maxsize=1)

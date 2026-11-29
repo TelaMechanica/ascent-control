@@ -298,7 +298,7 @@ function syncLoadedWidgetMenu({tracker,declarative,monitors}){
     /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(tracker.url)?tracker.url:null;
   loadedWidgetPages.clear();
   if(trackerUrl)loadedWidgetPages.set('loaded-widget:tracker',{name:'Tracker',url:trackerUrl});
-  const monitorNames={picker:'Picker',netrunner:'NetRunner'};
+  const monitorNames={picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
