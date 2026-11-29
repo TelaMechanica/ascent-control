@@ -97,16 +97,30 @@ async function checkActivationProgress(){
   pending=Promise.resolve({ok:false,json:async()=>({
     ok:false,stage:'INITIAL_ACCESS',failure_class:'INITIAL_ACCESS_UNAVAILABLE',
     detail:'Automatic setup is not qualified.',
-    steps:[{step:'INITIAL_ACCESS',status:'BLOCKED',reason:'First access is unproven on this firmware.'}],
+    steps:[{step:'INITIAL_ACCESS',status:'BLOCKED',reason:'first access is unproven on this firmware and was not acknowledged as unproven on this request'}],
     verification:{receiver_name:'synthetic'},modification_state:'untouched'
   })});
   await flow.localServiceActivate();
   const blocked=flow.localServicePanel();
-  assert(blocked.includes('This hardware and firmware combination is untested'));
-  assert(blocked.includes('Activation may fail. AC+ stopped before attempting first access.'));
-  assert(blocked.includes('Selected receiver'));
-  assert(!blocked.includes('Verified receiver'));
-  assert(blocked.includes('The receiver was not modified.'));
+  // An untested-but-supported path: AC+ declined (receiver untouched) and offers a warned attempt.
+  assert(blocked.includes('untested for automatic Service Mode'));
+  assert(blocked.includes('AC+ did not attempt first access'));
+  // The contradiction is gone: it no longer says "may fail" alongside "stopped before attempting".
+  assert(!/Activation may fail\. AC\+ stopped before attempting first access\./.test(blocked));
+  assert(blocked.includes('id="serviceProceed"'));
+
+  // A firmware with no supported automatic path: state the specific blocker, offer no attempt.
+  pending=Promise.resolve({ok:false,json:async()=>({
+    ok:false,stage:'INITIAL_ACCESS',failure_class:'INITIAL_ACCESS_UNAVAILABLE',
+    detail:'Not available.',
+    steps:[{step:'INITIAL_ACCESS',status:'BLOCKED',reason:'first access is not qualified on this firmware, and this platform has no first-access evidence of its own'}],
+    modification_state:'untouched'
+  })});
+  await flow.localServiceActivate();
+  const noPath=flow.localServicePanel();
+  assert(noPath.includes('Automatic Service Mode setup is not available'));
+  assert(!noPath.includes('id="serviceActivate"'));
+  assert(!noPath.includes('id="serviceProceed"'));
 
 }
 checkActivationProgress().catch(error=>{console.error(error);process.exitCode=1;});

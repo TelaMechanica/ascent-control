@@ -2826,9 +2826,17 @@ function localServicePanel(){
   const w=localServiceState();
   let body='';
   if(receiverSelected){
-    body=`<div class="actions"><button id="serviceActivate" ${w.busy?'disabled':''}>ACTIVATE SERVICE MODE</button></div>`;
+    if(w.blocker){
+      body='<div class="notice warn">Automatic Service Mode setup is not available for this receiver and firmware: '+esc(w.blocker)+'. The receiver was not changed. If this receiver already authorizes your key, use the manual verification under Advanced.</div>';
+    }else{
+      body=`<div class="actions"><button id="serviceActivate" ${w.busy?'disabled':''}>ACTIVATE SERVICE MODE</button></div>`;
+    }
     if(w.busy&&w.phase===SERVICE_ACTIVATION_PROGRESS)
       body+='<div role="status"><progress aria-label="Activating Service Mode"></progress> '+SERVICE_ACTIVATION_PROGRESS+'</div>';
+    if(w.untested){
+      body+='<div class="notice warn">This hardware and firmware combination is untested for automatic Service Mode. AC+ did not attempt first access and the receiver was not changed. Activation may fail if you proceed.</div>';
+      body+=`<div class="actions"><button id="serviceProceed" ${w.busy?'disabled':''}>PROCEED ANYWAY (UNTESTED)</button></div>`;
+    }
   }
   if(w.busy&&w.phase!==SERVICE_ACTIVATION_PROGRESS)body+=notice(w.phase||'Checking Service Mode');
   if(w.error)body+=notice(w.error,'warn');
@@ -2922,24 +2930,36 @@ async function receiverServiceRequest(action){
   finally{w.busy=false;w.phase=null;render();}
 }
 
-async function localServiceActivate(){
+async function localServiceActivate(acknowledge){
   const w=localServiceState();if(w.busy)return;
-  if(!window.confirm('Set up Service Mode on the selected receiver? This performs first access over the physical USB/serial connection, installs this computer’s managed key, then authenticates it. It needs a physical connection to the receiver you selected.'))return;
-  w.busy=true;w.phase=SERVICE_ACTIVATION_PROGRESS;w.error=null;w.activation=null;render();
+  const prompt=acknowledge
+    ? 'This hardware and firmware combination is untested for automatic Service Mode and activation may fail. Attempt first access anyway? This performs first access over the physical USB/serial connection to the selected receiver and installs this computer’s managed key.'
+    : 'Set up Service Mode on the selected receiver? This performs first access over the physical USB/serial connection, installs this computer’s managed key, then authenticates it. It needs a physical connection to the receiver you selected.';
+  if(!window.confirm(prompt))return;
+  w.busy=true;w.phase=SERVICE_ACTIVATION_PROGRESS;w.error=null;w.activation=null;w.untested=null;w.blocker=null;render();
   try{
-    const response=await fetch('/api/service-mode/local/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const response=await fetch('/api/service-mode/local/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:acknowledge?'{"acknowledge_unproven":true}':'{}'});
     const doc=await response.json();
     if(!response.ok||!doc.ok){
-      w.activation=doc&&doc.ok===false?doc:null;
       const step=Array.isArray(doc?.steps)?doc.steps.find(item=>item.step===doc.stage&&['FAILED','BLOCKED'].includes(item.status)):null;
-      const untested=doc?.failure_class==='INITIAL_ACCESS_UNAVAILABLE'&&step?.step==='INITIAL_ACCESS'
-        &&step?.status==='BLOCKED'&&/unproven|not qualified/i.test(step.reason||'');
-      const message=untested
-        ? 'This hardware and firmware combination is untested for first-time Service Mode activation. Activation may fail. AC+ stopped before attempting first access.'
-        : humanError(step?.reason||doc?.message||doc?.detail||doc?.error||doc?.failure_class);
-      throw new Error(message);
+      const reason=step?.reason||'';
+      const declined=doc?.failure_class==='INITIAL_ACCESS_UNAVAILABLE'&&step?.step==='INITIAL_ACCESS'&&step?.status==='BLOCKED';
+      if(declined&&!acknowledge&&/unproven/i.test(reason)&&/acknowledg/i.test(reason)){
+        // A vendor-supported path exists but is untested on this exact hardware/firmware.
+        // AC+ did NOT attempt first access (the receiver is untouched). Offer an explicit,
+        // warned attempt instead of a contradictory "may fail / stopped before attempting".
+        w.untested=true;
+      }else if(declined){
+        // No supported automatic path; no attempt was made. State the specific blocker.
+        w.blocker=humanError(reason||doc?.detail||doc?.message||doc?.error||doc?.failure_class);
+      }else{
+        // A real attempt was made and did not complete: show the actual result and reason.
+        w.activation=doc&&doc.ok===false?doc:null;
+        throw new Error(humanError(reason||doc?.message||doc?.detail||doc?.error||doc?.failure_class));
+      }
+    }else{
+      w.activation=doc;
     }
-    w.activation=doc;
   }catch(error){w.error=humanError(error.message||error);}
   finally{w.busy=false;w.phase=null;render();}
 }
@@ -2959,6 +2979,7 @@ function bindLocalServicePanel(){
   $('#serviceReceiverInspect')?.addEventListener('click',()=>receiverServiceRequest('inspect'));
   $('#serviceReceiverVerify')?.addEventListener('click',()=>receiverServiceRequest('verify'));
   $('#serviceActivate')?.addEventListener('click',()=>localServiceActivate());
+  $('#serviceProceed')?.addEventListener('click',()=>localServiceActivate(true));
   $('#serviceLocalCheck')?.addEventListener('click',()=>localServiceRequest());
   $('#serviceLocalCreate')?.addEventListener('click',()=>localServiceRequest('prepare'));
   $('#serviceLocalAdopt')?.addEventListener('click',()=>localServiceRequest('adopt-legacy'));
