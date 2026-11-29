@@ -291,7 +291,12 @@ function connectionState(){
 }
 
 const loadedWidgetPages=new Map();
-function syncLoadedWidgetMenu({tracker,declarative,monitors}){
+let receiverWidgetPages=[];
+function syncLoadedWidgetMenu({tracker,declarative,monitors,receiverWidgets}){
+  if(Array.isArray(receiverWidgets)){
+    const scope=vendorRfIdentity();
+    receiverWidgetPages=receiverWidgets.map(widget=>({...widget,scope}));
+  }
   const menu=$('#widgetsMenu');
   if(!menu)return;
   const trackerUrl=tracker?.loaded===true&&typeof tracker.url==='string'&&
@@ -308,6 +313,12 @@ function syncLoadedWidgetMenu({tracker,declarative,monitors}){
     if(typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
     const key='loaded-widget:'+view.id;
     if(!loadedWidgetPages.has(key))loadedWidgetPages.set(key,{name:view.display_name,text:view.text});
+  }
+  for(const widget of receiverWidgetPages){
+    const key='loaded-widget:'+widget.id;
+    if(widget.scope!==vendorRfIdentity()||loadedWidgetPages.has(key))continue;
+    loadedWidgetPages.set(key,{name:widget.name,scope:widget.scope,
+      text:'Receiver '+widget.serial+' · Loaded version '+widget.version});
   }
   menu.querySelectorAll('[data-loaded-widget]').forEach(item=>item.remove());
   for(const [key,view] of loadedWidgetPages){
@@ -359,7 +370,10 @@ function pageVisible(view){
     return !/^ascent_g_gnd(?:_|$)/.test(firmware)
       && /^ascent_vrx(?:$|_?(?:m|max|pro|cine)(?:_|$))/.test(name);
   }
-  if(view.startsWith('loaded-widget:'))return loadedWidgetPages.has(view);
+  if(view.startsWith('loaded-widget:')){
+    const widget=loadedWidgetPages.get(view);
+    return !!widget&&(!widget.scope||widget.scope===vendorRfIdentity());
+  }
   if(state.activeConnection?.connected&&state.activeConnection?.network_target){
     if(view==='repeater')return state.activeConnection.network_target.kind==='repeater';
     return NO_DEVICE_PAGES.includes(view);

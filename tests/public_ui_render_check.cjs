@@ -136,6 +136,16 @@ ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[
 ok(items.length===1&&items[0].textContent==='Picker'&&items[0].href==='http://127.0.0.1:43212/',
  'reviewed loopback desktop views get one widget link and foreign URLs are refused');
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[],declarative:[]});
+ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_max_WF',serial_number:'0123'}};
+ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[],declarative:[],
+ receiverWidgets:[{id:'netrunner',name:'NetRunner',version:'2.10.2',serial:'0123'}]});
+ok(items.length===1&&items[0].textContent==='NetRunner','Verified headless widget gets a Widgets tab');
+items[0].onclick();
+ok(widgetContent.children[1].textContent.includes('Loaded version 2.10.2'),'Headless tab displays verified receiver version');
+ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_max_WF',serial_number:'9999'}};
+ok(!ui.pageVisible('loaded-widget:netrunner'),'Headless tab is scoped to the verified receiver');
+ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[],declarative:[],receiverWidgets:[]});
+
 
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
 const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
