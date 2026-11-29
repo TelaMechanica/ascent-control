@@ -113,13 +113,13 @@
       return [supported?'Compatible':'Incompatible',supported?'muted':'bad',detail];
     }
     function packageRow(name, build, state, item, entries, filename){
-      const onReceiver=item.kind==='receiver'&&item.source==='library';
+      const onReceiver=item.kind==='receiver'&&(item.source==='library'||item.source==='receiver');
       const table=onReceiver?library:imports;
       if(!table)return;
       const row=node('tr');
       const commit=/^[a-f0-9]{7,40}$/i.test(build||'');
       const buildLabel=commit||!build?'—':build;
-      const packageType=item.kind==='receiver'?(item.profiles?.length>1?'Receiver bundle':'Receiver package')
+      const packageType=item.source==='receiver'?'Installed on receiver':item.kind==='receiver'?(item.profiles?.length>1?'Receiver bundle':'Receiver package')
         :item.kind==='preview'?'SDK preview':'Desktop widget';
       const nameCell=node('td');
       nameCell.appendChild(node('div',name));
@@ -300,7 +300,7 @@
               {label:'Close desktop view',action:'unload',body:{id:view.id,sha256:view.sha256}}],view.name);
         }
         drawPackages();
-        if(receiverActions&&library?.data.some(row=>row.item.id==='netrunner')){
+        if(receiverActions&&library){
           const info=await request('/api/widgets/manager','GET').catch(()=>null);
           if(!closed)publishReceiverStatus(info);
         }
@@ -321,7 +321,7 @@
     function receiverReleaseIds(item){
       const profiles=Array.isArray(item.profiles)?item.profiles:[];
       const ids=new Set(profiles.map(profile=>profile?.manager_release).filter(Boolean));
-      if(!ids.size&&item.name.startsWith('netrunner-'))ids.add(item.name.slice(0,-4));
+      if(!ids.size&&item.name?.startsWith('netrunner-'))ids.add(item.name.slice(0,-4));
       return ids;
     }
     function matchesReceiver(info){
@@ -334,7 +334,16 @@
       const archives=verified&&Array.isArray(info.release_archives)?info.release_archives:[];
       const installed=[];
       const rows=library?.data||[];
-      const importedIds=new Set(rows.filter(row=>row.item.id==='netrunner')
+      const previousReceiverOnly=rows.findIndex(row=>row.item.source==='receiver');
+      if(previousReceiverOnly!==-1)rows.splice(previousReceiverOnly,1);
+      const installedRelease=archives.find(archive=>archive.version===info?.installed_version);
+      if(library&&installedRelease&&!rows.some(row=>row.item.id==='netrunner'&&
+        receiverReleaseIds(row.item).has(installedRelease.id))){
+        packageRow('NetRunner',installedRelease.version,'Loaded',{id:'netrunner',kind:'receiver',
+          source:'receiver',version:installedRelease.version,profiles:[{manager_release:installedRelease.id}]},
+          [{label:'Receiver actions'}]);
+      }
+      const importedIds=new Set(rows.filter(row=>row.item.id==='netrunner'&&row.item.source==='library')
         .flatMap(row=>[...receiverReleaseIds(row.item)]));
       const releases=verified&&Array.isArray(info.available_releases)?info.available_releases:[];
       for(const row of rows){

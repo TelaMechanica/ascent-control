@@ -160,9 +160,9 @@ function mount(request, options={}){
   bundle.page.close();
  }
 
- let imported=false, mutation=null, selectedSerial="0123", receiverWidgets, newBundle=false;
+ let imported=false, mutation=null, selectedSerial="0123", receiverWidgets, newBundle=false, removedFromLibrary=false;
  const managed=mount(async(path,method,body)=>{
-   if(path.endsWith('/packages/discover'))return {ok:true,packages:[
+   if(path.endsWith('/packages/discover'))return {ok:true,packages:removedFromLibrary?[]:[
      {id:'netrunner',kind:'receiver',source:imported?'library':'downloads',name:'bundle.zip',
        version:'2.10.2',profiles:[{profile:'max',manager_release:'netrunner-max-2.10.2'}]},
      ...(newBundle?[{id:'netrunner',kind:'receiver',source:'library',name:'new-bundle.zip',
@@ -219,6 +219,11 @@ function mount(request, options={}){
  assert(update);
  await update.onclick();
  assert.equal(mutation.action,'update');
+ assert.equal(receiverWidgets[0].version,'2.10.3');
+ removedFromLibrary=true;
+ await button(managed.root,'Scan for widgets').onclick();
+ assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Loaded'&&el.className==='good'));
+ assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Installed on receiver'));
  assert.equal(receiverWidgets[0].version,'2.10.3');
  const disconnected=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
    {id:'netrunner',kind:'receiver',source:'library',name:'bundle.zip',version:'2.10.2'},
