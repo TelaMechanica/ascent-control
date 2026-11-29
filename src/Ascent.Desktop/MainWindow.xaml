@@ -36,20 +36,20 @@
             <StackPanel>
                 <TextBlock Text="ASCENT CONTROL"
                            Foreground="#FFE9E5DC" FontFamily="Bahnschrift, Arial Narrow, Segoe UI"
-                           FontSize="34" FontWeight="Black" TextAlignment="Left"/>
+                           FontSize="28" FontWeight="Bold" TextAlignment="Left"/>
 
                 <ProgressBar x:Name="StartupProgress" IsIndeterminate="True"
                              Height="5" Margin="0,20,0,20" BorderThickness="0"
                              Background="#FF343434" Foreground="#FFFF5A1F"/>
 
                 <TextBlock x:Name="StartupText"
-                           Text="STARTING ASCENT CONTROL…"
-                           Foreground="#FFE9E5DC" FontFamily="Cascadia Mono, IBM Plex Mono, Roboto Mono, Consolas" FontSize="13"
-                           FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Left"/>
+                           Text="Starting ASCENT Control…"
+                           Foreground="#FFE9E5DC" FontFamily="Segoe UI, Arial" FontSize="14"
+                           FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Left"/>
 
                 <TextBlock x:Name="StartupDetail"
                            Visibility="Collapsed" Margin="0,16,0,0"
-                           Foreground="#FFA29F98" FontFamily="Cascadia Mono, IBM Plex Mono, Roboto Mono, Consolas" FontSize="11"
+                           Foreground="#FFA29F98" FontFamily="Segoe UI, Arial" FontSize="13"
                            TextWrapping="Wrap" TextAlignment="Left"/>
             </StackPanel>
             </Border>

@@ -584,7 +584,7 @@ function renderRf(){
       +kv('Request sequence',bands.protocol?.request_seq??'—')+kv('Response sequence',bands.protocol?.response_seq??'—')
       +kv('Payload length',bands.protocol?.payload_length??'—')
       +kv('Vendor is_defalut',`${t.is_defalut??'—'} — DEVICE-OWNED, CLEARED TO 0 BY ANY WRITE`,false);
-    if(state.rfStale) meta+=notice('THESE ARE THE VALUES READ BEFORE THE LAST WRITE. The post-write reread did not complete, so payload length and is_defalut below are not the current device state. Reconnect and reread before trusting them.','warn');
+    if(state.rfStale) meta+=notice('These values were read before the last write. The post-write reread did not complete, so payload length and is_defalut below are not the current device state. Reconnect and reread before trusting them.','warn');
     meta+=noticeDetail('PAYLOAD LENGTH AND MD5 ARE NOT COMPARABLE ACROSS A WRITE — the device re-serializes this file without indentation. Verification compares parsed content in key order instead.');
     out+=panel(state.rfStale?'TABLE METADATA — STALE':'TABLE METADATA',meta);
   } else if(bands.state==='unsupported_by_device_firmware' || bands.error_code==='GET_BB_FREQ_UNSUPPORTED'){
@@ -593,7 +593,7 @@ function renderRf(){
   } else if(ident()?.device_name){
     out+=notice(`PERSISTENT BB TABLE READ FAILED — ${safeErr(bands.message||bands.error||bands.error_code||'NO USABLE RESPONSE')}`,'error');
   } else {
-    out+=notice('CONNECT AND IDENTIFY AN ASCENT DEVICE FIRST.','error');
+    out+=notice('Connect and identify an ASCENT device first.','error');
   }
   // Host-local, so it is offered whether or not this firmware answers command 120.
   out+=vendorRfPanel();
@@ -932,7 +932,7 @@ function rfPlansPanel(){
   bar+=`<button class="secondary" id="planImportOpen">IMPORT FROM CSV…</button></div>`;
 
   let body=bar;
-  if(!canCapture&&!editing) body+=notice('SAVING A PLAN FROM THE DEVICE NEEDS A VERIFIED TABLE READ. REFRESH THE DEVICE TABLE FIRST.','warn');
+  if(!canCapture&&!editing) body+=notice('Refresh Device to read the frequency table before saving it as a plan.','warn');
   body+=planErrorRows();
   if(state.planForm) body+=planFormPanelBody();
 
@@ -952,14 +952,14 @@ function rfPlansPanel(){
           +`<button class="secondary" data-plan-delete="${esc(p.name)}">DELETE</button></div></td></tr>`;
       }).join('')+`</tbody></table>`;
   } else {
-    body+=notice('NO PLANS ARE STORED ON THIS COMPUTER YET.');
+    body+=notice('No band plans are saved on this computer.');
   }
   const lim=doc?.limits||{};
   body+=kv('Stored on',"THIS COMPUTER ONLY — PLANS ARE NEVER SENT TO A DEVICE BY THEMSELVES",false)
     +kv('Applying a plan',"LOAD INTO EDITOR, REVIEW, THEN THE USUAL WRITE — SAME CHECKS, SAME REBOOT",false)
     +kv('Per-band maximum',`${lim.single_band_max_channels??'—'} CHANNELS`,false)
     +kv('Total maximum',`${lim.total_max_channels??'—'} CHANNELS ACROSS ALL BANDS`,false);
-  body+=notice('WHETHER A FREQUENCY IS LEGAL TO TRANSMIT IS NOT ASSESSED HERE. THIS APPLICATION CANNOT DETERMINE IT. “NOT ESTABLISHED” MEANS UNMEASURED ON THIS HARDWARE — IT IS NEITHER APPROVAL NOR REFUSAL.','warn');
+  body+=notice('The app does not assess whether a frequency is legal to transmit. “Not established” means compatibility has not been measured on this hardware.','warn');
   return panel('BAND PLANS — LOCAL',body);
 }
 
@@ -1937,14 +1937,14 @@ function fwErrorPanel(){
   let b=kv('Error code',e.error||'UNKNOWN')+kv('Stage',e.stage||'—')
     +kv('Message',safeErr(e.message||'—'),false);
   if(e.error==='FIRMWARE_REJECTED_ANTI_ROLLBACK'){
-    b+=notice('REFUSED BY THE DEVICE (-6): the image is not newer than what is installed. This is the unit’s own anti-rollback check; nothing was written.','error');
+    b+=notice('The receiver refused the image (-6) because it is no newer than the installed firmware. This is the unit’s own anti-rollback check; nothing was written.','error');
   }
   /* -5 on a camera-variant unit is usually the FILE NAME, not the image: the
      unit's own updater parses the name and refuses one it cannot read. */
   if((ev.status||{}).status===-5){
     const sugg=((((state.fw||{}).selection||{}).validation||{}).checks||[])
       .map(c=>c.suggested_filename).find(Boolean);
-    b+=notice('REFUSED AS THE WRONG MODEL (-5). On Z8/Z40/Hub units this is usually the file name. Nothing was written.'
+    b+=notice('The receiver refused the image for a different model (-5). On Z8/Z40/Hub units this is usually the file name. Nothing was written.'
       +(sugg?` Rename it ${esc(sugg)} and retry.`:''),'error');
   }
   if(ev.device_rejected) b+=kv('Refused by the device',(ev.status||{}).status_code||'YES');
@@ -3869,7 +3869,7 @@ function liveSticksPanel(){
   if(hid?.running){
     let cb='';
     if(st?.calibrating){
-      cb+=notice('SWEEP EVERY AXIS to its limits, then release the sticks and press MARK CENTRE.','warn');
+      cb+=notice('Sweep every axis to its limits, then release the sticks and press Mark centre.','warn');
     }
     cb+='<div id="liveHidCalibration">';
     if(cal){
@@ -4024,7 +4024,7 @@ function liveSticksPanel(){
     +`<option value="150">150 Hz</option></select>`
     +`<button class="action" id="crsfStreamStart"${(inputCurrent&&!st?.running&&mapOk&&(!ethernet||l.hidStream?.rc_source?.receiver_token))?'':' disabled'}>START TRANSMITTING</button>`
     +`<button class="secondary" id="crsfStreamStop"${st?.running?'':' disabled'}>STOP TRANSMITTING</button></div>`;
-  body+=notice('TRANSMISSION STOPS WHEN THE STICKS GO STALE. It does not hold the last position and it does not send centre — centre is a real command, whereas silence lets the receiver’s own configured failsafe take over, which is the one set up for exactly this case. CGC has no staleness handling at all; this is ours.','warn');
+  body+=notice('Transmission stops when stick input goes stale. It does not hold the last position and it does not send centre — centre is a real command, whereas silence lets the receiver’s own configured failsafe take over, which is the one set up for exactly this case. CGC has no staleness handling at all; this is ours.','warn');
   body+=noticeDetail('Input axes use their HID usage identities and normalized range 0–2048. EdgeTX input CH1–CH32 are separate from the 16 ASCENT/CRSF output slots. Output follows the explicit channel map; nothing is assigned or centred automatically.');
   return '<div id="liveRcIdentity">'+rcIdentityPanel(l.hidStatusUnavailable?null:l.hidStream?.rc_source)+'</div>'+panel('STICKS (HID)',body);
 }
@@ -4065,7 +4065,7 @@ function renderLive(){
     $('#content').innerHTML=out;l.hidControlsKey=liveHidControlsKey();
     bindLive();bindMaxEthernet();return;
   }
-  if(!l.doc){ out+=notice('READING LIVE STATE…'); $('#content').innerHTML=out; return; }
+  if(!l.doc){ out+=notice('Reading live state…'); $('#content').innerHTML=out; return; }
   /* ADVANCED is reachable here too. The toggle lives in the config nav, which is
      hidden in LIVE, yet several rows below gate on advancedOn() -- so without a
      LIVE-side control the operator could not reveal them without leaving LIVE.
@@ -4589,10 +4589,10 @@ function layoutCanvasMaxPx(){
 
 function layoutCanvasPanel(){
   const L=layoutState(); const p=layoutProfile();
-  if(!p) return panel('SCREEN CANVAS',notice('SELECT A DISPLAY PROFILE FIRST.','warn'));
+  if(!p) return panel('SCREEN CANVAS',notice('Select a display profile first.','warn'));
   if(!p.usable){
     return panel('SCREEN CANVAS',
-      notice('THIS PROFILE HAS NO ESTABLISHED RESOLUTION, SO THERE IS NOTHING TO DRAW AGAINST. '
+      notice('This profile needs a known resolution before you can use the layout editor. '
             +'Connect the unit and auto-detect, or choose a custom resolution. This build asserts no '
             +'Ascent panel size — guessing one would produce a layout that is wrong on the only screen that matters.','warn')
       +kv('Profile',p.name,false)+kv('Resolution','NOT ESTABLISHED',false));
@@ -4871,7 +4871,7 @@ async function reloadRuntime(){
 function runtimePanel(){
   const r=state.runtime; const L=layoutState();
   if(!r) return panel('VRX LINK — DIAGNOSTICS',
-    notice('LINK STATE UNAVAILABLE — '+safeErr(state.runtimeError||'NOT READ'),'warn'));
+    notice('Link status unavailable. '+safeErr(state.runtimeError||'NOT READ'),'warn'));
   const p=r.probe||{};
   const connected=!!r.connected;
   /* The ADAPTER row used to print r.adapter, which is a class attribute --
@@ -4900,9 +4900,9 @@ function runtimePanel(){
   body+=notice('You do not need to press anything here. Deploying a map connects '
     +'to the VRX by itself. This panel is for checking the link on its own when '
     +'something is wrong.');
-  if(!r.binding) body+=notice('NO CORRELATED INTERFACE. Multiple Ascent units expose the same device-side address, so an '
+  if(!r.binding) body+=notice('No matching network interface. Multiple Ascent units expose the same device-side address, so an '
     +'unpinned socket could drive a different aircraft. Connect a device first; the interface is chosen by USB topology, never by route.','warn');
-  else if(!p.reachable) body+=notice('NO BRIDGE IS ANSWERING. Stage and start ascent_runtime_bridge on the unit — see the deployment steps in '
+  else if(!p.reachable) body+=notice('The bridge is not responding. Stage and start ascent_runtime_bridge on the unit — see the deployment steps in '
     +'the runtime bridge document. Nothing is sent until one answers.','warn');
   if(state.runtimeError) body+=notice('RUNTIME — '+safeErr(state.runtimeError),'error');
 
@@ -4916,7 +4916,7 @@ function runtimePanel(){
      moment position and resize were proven -- the same stale-by-construction mistake
      the bridge made with its own capability constants. */
   if(!p.reachable)
-    body+=notice('NO BRIDGE IS ANSWERING, SO NOTHING IS KNOWN ABOUT WHAT THIS UNIT CARRIES. '
+    body+=notice('The bridge did not report which streams this receiver carries. '
       +'The flags above read NO because nothing reported them, which means UNKNOWN — not unsupported. '
       +'Releasing the adapter changes nothing on the unit; a bridge keeps running if one is there.');
   else

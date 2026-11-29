@@ -21,7 +21,7 @@
         <TextBlock x:Name="Status"
                    HorizontalAlignment="Center" VerticalAlignment="Center"
                    Margin="32" TextWrapping="Wrap" TextAlignment="Center"
-                   FontFamily="Cascadia Mono, IBM Plex Mono, Roboto Mono, Consolas" FontSize="11" Foreground="#FF9A948A"
-                   Text="STARTING VIDEO…"/>
+                   FontFamily="Segoe UI, Arial" FontSize="14" Foreground="#FF9A948A"
+                   Text="Starting video…"/>
     </Grid>
 </Window>
