@@ -29,6 +29,21 @@ identical bytes on repeat builds with the same source. Keep generated archives
 outside source commits. Validation reports `publisher_verified: false` and
 `executable: false`; success does not mean a publisher or runtime is trusted.
 
+Independent widget repositories can check a candidate ZIP against this exact
+host revision before submitting it for integration.
+
+```sh
+python tools/widget_sdk.py check hello-widget.zip
+python tools/widget_sdk.py check hello-widget.zip --sha256 "$EXPECTED_SHA256"
+```
+
+The check reports the whole archive digest and validated SDK metadata from
+the same bounded read. Pass the expected digest from a separately reviewed
+release record to compare it against the candidate. A successful check
+establishes declarative SDK compatibility. Publisher verification and executable
+widget admission are separate. Packages that carry a receiver or private
+executable payload need their respective package and runtime contracts.
+
 The provisional manifest has exactly these fields:
 
 | Field | Meaning |

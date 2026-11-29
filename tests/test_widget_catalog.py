@@ -49,6 +49,23 @@ def test_scan_actual_example_is_deterministic_read_only_and_does_not_claim_insta
     assert str(tmp_path) not in json.dumps(first)
 
 
+def test_sdk_candidate_check_matches_catalog_digest_and_rejects_legacy_archive(tmp_path):
+    candidate = tmp_path / 'candidate.zip'
+    cli.build_example(candidate)
+    observed = C.scan_folder(tmp_path)['entries'][0]
+    cmd = [sys.executable, str(ROOT / 'tools/widget_sdk.py'), 'check', str(candidate)]
+    result = subprocess.run(cmd + ['--sha256', observed['sha256']], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {'archive_sha256': observed['sha256'], **observed['package']}
+    wrong = subprocess.run(cmd + ['--sha256', '0' * 64], capture_output=True, text=True)
+    assert wrong.returncode == 1 and 'Candidate archive digest differs' in wrong.stderr
+    with zipfile.ZipFile(candidate, 'w') as archive:
+        archive.writestr('package.json', '{"kind":"widget"}')
+        archive.writestr('runtime/widget.py', 'raise RuntimeError("synthetic code")')
+    legacy = subprocess.run(cmd, capture_output=True, text=True)
+    assert legacy.returncode == 1 and 'Manifest missing' in legacy.stderr and not legacy.stdout
+
+
 def test_empty_and_missing_folders_are_distinct_and_missing_folder_is_not_created(tmp_path):
     assert C.scan_folder(tmp_path)['status']=='OK'
     missing=tmp_path/'missing'
