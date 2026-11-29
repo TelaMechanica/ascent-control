@@ -146,6 +146,28 @@ ok(ui.fwVariantBuildGate(hdpro,{state:'AVAILABLE',acknowledged:true}).ok,'HD Pro
 ok(!ui.fwVariantBuildGate(hdpro,{state:'AVAILABLE',acknowledged:false}).ok,'HD Pro keeps session risk acknowledgement');
 hdpro.plan.buildable=false;
 ok(!ui.fwVariantBuildGate(hdpro,{state:'AVAILABLE',acknowledged:true}).ok,'HD Pro retains donor refusal');
+const screen=boot({fetch:()=>new Promise(()=>{})}),screenUi=screen.__ui;
+const screenHtml=()=>screen.document.querySelector('#content').innerHTML;
+screenUi.state.live={doc:{eligibility:{eligible:false}}};
+screen.document.querySelector('#advanced').checked=true;
+screenUi.renderLive();
+ok(screenHtml().includes('LIVE CONTROL PLANE'),'Advanced Live renders without a reported endpoint');
+screenUi.state.live={doc:{error:'Read failed'}};
+screenUi.renderLive();
+ok(screenHtml().includes('Could not read live state.')&&!screenHtml().includes('Reading live state…'),'Live read failure is visible');
+vm.runInContext('renderRepeater()',screen);
+ok(screenHtml().includes('Reading repeater state…'),'Repeater first read shows progress');
+screenUi.state.repeaterLoading=false;
+screenUi.state.repeaterError='Read failed';
+vm.runInContext('renderRepeater()',screen);
+ok(screenHtml().includes('Repeater state is unavailable.'),'Repeater read failure is visible');
+screenUi.state.rfBands={available:true,data:{bandA:[4950000,4990000]}};
+screen.document.querySelector('#advanced').checked=false;
+vm.runInContext('renderRf()',screen);
+ok(screenHtml().includes('band-grid')&&!screenHtml().includes('GROUND CONFIGURATION UDP'),'Normal RF preserves band columns and hides raw traffic');
+screen.document.querySelector('#advanced').checked=true;
+vm.runInContext('renderRf()',screen);
+ok(screenHtml().includes('band-grid')&&screenHtml().includes('GROUND CONFIGURATION UDP'),'Advanced RF includes raw traffic alongside the band columns');
 process.exitCode=failed?1:0;
 
 }

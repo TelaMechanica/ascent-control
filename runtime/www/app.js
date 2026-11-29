@@ -543,10 +543,11 @@ function bindFleetEditors(){
 function renderRf(){
   const bands=state.rfBands||{}; const live=state.rf; const q=live?.queries||{};
   let out=pageHead('RF BAND CHANNEL MANAGEMENT','PERSISTENT DEVICE TABLE + LIVE RF STATE');
+  out+=fccControlPanel();
   if(bands.available){
     const t=bands.data||{}; const keys=['bandA','bandB','bandC','bandD'].filter(k=>Array.isArray(t[k]));
     const total=keys.reduce((n,k)=>n+t[k].length,0);
-    out+=`<div class="metric-grid"><div class="metric"><label>RF BOARD TYPE</label><strong>${esc(t.RFBoardType??ident()?.rf_board_code??'—')}</strong></div><div class="metric"><label>RF BOARD</label><strong>${esc(ident()?.rf_board_name||'—')}</strong></div><div class="metric"><label>BANDS</label><strong>${keys.length}</strong></div><div class="metric"><label>CHANNEL ENTRIES</label><strong>${total}</strong></div></div>`;
+    if(advancedOn())out+=`<div class="metric-grid"><div class="metric"><label>RF BOARD TYPE</label><strong>${esc(t.RFBoardType??ident()?.rf_board_code??'—')}</strong></div><div class="metric"><label>RF BOARD</label><strong>${esc(ident()?.rf_board_name||'—')}</strong></div><div class="metric"><label>BANDS</label><strong>${keys.length}</strong></div><div class="metric"><label>CHANNEL ENTRIES</label><strong>${total}</strong></div></div>`;
     const editing=state.rfStage==='edit'||state.rfStage==='confirm';
     const src=editing?state.rfEdit.bands:t;
     const bandCards=keys.map(k=>{
@@ -586,22 +587,25 @@ function renderRf(){
       +kv('Vendor is_defalut',`${t.is_defalut??'—'} — DEVICE-OWNED, CLEARED TO 0 BY ANY WRITE`,false);
     if(state.rfStale) meta+=notice('These values were read before the last write. The post-write reread did not complete, so payload length and is_defalut below are not the current device state. Reconnect and reread before trusting them.','warn');
     meta+=noticeDetail('PAYLOAD LENGTH AND MD5 ARE NOT COMPARABLE ACROSS A WRITE — the device re-serializes this file without indentation. Verification compares parsed content in key order instead.');
-    out+=panel(state.rfStale?'TABLE METADATA — STALE':'TABLE METADATA',meta);
+    if(advancedOn())out+=panel(state.rfStale?'TABLE METADATA — STALE':'TABLE METADATA',meta);
+    else if(state.rfStale)out+=notice('The table shown predates the last write. Refresh Device to read it again.','warn');
   } else if(bands.state==='unsupported_by_device_firmware' || bands.error_code==='GET_BB_FREQ_UNSUPPORTED'){
-    out+=notice('GET_BB_FREQ IS NOT IMPLEMENTED BY THIS DEVICE FIRMWARE. The serial connection and device identity are valid; the firmware itself returned the Caddx vendor “unknown cmd” response.','warn');
-    out+=panel('PERSISTENT BB TABLE',kv('State','UNSUPPORTED BY DEVICE FIRMWARE')+kv('Command','120 / GET_BB_FREQ')+kv('Firmware',ident()?.firmware||'—')+kv('RF board',ident()?.rf_board_name||'—'));
+    out+=notice('This receiver did not accept the saved frequency table request.','warn');
+    if(advancedOn())out+=panel('PERSISTENT BB TABLE',kv('State','UNSUPPORTED BY DEVICE FIRMWARE')+kv('Command','120 / GET_BB_FREQ')+kv('Firmware',ident()?.firmware||'—')+kv('RF board',ident()?.rf_board_name||'—'));
   } else if(ident()?.device_name){
-    out+=notice(`PERSISTENT BB TABLE READ FAILED — ${safeErr(bands.message||bands.error||bands.error_code||'NO USABLE RESPONSE')}`,'error');
+    out+=notice('Could not read the receiver’s saved frequency table. Refresh Device to try again.','warn');
+    if(advancedOn())out+=noticeDetail(safeErr(bands.message||bands.error||bands.error_code||'No usable response'));
   } else {
     out+=notice('Connect and identify an ASCENT device first.','error');
   }
   // Host-local, so it is offered whether or not this firmware answers command 120.
-  out+=vendorRfPanel();
   out+=rfPlansPanel();
-  out+=fccControlPanel();
-  out+=`<div class="metric-grid"><div class="metric"><label>SERIAL CONFIG</label><strong class="${ident()?.device_name?'good':'muted'}">${ident()?.device_name?'CONNECTED':'UNAVAILABLE'}</strong></div><div class="metric"><label>BB TABLE</label><strong class="${bands.available?'good':(bands.state==='unsupported_by_device_firmware'?'warnc':'muted')}">${bands.available?'LOADED':(bands.state==='unsupported_by_device_firmware'?'UNSUPPORTED':'UNAVAILABLE')}</strong></div><div class="metric"><label>GROUND LINK</label><strong class="${state.status?'good':'muted'}">${state.status?'RESPONDING':'UNAVAILABLE'}</strong></div><div class="metric"><label>CONTROL UDP</label><strong class="${live?.available?'good':'muted'}">${live?.available?'RESPONDING':'UNAVAILABLE'}</strong></div></div>`;
-  const raw=['frequency','wireless_status','power_index'].map(k=>{const x=q[k]||{};return `<tr><td>${esc(k.toUpperCase())}</td><td><code>${esc(x.command!==undefined?hx(x.command):'—')}</code></td><td>${x.ok?'<span class="good">VALID FRAME</span>':'<span class="muted">UNAVAILABLE</span>'}</td><td><code>${esc(x.payload_hex||humanError(x.error)||'—')}</code></td></tr>`}).join('');
-  out+=panel('LIVE RF STATE — GROUND CONFIGURATION UDP',`<table><thead><tr><th>QUERY</th><th>CMD</th><th>STATE</th><th>RESPONSE</th></tr></thead><tbody>${raw}</tbody></table>`);
+  if(advancedOn()){
+    out+=vendorRfPanel();
+    out+=`<div class="metric-grid"><div class="metric"><label>SERIAL CONFIG</label><strong class="${ident()?.device_name?'good':'muted'}">${ident()?.device_name?'CONNECTED':'UNAVAILABLE'}</strong></div><div class="metric"><label>BB TABLE</label><strong class="${bands.available?'good':(bands.state==='unsupported_by_device_firmware'?'warnc':'muted')}">${bands.available?'LOADED':(bands.state==='unsupported_by_device_firmware'?'UNSUPPORTED':'UNAVAILABLE')}</strong></div><div class="metric"><label>GROUND LINK</label><strong class="${state.status?'good':'muted'}">${state.status?'RESPONDING':'UNAVAILABLE'}</strong></div><div class="metric"><label>CONTROL UDP</label><strong class="${live?.available?'good':'muted'}">${live?.available?'RESPONDING':'UNAVAILABLE'}</strong></div></div>`;
+    const raw=['frequency','wireless_status','power_index'].map(k=>{const x=q[k]||{};return `<tr><td>${esc(k.toUpperCase())}</td><td><code>${esc(x.command!==undefined?hx(x.command):'—')}</code></td><td>${x.ok?'<span class="good">VALID FRAME</span>':'<span class="muted">UNAVAILABLE</span>'}</td><td><code>${esc(x.payload_hex||humanError(x.error)||'—')}</code></td></tr>`}).join('');
+    out+=panel('LIVE RF STATE — GROUND CONFIGURATION UDP',`<table><thead><tr><th>QUERY</th><th>CMD</th><th>STATE</th><th>RESPONSE</th></tr></thead><tbody>${raw}</tbody></table>`);
+  }
   $('#content').innerHTML=out;
   bindRfEditor();
   bindVendorRf();
@@ -926,18 +930,18 @@ function rfPlansPanel(){
   let bar=`<div class="toolbar" style="justify-content:flex-start">`;
   if(editing){
     bar+=`<button class="action" id="planFromEdit">SAVE EDITED VALUES AS A PLAN</button>`;
-  } else {
+  } else if(canCapture||advancedOn()) {
     bar+=`<button class="action" id="planFromDevice"${canCapture?'':' disabled'}>SAVE THIS DEVICE TABLE AS A PLAN</button>`;
   }
   bar+=`<button class="secondary" id="planImportOpen">IMPORT FROM CSV…</button></div>`;
 
   let body=bar;
-  if(!canCapture&&!editing) body+=notice('Refresh Device to read the frequency table before saving it as a plan.','warn');
+  if(!canCapture&&!editing&&advancedOn()) body+=notice('Read the receiver’s saved frequency table before saving it as a plan.','warn');
   body+=planErrorRows();
   if(state.planForm) body+=planFormPanelBody();
 
   if(rows.length){
-    body+=`<table><thead><tr><th>PLAN</th><th>BANDS</th><th>CHANNELS</th><th>COMPATIBILITY</th><th>ACTION</th></tr></thead><tbody>`
+    body+=`<table><thead><tr><th>PLAN</th><th>BANDS</th><th>CHANNELS</th>${advancedOn()?'<th>COMPATIBILITY</th>':''}<th>ACTION</th></tr></thead><tbody>`
       +rows.map(p=>{
         const a=p.assessment||{}; const cls=PLAN_STATE_CLASS[a.state]||'muted';
         const label=PLAN_STATE_LABEL[a.state]||'UNKNOWN';
@@ -946,7 +950,7 @@ function rfPlansPanel(){
         return `<tr><td><span class="row-name">${esc(p.name)}</span>${p.note?`<br><small class="muted">${esc(p.note)}</small>`:''}</td>`
           +`<td><code>${esc((p.band_names||[]).join(' '))}</code></td>`
           +`<td>${esc(p.channel_count)}</td>`
-          +`<td><span class="${cls}">${esc(label)}</span>${detail?`<br><small class="muted">${esc(detail)}</small>`:''}</td>`
+          +(advancedOn()?`<td><span class="${cls}">${esc(label)}</span>${detail?`<br><small class="muted">${esc(detail)}</small>`:''}</td>`:'')
           +`<td><div class="kv-control"><button class="secondary" data-plan-load="${esc(p.name)}"${loadable?'':' disabled'}>LOAD INTO EDITOR</button>`
           +`<button class="secondary" data-plan-export="${esc(p.name)}">EXPORT CSV</button>`
           +`<button class="secondary" data-plan-delete="${esc(p.name)}">DELETE</button></div></td></tr>`;
@@ -955,12 +959,14 @@ function rfPlansPanel(){
     body+=notice('No band plans are saved on this computer.');
   }
   const lim=doc?.limits||{};
+  if(advancedOn()){
   body+=kv('Stored on',"THIS COMPUTER ONLY — PLANS ARE NEVER SENT TO A DEVICE BY THEMSELVES",false)
     +kv('Applying a plan',"LOAD INTO EDITOR, REVIEW, THEN THE USUAL WRITE — SAME CHECKS, SAME REBOOT",false)
     +kv('Per-band maximum',`${lim.single_band_max_channels??'—'} CHANNELS`,false)
     +kv('Total maximum',`${lim.total_max_channels??'—'} CHANNELS ACROSS ALL BANDS`,false);
   body+=notice('The app does not assess whether a frequency is legal to transmit. “Not established” means compatibility has not been measured on this hardware.','warn');
-  return panel('BAND PLANS — LOCAL',body);
+  }
+  return panel('Band plans',body);
 }
 
 async function planPost(action,body){
@@ -3403,9 +3409,10 @@ function setMode(mode){
 
 function liveHeaderPanel(){
   const l=liveState(); const e=l.doc?.eligibility;
+  const endpoint=e?.endpoint;
   let body=kv('Available',e?.eligible?'YES':'NO',false);
   if(advancedOn()) body+=kv('Transport','UDP 9001 — CGC FE/EF control plane',false)
-    +kv('Endpoint',e?`${e.endpoint.host}:${e.endpoint.ctrl_port}`:'—')
+    +kv('Endpoint',endpoint?.host&&endpoint.ctrl_port!=null?`${endpoint.host}:${endpoint.ctrl_port}`:'—')
     +kv('Bound source',e?.binding?`${e.binding.source_ip} (ifIndex ${e.binding.ifindex})`:'NOT BOUND');
   if(e&&!e.eligible) body+=kv('Reasons',(e.reasons||[]).join(', '),false);
   if(advancedOn()) body+=kv('Oracle',e?.oracle||'—',false);
@@ -4065,7 +4072,12 @@ function renderLive(){
     $('#content').innerHTML=out;l.hidControlsKey=liveHidControlsKey();
     bindLive();bindMaxEthernet();return;
   }
-  if(!l.doc){ out+=notice('Reading live state…'); $('#content').innerHTML=out; return; }
+  const readError=l.doc?.error||(!l.doc&&l.error);
+  if(!l.doc||readError){
+    out+=readError?notice('Could not read live state. '+humanError(readError),'error')
+      :notice('Reading live state…');
+    $('#content').innerHTML=out;return;
+  }
   /* ADVANCED is reachable here too. The toggle lives in the config nav, which is
      hidden in LIVE, yet several rows below gate on advancedOn() -- so without a
      LIVE-side control the operator could not reveal them without leaving LIVE.
@@ -4278,8 +4290,8 @@ function renderRepeater(){
   }
   let body='';
   if(!d){
-    body=notice('Repeater state is unavailable.'+(state.repeaterError
-         ?' '+safeErr(state.repeaterError):''),'warn');
+    body=state.repeaterLoading&&!state.repeaterError?notice('Reading repeater state…')
+      :notice('Repeater state is unavailable.'+(state.repeaterError?' '+safeErr(state.repeaterError):''),'warn');
     $('#content').innerHTML=pageHead('REPEATER','RELAY / REPEATER CONTROL')
       +panel('REPEATER',body);
     return;

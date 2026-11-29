@@ -111,7 +111,7 @@ h1{overflow:hidden;margin:1px 0 4px;color:var(--paper);font:850 17px/1.04 var(--
    space on every route. A heading is still emitted for structure and screen
    readers -- it is simply not given a visible banner. */
 .page-head{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-.toolbar,.actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.actions,.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .action,.secondary,.file-label,#content .actions>button{min-height:38px;padding:9px 16px;border:1px solid var(--line-strong);border-radius:0;background:var(--surface);color:var(--text);cursor:pointer;text-decoration:none;font:800 10px var(--mono);letter-spacing:.055em;transition:background .12s,color .12s,border-color .12s}
 .action,#content #serviceActivate{border-color:var(--orange);background:var(--orange);color:var(--carbon)}.action:hover,#content #serviceActivate:hover{border-color:var(--lime);background:var(--lime);color:var(--carbon)}
 .secondary:hover,.file-label:hover,#content .actions>button:not(#serviceActivate):not(:disabled):hover{border-color:var(--steel);background:var(--steel);color:var(--paper)}
