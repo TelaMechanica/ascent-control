@@ -260,7 +260,8 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
     pin = {'widget_id': 'netrunner', 'version': '2.10.2',
            'sha256': hashlib.sha256(valid).hexdigest(),
            'files': {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
-    pins = {missing_id: {**pin, 'version': '2.10.1'}, release_id: pin}
+    pins = {missing_id: {**pin, 'version': '2.10.1',
+                         'files': {name: '0' * 64 for name in files}}, release_id: pin}
     enrollment_checks = []
 
     @contextmanager
@@ -290,3 +291,72 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
     status = service.netrunner_widget_status(**args)
     assert status['release_archives'][1]['state'] == 'invalid'
     assert status['available_releases'] == []
+
+    # Receiver removal uses the installed hashes and the selected receiver.
+    # Even a missing local archive must leave the removal option available.
+    archive.unlink()
+    installed = dict(pin['files'])
+    service._transport.inspect_netrunner_tools = lambda _: dict(installed)
+    status = service.netrunner_widget_status(**args)
+    assert any(action['action']=='unload' and action['id']==release_id for action in status['available_releases'])
+    observed = []
+    def remove(_, *, transaction, expected_files):
+        assert expected_files == pin['files']
+        observed.append(transaction)
+        installed.update(dict.fromkeys(installed))
+    service._transport.remove_unconfigured_netrunner = remove
+    transaction = service.apply_netrunner_widget_action(reviewed_target=status['receiver'],
+        release_id=release_id, action='unload', **args)
+    assert observed == [transaction]
+    assert service.netrunner_widget_status(**args)['files_present'] is False
+
+
+@pytest.mark.parametrize('condition', ['clear', 'hook', 'unexpected', 'stale', 'network', 'interrupted'])
+def test_remove_unconfigured_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
+    import hashlib
+    import subprocess
+    from contextlib import contextmanager
+
+    from ascent_core import receiver_ssh
+
+    root = tmp_path / 'netrunner'
+    root.mkdir()
+    hook = tmp_path / 'startup'
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_ROOT', str(root))
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_STARTUP', str(hook))
+    names = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
+    for name in names:
+        (root / name).write_text(name)
+    (root / '.previous-0123456789abcdef').mkdir()
+    digests = {name: hashlib.sha256(name.encode()).hexdigest() for name in names}
+    if condition == 'hook':
+        hook.write_text('unreviewed startup hook')
+    elif condition == 'unexpected':
+        (root / 'unowned').write_text('leave untouched')
+    elif condition == 'stale':
+        (root / 'wpa_cli').write_text('changed after readback')
+
+    @contextmanager
+    def authenticated(*_):
+        yield ['local test shell'], {}
+
+    def capture(args, env):
+        prefix = 'pidof() { return '+('0' if condition == 'network' else '1')+'; }; '
+        if condition == 'interrupted':
+            prefix += 'mv() { case "$1" in */wpa_cli) return 9;; esac; command mv "$@"; }; '
+        result = subprocess.run(['sh', '-c', prefix + args[-1]], capture_output=True, timeout=10)
+        return result.returncode, result.stdout
+
+    ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
+    monkeypatch.setattr(ssh, '_authenticated_args', authenticated)
+    enrollment = SimpleNamespace(target=None, host_public_key=None, credential=None, check=None)
+    request = {'transaction': '0123456789abcdef', 'expected_files': digests}
+    if condition == 'clear':
+        ssh.remove_unconfigured_netrunner(enrollment, **request)
+        assert not root.exists()
+    else:
+        with pytest.raises(AccessDenied, match='CONFIGURATION_PRESENT|NETWORK_ACTIVE|REMOVAL_UNCONFIRMED'):
+            ssh.remove_unconfigured_netrunner(enrollment, **request)
+        assert all((root / name).is_file() for name in names)
+        assert not (root / '.install-lock').exists()
+    assert not (tmp_path / 'netrunner.unload-0123456789abcdef').exists()

@@ -21,6 +21,7 @@ from .windows_tools import _windows_run
 
 _NETRUNNER_TOOLS = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
 _NETRUNNER_ROOT = '/usrdata/ascent/netrunner'
+_NETRUNNER_STARTUP = '/etc/init.d/S99znetrunner'
 
 
 def _netrunner_stage_path(filename, transaction):
@@ -299,6 +300,89 @@ class ReadinessSsh:
             code, output = self._capture([*args, command], env)
         if code != 0 or output.strip() != b'NETRUNNER_BUNDLE_ACTIVATED':
             raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
+
+    def remove_unconfigured_netrunner(self, enrollment, *, transaction, expected_files):
+        """Remove only a verified tool-only install with no receiver Wi-Fi configuration."""
+        if set(expected_files) != set(_NETRUNNER_TOOLS):
+            raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
+        _netrunner_stage_path(_NETRUNNER_TOOLS[0], transaction)
+        root = _NETRUNNER_ROOT
+        lock = f'{root}/.install-lock'
+        retired = f'{root}.unload-{transaction}'
+        tests = []
+        for name in _NETRUNNER_TOOLS:
+            digest = expected_files[name]
+            if not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
+                raise AccessDenied('NETRUNNER_TOOL_DIGEST_MISMATCH')
+            path = f'{root}/{name}'
+            tests.extend((f'test -f {path}', f'test ! -L {path}',
+                          f"""test "$(sha256sum {path} | cut -d ' ' -f1)" = {digest}"""))
+        names = '|'.join(_NETRUNNER_TOOLS)
+        command = rf"""set -e
+        test ! -L {root}
+        test "$(readlink -f {root})" = {root}
+        mkdir {lock}
+        trap 'rmdir {lock}' 0
+        test ! -e {retired}
+        test ! -L {retired}
+        if [ -e {_NETRUNNER_STARTUP} ] || [ -L {_NETRUNNER_STARTUP} ]; then
+            echo NETRUNNER_MANAGED_CONFIGURATION_PRESENT
+            exit 0
+        fi
+        command -v pidof >/dev/null
+        if pidof wpa_supplicant hostapd udhcpd >/dev/null; then
+            echo NETRUNNER_NETWORK_ACTIVE
+            exit 0
+        else test "$?" -eq 1
+        fi
+        {'; '.join(tests)}
+        for entry in {root}/* {root}/.[!.]* {root}/..?*; do
+            if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then continue; fi
+            name=${{entry##*/}}
+            case "$name" in
+                {names}|.install-lock) ;;
+                .previous-*)
+                    if [ ! -d "$entry" ] || [ -L "$entry" ] ||
+                       ! printf '%s\n' "$name" | grep -Eq '^\.previous-[0-9a-f]{{16}}$' ||
+                       [ -n "$(ls -A "$entry")" ]; then
+                        echo NETRUNNER_MANAGED_CONFIGURATION_PRESENT
+                        exit 0
+                    fi;;
+                *) echo NETRUNNER_MANAGED_CONFIGURATION_PRESENT; exit 0;;
+            esac
+        done
+        mkdir {retired}
+        restore() {{
+            for file in {retired}/*; do
+                if [ -f "$file" ] && [ ! -e "{root}/${{file##*/}}" ]; then mv "$file" {root}/; fi
+            done
+            rmdir {retired}
+            rmdir {lock}
+        }}
+        trap restore 0
+        trap 'exit 73' HUP INT TERM
+        for name in {' '.join(_NETRUNNER_TOOLS)}; do mv "{root}/$name" {retired}/; done
+        for previous in {root}/.previous-*; do
+            if [ -d "$previous" ]; then rmdir "$previous"; fi
+        done
+        rm -f {' '.join(f'{retired}/{name}' for name in _NETRUNNER_TOOLS)}
+        rmdir {retired}
+        rmdir {lock}
+        trap - 0
+        rmdir {root}
+        test ! -e {root}
+        test ! -L {root}
+        sync
+        echo NETRUNNER_TOOLS_REMOVED
+        """
+        with self._authenticated_args(enrollment.target, enrollment.host_public_key,
+                                      enrollment.credential, enrollment.check) as (args, env):
+            code, output = self._capture([*args, command], env)
+        receipt = output.strip()
+        if code == 0 and receipt in (b'NETRUNNER_MANAGED_CONFIGURATION_PRESENT', b'NETRUNNER_NETWORK_ACTIVE'):
+            raise AccessDenied(receipt.decode('ascii'))
+        if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
+            raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
 
     def authenticate(self, target, host_public_key, credential, check):
         host_fingerprint = host_key_fingerprint(host_public_key)

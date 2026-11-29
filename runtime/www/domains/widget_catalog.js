@@ -80,7 +80,7 @@
         ?selectedTarget.name+(serial?' · Serial '+serial:'') : receiver,'muted'));
       library.body.appendChild(review);
     }else root.appendChild(node('p','Connect a VRX to manage its widgets.','muted'));
-    let receiverBusy=false, desktopViews=null;
+    let receiverBusy=false, desktopViews=null, unloadedVersion=null;
     function drawPackages(){imports.drawRows();library?.drawRows();}
     const result=node('p');result.setAttribute('role','status');packagesBody.appendChild(result);
     const details=node('details',undefined,'panel');
@@ -193,6 +193,7 @@
         if(!receiverLoadActions)return;
         receiverLoadActions.replaceChildren();
         for(const entry of entries)appendAction(receiverLoadActions,entry,closeMenu);
+        unloadNotice.hidden=record.values[2]!=='Loaded'||entries.some(entry=>entry.label==='Unload');
       }
       function appendAction(container,entry,before=()=>{}){
         if(entry.url){
@@ -316,7 +317,10 @@
       NETRUNNER_PROFILE_UNSUPPORTED:'NetRunner installation is unavailable for this receiver.',
       WIDGET_DOWNLOAD_REQUIRED:'Import the NetRunner bundle to prepare its receiver files.',
       WIDGET_ARCHIVE_INVALID:'The receiver package could not be verified.',
-      DEVICE_BUSY:'Another receiver operation is running.'
+      DEVICE_BUSY:'Another receiver operation is running.',
+      NETRUNNER_NETWORK_ACTIVE:'The receiver has active Wi-Fi processes. Stop NetRunner Wi-Fi before unloading.',
+      NETRUNNER_MANAGED_CONFIGURATION_PRESENT:'This installation has receiver settings, a boot hook, or extra files. This build can unload tool-only installations.',
+      NETRUNNER_REMOVAL_UNCONFIRMED:'The receiver did not verify removal.'
     };
     function receiverReleaseIds(item){
       const profiles=Array.isArray(item.profiles)?item.profiles:[];
@@ -350,10 +354,11 @@
         if(row.item.id!=='netrunner')continue;
         const ids=receiverReleaseIds(row.item);
         const loaded=archives.some(archive=>ids.has(archive.id)&&archive.version===info.installed_version);
-        row.setState(loaded?'Loaded':'Imported');
+        row.setState(loaded?'Loaded':verified&&info.files_present===false&&row.item.version===unloadedVersion?'Unloaded':'Imported');
         row.setActions(releases.filter(release=>Object.hasOwn(receiverActionLabels,release.action)&&
-          (loaded ? release.action==='update'&&importedIds.has(release.id) : ids.has(release.id)))
-          .map(release=>({label:release.action==='install'?receiverActionLabels.install:
+          (loaded ? (release.action==='update'&&importedIds.has(release.id))||
+            (release.action==='unload'&&ids.has(release.id)) : release.action!=='unload'&&ids.has(release.id)))
+          .map(release=>({label:['install','unload'].includes(release.action)?receiverActionLabels[release.action]:
             receiverActionLabels[release.action]+' to '+release.version,
           run:()=>inspectReceiver(row.item,null,release)})));
         if(loaded&&!installed.length)installed.push({id:'netrunner',name:'NetRunner',
@@ -362,9 +367,9 @@
       library?.drawRows();
       if(desktopViews)onLoadedWidgets?.({...desktopViews,receiverWidgets:installed});
     }
-    const receiverActionLabels={install:'Load',update:'Update',rollback:'Roll Back'};
-    const receiverActionProgress={install:'Loading',update:'Updating',rollback:'Rolling back'};
-    async function inspectReceiver(item,verifyVersion,requestedRelease){
+    const receiverActionLabels={install:'Load',update:'Update',rollback:'Roll Back',unload:'Unload'};
+    const receiverActionProgress={install:'Loading',update:'Updating',rollback:'Rolling back',unload:'Unloading'};
+    async function inspectReceiver(item,verification,requestedRelease){
       if(closed||receiverBusy||packageBusy)return;
       receiverBusy=true;
       review.hidden=false;review.replaceChildren();
@@ -385,9 +390,16 @@
         }
         status.textContent=(serial?'Receiver '+serial+'. ':'')+(info.installed_version?'Installed version '+info.installed_version+'.':
           info.files_present?'Installed version could not be verified.':'NetRunner is not installed.');
+        if(verification?.action==='unload'&&info.files_present===false){
+          unloadedVersion=verification.version;
+          status.textContent='Unloaded from receiver '+serial+'.';
+        }
         publishReceiverStatus(info);
-        if(verifyVersion){
-          if(info.installed_version!==verifyVersion)status.textContent+=' Requested version was not verified.';
+        if(verification){
+          if(verification.action==='unload'&&info.files_present!==false)
+            status.textContent+=' Removal was not verified.';
+          else if(verification.action!=='unload'&&info.installed_version!==verification.version)
+            status.textContent+=' Requested version was not verified.';
           return;
         }
         const releases=(info.available_releases||[]).filter(release=>requestedRelease&&
@@ -404,8 +416,12 @@
         }
         const verb=receiverActionLabels[release.action];
         const progress=receiverActionProgress[release.action];
-        const destination=release.action==='install'?release.version+' onto receiver '+serial:
-          'receiver '+serial+' to '+release.version;
+        const destination={
+          install:release.version+' onto receiver '+serial,
+          unload:release.version+' from receiver '+serial,
+          update:'receiver '+serial+' to '+release.version,
+          rollback:'receiver '+serial+' to '+release.version
+        }[release.action];
         title.textContent='NetRunner '+release.version;
         status.textContent=progress+' '+destination+'…';
         const result=await request('/api/widgets/manager/action','POST',{widget_id:'netrunner',action:release.action,
@@ -413,7 +429,7 @@
         if(closed)return;
         if(result?.ok===true){
           receiverBusy=false;
-          await inspectReceiver({...item,version:release.version},release.version);
+          await inspectReceiver({...item,version:release.version},release);
         }else status.textContent=receiverErrors[result?.error]||verb+' was not confirmed. Check the receiver before retrying.';
       }catch{
         if(!closed)status.textContent='The receiver did not confirm the request. Check its status before retrying.';

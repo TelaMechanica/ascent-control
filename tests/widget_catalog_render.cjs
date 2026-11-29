@@ -169,11 +169,13 @@ function mount(request, options={}){
        version:'2.10.3',profiles:[{profile:'max',manager_release:'netrunner-max-2.10.3'}]}]:[])]};
    if(path.endsWith('/packages/import')){imported=true;return {ok:true};}
    if(path==='/api/widgets/manager')return {ok:true,receiver:{device_name:'Ascent_VRX_max_WF',serial_number:selectedSerial},
-     installed_version:mutation?.release_id.split('-').at(-1)||null,
+     installed_version:mutation&&mutation.action!=='unload'?mutation.release_id.split('-').at(-1):null,
+     files_present:!!mutation&&mutation.action!=='unload',
      release_archives:[{id:'netrunner-max-2.10.2',version:'2.10.2',state:'verified'},
        ...(newBundle?[{id:'netrunner-max-2.10.3',version:'2.10.3',state:'verified'}]:[])],
      available_releases:mutation?
-       (newBundle&&mutation.action==='install'?[{id:'netrunner-max-2.10.3',version:'2.10.3',action:'update'}]:[]):
+       (mutation.action==='install'&&newBundle?[{id:'netrunner-max-2.10.3',version:'2.10.3',action:'update'}]:
+        mutation.action==='update'?[{id:'netrunner-max-2.10.3',version:'2.10.3',action:'unload'}]:[]):
        [{id:'netrunner-max-2.10.2',version:'2.10.2',action:'install'}]};
    if(path==='/api/widgets/manager/action'){mutation=body;return {ok:true};}
    return doc();
@@ -225,6 +227,11 @@ function mount(request, options={}){
  assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Loaded'&&el.className==='good'));
  assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Installed on receiver'));
  assert.equal(receiverWidgets[0].version,'2.10.3');
+ await button(widgetTable('VRX widgets'),'Unload').onclick();
+ assert.equal(mutation.action,'unload');
+ assert.equal(mutation.expected_target.serial_number,'0123');
+ assert.deepEqual(receiverWidgets,[]);
+ assert(managed.root.textContent.includes('Unloaded from receiver 0123.'));
  const disconnected=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
    {id:'netrunner',kind:'receiver',source:'library',name:'bundle.zip',version:'2.10.2'},
    {id:'tracker',kind:'host',source:'downloads',name:'tracker.zip',version:'0.1.3'}

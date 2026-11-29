@@ -99,9 +99,10 @@ keyed by receiver profile. Each profile maps `load`, `update`, `unload` and
 digits and hyphens. Validation checks that all four are present on every
 profile. The desktop must separately review and register the implementations.
 
-The provisional text-view manifest does not expose these operations. Existing
-receiver-specific installers still need to migrate to this contract, including
-NetRunner.
+The provisional text-view manifest does not expose these operations. NetRunner
+in AC+ has a receiver removal path for a verified tool-only installation when
+Wi-Fi is idle and there are no settings, startup hooks, or extra files. Configured
+installs and other receiver widgets still need their full lifecycle adapters.
 
 ## Reviewed first-party desktop views
 

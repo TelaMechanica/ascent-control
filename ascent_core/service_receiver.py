@@ -175,7 +175,10 @@ class ReceiverService:
             except (OSError, PackageInvalid):
                 archive_state = 'invalid'
             archives.append({'id': release_id, 'version': pin['version'], 'state': archive_state})
-            if archive_state != 'verified' or pin['version'] == installed:
+            if pin['version'] == installed:
+                available.append({'id': release_id, 'version': installed, 'action': 'unload'})
+                continue
+            if archive_state != 'verified':
                 continue
             if not present:
                 action = 'install'
@@ -194,6 +197,24 @@ class ReceiverService:
         target = self._selector.capture()
         if reviewed_target != self._widget_target_document(target):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if action == 'unload':
+            _, supported = self._netrunner_releases(target, release_pins)
+            pin = supported.get(release_id) if isinstance(release_id, str) else None
+            if pin is None:
+                raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
+            transaction = secrets.token_hex(8)
+            with self.enrolled(target, key_type=None) as enrollment:
+                observed = self._transport.inspect_netrunner_tools(enrollment)
+                enrollment.check()
+                if observed != pin['files']:
+                    raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+                self._transport.remove_unconfigured_netrunner(enrollment, transaction=transaction,
+                                                               expected_files=observed)
+                enrollment.check()
+                if any(digest is not None for digest in self._transport.inspect_netrunner_tools(enrollment).values()):
+                    raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
+                enrollment.check()
+            return transaction
         return self.apply_selected_netrunner_download(expected_binding=target.binding, key_type=None,
             library=library, release_id=release_id, release_pins=release_pins, action=action)
 
