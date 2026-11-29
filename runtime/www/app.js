@@ -2657,43 +2657,17 @@ function localServiceState(){
 }
 
 function localServicePanel(){
-  if(!state.app?.local_credential_preparation)return '';
-  const w=localServiceState(),credential=w.doc?.local_credential;
-  const checked=credential?.credential_present;
-  let body='<p>Prepare a credential protected for your Windows account. Receiver setup is not available: the matching public key must already be authorized on the receiver. These checks do not install keys or enable receiver changes.</p>';
-  body+=`<label>Credential type <select id="serviceKeyType" ${w.busy?'disabled':''}><option value="ed25519" ${w.keyType==='ed25519'?'selected':''}>Ed25519</option><option value="ecdsa" ${w.keyType==='ecdsa'?'selected':''}>ECDSA P-256</option></select></label>`;
-  body+=kv('Credential for this setup',w.busy?(w.phase||'Checking local preparation'):checked===true?'Protected for your Windows account':checked===false?'Not prepared':'Not checked');
-  if(checked===true)body+=kv('Key fingerprint',credential.fingerprint);
-  if(credential?.public_key)body+=kv('Public key for authorized receiver setup',credential.public_key);
-  if(w.error)body+=`<div class="notice">${esc(w.error)}</div>`;
-  body+=`<div class="actions"><button id="serviceLocalCheck" ${w.busy?'disabled':''}>Check preparation</button>`;
-  body+=`<button id="serviceLocalCreate" ${w.busy||checked!==false?'disabled':''}>Create credential on this PC</button>`;
-  if(checked===false&&w.doc?.legacy_credential_available)
-    body+=`<button id="serviceLocalAdopt" ${w.busy?'disabled':''}>Use existing credential</button>`;
-  body+='</div>';
-  body+='<p>Read the selected USB receiver’s SSH host fingerprint, then compare it with a trusted reference before confirming. Observing a fingerprint does not authenticate the receiver.</p>';
-  const observed=w.observation;
-  const incompatible=observed?.compatible_client_key_types&&!observed.compatible_client_key_types.includes(w.keyType);
-  if(incompatible)body+='<p>This receiver requires ECDSA P-256. Select that credential type and check its preparation. Existing keys stay unchanged.</p>';
-  if(observed){
-    body+=kv('Observed receiver',observed.receiver_name)+kv('Observed firmware',observed.firmware||'Not reported');
-    body+=kv('Observed SSH host fingerprint',observed.host_fingerprint);
-    body+='<p>SSH authentication has not been established by this observation.</p>';
+  const receiverSelected=deviceOwnsServiceMode(),advanced=advancedOn();
+  if(!state.app?.local_credential_preparation||(!receiverSelected&&!advanced))return '';
+  const w=localServiceState();
+  let body='';
+  if(receiverSelected){
+    body='<p>Use the selected USB receiver to set up and verify Service Mode.</p>';
+    body+=`<div class="actions"><button id="serviceActivate" ${w.busy?'disabled':''}>ACTIVATE SERVICE MODE</button></div>`;
   }
-  body+=`<div class="actions"><button id="serviceReceiverInspect" ${w.busy?'disabled':''}>Read selected receiver fingerprint</button>`;
-  body+=`<button id="serviceReceiverVerify" ${w.busy||!observed||checked!==true||incompatible?'disabled':''}>Confirm fingerprint and check SSH</button></div>`;
-  if(checked!==true)body+='<p>Check or create the local credential before attempting SSH authentication.</p>';
-  if(w.receiverResult){
-    body+=kv('Last completed SSH check',w.receiverResult.receiver_name);
-    body+='<p>Pinned SSH authentication and the fixed no-op completed for that receiver. Its trust record was saved on this PC. This result is not a live session or authorization for receiver changes.</p>';
-  }
-  // ONE BUTTON. First access installs this PC's managed key over the physical
-  // USB/serial connection to the selected receiver, then verify() authenticates
-  // it against the confirmed host key and records trust. The manual steps above
-  // remain as an advanced path.
-  body+=`<div class="actions"><button id="serviceActivate" ${w.busy||checked!==true?'disabled':''}>Set up Service Mode (one button)</button></div>`;
-  if(checked!==true)body+='<p>Prepare the local credential above first; the one-button setup installs that key.</p>';
-  if(w.activation){
+  if(w.busy)body+=notice(w.phase||'Checking Service Mode');
+  if(w.error)body+=notice(esc(w.error),'warn');
+  if(receiverSelected&&w.activation){
     const a=w.activation,v=a.verification||{};
     body+=kv('Service Mode setup',a.ok?(a.already_verified?'Already set up (verified)':'Set up and verified'):'Did not complete');
     if(a.first_access&&a.first_access.detail)body+=kv('First access',a.first_access.detail);
@@ -2714,7 +2688,40 @@ function localServicePanel(){
       else body+='<div class="notice warn">The receiver’s state could not be confirmed — it may or may not have been changed. Inspect it before retrying; do not assume it was left unchanged.</div>';
     }
   }
-  return panel('SERVICE MODE PREPARATION',body);
+  if(advanced){
+    const credential=w.doc?.local_credential,checked=credential?.credential_present;
+    body+=`<details id="serviceManual" ${w.manualOpen?'open':''}><summary>Manual enrollment and SSH checks</summary>`;
+    body+='<p>Prepare or check a Windows account credential for a receiver that already authorizes its public key.</p>';
+    body+=`<label>Credential type <select id="serviceKeyType" ${w.busy?'disabled':''}><option value="ed25519" ${w.keyType==='ed25519'?'selected':''}>Ed25519</option><option value="ecdsa" ${w.keyType==='ecdsa'?'selected':''}>ECDSA P-256</option></select></label>`;
+    body+=kv('Credential for this setup',w.busy?(w.phase||'Checking local preparation'):checked===true?'Protected for your Windows account':checked===false?'Not prepared':'Not checked');
+    if(checked===true)body+=kv('Key fingerprint',credential.fingerprint);
+    if(credential?.public_key)body+=kv('Public key for authorized receiver setup',credential.public_key);
+    body+=`<div class="actions"><button id="serviceLocalCheck" ${w.busy?'disabled':''}>Check preparation</button>`;
+    body+=`<button id="serviceLocalCreate" ${w.busy||checked!==false?'disabled':''}>Create credential on this PC</button>`;
+    if(checked===false&&w.doc?.legacy_credential_available)
+      body+=`<button id="serviceLocalAdopt" ${w.busy?'disabled':''}>Use existing credential</button>`;
+    body+='</div>';
+    if(receiverSelected){
+      body+='<p>Read the selected USB receiver’s SSH host fingerprint, then compare it with a trusted reference before confirming. Observing a fingerprint does not authenticate the receiver.</p>';
+      const observed=w.observation;
+      const incompatible=observed?.compatible_client_key_types&&!observed.compatible_client_key_types.includes(w.keyType);
+      if(incompatible)body+='<p>This receiver requires ECDSA P-256. Select that credential type and check its preparation. Existing keys stay unchanged.</p>';
+      if(observed){
+        body+=kv('Observed receiver',observed.receiver_name)+kv('Observed firmware',observed.firmware||'Not reported');
+        body+=kv('Observed SSH host fingerprint',observed.host_fingerprint);
+        body+='<p>SSH authentication has not been established by this observation.</p>';
+      }
+      body+=`<div class="actions"><button id="serviceReceiverInspect" ${w.busy?'disabled':''}>Read selected receiver fingerprint</button>`;
+      body+=`<button id="serviceReceiverVerify" ${w.busy||!observed||checked!==true||incompatible?'disabled':''}>Confirm fingerprint and check SSH</button></div>`;
+      if(checked!==true)body+='<p>Check or create the local credential before attempting SSH authentication.</p>';
+      if(w.receiverResult){
+        body+=kv('Last completed SSH check',w.receiverResult.receiver_name);
+        body+='<p>Pinned SSH authentication and the fixed no-op completed for that receiver. Its trust record was saved on this PC. This result is not a live session or authorization for receiver changes.</p>';
+      }
+    }
+    body+='</details>';
+  }
+  return panel(receiverSelected?'ONE TOUCH SERVICE MODE':'SERVICE MODE CREDENTIALS',body);
 }
 
 async function localServiceRequest(action='status'){
@@ -2770,6 +2777,7 @@ function deviceOwnsServiceMode(){
 }
 
 function bindLocalServicePanel(){
+  $('#serviceManual')?.addEventListener('toggle',event=>{localServiceState().manualOpen=event.target.open;});
   $('#serviceKeyType')?.addEventListener('change',event=>{
     const w=localServiceState();if(w.busy)return;
     w.keyType=event.target.value;w.doc=null;w.observation=null;w.receiverResult=null;w.error=null;render();
