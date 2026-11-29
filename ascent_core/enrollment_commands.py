@@ -318,6 +318,28 @@ def enrollment_target(platform: str | None) -> str:
     """
     return (USRDATA_AUTHORIZED_KEYS if platform == "gnd485"
             else REMOTE_AUTHORIZED_KEYS)
+def home_enrollment_commands(public_key, home: str = DEFAULT_ROOT_HOME) -> list:
+    """Install a key under root's ACTUAL home on a unit whose home is writable
+    (MAX/VRX). The home is re-derived by the caller, never assumed: a firmware
+    base can resolve root's home away from /root, and dropbear then reads
+    authorized_keys from that home -- a key written to /root is present but
+    silently refused. No bind mount; the home is the real writable path the
+    daemon opens. Every path dropbear's checkpubkeyperms inspects (home, .ssh,
+    authorized_keys) gets an explicit mode: a permissive ambient umask otherwise
+    makes dropbear refuse the key with only a bare 'permission denied' visible.
+    """
+    keys = as_key_list(public_key)
+    home = (home or DEFAULT_ROOT_HOME).rstrip("/") or "/"
+    hq = _q(home)
+    ssh = _q(home + "/.ssh")
+    ak = _q(home + "/.ssh/authorized_keys")
+    return [
+        f"mkdir -p {ssh} && touch {ak} "
+        f"&& chmod go-w {hq} && chmod 700 {ssh} && chmod 600 {ak}",
+        *[f"grep -qxF {_q(k)} {ak} || "
+          f"{{ if [ -s {ak} ] && [ -n \"$(tail -c 1 {ak})\" ]; then echo >> {ak}; fi; "
+          f"echo {_q(k)} >> {ak}; }}" for k in keys],
+    ]
 def authorized_keys_append_command(public_key: str,
                                    keys_path: str = REMOTE_AUTHORIZED_KEYS) -> str:
     """One idempotent shell command that appends `public_key` to `keys_path`.
