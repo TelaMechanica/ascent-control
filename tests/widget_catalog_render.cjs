@@ -23,7 +23,10 @@ const button=(root,text)=>walk(root).find(node=>node.tagName==='button'&&node.te
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 function mount(request, options={}){
  const root=new Element('section'),timers=new Map();let id=0;
- const page=ctx.AscentWidgetCatalog.mount({root,document,request,...options,
+ const requestWithPackages=(path,method,body)=>path.endsWith('/packages/discover')&&!options.observePackages
+     ? Promise.resolve({ok:true,packages:[]})
+     : request(path,method,body);
+ const page=ctx.AscentWidgetCatalog.mount({root,document,request:requestWithPackages,advanced:true,...options,
    schedule:callback=>{const token=++id;timers.set(token,callback);return token;},cancel:token=>timers.delete(token)});
  return {root,timers,page};
 }
@@ -34,11 +37,11 @@ function mount(request, options={}){
  assert(first.root.textContent.includes('<img src=x onerror=synthetic()>'));
  assert(first.root.textContent.includes('<script>synthetic()</script>'));
  assert(walk(first.root).every(node=>!['script','img','iframe','a','object','embed'].includes(node.tagName)));
- assert(first.root.textContent.includes('Receiver installation has not been checked'));
- assert(first.root.textContent.includes('Publisher identity is not verified'));
+ assert(first.root.textContent.includes('receiver installation have not been verified'));
+ assert(first.root.textContent.includes('Publisher identity'));
  assert(first.root.textContent.includes('2026-11-17T10:11:12.000Z'));
  assert.equal(calls.length,1);assert.equal(first.timers.size,0);
- assert.equal(button(first.root,'Rescan').disabled,false);first.page.close();
+ assert.equal(button(first.root,'Scan for widgets').disabled,false);first.page.close();
 
  for(const status of ['DUPLICATE_COPY','VERSION_CONFLICT']){
   const report=blank();report.entries=[{...payload.entries[0],status}];
@@ -75,11 +78,11 @@ function mount(request, options={}){
   if(path.endsWith('rescan'))return doc('SCANNING',null,2);
   if(path.endsWith('/packages/discover'))return {ok:true,packages:[]};
   return count++===0?doc():doc('COMPLETE',blank(),3);
- });await flush();
- await button(active.root,'Rescan').onclick();await flush();assert.equal(active.timers.size,1);
+ },{observePackages:true});await flush();
+ await button(active.root,'Scan for widgets').onclick();await flush();assert.equal(active.timers.size,1);
  const poll=[...active.timers.values()][0];active.timers.clear();poll();await flush();assert.equal(active.timers.size,0);
  await button(active.root,'Open Widgets folder').onclick();await flush();assert(active.root.textContent.includes('Folder opening requested'));
- assert.deepEqual(requests,[['/api/widgets/local/catalog','GET'],['/api/widgets/local/rescan','POST'],
+ assert.deepEqual(requests,[['/api/widgets/local/catalog','GET'],['/api/widgets/packages/discover','GET'],['/api/widgets/local/rescan','POST'],
   ['/api/widgets/packages/discover','GET'],['/api/widgets/local/catalog','GET'],['/api/widgets/local/open-folder','POST'],['/api/widgets/local/catalog','GET']]);
  active.page.close();
 
@@ -107,9 +110,13 @@ function mount(request, options={}){
     {profile:'max',version:'2.10.2',manager_release:'netrunner-max-2.10.2'},
     {profile:'pro',version:'2.10.1',manager_release:'netrunner-pro-2.10.1'}]}]};
   return doc();
- },{receiverActions:true});
- await flush();await button(netrunner.root,'Scan for widget packages').onclick();
- assert.deepEqual(scanPaths,['/api/widgets/local/catalog','/api/widgets/packages/discover']);
+ },{advanced:false,observePackages:true});
+ await flush();
+ assert.deepEqual(scanPaths,['/api/widgets/packages/discover']);
+ assert(!button(netrunner.root,'Check selected receiver'));
+ assert(!netrunner.root.textContent.includes('Last scan completed at'));
+ assert(!netrunner.root.textContent.includes('Package validation details'));
+ assert.equal(walk(netrunner.root).filter(node=>node.tagName==='button'&&/scan/i.test(node.textContent)).length,1);
  assert(netrunner.root.textContent.includes('VRX Classic 2.10.1 (package only) · VRX MAX 2.10.2 · VRX Pro 2.10.1'));
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
  netrunner.page.close();
@@ -130,8 +137,8 @@ function mount(request, options={}){
    loaded=false;return {ok:true};
   }
   return doc();
- });
- await flush();await button(preview.root,'Scan for widget packages').onclick();
+ },{advanced:false,observePackages:true});
+ await flush();
  assert(!preview.root.textContent.includes(text));
  await button(preview.root,'Load preview').onclick();
  assert(preview.root.textContent.includes(text));
@@ -140,54 +147,6 @@ function mount(request, options={}){
  await button(preview.root,'Unload preview').onclick();
  assert(!preview.root.textContent.includes(text));assert(button(preview.root,'Load preview'));
  preview.page.close();
-
- const target={serial_number:'1234',device_name:'Ascent_VRX_pro'};
- const receiverCalls=[];
- let confirm=false;
- const receiver=mount(async(path,method,body)=>{
-  if(path==='/api/widgets/manager')return {ok:true,receiver:target,files_present:false,
-    available_releases:[{id:'netrunner-pro-2.10.1',version:'2.10.1',action:'install'}]};
-  if(path==='/api/widgets/manager/action'){receiverCalls.push(body);return {ok:true};}
-  return doc();
- },{receiverActions:true,confirmAction:()=>confirm});
- await flush();assert.equal(receiverCalls.length,0);
- await button(receiver.root,'Check selected receiver').onclick();
- await button(receiver.root,'Install 2.10.1').onclick();assert.equal(receiverCalls.length,0);
- confirm=true;
- await button(receiver.root,'Install 2.10.1').onclick();
- assert.equal(receiverCalls.length,1);
- assert.equal(receiverCalls[0].expected_target,target);
- assert.equal(receiverCalls[0].release_id,'netrunner-pro-2.10.1');
- assert(receiver.root.textContent.includes('NetRunner files verified for 2.10.1'));
- assert.equal(document.activeElement.attrs.role,'status');
- assert.equal(document.activeElement.tabIndex,-1);
- receiver.page.close();
-
- const badArchive=mount(async path=>{
-  if(path==='/api/widgets/manager')return {ok:true,receiver:target,files_present:false,
-    available_releases:[],release_archives:[
-      {id:'netrunner-max-2.10.2',version:'2.10.2',state:'invalid'},
-      {id:'netrunner-max-2.10.1',version:'2.10.1',state:'missing'}]};
-  return doc();
- },{receiverActions:true});
- await flush();await button(badArchive.root,'Check selected receiver').onclick();
- assert(badArchive.root.textContent.includes('Replace netrunner-max-2.10.2.zip with the official download'));
- assert(badArchive.root.textContent.includes('Add netrunner-max-2.10.1.zip to the Widgets folder'));
- assert(!badArchive.root.textContent.includes('Install 2.10.2'));
- badArchive.page.close();
-
- const changedReceiver=mount(async path=>{
-  if(path==='/api/widgets/manager')return {ok:true,receiver:target,files_present:true,
-    available_releases:[{id:'netrunner-max-2.10.2',version:'2.10.2',action:'update'}]};
-  if(path==='/api/widgets/manager/action')return {ok:false,error:'NETRUNNER_RELEASE_DIRECTION_INVALID'};
-  return doc();
- },{receiverActions:true,confirmAction:()=>true});
- await flush();await button(changedReceiver.root,'Check selected receiver').onclick();
- await button(changedReceiver.root,'Update 2.10.2').onclick();
- assert(changedReceiver.root.textContent.includes('The installed version no longer matches this action'));
- assert(!button(changedReceiver.root,'Update 2.10.2'));
- assert.equal(button(changedReceiver.root,'Check selected receiver').disabled,false);
- changedReceiver.page.close();
 
  const {boot}=require('./public_ui_render_check.cjs');const ui=boot().__ui;
  ui.state.connections={candidates:[]};ui.state.capabilities={pages:{widgetmanager:{visible:false}}};

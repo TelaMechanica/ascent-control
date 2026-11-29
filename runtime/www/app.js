@@ -4263,9 +4263,8 @@ function renderWidgetManager(){
   if(widgetCatalogPage)return;
   if(!globalThis.AscentWidgetCatalog){$('#content').textContent='Widget catalog interface is unavailable.';return;}
   widgetCatalogPage=globalThis.AscentWidgetCatalog.mount({root:$('#content'),document,
-    receiverActions:state.app?.local_credential_preparation===true,
-    confirmAction:message=>window.confirm(message),
-    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?120000:15000,
+    advanced:advancedOn(),
+    request:(path,method,body)=>fetchJson(path,true,15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
 }
@@ -5474,7 +5473,7 @@ function setTheme(theme){
 
 $$('.nav').forEach(n=>n.onclick=()=>setNav(n.dataset.view));
 
-$('#advanced').onchange=e=>{ $('#advancedMenu').classList.toggle('hidden',!e.target.checked); try{ localStorage.setItem('ascent.advanced',e.target.checked?'1':'0'); }catch{} render(); };
+$('#advanced').onchange=e=>{ $('#advancedMenu').classList.toggle('hidden',!e.target.checked); try{ localStorage.setItem('ascent.advanced',e.target.checked?'1':'0'); }catch{} if(state.view==='widgetmanager')closeWidgetCatalogPage();render(); };
 // WIDGETS groups the pages that draw on the VRX screen (MAPSTER, NETRUNNER,
 // PICKER, WIDGET LAYOUT) rather than configure the radio. Leaving a hidden
 // widget page selected would show an empty frame, so collapsing the group
