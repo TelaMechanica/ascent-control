@@ -260,3 +260,25 @@ def test_failed_snapshots_cannot_evade_total_read_budget(tmp_path,monkeypatch):
     report=C.scan_folder(tmp_path)
     assert report['status']=='BYTE_LIMIT' and not report['complete']
     assert report['entries']==[] and len(reads)==1
+
+
+def test_receiver_lifecycle_cli_requires_unload_on_every_profile(tmp_path):
+    path = tmp_path / 'lifecycle.json'
+    operations = {name: 'fixture-' + name for name in ('load', 'update', 'unload', 'status')}
+    descriptor = {'schema': 'ascent.widget.receiver-lifecycle.v1', 'id': 'fixture-widget',
+                  'profiles': {'max': dict(operations), 'pro': dict(operations)}}
+    command = [sys.executable, str(ROOT / 'tools/widget_sdk.py'), 'receiver-lifecycle', str(path)]
+    path.write_text(json.dumps(descriptor))
+    run = subprocess.run(command, capture_output=True, text=True)
+    assert run.returncode == 0
+    assert json.loads(run.stdout) == descriptor
+    del descriptor['profiles']['pro']['unload']
+    path.write_text(json.dumps(descriptor))
+    run = subprocess.run(command, capture_output=True, text=True)
+    assert run.returncode == 1
+    assert 'Each receiver profile requires load, update, unload and status' in run.stderr
+    descriptor['profiles']['pro']['unload'] = '../fixture-unload'
+    path.write_text(json.dumps(descriptor))
+    run = subprocess.run(command, capture_output=True, text=True)
+    assert run.returncode == 1
+    assert 'named host adapters' in run.stderr

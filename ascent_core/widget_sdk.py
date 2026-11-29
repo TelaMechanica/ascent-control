@@ -47,6 +47,31 @@ def _json(data):
         raise PackageInvalid('Malformed package JSON') from None
 
 
+def inspect_receiver_lifecycle(data):
+    """Validate lifecycle declarations without granting receiver access."""
+    if not isinstance(data, bytes) or len(data) > 8192:
+        raise PackageInvalid('Invalid receiver lifecycle descriptor size')
+    descriptor = _json(data)
+    if not isinstance(descriptor, dict) or set(descriptor) != {'schema', 'id', 'profiles'}:
+        raise PackageInvalid('Invalid receiver lifecycle descriptor fields')
+    if descriptor['schema'] != 'ascent.widget.receiver-lifecycle.v1':
+        raise PackageInvalid('Unsupported receiver lifecycle schema')
+    identifier = re.compile(r'[a-z][a-z0-9-]{1,63}')
+    if not isinstance(descriptor['id'], str) or not identifier.fullmatch(descriptor['id']):
+        raise PackageInvalid('Invalid receiver widget identity')
+    profiles = descriptor['profiles']
+    if not isinstance(profiles, dict) or not 1 <= len(profiles) <= 16:
+        raise PackageInvalid('Declare at least one receiver profile')
+    for profile, operations in profiles.items():
+        if not identifier.fullmatch(profile):
+            raise PackageInvalid('Invalid receiver profile identity')
+        if not isinstance(operations, dict) or set(operations) != {'load', 'update', 'unload', 'status'}:
+            raise PackageInvalid('Each receiver profile requires load, update, unload and status')
+        if any(not isinstance(name, str) or not identifier.fullmatch(name) for name in operations.values()):
+            raise PackageInvalid('Receiver operations must reference named host adapters')
+    return descriptor
+
+
 def _path(value):
     if not isinstance(value, str) or not value or not value.isascii() or len(value) > 160:
         raise PackageInvalid('Invalid package path')

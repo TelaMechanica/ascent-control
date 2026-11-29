@@ -91,9 +91,17 @@ removes the widget's owned resources. The host binds every lifecycle operation
 to the selected receiver and owns authorization, action labels, and status
 presentation.
 
-This is a requirement for the receiver lifecycle SDK. The provisional text-view
-manifest above does not expose these operations. Existing receiver-specific
-installers still need to migrate to this contract, including NetRunner.
+Run `python tools/widget_sdk.py receiver-lifecycle lifecycle.json` to check a
+receiver lifecycle descriptor. The descriptor has schema
+`ascent.widget.receiver-lifecycle.v1`, the widget `id`, and a `profiles` object
+keyed by receiver profile. Each profile maps `load`, `update`, `unload` and
+`status` to named host adapters. Adapter names contain lowercase letters,
+digits and hyphens. Validation checks that all four are present on every
+profile. The desktop must separately review and register the implementations.
+
+The provisional text-view manifest does not expose these operations. Existing
+receiver-specific installers still need to migrate to this contract, including
+NetRunner.
 
 ## Reviewed first-party desktop views
 

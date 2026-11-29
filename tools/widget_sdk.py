@@ -7,7 +7,7 @@ import sys
 import re
 import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ascent_core.widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid, inspect_package, inspect_package_bytes
+from ascent_core.widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid, inspect_package, inspect_package_bytes, inspect_receiver_lifecycle
 from ascent_core.widget_catalog_io import open_folder
 from ascent_core.widget_catalog import scan_folder
 
@@ -38,17 +38,22 @@ def check_candidate(path, expected_sha256):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('example', 'validate', 'catalog', 'check'))
+    parser.add_argument('action', choices=('example', 'validate', 'catalog', 'check', 'receiver-lifecycle'))
     parser.add_argument('package', type=Path)
     parser.add_argument('--sha256', help='Expected archive SHA-256 for check')
     args = parser.parse_args()
     if args.sha256 is not None and (args.action != 'check' or not re.fullmatch(r'[0-9a-f]{64}', args.sha256)):
         parser.error('--sha256 requires check and 64 lowercase hexadecimal characters')
     try:
-        result = (build_example(args.package) if args.action == 'example' else
-                  scan_folder(args.package) if args.action == 'catalog' else
-                  check_candidate(args.package, args.sha256) if args.action == 'check' else
-                  inspect_package(args.package))
+        if args.action == 'receiver-lifecycle':
+            with open_folder(args.package.absolute().parent) as folder:
+                data = folder.read(args.package.name, folder.stat(args.package.name), 8192)
+            result = inspect_receiver_lifecycle(data)
+        else:
+            result = (build_example(args.package) if args.action == 'example' else
+                      scan_folder(args.package) if args.action == 'catalog' else
+                      check_candidate(args.package, args.sha256) if args.action == 'check' else
+                      inspect_package(args.package))
     except PackageInvalid as exc:
         parser.exit(1, f'Package rejected: {exc}\n')
     except OSError:
