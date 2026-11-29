@@ -288,8 +288,39 @@ function connectionState(){
   return cs.some(c=>c.identity_proven)?CONN.DETECTED:CONN.SCANNING;
 }
 
+// ---- WIDGETS group (MAPSTER / NETRUNNER / PICKER / WIDGET LAYOUT) ----------
+// Each widget is a page under the collapsible WIDGETS group. A widget's tab is
+// shown only once its page is restored in this build (PORTED_WIDGETS) and it is
+// host-available; the group auto-hides when nothing under it is visible, so the
+// disclosure never opens onto an empty box. Host-local widgets (MAPSTER, WIDGET
+// LAYOUT) need no receiver; PICKER/NETRUNNER gate on the widget catalog.
+const WIDGET_VIEWS=['maps','netrunner','picker','widgetlayout'];
+const PORTED_WIDGETS=new Set();
+function widgetHostPageAvailable(view){
+  if(!PORTED_WIDGETS.has(view))return false;
+  if(view==='maps'||view==='widgetlayout')return true;
+  const host=(state.widgetCatalog?.widgets||[]).find(r=>r.id===view);
+  return !!host&&host.host_available!==false&&host.enabled!==false;
+}
+function applyWidgetMenu(){
+  const menu=$('#widgetsMenu');
+  const subs=menu&&menu.querySelectorAll?Array.from(menu.querySelectorAll('.nav.sub')):[];
+  let anyVisible=false;
+  for(const b of subs){
+    const vis=pageVisible(b.dataset.view);
+    b.classList.toggle('hidden',!vis);
+    if(vis)anyVisible=true;
+  }
+  const row=$('#widgetsRow');
+  if(row)row.classList.toggle('hidden',!anyVisible);
+  if(!anyVisible){
+    const sw=$('#widgets'); if(sw)sw.checked=false;
+    if(menu&&menu.classList)menu.classList.add('hidden');
+  }
+}
 function pageVisible(view){
   if(view==='widgetmanager')return true;
+  if(WIDGET_VIEWS.includes(view))return widgetHostPageAvailable(view);
   if(state.activeConnection?.connected&&state.activeConnection?.network_target){
     if(view==='repeater')return state.activeConnection.network_target.kind==='repeater';
     return NO_DEVICE_PAGES.includes(view);
@@ -329,6 +360,7 @@ function applyNavVisibility(){
     state.view=fallback;
     $$('.nav').forEach(n=>n.classList.toggle('active',n.dataset.view===fallback));
   }
+  applyWidgetMenu();
 }
 
 function normalizeMac(s){
@@ -4509,6 +4541,15 @@ function setTheme(theme){
 $$('.nav').forEach(n=>n.onclick=()=>setNav(n.dataset.view));
 
 $('#advanced').onchange=e=>{ $('#advancedMenu').classList.toggle('hidden',!e.target.checked); try{ localStorage.setItem('ascent.advanced',e.target.checked?'1':'0'); }catch{} render(); };
+// WIDGETS groups the pages that draw on the VRX screen (MAPSTER, NETRUNNER,
+// PICKER, WIDGET LAYOUT) rather than configure the radio. Leaving a hidden
+// widget page selected would show an empty frame, so collapsing the group
+// returns to DEVICE INFO when a widget page is open.
+$('#widgets')?.addEventListener?.('change',e=>{
+  $('#widgetsMenu')?.classList?.toggle('hidden',!e.target.checked);
+  if(!e.target.checked&&WIDGET_VIEWS.includes(state.view))setNav('device');
+  render();
+});
 
 $('#refresh').onclick=refresh;
 

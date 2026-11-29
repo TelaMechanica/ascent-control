@@ -79,7 +79,7 @@ const html=fs.readFileSync('runtime/www/index.html','utf8');
 ok(html.includes('id="modeConfiguration"')&&html.includes('id="modeLive"'),'Config and Live remain present');
 for(const view of ['device','firmware','rf','hub','rc','fleet'])ok(html.includes('data-view="'+view+'"'),view+' navigation retained');
 ok(html.includes('data-view="widgetmanager"'),'read-only Widget Manager navigation present');
-for(const view of ['picker','netrunner','widgetlayout'])ok(!html.includes('data-view="'+view+'"'),view+' navigation excluded');
+for(const view of ['maps','netrunner','picker','widgetlayout'])ok(html.includes('data-view="'+view+'"'),view+' widget navigation present');
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
 const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action']);
 const restrictedRequests=code.match(/\/api\/(?:service-mode|widgets|picker|netrunner|cot|relay\/press)[A-Za-z0-9_/-]*/g)||[];
