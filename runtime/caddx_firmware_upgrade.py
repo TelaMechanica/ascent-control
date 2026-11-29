@@ -58,6 +58,7 @@ from typing import Callable, Iterable
 from caddx_read_bundle import (
     ArHeader,
     Decoder,
+    ProbeError,
     WinSerial,
     crc32_vendor,
     parse_device_info,
@@ -630,6 +631,32 @@ def variant_filename_suggestion(basename: str, identity: dict | None,
     return f'Ascent_G_Sky_{parts[0]}_{parts[1]}_{parts[2]}_{VARIANT_TOKENS[variant][0]}_{sub}.img'
 
 
+def _legacy_lite_bridge_refusal(path: str, identity: dict) -> dict | None:
+    """Apply Caddx's documented 16.1.33 VTX restriction to the reported firmware."""
+    firmware = str(identity.get('firmware') or '').strip()
+    if not re.fullmatch(r'Ascent_[HL]_Sky_16_1_33', firmware, re.IGNORECASE):
+        return None
+
+    basename = os.path.basename(path.replace('\\', '/'))
+    target = extract_version(basename)
+    if not target:
+        dotted = re.search(r'(?<!\d)(\d+\.\d+\.\d+)\.img$', basename, re.IGNORECASE)
+        target = dotted.group(1) if dotted else ''
+    version = _parse_dotnet_version(target)
+    if version is not None and version <= (16, 4, 4, -1):
+        return None
+    detail = (f"The VTX reports 16.1.33 and the selected file declares {target}. "
+              if target else "The VTX reports 16.1.33 and the selected filename has no recognized version. ")
+    return {
+        'id': 'legacy_lite_bridge_required', 'severity': 'block', 'passed': False,
+        'vendor': True,
+        'citation': 'https://wiki.caddxfpv.com/zh/Download/Ascent-HD-Firmware',
+        'detail': detail + 'Select the Caddx 16.4.4 VTX firmware before updating to a newer version.',
+        'installed_version': '16.1.33', 'selected_version': target or None,
+        'required_version': '16.4.4',
+    }
+
+
 def validate_selection(path: str, identity: dict, *, image: dict | None = None) -> dict:
     """Every gate between "operator picked a file" and "first byte on the wire"."""
     checks: list[dict] = []
@@ -728,6 +755,9 @@ def validate_selection(path: str, identity: dict, *, image: dict | None = None) 
 
     # 5. AscentUpdataFrm.btnstartUpg_Click downgrade prompt.
     cur = current_version_label(p)
+    bridge_refusal = _legacy_lite_bridge_refusal(p, identity)
+    if bridge_refusal:
+        checks.append(bridge_refusal)
     verdict = judge_versions(fw, cur)
     is_downgrade = verdict['rc'] == 1 and verdict['res'] < 0
     checks.append({
@@ -1247,7 +1277,13 @@ class FirmwareUpgradeSession:
             evidence = dict(evidence or {})
             evidence['port_changed_from'] = self.port
             self.port = port.upper()
-        self.open()
+        try:
+            self.open()
+        except (ProbeError, OSError) as exc:
+            raise FirmwareUpgradeError(
+                'FIRMWARE_RECONNECT_OPEN_FAILED',
+                'The selected serial port could not be opened after reboot.',
+                stage=phase, evidence=dict(evidence or {}, port=self.port)) from exc
         return dict(evidence or {}, port=self.port)
 
     # -- stages ------------------------------------------------------------------------
@@ -1442,7 +1478,7 @@ class FirmwareUpgradeSession:
                                              'history': history,
                                              'upgrade_may_have_applied': True})
 
-    def reread_identity(self) -> dict:
+    def reread_identity(self, *, phase: str = 'verify') -> dict:
         """Post-flash version reread.
 
         This IS a vendor step: on a completed upgrade AscentUpdataFrm's progress
@@ -1453,18 +1489,33 @@ class FirmwareUpgradeSession:
         # Deliberately no `percent`: the vendor already reported 1.0 when command 118
         # completed and reports 1.0 again on "upgrade is complete", so anything lower
         # in between would make a progress bar run backwards.
-        self._report(phase='verify', desc='Rereading device firmware version')
-        d = self._exchange(CMD_FIND_DEVICE, expected=(CMD_FIND_DEVICE,), stage='60-post')
+        clean = phase == 'verify_clean'
+        self._report(phase=phase, desc=('Verifying device identity after reboot' if clean
+                                        else 'Rereading device firmware version'))
+        d = self._exchange(CMD_FIND_DEVICE, expected=(CMD_FIND_DEVICE,),
+                           stage='60-clean' if clean else '60-post')
         info = parse_device_info(d['payload'])
-        self.stages.append({'stage': 'FIND_DEVICE_POST', 'command': 60,
+        self.stages.append({'stage': 'FIND_DEVICE_CLEAN' if clean else 'FIND_DEVICE_POST',
+                            'command': 60,
                             'firmware': info.get('firmware'),
                             'device_name': info.get('device_name')})
         return info
 
 
+def _require_reconnected_identity(before: dict, after: dict, stage: str) -> None:
+    keys = ('device_name', 'serial_number', 'hardware')
+    complete = all(str(before.get(key) or '').strip() for key in keys)
+    if not complete or after.get('status') != 0 or not identity_matches_across_firmware(before, after):
+        raise FirmwareUpgradeError(
+            'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
+            'The device identity after reboot could not be matched to the selected unit.',
+            stage=stage)
+
+
 def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
                 open_image: Callable[[str], object] | None = None,
-                on_before_transfer: Callable[[dict], dict] | None = None) -> dict:
+                on_before_transfer: Callable[[dict], dict] | None = None,
+                correlate_port: Callable[[str], None] | None = None) -> dict:
     """The complete vendor firmware lane, in vendor order.
 
     `on_before_transfer` runs after command 60 and BEFORE the first mutating command
@@ -1474,14 +1525,42 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     opener = open_image or (lambda p: open(p, 'rb'))
     started = time.time()
     identity = session.find_device()
+    _require_reconnected_identity(identity, identity, 'qualification')
+    bridge_refusal = _legacy_lite_bridge_refusal(image['path'], identity)
+    if bridge_refusal:
+        raise FirmwareUpgradeError(
+            'LEGACY_LITE_BRIDGE_REQUIRED', bridge_refusal['detail'],
+            stage='qualification', evidence={'check': bridge_refusal})
     plan = plan_transfer(image, session.chunk or resolve_chunk_size(None))
     backup = None
     if on_before_transfer is not None:
         backup = on_before_transfer({'identity': identity, 'plan': plan.document()})
 
     committed = False
+    if correlate_port is not None:
+        correlate_port(session.port)
     session.reboot_clean()
     clean_reconnect = session._reconnect('reconnect_clean')
+    if correlate_port is not None:
+        correlate_port(session.port)
+    try:
+        clean = session.reread_identity(phase='verify_clean')
+    except (ProbeError, OSError) as exc:
+        raise FirmwareUpgradeError(
+            'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
+            'The device identity could not be read after the clean reboot.',
+            stage='verify_clean') from exc
+    _require_reconnected_identity(identity, clean, 'verify_clean')
+    if clean.get('receive_max_size') != identity.get('receive_max_size'):
+        raise FirmwareUpgradeError(
+            'FIRMWARE_RECEIVE_MAX_SIZE_UNSAFE',
+            'The device reported a different transfer size after reboot.',
+            stage='verify_clean', evidence={
+                'before': identity.get('receive_max_size'),
+                'after': clean.get('receive_max_size'),
+            })
+    if correlate_port is not None:
+        correlate_port(session.port)
     session.remote_upgrade()
     session.send_file_start(plan)
     committed = True
@@ -1506,11 +1585,28 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     # UpgState.Completed -> Send_ReopenCOM(). The vendor does NOT send command 3 here:
     # the device reboots itself ("Upgrade successful, device is auto restarting").
     # Only the dead FirmwareUpgradeFlowV2.FinalRebootAsync sends an explicit reboot.
-    final_reconnect = session._reconnect('reconnect_final')
-    post = session.reread_identity()
+    final_stage = 'reconnect_final'
+    try:
+        final_reconnect = session._reconnect(final_stage)
+        final_stage = 'verify_final'
+        if correlate_port is not None:
+            correlate_port(session.port)
+        post = session.reread_identity()
+        _require_reconnected_identity(identity, post, final_stage)
+        if correlate_port is not None:
+            correlate_port(session.port)
+    except (FirmwareUpgradeError, ProbeError, OSError) as exc:
+        evidence = dict(getattr(exc, 'evidence', None) or {})
+        evidence.update(device_flash_complete=True, image_was_transferred=True,
+                        status=status, backup=backup, clean_reconnect=clean_reconnect)
+        raise FirmwareUpgradeError(
+            getattr(exc, 'code', 'FIRMWARE_FINAL_READBACK_FAILED'),
+            'The device reported flash completion. Post-update identity could not be verified. '
+            + str(exc), stage=getattr(exc, 'stage', final_stage), evidence=evidence) from exc
     session._report(phase='complete', percent=1.0, desc='upgrade is complete')
     return {
         'ok': True,
+        'device_flash_complete': True,
         'operation_id': OPERATION_ID,
         'plan': plan.document(),
         'identity_before': identity,

@@ -1813,6 +1813,7 @@ function fwProgressPanel(){
     sendfile_data:'TRANSFERRING FIRMWARE',sendfile_end:'FINISHING TRANSFER',
     upgrade_status:'DEVICE IS WRITING FLASH',
     reconnect_final:'DEVICE REBOOTING AFTER FLASH',
+    verify_clean:'VERIFYING DEVICE AFTER REBOOT',
     verify:'REREADING FIRMWARE VERSION',complete:'COMPLETE',idle:'FINISHING'
   }[p.phase]||String(p.phase||'WORKING').toUpperCase();
   let b=kv('Stage',phase)+kv('Overall progress',p.percent===undefined?'—':`${Math.round(p.percent*100)}%`);
@@ -1844,8 +1845,9 @@ function fwErrorPanel(){
       +(sugg?` Rename it ${esc(sugg)} and retry.`:''),'error');
   }
   if(ev.device_rejected) b+=kv('Refused by the device',(ev.status||{}).status_code||'YES');
-  if(ev.status) b+=kv('Device status',`percent ${ev.status.percent}, status ${ev.status.status} (${ev.status.status_code})`)
-                 +kv('Device detail',ev.status.detail||'—',false);
+  const status=ev.status?.final||ev.status;
+  if(status) b+=kv('Device status',`percent ${status.percent}, status ${status.status} (${status.status_code})`)
+                 +kv('Device detail',status.detail||'—',false);
   if(ev.image_was_transferred!==undefined) b+=kv('Image was transferred',ev.image_was_transferred?'YES — THE DEVICE MAY HAVE STARTED WRITING FLASH':'NO');
   if(ev.upgrade_may_have_applied) b+=kv('Upgrade may have applied','YES — VERIFY THE DEVICE BEFORE RETRYING');
   if(ev.backup?.file) b+=kv('Pre-flash backup',ev.backup.file);
@@ -1856,9 +1858,10 @@ function fwErrorPanel(){
   if(ev.last_error) b+=kv('Last reconnect probe',safeErr(ev.last_error));
   const stages=(ev.stages||[]).map(s=>s.stage).join(' → ');
   if(stages) b+=kv('Stages reached',stages,false);
-  b+=notice('The upgrade was NOT reported as successful. Read the device state before retrying.','error');
+  const flashComplete=ev.device_flash_complete===true;
+  b+=notice('Check the selected device’s firmware version before retrying.',flashComplete?'warn':'error');
   b+=`<div class="toolbar" style="justify-content:flex-start"><button class="secondary" id="fwDone">CLOSE</button></div>`;
-  return panel('FIRMWARE UPGRADE FAILED',b);
+  return panel(flashComplete?'FLASH COMPLETE — VERIFICATION INCOMPLETE':'FIRMWARE UPGRADE FAILED',b);
 }
 
 function fwResultPanel(){
@@ -1894,8 +1897,10 @@ function fwResultPanel(){
 function fwVerdict(){
   const fw=state.fw||{}; const sel=fw.selection; const v=sel?.validation||{};
   if(!sel) return {state:'none',text:'No firmware file selected.'};
-  if((v.blocking||[]).length)
-    return {state:'blocked',text:`REFUSED — ${(v.blocking||[]).join(', ')}`};
+  if((v.blocking||[]).length){
+    const bridge=(v.checks||[]).find(c=>c.id==='legacy_lite_bridge_required'&&!c.passed);
+    return {state:'blocked',text:bridge?.detail||`REFUSED — ${v.blocking.join(', ')}`};
+  }
   if(!(fw.eligibility||{}).eligible)
     return {state:'blocked',
             text:`NOT ELIGIBLE — ${((fw.eligibility||{}).reasons||[]).join(', ')||'this device is not qualified'}`};
@@ -2308,6 +2313,11 @@ function renderFirmware(){
     $('#fwDone')?.addEventListener('click',()=>{state.fwStage=null;state.fwResult=null;reloadFirmwarePage()});
     return;
   }
+  if(state.fwError?.evidence?.device_flash_complete===true){
+    $('#content').innerHTML=out+fwErrorPanel();
+    $('#fwDone')?.addEventListener('click',()=>{state.fwError=null;state.fwStage=null;render()});
+    return;
+  }
   if(state.fwError){
     out+=fwErrorPanel();
   }
@@ -2414,7 +2424,10 @@ async function fwApply(){
   try{
     const {ok,data}=await rfPost('/api/firmware/upgrade',
       {apply:true,expected_image_sha256:img.sha256,acknowledge:state.fwAck});
-    if(!ok||!data.ok){ state.fwError=data||{error:'FIRMWARE_UPGRADE_FAILED'}; state.fwStage='confirm'; }
+    if(!ok||!data.ok){
+      state.fwError=data||{error:'FIRMWARE_UPGRADE_FAILED'};
+      state.fwStage=data?.evidence?.device_flash_complete===true?null:'confirm';
+    }
     else { state.fwResult=data; state.fwStage='done'; }
   }catch(e){
     state.fwError={error:'FIRMWARE_UPGRADE_TRANSPORT_FAILED',message:safeErr(e.message||e),

@@ -543,3 +543,15 @@ digest. The desktop session holds one view per widget identity until Unload
 or shutdown. The view is displayed as text. The action does not verify the
 publisher, execute package code, or change a receiver. Receiver-only releases
 are still separate from SDK desktop packages.
+
+### Shared firmware bridge and USB reconnect verification
+
+AC and AC+ refuse a declared version above 16.4.4 or an unknown target
+version when the selected VTX reports the reviewed 16.1.33 firmware identity.
+The updater repeats the guard on a fresh identity before the clean reboot.
+Each Windows reconnect correlates the serial interface using the selected USB
+ContainerId and VID/PID, then checks the raw device identity again before
+transfer or final verification. Device-reported flash completion remains
+visible when final verification is incomplete. The existing timing budget is
+retained. The target version is inferred from the filename, and physical bridge
+and reconnect qualification is pending.
