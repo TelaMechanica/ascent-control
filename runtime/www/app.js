@@ -1481,7 +1481,10 @@ function renderDevice(){
   /* Things that need the operator, before reference material. Both return
      nothing when there is nothing to do, so a healthy unit is not pushed down. */
   out+=usbDriverSection();
-  if(deviceHasGroundServices()) out+='';
+  if(deviceOwnsReceiverTools()){
+    out+=localServicePanel();
+    out+=backgroundImagePanel();
+  }
 
   out+=panel('LINK AND TRANSPORT',
     kv('Connection',[i?.port||c.serial_com||t.serial_com,
@@ -1620,6 +1623,7 @@ function renderDevice(){
   $('#content').innerHTML=out;
   bindDeviceNickname(aliasBb);
   bindDeviceRfAndServiceMode();
+  if(deviceOwnsReceiverTools())bindReceiverToolPanels();
   bindNet();
 }
 
@@ -2637,7 +2641,7 @@ async function prepareBackgroundImage(){
       w.prepared=prepared;
     }
   }catch(e){w.error=humanError(e);}
-  finally{w.busy=false;if(state.view==='settings')render();}
+  finally{w.busy=false;if(state.view==='settings'||(state.view==='device'&&deviceOwnsReceiverTools()))render();}
 }
 
 function saveBackgroundImage(){
@@ -2761,23 +2765,13 @@ async function localServiceActivate(){
   finally{w.busy=false;w.phase=null;render();}
 }
 
-function renderSettings(){
-  let out=pageHead('APPLICATION SETTINGS','LOCAL PREFERENCES');
-  const theme=document.body.classList.contains('day')?'day':'night';
-  out+=`<div class="settings-group">${panel('APPEARANCE',`<div class="setting-row"><div><h3>Theme</h3><p>Night is the default application theme.</p></div><div class="segmented"><button id="nightBtn" class="${theme==='night'?'active':''}">NIGHT</button><button id="dayBtn" class="${theme==='day'?'active':''}">DAY</button></div></div>`
-      + `<div class="setting-row"><div><h3>${esc(t('Language'))}</h3>`
-      + `<p>Ukrainian, Russian and Simplified Chinese are machine-translated and not yet `
-      + `reviewed by a speaker. Anything not yet translated stays in English.</p></div>`
-      + `<div><select id="langSel">`
-      + Object.entries(i18n.locales()).map(([code,m])=>
-          `<option value="${code}"${i18n.locale()===code?' selected':''}>${esc(m.native)}</option>`).join('')
-      + `</select></div></div>`)}${panel('LOCAL SAVE DIRECTORY',saveDirBody())}${''}${panel('BATTERY WARNINGS',batteryWarningsBody())}${panel('NETWORK DEVICES',networkDevicesBody())}${''}${panel('CONNECTION',kv('Ground address',state.app?.ground||'192.168.3.102')+`<div class="notice">Ground address is supplied by the launcher in this alpha. Editable connection profiles come after device discovery is qualified.</div>`)}</div>`;
-  // Local preparation is available independently of receiver access.
-  out+=backgroundImagePanel();
-  out+=localServicePanel();
-  $('#content').innerHTML=out;
-  '';
-  '';
+function deviceOwnsReceiverTools(){
+  return !state.activeConnection?.network_target
+    && [CONN.CONNECTED_RECOGNIZED,CONN.CONNECTED_UNRECOGNIZED].includes(connectionState())
+    && deviceHasGroundServices();
+}
+
+function bindReceiverToolPanels(){
   $('#serviceKeyType')?.addEventListener('change',event=>{
     const w=localServiceState();if(w.busy)return;
     w.keyType=event.target.value;w.doc=null;w.observation=null;w.receiverResult=null;w.error=null;render();
@@ -2790,6 +2784,28 @@ function renderSettings(){
   $('#serviceLocalAdopt')?.addEventListener('click',()=>localServiceRequest('adopt-legacy'));
   $('#backgroundChoose')?.addEventListener('click',prepareBackgroundImage);
   $('#backgroundSave')?.addEventListener('click',saveBackgroundImage);
+}
+
+function renderSettings(){
+  let out=pageHead('APPLICATION SETTINGS','LOCAL PREFERENCES');
+  const theme=document.body.classList.contains('day')?'day':'night';
+  out+=`<div class="settings-group">${panel('APPEARANCE',`<div class="setting-row"><div><h3>Theme</h3><p>Night is the default application theme.</p></div><div class="segmented"><button id="nightBtn" class="${theme==='night'?'active':''}">NIGHT</button><button id="dayBtn" class="${theme==='day'?'active':''}">DAY</button></div></div>`
+      + `<div class="setting-row"><div><h3>${esc(t('Language'))}</h3>`
+      + `<p>Ukrainian, Russian and Simplified Chinese are machine-translated and not yet `
+      + `reviewed by a speaker. Anything not yet translated stays in English.</p></div>`
+      + `<div><select id="langSel">`
+      + Object.entries(i18n.locales()).map(([code,m])=>
+          `<option value="${code}"${i18n.locale()===code?' selected':''}>${esc(m.native)}</option>`).join('')
+      + `</select></div></div>`)}${panel('LOCAL SAVE DIRECTORY',saveDirBody())}${''}${panel('BATTERY WARNINGS',batteryWarningsBody())}${panel('NETWORK DEVICES',networkDevicesBody())}${''}${panel('CONNECTION',kv('Ground address',state.app?.ground||'192.168.3.102')+`<div class="notice">Ground address is supplied by the launcher in this alpha. Editable connection profiles come after device discovery is qualified.</div>`)}</div>`;
+  // A disconnected operator can still prepare files and local credentials here.
+  if(!deviceOwnsReceiverTools()){
+    out+=backgroundImagePanel();
+    out+=localServicePanel();
+  }
+  $('#content').innerHTML=out;
+  '';
+  '';
+  if(!deviceOwnsReceiverTools())bindReceiverToolPanels();
   $('#nightBtn').onclick=()=>setTheme('night'); $('#dayBtn').onclick=()=>setTheme('day');
   const ls=$('#langSel'); if(ls) ls.onchange=e=>setLanguage(e.target.value);
   $('#saveDirApply')?.addEventListener('click',()=>applySaveDir(false));
