@@ -2824,7 +2824,7 @@ function localServicePanel(){
     const a=w.activation,v=a.verification||{};
     body+=kv('Service Mode setup',a.ok?(a.already_verified?'Already set up (verified)':'Set up and verified'):'Did not complete');
     if(a.first_access&&a.first_access.detail)body+=kv('First access',a.first_access.detail);
-    if(v.receiver_name)body+=kv('Verified receiver',v.receiver_name);
+    if(v.receiver_name)body+=kv(a.ok?'Verified receiver':'Selected receiver',v.receiver_name);
     if(!a.ok&&a.stage)body+=kv('Stopped at',a.stage);
     // Say plainly whether the receiver was changed, so a failure is not read as
     // "nothing happened." A key installed but unverified means the device WAS
@@ -2917,7 +2917,11 @@ async function localServiceActivate(){
   try{
     const response=await fetch('/api/service-mode/local/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     const doc=await response.json();
-    if(!response.ok||!doc.ok){w.activation=doc&&doc.ok===false?doc:null;throw new Error(humanError(doc));}
+    if(!response.ok||!doc.ok){
+      w.activation=doc&&doc.ok===false?doc:null;
+      const step=Array.isArray(doc?.steps)?doc.steps.find(item=>item.step===doc.stage&&['FAILED','BLOCKED'].includes(item.status)):null;
+      throw new Error(humanError(step?.reason||doc?.message||doc?.detail||doc?.error||doc?.failure_class));
+    }
     w.activation=doc;
   }catch(error){w.error=humanError(error.message||error);}
   finally{w.busy=false;w.phase=null;render();}
