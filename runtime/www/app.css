@@ -219,6 +219,7 @@ body.day .connectbar{background:var(--paper);color:var(--carbon);border-bottom-c
 .portable-key-import>input{flex:1 0 180px;min-width:0}
 .portable-key-import>button{flex:0 0 auto;white-space:nowrap}
 
+a.nav[data-loaded-widget]{display:flex;align-items:center;text-decoration:none}
 .widget-package-actions{width:1%;text-align:right}
 .widget-package-gear{padding:3px 6px;font-size:1.25rem;line-height:1}
 .widget-package-menu-items{position:fixed;inset:auto;width:240px;max-width:calc(100vw - 16px);margin:0;padding:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);text-align:left}

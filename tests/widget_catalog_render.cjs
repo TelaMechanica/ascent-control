@@ -127,7 +127,7 @@ function mount(request, options={}){
 
  const sha256='a'.repeat(64);
  const text='<img src=x onerror=synthetic()>';
- let loaded=false;
+ let loaded=false,navigation;
  const preview=mount(async(path,method,body)=>{
   const item={source:'library',name:'fixture.zip',id:'fixture',version:'0.1.0',kind:'preview',sha256};
   if(path.endsWith('/packages/discover'))return {ok:true,packages:[item],
@@ -141,15 +141,17 @@ function mount(request, options={}){
    loaded=false;return {ok:true};
   }
   return doc();
- },{advanced:false,observePackages:true});
+ },{advanced:false,observePackages:true,onLoadedWidgets:value=>{navigation=value;}});
  await flush();
  assert(!preview.root.textContent.includes(text));
  await button(preview.root,'Load preview').onclick();
- assert(preview.root.textContent.includes(text));
+ assert(!preview.root.textContent.includes(text));
+ assert.equal(navigation.declarative[0].text,text);
  assert(!walk(preview.root).some(node=>node.tagName==='img'));
  assert(!button(preview.root,'Load preview'));
  await button(preview.root,'Unload preview').onclick();
  assert(!preview.root.textContent.includes(text));assert(button(preview.root,'Load preview'));
+ assert.equal(navigation.declarative.length,0);
  preview.page.close();
 
  let trackerLoaded=false;

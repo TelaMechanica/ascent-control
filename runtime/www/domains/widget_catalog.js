@@ -18,7 +18,7 @@
     PACKAGE_LIMIT:'Folder has too many ZIP packages. No complete catalog is available.',
     BYTE_LIMIT:'Package bytes exceed the scan limit. No complete catalog is available.'
   });
-  function mount({root, document, request, advanced=false, schedule=global.setTimeout, cancel=global.clearTimeout}) {
+  function mount({root, document, request, advanced=false, onLoadedWidgets, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
     root.replaceChildren();
@@ -99,6 +99,7 @@
         if(closed)return;
         if(result?.ok!==true||!Array.isArray(result.packages))throw Error('Widget packages are unavailable.');
         const declarative=Array.isArray(result.declarative)?result.declarative:[];
+        onLoadedWidgets?.({tracker:result.tracker,declarative});
         const isPreviewAction=typeof body?.sha256==='string';
         packageStatus.textContent=action==='import'?'Package is in the Widgets library.':
           action==='load'?(isPreviewAction?'Widget preview loaded.':'Tracker view loaded.'):
@@ -145,8 +146,6 @@
           if(!listedPreviews.has(view))
             packageRow(view.display_name,view.version,'Preview loaded',[
               {label:'Unload preview',action:'unload',body:{id:view.id,sha256:view.sha256}}],view.name);
-          const row=node('tr'),cell=node('td',view.text);
-          cell.colSpan=4;row.appendChild(cell);packageRows.appendChild(row);
         }
       }catch(problem){
         if(!closed)packageStatus.textContent=problem.message||'Widget package action was not confirmed.';

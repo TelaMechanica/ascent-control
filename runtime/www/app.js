@@ -261,7 +261,7 @@ function loadingValues(){
 
 function setNav(view){
  const allowed=['device','firmware','rf','hub','rc','fleet','repeater','widgetmanager','settings','diagnostics','widgetlayout','recovery'];
- if(!allowed.includes(view))return;state.view=view;
+ if(!allowed.includes(view)&&!loadedWidgetPages.has(view))return;state.view=view;
  $$('.nav').forEach(n=>n.classList.toggle('active',n.dataset.view===view));
  for(const key of (VIEW_RELOADS[view]||[]))state[key]=null;
  if(view==='recovery'&&!state.recoveryBusy)state.recovery=null;
@@ -290,19 +290,40 @@ function connectionState(){
   return cs.some(c=>c.identity_proven)?CONN.DETECTED:CONN.SCANNING;
 }
 
-// ---- WIDGETS group (MAPSTER / NETRUNNER / PICKER / WIDGET LAYOUT) ----------
-// Each widget is a page under the collapsible WIDGETS group. A widget's tab is
-// shown only once its page is restored in this build (PORTED_WIDGETS) and it is
-// host-available; the group auto-hides when nothing under it is visible, so the
-// disclosure never opens onto an empty box. Host-local widgets (MAPSTER, WIDGET
-// LAYOUT) need no receiver; PICKER/NETRUNNER gate on the widget catalog.
-const WIDGET_VIEWS=['widgetmanager','maps','netrunner','picker','widgetlayout'];
-const PORTED_WIDGETS=new Set(['widgetlayout']);
-function widgetHostPageAvailable(view){
-  if(!PORTED_WIDGETS.has(view))return false;
-  if(view==='maps'||view==='widgetlayout')return true;
-  const host=(state.widgetCatalog?.widgets||[]).find(r=>r.id===view);
-  return !!host&&host.host_available!==false&&host.enabled!==false;
+const loadedWidgetPages=new Map();
+function syncLoadedWidgetMenu({tracker,declarative}){
+  const menu=$('#widgetsMenu');
+  if(!menu)return;
+  const trackerUrl=tracker?.loaded===true&&typeof tracker.url==='string'&&
+    /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(tracker.url)?tracker.url:null;
+  loadedWidgetPages.clear();
+  if(trackerUrl)loadedWidgetPages.set('loaded-widget:tracker',{name:'Tracker',url:trackerUrl});
+  for(const view of Array.isArray(declarative)?declarative:[]){
+    if(typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
+    const key='loaded-widget:'+view.id;
+    if(!loadedWidgetPages.has(key))loadedWidgetPages.set(key,{name:view.display_name,text:view.text});
+  }
+  menu.querySelectorAll('[data-loaded-widget]').forEach(item=>item.remove());
+  for(const [key,view] of loadedWidgetPages){
+    const item=document.createElement(view.url?'a':'button');
+    item.className='nav sub';
+    item.dataset.view=key;item.dataset.loadedWidget='';
+    item.textContent=view.name;
+    if(view.url){
+      item.href=view.url;item.target='_blank';item.rel='noopener noreferrer';
+    }else{
+      item.type='button';item.onclick=()=>setNav(key);
+    }
+    menu.appendChild(item);
+  }
+  applyNavVisibility();
+}
+function renderLoadedWidget(view){
+  const heading=document.createElement('h2');
+  heading.className='page-head';heading.textContent=view.name;
+  const body=document.createElement('div');
+  body.className='panel panel-body';body.textContent=view.text;
+  $('#content').replaceChildren(heading,body);
 }
 function applyWidgetMenu(){
   const menu=$('#widgetsMenu');
@@ -322,8 +343,8 @@ function applyWidgetMenu(){
 }
 function pageVisible(view){
   if(view==='widgetmanager')return true;
-  if(view==='recovery')return advancedOn();
-  if(WIDGET_VIEWS.includes(view))return widgetHostPageAvailable(view);
+  if(view==='recovery'||view==='widgetlayout')return advancedOn();
+  if(view.startsWith('loaded-widget:'))return loadedWidgetPages.has(view);
   if(state.activeConnection?.connected&&state.activeConnection?.network_target){
     if(view==='repeater')return state.activeConnection.network_target.kind==='repeater';
     return NO_DEVICE_PAGES.includes(view);
@@ -4264,6 +4285,7 @@ function renderWidgetManager(){
   if(!globalThis.AscentWidgetCatalog){$('#content').textContent='Widget catalog interface is unavailable.';return;}
   widgetCatalogPage=globalThis.AscentWidgetCatalog.mount({root:$('#content'),document,
     advanced:advancedOn(),
+    onLoadedWidgets:syncLoadedWidgetMenu,
     request:(path,method,body)=>fetchJson(path,true,15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
@@ -5099,7 +5121,10 @@ function render(){
  if(state.mode==='live'){closeWidgetCatalogPage();renderLive();return;}
  if(state.view!=='widgetmanager')closeWidgetCatalogPage();
  const views={device:renderDevice,firmware:renderFirmware,rf:renderRf,hub:renderHub,rc:renderRc,fleet:renderFleet,repeater:renderRepeater,widgetmanager:renderWidgetManager,widgetlayout:renderWidgetLayout,settings:renderSettings,recovery:renderRecovery,diagnostics:renderDiagnostics};
- applyNavVisibility();(views[state.view]||renderDevice)();
+ applyNavVisibility();
+ const widget=loadedWidgetPages.get(state.view);
+ if(widget&&!widget.url){renderLoadedWidget(widget);return;}
+ (views[state.view]||renderDevice)();
 }
 
 async function fetchJson(url, allowError=false, timeoutMs=0, timeoutMessage='Status read timed out; current receiver state is unknown.', requestOptions={}){
@@ -5474,13 +5499,9 @@ function setTheme(theme){
 $$('.nav').forEach(n=>n.onclick=()=>setNav(n.dataset.view));
 
 $('#advanced').onchange=e=>{ $('#advancedMenu').classList.toggle('hidden',!e.target.checked); try{ localStorage.setItem('ascent.advanced',e.target.checked?'1':'0'); }catch{} if(state.view==='widgetmanager')closeWidgetCatalogPage();render(); };
-// WIDGETS groups the pages that draw on the VRX screen (MAPSTER, NETRUNNER,
-// PICKER, WIDGET LAYOUT) rather than configure the radio. Leaving a hidden
-// widget page selected would show an empty frame, so collapsing the group
-// returns to DEVICE INFO when a widget page is open.
 $('#widgets')?.addEventListener?.('change',e=>{
   $('#widgetsMenu')?.classList?.toggle('hidden',!e.target.checked);
-  if(!e.target.checked&&WIDGET_VIEWS.includes(state.view))setNav('device');
+  if(!e.target.checked&&(state.view==='widgetmanager'||loadedWidgetPages.has(state.view)))setNav('device');
   render();
 });
 
