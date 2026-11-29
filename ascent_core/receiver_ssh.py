@@ -301,14 +301,16 @@ class ReadinessSsh:
         if code != 0 or output.strip() != b'NETRUNNER_BUNDLE_ACTIVATED':
             raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
 
-    def remove_unconfigured_netrunner(self, enrollment, *, transaction, expected_files, approved_backups=()):
-        """Remove only a verified tool-only install with no receiver Wi-Fi configuration."""
+    def remove_netrunner(self, enrollment, *, transaction, expected_files, approved_backups=(), startup_hashes=()):
+        """Remove verified NetRunner files once its network processes are idle."""
         if set(expected_files) != set(_NETRUNNER_TOOLS):
             raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
         _netrunner_stage_path(_NETRUNNER_TOOLS[0], transaction)
         root = _NETRUNNER_ROOT
         lock = f'{root}/.install-lock'
         retired = f'{root}.unload-{transaction}'
+        startup_dir = _NETRUNNER_STARTUP.rsplit('/', 1)[0]
+        retired_startup = f'{startup_dir}/.netrunner-unload-{transaction}'
         tests = []
         for name in _NETRUNNER_TOOLS:
             digest = expected_files[name]
@@ -328,15 +330,27 @@ class ReadinessSsh:
             signatures.add(':'.join(inventory[name] for name in _NETRUNNER_TOOLS))
         backup_cases = '|'.join(sorted(signatures)) or 'no-approved-backup'
         tool_names = ' '.join(_NETRUNNER_TOOLS)
+        if any(not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest) for digest in startup_hashes):
+            raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
+        startup_cases = '|'.join(sorted(set(startup_hashes))) or 'no-approved-startup'
         command = rf"""set -e
+        umask 077
         test ! -L {root}
         test "$(readlink -f {root})" = {root}
         mkdir {lock}
         trap 'rmdir {lock}' 0
         test ! -e {retired}
         test ! -L {retired}
-        if [ -e {_NETRUNNER_STARTUP} ] || [ -L {_NETRUNNER_STARTUP} ]; then
-            echo NETRUNNER_MANAGED_CONFIGURATION_PRESENT
+        test ! -e {retired_startup}
+        test ! -L {retired_startup}
+        verify_startup() {{
+            if [ ! -e {_NETRUNNER_STARTUP} ] && [ ! -L {_NETRUNNER_STARTUP} ]; then return 0; fi
+            [ -f {_NETRUNNER_STARTUP} ] && [ ! -L {_NETRUNNER_STARTUP} ] || return 1
+            digest=$(sha256sum {_NETRUNNER_STARTUP}) || return 1
+            case "${{digest%% *}}" in {startup_cases}) return 0;; *) return 1;; esac
+        }}
+        if ! verify_startup; then
+            echo NETRUNNER_OWNERSHIP_UNVERIFIED
             exit 0
         fi
         command -v pidof >/dev/null
@@ -366,18 +380,26 @@ class ReadinessSsh:
             name=${{entry##*/}}
             case "$name" in
                 {names}|.install-lock) ;;
+                boot.conf|wpa.conf)
+                    if [ ! -f "$entry" ] || [ -L "$entry" ]; then
+                        echo NETRUNNER_OWNERSHIP_UNVERIFIED
+                        exit 0
+                    fi;;
                 .previous-*)
                     if [ ! -d "$entry" ] || [ -L "$entry" ] ||
                        ! printf '%s\n' "$name" | grep -Eq '^\.previous-[0-9a-f]{{16}}$' ||
                        ! verified_backup "$entry"; then
-                        echo NETRUNNER_MANAGED_CONFIGURATION_PRESENT
+                        echo NETRUNNER_OWNERSHIP_UNVERIFIED
                         exit 0
                     fi;;
-                *) echo NETRUNNER_MANAGED_CONFIGURATION_PRESENT; exit 0;;
+                *) echo NETRUNNER_OWNERSHIP_UNVERIFIED; exit 0;;
             esac
         done
         mkdir {retired}
         restore() {{
+            if [ -f {retired_startup} ] && [ ! -e {_NETRUNNER_STARTUP} ] && [ ! -L {_NETRUNNER_STARTUP} ]; then
+                mv {retired_startup} {_NETRUNNER_STARTUP}
+            fi
             for file in {retired}/*; do
                 if [ -f "$file" ] && [ ! -e "{root}/${{file##*/}}" ]; then mv "$file" {root}/; fi
             done
@@ -386,7 +408,16 @@ class ReadinessSsh:
         }}
         trap restore 0
         trap 'exit 73' HUP INT TERM
+        verify_startup
+        if [ -f {_NETRUNNER_STARTUP} ]; then mv {_NETRUNNER_STARTUP} {retired_startup}; fi
         for name in {tool_names}; do mv "{root}/$name" {retired}/; done
+        for name in boot.conf wpa.conf; do
+            if [ -e "{root}/$name" ] || [ -L "{root}/$name" ]; then
+                test -f "{root}/$name"
+                test ! -L "{root}/$name"
+                mv "{root}/$name" {retired}/
+            fi
+        done
         for previous in {root}/.previous-*; do
             if [ -d "$previous" ]; then
                 verified_backup "$previous"
@@ -394,13 +425,16 @@ class ReadinessSsh:
                 rmdir "$previous"
             fi
         done
-        rm -f {' '.join(f'{retired}/{name}' for name in _NETRUNNER_TOOLS)}
+        rm -f {' '.join(f'{retired}/{name}' for name in (*_NETRUNNER_TOOLS, 'boot.conf', 'wpa.conf'))}
+        rm -f {retired_startup}
         rmdir {retired}
         rmdir {lock}
         trap - 0
         rmdir {root}
         test ! -e {root}
         test ! -L {root}
+        test ! -e {_NETRUNNER_STARTUP}
+        test ! -L {_NETRUNNER_STARTUP}
         sync
         echo NETRUNNER_TOOLS_REMOVED
         """
@@ -408,7 +442,7 @@ class ReadinessSsh:
                                       enrollment.credential, enrollment.check) as (args, env):
             code, output = self._capture([*args, command], env)
         receipt = output.strip()
-        if code == 0 and receipt in (b'NETRUNNER_MANAGED_CONFIGURATION_PRESENT', b'NETRUNNER_NETWORK_ACTIVE'):
+        if code == 0 and receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_ACTIVE'):
             raise AccessDenied(receipt.decode('ascii'))
         if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
             raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')

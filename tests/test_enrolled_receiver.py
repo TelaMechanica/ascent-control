@@ -301,20 +301,20 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
     status = service.netrunner_widget_status(**args)
     assert any(action['action']=='unload' and action['id']==release_id for action in status['available_releases'])
     observed = []
-    def remove(_, *, transaction, expected_files, approved_backups):
+    def remove(_, *, transaction, expected_files, approved_backups, startup_hashes):
         assert expected_files == pin['files']
         assert pin['files'] in approved_backups
         observed.append(transaction)
         installed.update(dict.fromkeys(installed))
-    service._transport.remove_unconfigured_netrunner = remove
+    service._transport.remove_netrunner = remove
     transaction = service.apply_netrunner_widget_action(reviewed_target=status['receiver'],
         release_id=release_id, action='unload', **args)
     assert observed == [transaction]
     assert service.netrunner_widget_status(**args)['files_present'] is False
 
 
-@pytest.mark.parametrize('condition', ['clear', 'approved-backup', 'unknown-backup', 'hook', 'unexpected', 'stale', 'network', 'interrupted'])
-def test_remove_unconfigured_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
+@pytest.mark.parametrize('condition', ['clear', 'approved-backup', 'unknown-backup', 'known-hook', 'hook', 'linked-config', 'unexpected', 'stale', 'network', 'interrupted'])
+def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     import hashlib
     import subprocess
     from contextlib import contextmanager
@@ -335,7 +335,15 @@ def test_remove_unconfigured_netrunner_verifies_ownership(tmp_path, monkeypatch,
     if condition in ('approved-backup', 'unknown-backup'):
         for name in names:
             (backup / name).write_text(name if condition == 'approved-backup' else 'unknown')
-    if condition == 'hook':
+    if condition == 'known-hook':
+        hook.write_text('reviewed startup hook')
+        (root / 'boot.conf').write_text('fixture boot settings')
+        (root / 'wpa.conf').write_text('fixture client settings')
+    elif condition == 'linked-config':
+        outside = tmp_path / 'keep'
+        outside.write_text('leave intact')
+        (root / 'wpa.conf').symlink_to(outside)
+    elif condition == 'hook':
         hook.write_text('unreviewed startup hook')
     elif condition == 'unexpected':
         (root / 'unowned').write_text('leave untouched')
@@ -357,13 +365,18 @@ def test_remove_unconfigured_netrunner_verifies_ownership(tmp_path, monkeypatch,
     monkeypatch.setattr(ssh, '_authenticated_args', authenticated)
     enrollment = SimpleNamespace(target=None, host_public_key=None, credential=None, check=None)
     request = {'transaction': '0123456789abcdef', 'expected_files': digests,
-               'approved_backups': [digests]}
-    if condition in ('clear', 'approved-backup'):
-        ssh.remove_unconfigured_netrunner(enrollment, **request)
+               'approved_backups': [digests],
+               'startup_hashes': [hashlib.sha256(b'reviewed startup hook').hexdigest()]}
+    if condition in ('clear', 'approved-backup', 'known-hook'):
+        ssh.remove_netrunner(enrollment, **request)
         assert not root.exists()
+        assert not hook.exists()
     else:
-        with pytest.raises(AccessDenied, match='CONFIGURATION_PRESENT|NETWORK_ACTIVE|REMOVAL_UNCONFIRMED'):
-            ssh.remove_unconfigured_netrunner(enrollment, **request)
+        with pytest.raises(AccessDenied, match='OWNERSHIP_UNVERIFIED|NETWORK_ACTIVE|REMOVAL_UNCONFIRMED'):
+            ssh.remove_netrunner(enrollment, **request)
         assert all((root / name).is_file() for name in names)
         assert not (root / '.install-lock').exists()
     assert not (tmp_path / 'netrunner.unload-0123456789abcdef').exists()
+    if condition == 'linked-config':
+        assert outside.read_text() == 'leave intact'
+        assert (root / 'wpa.conf').is_symlink()

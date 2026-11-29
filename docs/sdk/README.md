@@ -100,9 +100,10 @@ digits and hyphens. Validation checks that all four are present on every
 profile. The desktop must separately review and register the implementations.
 
 The provisional text-view manifest does not expose these operations. NetRunner
-in AC+ has a receiver removal path for a verified tool-only installation when
-Wi-Fi is idle and there are no settings, startup hooks, or extra files. Configured
-installs and other receiver widgets still need their full lifecycle adapters.
+in AC+ can remove a verified idle installation, including its receiver-side
+settings, an approved startup hook, and approved tool backups. Removal refuses
+active Wi-Fi and files with unverified ownership. Other receiver widgets still
+need their lifecycle adapters.
 
 ## Reviewed first-party desktop views
 

@@ -319,7 +319,7 @@
       WIDGET_ARCHIVE_INVALID:'The receiver package could not be verified.',
       DEVICE_BUSY:'Another receiver operation is running.',
       NETRUNNER_NETWORK_ACTIVE:'The receiver has active Wi-Fi processes. Stop NetRunner Wi-Fi before unloading.',
-      NETRUNNER_MANAGED_CONFIGURATION_PRESENT:'This installation has receiver settings, a boot hook, or extra files. This build can unload tool-only installations.',
+      NETRUNNER_OWNERSHIP_UNVERIFIED:'AC+ could not verify ownership of a startup file or other receiver files. Nothing was removed.',
       NETRUNNER_REMOVAL_UNCONFIRMED:'The receiver did not verify removal.'
     };
     function receiverReleaseIds(item){

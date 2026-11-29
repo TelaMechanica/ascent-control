@@ -209,9 +209,10 @@ class ReceiverService:
                 enrollment.check()
                 if observed != pin['files']:
                     raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
-                self._transport.remove_unconfigured_netrunner(enrollment, transaction=transaction,
-                                                               expected_files=observed,
-                                                               approved_backups=[entry['files'] for entry in supported.values()])
+                self._transport.remove_netrunner(
+                    enrollment, transaction=transaction, expected_files=observed,
+                    approved_backups=[entry['files'] for entry in supported.values()],
+                    startup_hashes=[entry['startup_sha256'] for entry in supported.values() if 'startup_sha256' in entry])
                 enrollment.check()
                 if any(digest is not None for digest in self._transport.inspect_netrunner_tools(enrollment).values()):
                     raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
