@@ -313,7 +313,7 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
     assert service.netrunner_widget_status(**args)['files_present'] is False
 
 
-@pytest.mark.parametrize('condition', ['clear', 'approved-backup', 'unknown-backup', 'known-hook', 'hook', 'linked-config', 'unexpected', 'stale', 'network', 'interrupted'])
+@pytest.mark.parametrize('condition', ['clear', 'approved-backup', 'unknown-backup', 'known-hook', 'hook', 'linked-config', 'unexpected', 'stale', 'network', 'interrupted', 'interrupted-hook'])
 def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     import hashlib
     import subprocess
@@ -335,7 +335,7 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     if condition in ('approved-backup', 'unknown-backup'):
         for name in names:
             (backup / name).write_text(name if condition == 'approved-backup' else 'unknown')
-    if condition == 'known-hook':
+    if condition in ('known-hook', 'interrupted-hook'):
         hook.write_text('reviewed startup hook')
         (root / 'boot.conf').write_text('fixture boot settings')
         (root / 'wpa.conf').write_text('fixture client settings')
@@ -356,7 +356,7 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
 
     def capture(args, env):
         prefix = 'pidof() { return '+('0' if condition == 'network' else '1')+'; }; '
-        if condition == 'interrupted':
+        if condition in ('interrupted', 'interrupted-hook'):
             prefix += 'mv() { case "$1" in */wpa_cli) return 9;; esac; command mv "$@"; }; '
         result = subprocess.run(['sh', '-c', prefix + args[-1]], capture_output=True, timeout=10)
         return result.returncode, result.stdout
@@ -377,6 +377,10 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
         assert all((root / name).is_file() for name in names)
         assert not (root / '.install-lock').exists()
     assert not (tmp_path / 'netrunner.unload-0123456789abcdef').exists()
+    if condition == 'interrupted-hook':
+        assert hook.read_text() == 'reviewed startup hook'
+        assert (root / 'boot.conf').read_text() == 'fixture boot settings'
+        assert (root / 'wpa.conf').read_text() == 'fixture client settings'
     if condition == 'linked-config':
         assert outside.read_text() == 'leave intact'
         assert (root / 'wpa.conf').is_symlink()

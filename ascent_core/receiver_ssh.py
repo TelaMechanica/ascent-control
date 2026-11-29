@@ -397,14 +397,19 @@ class ReadinessSsh:
         done
         mkdir {retired}
         restore() {{
-            if [ -f {retired_startup} ] && [ ! -e {_NETRUNNER_STARTUP} ] && [ ! -L {_NETRUNNER_STARTUP} ]; then
+            failure=$?
+            set +e
+            for file in {retired}/*; do
+                live="{root}/${{file##*/}}"
+                if [ -f "$file" ] && [ ! -e "$live" ] && [ ! -L "$live" ]; then mv "$file" "$live"; fi
+            done
+            if [ -f {retired_startup} ] && [ ! -e {_NETRUNNER_STARTUP} ] && [ ! -L {_NETRUNNER_STARTUP} ] &&
+               ({' && '.join(tests)}); then
                 mv {retired_startup} {_NETRUNNER_STARTUP}
             fi
-            for file in {retired}/*; do
-                if [ -f "$file" ] && [ ! -e "{root}/${{file##*/}}" ]; then mv "$file" {root}/; fi
-            done
             rmdir {retired}
             rmdir {lock}
+            exit "$failure"
         }}
         trap restore 0
         trap 'exit 73' HUP INT TERM
