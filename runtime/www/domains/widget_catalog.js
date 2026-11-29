@@ -145,7 +145,7 @@
       }
       if(filename)nameCell.title=filename;
       const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
-      let receiverLoadActions, unloadNotice;
+      let receiverLoadActions, unloadNotice, closeMenu;
       if(table===imports){
         for(const entry of entries)appendAction(actions,entry);
       }else{
@@ -172,23 +172,27 @@
         }
         if(entries.length){
           receiverLoadActions=node('div');
-          for(const entry of entries)appendAction(receiverLoadActions,entry,()=>menu.hidePopover?.());
+          closeMenu=()=>menu.hidePopover?.();
           unloadNotice=node('p','Unload is unavailable in this build.','muted');
           menu.appendChild(receiverLoadActions);menu.appendChild(unloadNotice);
         }
 
         actions.appendChild(gear);actions.appendChild(menu);
       }
-      const record={row,item,setState,values:[name,buildLabel==='—'||commit?'':buildLabel,state,label]};
+      const record={row,item,setState,setActions,values:[name,buildLabel==='—'||commit?'':buildLabel,state,label]};
       table.data.push(record);
       setState(state);
       function setState(value){
         stateCell.textContent=value;record.values[2]=value;
         if(receiverLoadActions){
-          receiverLoadActions.hidden=value==='Loaded';
           unloadNotice.hidden=value!=='Loaded';
         }
         stateCell.className=onReceiver?({'Loaded':'good','Unloaded':'bad'}[value]||'muted'):'';
+      }
+      function setActions(entries){
+        if(!receiverLoadActions)return;
+        receiverLoadActions.replaceChildren();
+        for(const entry of entries)appendAction(receiverLoadActions,entry,closeMenu);
       }
       function appendAction(container,entry,before=()=>{}){
         if(entry.url){
@@ -272,7 +276,7 @@
           }else if(item.kind==='receiver'){
             state='Imported';
             if(item.id==='netrunner'&&receiverActions&&compatibility(item)[0]==='Compatible'){
-              actions.push({label:'Load',run:()=>inspectReceiver(item)});
+              actions.push({label:'Receiver actions'});
             }
           }else if(preview){
             state='Imported · View open';listedPreviews.add(preview);
@@ -329,11 +333,20 @@
       const verified=matchesReceiver(info);
       const archives=verified&&Array.isArray(info.release_archives)?info.release_archives:[];
       const installed=[];
-      for(const row of library?.data||[]){
+      const rows=library?.data||[];
+      const importedIds=new Set(rows.filter(row=>row.item.id==='netrunner')
+        .flatMap(row=>[...receiverReleaseIds(row.item)]));
+      const releases=verified&&Array.isArray(info.available_releases)?info.available_releases:[];
+      for(const row of rows){
         if(row.item.id!=='netrunner')continue;
         const ids=receiverReleaseIds(row.item);
         const loaded=archives.some(archive=>ids.has(archive.id)&&archive.version===info.installed_version);
         row.setState(loaded?'Loaded':'Imported');
+        row.setActions(releases.filter(release=>receiverActionsAllowed.has(release.action)&&
+          (loaded ? release.action==='update'&&importedIds.has(release.id) : ids.has(release.id)))
+          .map(release=>({label:release.action==='install'?'Load':
+            (release.action==='update'?'Update to ':'Roll Back to ')+release.version,
+          run:()=>inspectReceiver(row.item,null,release)})));
         if(loaded&&!installed.length)installed.push({id:'netrunner',name:'NetRunner',
           version:info.installed_version,serial:info.receiver.serial_number});
       }
@@ -341,7 +354,7 @@
       if(desktopViews)onLoadedWidgets?.({...desktopViews,receiverWidgets:installed});
     }
     const receiverActionsAllowed=new Set(['install','update','rollback']);
-    async function inspectReceiver(item,verifyVersion){
+    async function inspectReceiver(item,verifyVersion,requestedRelease){
       if(closed||receiverBusy||packageBusy)return;
       receiverBusy=true;
       review.hidden=false;review.replaceChildren();
@@ -364,11 +377,17 @@
           info.files_present?'Installed version could not be verified.':'NetRunner is not installed.');
         const ids=receiverReleaseIds(item);
         publishReceiverStatus(info);
-        if(verifyVersion&&info.installed_version!==verifyVersion){
-          status.textContent+=' Requested version was not verified.';
+        if(verifyVersion){
+          if(info.installed_version!==verifyVersion)status.textContent+=' Requested version was not verified.';
           return;
         }
-        const releases=(info.available_releases||[]).filter(release=>ids.has(release.id)&&receiverActionsAllowed.has(release.action));
+        const releases=(info.available_releases||[]).filter(release=>requestedRelease&&
+          release.id===requestedRelease.id&&release.action===requestedRelease.action&&
+          release.version===requestedRelease.version&&receiverActionsAllowed.has(release.action));
+        if(requestedRelease&&!releases.length){
+          status.textContent+=' That action is no longer available. Open the gear menu again.';
+          return;
+        }
         if(!releases.length){
           if(info.installed_version!==item.version){
             const archives=(info.release_archives||[]).filter(archive=>ids.has(archive.id));
@@ -378,7 +397,6 @@
           }
           return;
         }
-        if(verifyVersion)return;
         if(releases.length!==1){
           status.textContent+=' More than one receiver version matched this package. No files were changed.';
           return;

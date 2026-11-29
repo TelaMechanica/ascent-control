@@ -160,16 +160,21 @@ function mount(request, options={}){
   bundle.page.close();
  }
 
- let imported=false, mutation=null, selectedSerial="0123", receiverWidgets;
+ let imported=false, mutation=null, selectedSerial="0123", receiverWidgets, newBundle=false;
  const managed=mount(async(path,method,body)=>{
    if(path.endsWith('/packages/discover'))return {ok:true,packages:[
      {id:'netrunner',kind:'receiver',source:imported?'library':'downloads',name:'bundle.zip',
-       version:'2.10.2',profiles:[{profile:'max',manager_release:'netrunner-max-2.10.2'}]}]};
+       version:'2.10.2',profiles:[{profile:'max',manager_release:'netrunner-max-2.10.2'}]},
+     ...(newBundle?[{id:'netrunner',kind:'receiver',source:'library',name:'new-bundle.zip',
+       version:'2.10.3',profiles:[{profile:'max',manager_release:'netrunner-max-2.10.3'}]}]:[])]};
    if(path.endsWith('/packages/import')){imported=true;return {ok:true};}
    if(path==='/api/widgets/manager')return {ok:true,receiver:{device_name:'Ascent_VRX_max_WF',serial_number:selectedSerial},
-     installed_version:mutation?'2.10.2':null,
-     release_archives:[{id:'netrunner-max-2.10.2',version:'2.10.2',state:'verified'}],
-     available_releases:mutation?[]:[{id:'netrunner-max-2.10.2',version:'2.10.2',action:'install'}]};
+     installed_version:mutation?.release_id.split('-').at(-1)||null,
+     release_archives:[{id:'netrunner-max-2.10.2',version:'2.10.2',state:'verified'},
+       ...(newBundle?[{id:'netrunner-max-2.10.3',version:'2.10.3',state:'verified'}]:[])],
+     available_releases:mutation?
+       (newBundle&&mutation.action==='install'?[{id:'netrunner-max-2.10.3',version:'2.10.3',action:'update'}]:[]):
+       [{id:'netrunner-max-2.10.2',version:'2.10.2',action:'install'}]};
    if(path==='/api/widgets/manager/action'){mutation=body;return {ok:true};}
    return doc();
  },{advanced:false,observePackages:true,receiverActions:true,selectedReceiver:()=> 'Ascent_VRX_max_WF',
@@ -199,7 +204,7 @@ function mount(request, options={}){
  assert.equal(mutation.release_id,'netrunner-max-2.10.2');
  assert.equal(mutation.expected_target.serial_number,'0123');
  assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Loaded'&&el.className==='good'));
- assert(walk(panel).some(el=>el.hidden&&button(el,'Load')));
+ assert(!button(panel,'Load'));
  assert(walk(panel).some(el=>!el.hidden&&el.textContent==='Unload is unavailable in this build.'));
  assert.equal(receiverWidgets[0].version,'2.10.2');
  assert.equal(receiverWidgets[0].serial,'0123');
@@ -207,6 +212,14 @@ function mount(request, options={}){
  assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Loaded'&&el.className==='good'));
  assert(!walk(widgetTable('VRX widgets')).some(el=>el.tagName==='th'&&el.textContent==='Compatibility'));
  assert.equal(walk(widgetTable('VRX widgets')).find(el=>el.textContent==='Loaded'&&el.tagName==='td').colSpan,2);
+ newBundle=true;
+ await button(managed.root,'Scan for widgets').onclick();
+ const loadedRow=walk(widgetTable('VRX widgets')).find(el=>el.tagName==='tr'&&el.textContent.includes('Loaded'));
+ const update=button(loadedRow,'Update to 2.10.3');
+ assert(update);
+ await update.onclick();
+ assert.equal(mutation.action,'update');
+ assert.equal(receiverWidgets[0].version,'2.10.3');
  const disconnected=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
    {id:'netrunner',kind:'receiver',source:'library',name:'bundle.zip',version:'2.10.2'},
    {id:'tracker',kind:'host',source:'downloads',name:'tracker.zip',version:'0.1.3'}
