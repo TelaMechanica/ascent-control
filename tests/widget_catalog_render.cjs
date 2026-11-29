@@ -120,7 +120,7 @@ function mount(request, options={}){
  assert(!netrunner.root.textContent.includes('VRX Classic'));
  assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
    ['Name','Build','Status','']);
- assert(walk(netrunner.root).some(node=>node.tagName==='summary'&&node.attrs['aria-label']==='Actions for NetRunner'));
+ assert(walk(netrunner.root).some(node=>node.tagName==='button'&&node.attrs['aria-label']==='Actions for NetRunner'&&node.attrs.popovertarget));
  assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Available in Downloads'));
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
  netrunner.page.close();
