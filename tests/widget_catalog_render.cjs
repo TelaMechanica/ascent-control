@@ -175,10 +175,10 @@ function mount(request, options={}){
  await flush();
  const widgetTable=label=>walk(managed.root).find(el=>el.tagName==='table'&&el.attrs['aria-label']===label);
  assert(button(widgetTable('Import packages'),'Import to Widgets'));
- assert(!button(widgetTable('Widgets library'),'Manage receiver'));
+ assert(!button(widgetTable('Widgets library'),'Install or update'));
  await button(widgetTable('Import packages'),'Import to Widgets').onclick();
  assert(!button(widgetTable('Import packages'),'Import to Widgets'));
- await button(widgetTable('Widgets library'),'Manage receiver').onclick();
+ await button(widgetTable('Widgets library'),'Install or update').onclick();
  const install=button(managed.root,'Install 2.10.2');
  assert(install);
  await install.onclick();
@@ -208,13 +208,13 @@ function mount(request, options={}){
  },{advanced:false,observePackages:true,onLoadedWidgets:value=>{navigation=value;}});
  await flush();
  assert(!preview.root.textContent.includes(text));
- await button(preview.root,'Load preview').onclick();
+ await button(preview.root,'Load').onclick();
  assert(!preview.root.textContent.includes(text));
  assert.equal(navigation.declarative[0].text,text);
  assert(!walk(preview.root).some(node=>node.tagName==='img'));
- assert(!button(preview.root,'Load preview'));
- await button(preview.root,'Unload preview').onclick();
- assert(!preview.root.textContent.includes(text));assert(button(preview.root,'Load preview'));
+ assert(!button(preview.root,'Load'));
+ await button(preview.root,'Unload').onclick();
+ assert(!preview.root.textContent.includes(text));assert(button(preview.root,'Load'));
  assert.equal(navigation.declarative.length,0);
  preview.page.close();
 
@@ -251,7 +251,7 @@ function mount(request, options={}){
  await flush();
  assert(!monitorNavigation.monitors.length);
  assert(monitor.root.textContent.includes('Picker Desktop widget — Not loaded'));
- await button(monitor.root,'Load desktop view').onclick();
+ await button(monitor.root,'Load').onclick();
  assert.equal(monitorNavigation.monitors[0].id,'picker');
  assert(walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));
  await button(monitor.root,'Unload').onclick();

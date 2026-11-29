@@ -176,10 +176,9 @@
         const declarative=Array.isArray(result.declarative)?result.declarative:[];
         const monitors=Array.isArray(result.monitors)?result.monitors:[];
         onLoadedWidgets?.({tracker:result.tracker,declarative,monitors});
-        const isPreviewAction=typeof body?.sha256==='string';
         packageStatus.textContent=action==='import'?'Package is in the Widgets library.':
-          action==='load'?(isPreviewAction?'Widget preview loaded.':'Desktop view loaded.'):
-          action==='unload'?(isPreviewAction?'Widget preview unloaded.':'Desktop view unloaded.'):
+          action==='load'?'Widget loaded.':
+          action==='unload'?'Widget unloaded.':
           (result.packages.length||result.tracker?.loaded||declarative.length||monitors.length)?'':'No supported widget ZIPs found.';
         const packages=new Map();
         for(const item of result.packages){
@@ -221,34 +220,34 @@
           }else if(item.kind==='host'){
             actions.push({label:'Load',action:'load',body:{name:item.name}});
           }else if(monitor){
-            state='Desktop view loaded';listedMonitors.add(monitor);actions.push(...monitorActions(monitor));
+            state='Loaded';listedMonitors.add(monitor);actions.push(...monitorActions(monitor));
           }else if(item.kind==='monitor'){
-            actions.push({label:'Load desktop view',action:'load',body:{name:item.name}});
+            actions.push({label:'Load',action:'load',body:{name:item.name}});
           }else if(item.kind==='receiver'){
             state='Imported';
             if(item.id==='netrunner'&&receiverActions){
-              actions.push({label:'Manage receiver',run:()=>inspectReceiver(item)});
+              actions.push({label:'Install or update',run:()=>inspectReceiver(item)});
             }
           }else if(preview){
-            state='Preview loaded';listedPreviews.add(preview);
-            actions.push({label:'Unload preview',action:'unload',body:{id:preview.id,sha256:preview.sha256}});
+            state='Loaded';listedPreviews.add(preview);
+            actions.push({label:'Unload',action:'unload',body:{id:preview.id,sha256:preview.sha256}});
           }else if(item.kind==='preview'&&/^[a-f0-9]{64}$/.test(item.sha256)
             &&!declarative.some(view=>view?.id===item.id)){
-            actions.push({label:'Load preview',action:'load',body:{name:item.name,sha256:item.sha256}});
+            actions.push({label:'Load',action:'load',body:{name:item.name,sha256:item.sha256}});
           }
           packageRow(preview?.display_name||(Object.hasOwn(titles,item.id)?titles[item.id]:item.id),item.version,state,item,actions,item.name,!!(tracker||monitor||preview));
         }
         if(activeTracker&&!trackerListed)packageRow('Tracker','','Loaded',{kind:'host'},trackerActions,activeTracker.name,true);
         for(const view of monitors){
           if(view&&Object.hasOwn(titles,view.id)&&!listedMonitors.has(view))
-            packageRow(titles[view.id],view.build,'Desktop view loaded',{kind:'monitor'},monitorActions(view),view.name,true);
+            packageRow(titles[view.id],view.build,'Loaded',{kind:'monitor'},monitorActions(view),view.name,true);
         }
         for(const view of declarative){
           if(!view||typeof view.id!=='string'||typeof view.text!=='string'||typeof view.display_name!=='string'
             ||!/^[a-f0-9]{64}$/.test(view.sha256))continue;
           if(!listedPreviews.has(view))
-            packageRow(view.display_name,view.version,'Preview loaded',{kind:'preview'},[
-              {label:'Unload preview',action:'unload',body:{id:view.id,sha256:view.sha256}}],view.name,true);
+            packageRow(view.display_name,view.version,'Loaded',{kind:'preview'},[
+              {label:'Unload',action:'unload',body:{id:view.id,sha256:view.sha256}}],view.name,true);
         }
         drawPackages();
       }catch(problem){
@@ -306,7 +305,7 @@
             try{
               const result=await request('/api/widgets/manager/action','POST',{widget_id:'netrunner',action:release.action,
                 release_id:release.id,confirm:true,expected_target:target});
-              if(!closed)status.textContent=result?.ok===true?'NetRunner files verified. Select Manage receiver to check the installed version.':
+              if(!closed)status.textContent=result?.ok===true?'NetRunner files verified. Select Install or update to check the installed version.':
                 receiverErrors[result?.error]||'The action was not confirmed. Check the receiver before retrying.';
             }catch{
               if(!closed)status.textContent='The action was not confirmed. Check the receiver before retrying.';
