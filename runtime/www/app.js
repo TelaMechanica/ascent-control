@@ -2842,7 +2842,7 @@ function localServicePanel(){
   if(w.error)body+=notice(w.error,'warn');
   if(receiverSelected&&w.activation){
     const a=w.activation,v=a.verification||{};
-    body+=kv('Service Mode setup',a.ok?(a.already_verified?'Already set up (verified)':'Set up and verified'):'Did not complete');
+    body+=kv('Service Mode setup',a.ok?val(a.already_verified?'Already set up (verified)':'Set up and verified','good'):val('Did not complete','bad'));
     if(a.first_access&&a.first_access.detail)body+=kv('First access',a.first_access.detail);
     if(v.receiver_name)body+=kv(a.ok?'Verified receiver':'Selected receiver',v.receiver_name);
     if(!a.ok&&a.stage)body+=kv('Stopped at',a.stage);

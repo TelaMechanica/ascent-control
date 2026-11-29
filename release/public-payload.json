@@ -612,8 +612,8 @@
     {
       "source": "runtime/www/app.js",
       "target": "runtime/www/app.js",
-      "sha256": "59e666b1a303cb7d6219b611d36a5f3f66d953f560da0f610201ce8ddc0e9d1e",
-      "bytes": 329104
+      "sha256": "a430690fb45982e471e52824df0311a7aa12019c1ac3e077f960f40302fedc36",
+      "bytes": 338187
     },
     {
       "source": "runtime/www/assets/ascent_skull.png",
@@ -1056,8 +1056,8 @@
     {
       "source": "ascent_core/service_channel.py",
       "target": "ascent_core/service_channel.py",
-      "sha256": "7e0acd5fe2fec247018ecefd17782235a55ad05773f05554f35c14b32633f931",
-      "bytes": 4236
+      "sha256": "daa66ffebb4c749b030604c5a2e77ab32960eea0a2511ac0f85a75af7aa11191",
+      "bytes": 5823
     },
     {
       "source": "ascent_core/receiver_ssh.py",
@@ -1128,8 +1128,8 @@
     {
       "source": "ascent_core/first_access.py",
       "target": "ascent_core/first_access.py",
-      "sha256": "41a92f41cf0949b1ae33f4523d5cf40c332498858295acd260e51e3a164d8ea5",
-      "bytes": 6855
+      "sha256": "855a37ab080a257edc68271de3db401d906a92ace7667904e26f7f894dc69d30",
+      "bytes": 7553
     },
     {
       "source": "ascent_core/activation_orchestrator.py",
@@ -1140,14 +1140,14 @@
     {
       "source": "ascent_core/first_access_session.py",
       "target": "ascent_core/first_access_session.py",
-      "sha256": "deb807b3e4b7a73fd81c5bcb9dc81f9d7c14b91158adb16931b2cf7378b4bafb",
-      "bytes": 28782
+      "sha256": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
+      "bytes": 30261
     },
     {
       "source": "ascent_core/enrollment_commands.py",
       "target": "ascent_core/enrollment_commands.py",
-      "sha256": "952b2c35fb41b2d07ab37a357382a23ab73441690c307790cdb5ff9efe1002d8",
-      "bytes": 17353
+      "sha256": "e13a939f264bf890c876fc02f34d4ec6ee18da8232d1cff795b6d4054320b64b",
+      "bytes": 18560
     },
     {
       "source": "ascent_core/service_firmware.py",
@@ -1291,14 +1291,14 @@
     "THIRD-PARTY-SOURCES.json": "3c3d43dd128bfe194a65b8360be6001fb4b25d5a5a00bd7b8f7118eba0c2b03c",
     "ascent_core/__init__.py": "b5e396cc9012ed81e60d6e2b4a0e72e995c46e5a73abde3ab3c973cf540c4cdc",
     "ascent_core/activation_orchestrator.py": "1a1978a08c4eff0199146a6f6540889111689646077146560e9d99d91011a649",
-    "ascent_core/enrollment_commands.py": "952b2c35fb41b2d07ab37a357382a23ab73441690c307790cdb5ff9efe1002d8",
-    "ascent_core/first_access.py": "41a92f41cf0949b1ae33f4523d5cf40c332498858295acd260e51e3a164d8ea5",
-    "ascent_core/first_access_session.py": "deb807b3e4b7a73fd81c5bcb9dc81f9d7c14b91158adb16931b2cf7378b4bafb",
+    "ascent_core/enrollment_commands.py": "e13a939f264bf890c876fc02f34d4ec6ee18da8232d1cff795b6d4054320b64b",
+    "ascent_core/first_access.py": "855a37ab080a257edc68271de3db401d906a92ace7667904e26f7f894dc69d30",
+    "ascent_core/first_access_session.py": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
     "ascent_core/receiver_ssh.py": "43f81532ca5136c143a9b89aea98b9a0920fe8fa532320602551cc6fba8c6f06",
     "ascent_core/reviewed_views.py": "9bc243e3961520486ee34f6fb1231f6ae510d7e9967a25164313e3120ed21816",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
-    "ascent_core/service_channel.py": "7e0acd5fe2fec247018ecefd17782235a55ad05773f05554f35c14b32633f931",
+    "ascent_core/service_channel.py": "daa66ffebb4c749b030604c5a2e77ab32960eea0a2511ac0f85a75af7aa11191",
     "ascent_core/service_credentials.py": "3c8ea614b8393deb1d6e86d8adcf40ab67bca6e33f0e97d25593ef6f70e7ba4f",
     "ascent_core/service_enrollment.py": "ed2a7c5800f05a0ef1caaf5e32c166761f0d09c3e50f0004f7e66f5ae83c1485",
     "ascent_core/service_firmware.py": "c37b21bcda5bb9e53ea00fd82a1341fa8401226322dc05a3f1ae14b09e63033a",
@@ -1474,7 +1474,7 @@
     "runtime/windows_device_inventory.py": "2de7f8ab7904613aece0b9bec7c3021a2ead5fd8a71637f73235710b486d0f12",
     "runtime/windows_driver_repair.py": "4ae8a03dc9023b0136a3f57d8e991ac31d28b2fe6776739c23b403ee25f77ba3",
     "runtime/www/app.css": "caded7134ac03b02cd0c7ed0568787e1c85da8cbcc8b138c133398860fb84e55",
-    "runtime/www/app.js": "59e666b1a303cb7d6219b611d36a5f3f66d953f560da0f610201ce8ddc0e9d1e",
+    "runtime/www/app.js": "a430690fb45982e471e52824df0311a7aa12019c1ac3e077f960f40302fedc36",
     "runtime/www/assets/ascent_skull.png": "d79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02",
     "runtime/www/assets/devices/Ascent_CamHub.png": "d64ab39a6567f2bb6e948098f89a7b6970d8f9ea41c60e01778b5a0b5d735acf",
     "runtime/www/assets/devices/Ascent_GT.png": "45a704c782577b4c909898672a4b2ca9c51b9220e51bdfd87447b519d2dc62a0",
