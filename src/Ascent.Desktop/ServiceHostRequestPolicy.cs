@@ -17,6 +17,12 @@ internal static class ServiceHostRequestPolicy
             page.AbsolutePath is not ("/" or "/index.html")) return false;
         return (method, request.AbsolutePath) switch
         {
+            ("GET", "/api/vtx-recovery") => true,
+            ("POST", "/api/vtx-recovery/action") => true,
+            ("GET", "/api/widgets/packages/discover") => true,
+            ("POST", "/api/widgets/packages/import") => true,
+            ("POST", "/api/widgets/packages/load") => true,
+            ("POST", "/api/widgets/packages/unload") => true,
             ("GET", "/api/widgets/local/catalog") => true,
             ("GET", "/api/widgets/manager") => true,
             ("POST", "/api/widgets/manager/action") => true,

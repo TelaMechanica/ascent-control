@@ -502,3 +502,14 @@ retired separate Plus upgrade code. The offline paired verifier requires
 that shared upgrade code and distinct MSI product codes. This change covers
 installer authoring and review. Replacing an installed product and reading
 its saved settings still need Windows testing.
+
+### Guided VTX Recovery
+
+AC and AC+ expose VTX Recovery as a desktop maintenance page. Place the
+matching vendor kit in `%LOCALAPPDATA%\Ascent Control\RecoveryKit`. The page
+lists the required layout, sizes, and SHA-256 digests. Obtain the kit through
+your approved vendor or support channel. Each tool action prepares a fresh
+working copy under `%LOCALAPPDATA%\Ascent Control\RecoveryRuns`. ToolPlatform
+requires one present USBBurn device and the libusb-win32 driver. The vendor
+tool performs the manual writes. This application reports tool launch and kit
+verification. Hardware qualification for this restoration is pending.

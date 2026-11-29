@@ -260,10 +260,11 @@ function loadingValues(){
 }
 
 function setNav(view){
- const allowed=['device','firmware','rf','hub','rc','fleet','repeater','widgetmanager','settings','diagnostics','widgetlayout'];
+ const allowed=['device','firmware','rf','hub','rc','fleet','repeater','widgetmanager','settings','diagnostics','widgetlayout','recovery'];
  if(!allowed.includes(view))return;state.view=view;
  $$('.nav').forEach(n=>n.classList.toggle('active',n.dataset.view===view));
  for(const key of (VIEW_RELOADS[view]||[]))state[key]=null;
+ if(view==='recovery'&&!state.recoveryBusy)state.recovery=null;
  if(view==='diagnostics'){
    state.deviceHistoryLoading=false;
    state.deviceHistoryRequest=(state.deviceHistoryRequest||0)+1;
@@ -320,7 +321,7 @@ function applyWidgetMenu(){
   }
 }
 function pageVisible(view){
-  if(view==='widgetmanager')return true;
+  if(view==='widgetmanager'||view==='recovery')return true;
   if(WIDGET_VIEWS.includes(view))return widgetHostPageAvailable(view);
   if(state.activeConnection?.connected&&state.activeConnection?.network_target){
     if(view==='repeater')return state.activeConnection.network_target.kind==='repeater';
@@ -2781,6 +2782,83 @@ function bindLocalServicePanel(){
   $('#serviceLocalAdopt')?.addEventListener('click',()=>localServiceRequest('adopt-legacy'));
 }
 
+
+function renderRecovery(){
+  let out=pageHead('VTX RECOVERY','HISILICON HI3516CV610');
+  const doc=state.recovery;
+  if(!doc){
+    $('#content').innerHTML=out+notice('Checking the recovery kit and USB status…');
+    if(!state.recoveryLoading)reloadRecovery();
+    return;
+  }
+  if(doc.error){
+    out+=notice(humanError(doc),'error');
+  }else if(!doc.windows){
+    out+=notice('VTX recovery tools require Windows.');
+  }else{
+    const statuses={READY:'USBBurn and libusb-win32 detected',DRIVER_REQUIRED:'USBBurn detected. libusb-win32 is required.',
+      NOT_DETECTED:'Waiting for USBBurn',MULTIPLE_DEVICES:'More than one USBBurn device detected',
+      INVENTORY_FAILED:'Windows USB inventory failed'};
+    out+=panel('RECOVERY TARGET',kv('USB identity','USBBurn (3361:D001)')
+      +kv('Status',statuses[doc.bootrom.state]||'Unknown')
+      +kv('Matching devices',doc.bootrom.device_count)
+      +notice('Connect only the Ascent VTX you intend to recover. Remove all sources of power before entering BootROM mode. Hold the bind/update button while reconnecting USB power.'));
+    const table='<table><thead><tr><th>FILE</th><th>EXPECTED BYTES</th><th>EXPECTED SHA-256</th><th>STATUS</th></tr></thead><tbody>'
+      +doc.artifacts.map(file=>`<tr><td><code>${esc(file.file)}</code></td><td>${esc(file.expected_size)}</td><td><code class="hash">${esc(file.expected_sha256)}</code></td><td>${esc(file.state)}</td></tr>`).join('')+'</tbody></table>';
+    out+=panel('LOCAL RECOVERY KIT',kv('Kit folder',doc.kit_directory)
+      +notice(doc.artifacts_ok?'All kit files match the expected size and SHA-256.'
+        :'Place the verified vendor recovery kit files in this folder, then refresh.','')
+      +table);
+    if(doc.artifacts_ok){
+      const plan='<table><thead><tr><th>STEP</th><th>TOOL MODE</th><th>IMAGE</th><th>NAND ADDRESS</th><th>LENGTH</th><th>PROGRAMMER</th></tr></thead><tbody>'
+        +doc.steps.map(step=>`<tr><td>${esc(step.title)}</td><td>${esc(step.tool_tab)}<br>${esc(step.flash_type)}</td><td>${esc(step.file)}</td><td>${esc(step.address_hex)}</td><td>${esc(step.length_hex)}</td><td>${esc(step.programmer_file)}</td></tr>`).join('')+'</tbody></table>';
+      out+=panel('GUIDED RECOVERY',notice('The vendor tool performs the NAND writes. Verify the target and open the recovery guide before writing.')
+        +notice('Completely remove power and enter BootROM mode again before each step. During erase or write, leave power connected. Use the listed regions only and keep Erase All off.','warn')+plan);
+    }
+    const button=(action,label,allowed)=>`<button class="secondary" data-recovery-action="${action}"${allowed&&!state.recoveryBusy?'':' disabled'}>${label}</button>`;
+    out+=panel('RECOVERY TOOLS',
+      button('launch_tool','OPEN TOOLPLATFORM',doc.ready_for_guided_recovery)
+      +button('launch_zadig','OPEN ZADIG',doc.artifacts_ok&&doc.bootrom.exactly_one)
+      +button('open_guide','OPEN VERIFIED GUIDE',doc.artifacts_ok)
+      +button('open_files','OPEN RECOVERY FILES',doc.artifacts_ok));
+  }
+  if(state.recoveryBusy)out+=notice('Preparing recovery kit…');
+  if(state.recoveryMessage)out+=notice(state.recoveryMessage,state.recoveryActionFailed?'error':'');
+  $('#content').innerHTML=out+`<button class="secondary" id="refreshRecovery"${state.recoveryBusy||state.recoveryLoading?' disabled':''}>REFRESH RECOVERY STATUS</button>`;
+  $('#refreshRecovery').onclick=()=>{state.recovery=null;renderRecovery();};
+  $$('[data-recovery-action]').forEach(button=>button.onclick=()=>openRecoveryTool(button.dataset.recoveryAction));
+}
+
+async function reloadRecovery(){
+  state.recoveryLoading=true;
+  try{
+    state.recovery=await fetchJson('/api/vtx-recovery',true,30000,'Recovery status check timed out.');
+  }catch(error){
+    state.recovery={error:'RECOVERY_STATUS_FAILED',message:error.message};
+  }finally{
+    state.recoveryLoading=false;
+    if(state.view==='recovery')render();
+  }
+}
+
+async function openRecoveryTool(action){
+  if(state.recoveryBusy)return;
+  state.recoveryBusy=true;
+  state.recoveryMessage=null;
+  render();
+  try{
+    const {ok,data}=await rfPost('/api/vtx-recovery/action',{action});
+    state.recoveryActionFailed=!ok||!data.ok;
+    state.recoveryMessage=state.recoveryActionFailed?humanError(data):data.message;
+  }catch(error){
+    state.recoveryActionFailed=true;
+    state.recoveryMessage=humanError(error);
+  }finally{
+    state.recoveryBusy=false;
+    await reloadRecovery();
+  }
+}
+
 function renderSettings(){
   let out=pageHead('APPLICATION SETTINGS','LOCAL PREFERENCES');
   const theme=document.body.classList.contains('day')?'day':'night';
@@ -5009,7 +5087,7 @@ function pickerResultContext(){
 function render(){
  if(state.mode==='live'){closeWidgetCatalogPage();renderLive();return;}
  if(state.view!=='widgetmanager')closeWidgetCatalogPage();
- const views={device:renderDevice,firmware:renderFirmware,rf:renderRf,hub:renderHub,rc:renderRc,fleet:renderFleet,repeater:renderRepeater,widgetmanager:renderWidgetManager,widgetlayout:renderWidgetLayout,settings:renderSettings,diagnostics:renderDiagnostics};
+ const views={device:renderDevice,firmware:renderFirmware,rf:renderRf,hub:renderHub,rc:renderRc,fleet:renderFleet,repeater:renderRepeater,widgetmanager:renderWidgetManager,widgetlayout:renderWidgetLayout,settings:renderSettings,recovery:renderRecovery,diagnostics:renderDiagnostics};
  applyNavVisibility();(views[state.view]||renderDevice)();
 }
 
