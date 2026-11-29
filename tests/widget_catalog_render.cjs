@@ -73,13 +73,14 @@ function mount(request, options={}){
  const active=mount(async(path,method)=>{requests.push([path,method]);
   if(path.endsWith('open-folder'))return {ok:true,open_requested:true};
   if(path.endsWith('rescan'))return doc('SCANNING',null,2);
+  if(path.endsWith('/packages/discover'))return {ok:true,packages:[]};
   return count++===0?doc():doc('COMPLETE',blank(),3);
  });await flush();
  await button(active.root,'Rescan').onclick();await flush();assert.equal(active.timers.size,1);
  const poll=[...active.timers.values()][0];active.timers.clear();poll();await flush();assert.equal(active.timers.size,0);
  await button(active.root,'Open Widgets folder').onclick();await flush();assert(active.root.textContent.includes('Folder opening requested'));
  assert.deepEqual(requests,[['/api/widgets/local/catalog','GET'],['/api/widgets/local/rescan','POST'],
-  ['/api/widgets/local/catalog','GET'],['/api/widgets/local/open-folder','POST'],['/api/widgets/local/catalog','GET']]);
+  ['/api/widgets/packages/discover','GET'],['/api/widgets/local/catalog','GET'],['/api/widgets/local/open-folder','POST'],['/api/widgets/local/catalog','GET']]);
  active.page.close();
 
  let reads=0;

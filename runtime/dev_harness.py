@@ -6237,10 +6237,53 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _local_widget_package_request(self, action):
+        from ascent_core import tracker_bench
+
+        library = local_settings.widget_library_root().absolute()
+        roots = {'library': library, 'downloads': Path.home() / 'Downloads',
+                 'application': ROOT.parent, 'application_widgets': ROOT.parent / 'Widgets'}
+        pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
+        if action == 'discover':
+            return {'ok': True, 'packages': tracker_bench.discover(roots, pins),
+                    'tracker': tracker_bench.view.status()}
+        target = urlparse(self.path)
+        lengths = self.headers.get_all('Content-Length', [])
+        if (target.params or target.query or target.fragment or len(lengths) != 1
+                or self.headers.get_all('Transfer-Encoding', [])
+                or not 0 < int(lengths[0]) <= 1024):
+            raise ValueError('Invalid widget package request')
+        body = self._read_json_body()
+        if action == 'import' and set(body) == {'source', 'name'}:
+            copied = tracker_bench.import_candidate(roots, library, body['source'], body['name'], pins)
+            self.server.widget_catalog_status(rescan=True)
+            return {'ok': True, 'copied': copied}
+        if action == 'load' and set(body) == {'name'} and isinstance(body['name'], str):
+            tracker_bench.view.open(library, local_settings.save_root() / 'tracker-status.json', body['name'])
+            return {'ok': True, 'tracker': tracker_bench.view.status()}
+        if action == 'unload' and not body:
+            tracker_bench.view.unload()
+            return {'ok': True, 'tracker': tracker_bench.view.status()}
+        raise ValueError('Invalid widget package request')
+
+    def _local_widget_package_reply(self, action):
+        if not self._require_host_session():
+            return
+        if action == 'discover' and not self._catalog_request_is_empty():
+            self.json_response({'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}, 400)
+            return
+        try:
+            self.json_response(self._local_widget_package_request(action))
+        except (OSError, ValueError, TypeError):
+            self.json_response({'ok': False, 'error': 'WIDGET_OPERATION_UNCONFIRMED'}, 409)
+
     def do_GET(self):
         if not self._allow_local_request(write=False):
             return
         p = urlparse(self.path).path
+        if p == '/api/widgets/packages/discover':
+            self._local_widget_package_reply('discover')
+            return
         if p in ('/api/widgets/local/catalog', '/api/widgets/local/rescan', '/api/widgets/local/open-folder'):
             if not self._require_host_session(): return
             if p != '/api/widgets/local/catalog':
@@ -6500,6 +6543,9 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._allow_local_request(write=True):
             return
         p = urlparse(self.path).path
+        if p in ('/api/widgets/packages/import', '/api/widgets/packages/load', '/api/widgets/packages/unload'):
+            self._local_widget_package_reply(p.rsplit('/', 1)[1])
+            return
         if p in ('/api/widgets/local/catalog', '/api/widgets/local/rescan', '/api/widgets/local/open-folder'):
             if not self._require_host_session(): return
             if p not in ('/api/widgets/local/rescan', '/api/widgets/local/open-folder'):

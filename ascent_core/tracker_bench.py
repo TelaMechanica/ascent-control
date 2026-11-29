@@ -1,0 +1,274 @@
+"""Discovery and retention of the reviewed standalone Tracker bench bundle."""
+from hashlib import sha256
+from importlib.metadata import PackageNotFoundError, version
+from importlib.util import find_spec
+from os import fsync, name as os_name
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from .widget_catalog_io import open_folder
+from .widget_catalog import _inspect, _safe_name
+from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid
+
+FILENAME = 'ascent-tracker-widget-bench-f2310b8.zip'
+FLASH_BUNDLE = 'ascent-tracker-widget-bench-d619b80.zip'
+MAX_BUNDLE = 'ascent-tracker-widget-max-9e10d47.zip'
+MAX_BUNDLE_IMAGE = 'firmware/crowpanel/tracker-crowpanel-playback-r2.bin'
+MAX_BUNDLE_IMAGE_SHA256 = 'b75de1287a272a69e2e0b6c04814918274c5ffdb35e4d0dad126cfe469c37e6d'
+FLASH_IMAGE = 'matc-aat-crowpanel-display-4beda77d-app.bin'
+FLASH_IMAGE_SHA256 = '4beda77de705709bc7dddf9626038c31bc1e78c7c3d65b8ced514621294cdf06'
+BUNDLES = {
+    FILENAME: ('f2310b8', 'a5a976e16a3c2853b86cf413aca0a29eac9da47558eee97e43feb0c26d3ab0c9'),
+    'ascent-tracker-widget-bench-7c2c0a9.zip': (
+        '7c2c0a9', '5d0dc861d733abd8e63a962c0ee8f2ecc3d1cb46d769b55066926052352a7027'),
+    FLASH_BUNDLE: ('d619b80', '3bf66f3eea9d1e3b6a32547b4d359404eeb6faac44b763e317a72c16ea193315'),
+    MAX_BUNDLE: ('9e10d47', '8e21399abefe6e8fa36152a8ff8b4a7c0edd84859b209abad7caf8452181545b'),
+}
+MAX_BYTES = 128 * 1024
+MAX_CONSOLIDATED_BYTES = 10 * 1024 * 1024
+
+
+def _read(folder, filename):
+    if filename not in BUNDLES:
+        raise ValueError('Unknown Tracker bundle')
+    limit = MAX_CONSOLIDATED_BYTES if filename == MAX_BUNDLE else MAX_BYTES
+    with open_folder(folder) as opened:
+        return opened.read(filename, opened.stat(filename), limit)
+
+
+def _store(library, filename, data):
+    library.mkdir(parents=True, exist_ok=True)
+    destination = library / filename
+    with NamedTemporaryFile(dir=library, delete=False) as tmp:
+        temporary = Path(tmp.name)
+        try:
+            tmp.write(data)
+            tmp.flush()
+            fsync(tmp.fileno())
+            tmp.close()  # Windows cannot link a named temporary file while it is open.
+            try:
+                destination.hardlink_to(temporary)
+            except FileExistsError:
+                with open_folder(library) as folder:
+                    existing = folder.read(filename, folder.stat(filename), len(data))
+                if existing != data:
+                    raise FileExistsError('A different Tracker bundle already occupies the widget folder')
+                return False
+            return True
+        finally:
+            tmp.close()
+            temporary.unlink(missing_ok=True)
+
+
+def _package(folder, name, pins, budget):
+    if not isinstance(name, str) or not _safe_name(name) or not name.lower().endswith('.zip'):
+        raise ValueError('Invalid widget ZIP name')
+    release = pins.get(name[:-4])
+    pin = BUNDLES.get(name)
+    limit = MAX_CONSOLIDATED_BYTES if name == MAX_BUNDLE else MAX_ARCHIVE_BYTES
+    if release:
+        limit = MAX_CONSOLIDATED_BYTES
+    data = folder.read(name, folder.stat(name), min(limit, budget))
+    if pin or release:
+        expected = pin[1] if pin else release['sha256']
+        if sha256(data).hexdigest() != expected:
+            raise ValueError('Widget ZIP digest differs')
+        item = {'id': 'tracker' if pin else release['widget_id'],
+                'version': pin[0] if pin else release['version'],
+                'kind': 'host' if pin else 'receiver'}
+    else:
+        package = _inspect(data)
+        item = {'id': package['id'], 'version': package['version'], 'kind': 'preview'}
+    return data, item
+
+
+def discover(roots, pins):
+    rows = []
+    for source, path in roots.items():
+        try:
+            with open_folder(path) as folder, folder.entries() as entries:
+                budget = 32 * 1024 * 1024
+                for index, entry in enumerate(entries):
+                    if index >= 256 or budget <= 0:
+                        break
+                    name = entry.name
+                    if not name.lower().endswith('.zip'):
+                        continue
+                    try:
+                        info = folder.stat(name)
+                        size = min(max(info.st_size, 1), budget)
+                        budget -= size
+                        _, item = _package(folder, name, pins, size)
+                    except (OSError, ValueError, PackageInvalid):
+                        continue
+                    rows.append({'source': source, 'name': name, **item})
+        except OSError:
+            continue
+    return sorted(rows, key=lambda row: (row['id'], row['version'], row['name'], row['source']))
+
+
+def import_candidate(roots, library, source, name, pins):
+    if source not in ('downloads', 'application', 'application_widgets'):
+        raise ValueError('Unknown widget source')
+    with open_folder(roots[source]) as folder:
+        data, _ = _package(folder, name, pins, MAX_CONSOLIDATED_BYTES)
+    return _store(library, name, data)
+
+
+VIEW_FILES = (
+    'host/widget_server.py', 'host/widget_status.py',
+    'widget/index.html', 'widget/tracker.css', 'widget/tracker.js',
+)
+
+
+FLASH_VIEW_FILES = ('host/aat_flash.py', 'host/aat_flash_plan.py')
+
+
+def _flash_image(library, *, consolidated_bundle=None):
+    if os_name != 'nt':
+        return None
+    try:
+        if version('esptool') != '4.5.1' or find_spec('serial') is None:
+            return None
+        if consolidated_bundle is not None:
+            from zipfile import ZipFile
+            from io import BytesIO
+
+            with ZipFile(BytesIO(consolidated_bundle)) as package:
+                image = package.read(MAX_BUNDLE_IMAGE)
+            return image if sha256(image).hexdigest() == MAX_BUNDLE_IMAGE_SHA256 else None
+        with open_folder(library) as folder:
+            image = folder.read(FLASH_IMAGE, folder.stat(FLASH_IMAGE), 0x300000)
+    except (OSError, PackageNotFoundError):
+        return None
+    return image if sha256(image).hexdigest() == FLASH_IMAGE_SHA256 else None
+
+
+class TrackerView:
+    """Own the reviewed widget server and its extraction directory."""
+    def __init__(self):
+        from threading import Lock
+        import atexit
+
+        self._lock = Lock()
+        self._process = None
+        self._directory = None
+        self._status_file = None
+        self._filename = None
+        self._flash_enabled = False
+        self._url = None
+        atexit.register(self.close)
+
+    def status(self):
+        with self._lock:
+            if self._process is None or self._process.poll() is not None:
+                return {'loaded': False}
+            return {'loaded': True, 'name': self._filename, 'url': self._url}
+
+    def unload(self):
+        with self._lock:
+            self._stop()
+
+    def close(self):
+        with self._lock:
+            self._stop(wait_for_flash=True)
+
+    def _stop(self, *, wait_for_flash=False):
+        from subprocess import TimeoutExpired
+
+        if self._process is not None:
+            if self._process.stdin is not None:
+                self._process.stdin.close()
+                try:
+                    self._process.wait(timeout=None if wait_for_flash else 2)
+                except TimeoutExpired:
+                    raise OSError('Tracker is finishing a firmware operation.') from None
+            elif self._process.poll() is None:
+                self._process.terminate()
+                try:
+                    self._process.wait(timeout=2)
+                except TimeoutExpired:
+                    self._process.kill()
+                    self._process.wait()
+            self._process.stdout.close()
+            self._process = None
+        if self._directory is not None:
+            self._directory.cleanup()
+            self._directory = None
+        self._status_file = self._filename = self._url = None
+        self._flash_enabled = False
+
+    def open(self, library, status_file, filename=FILENAME):
+        from io import BytesIO
+        from queue import Empty, Queue
+        import re
+        import subprocess
+        import sys
+        from tempfile import TemporaryDirectory
+        from threading import Thread
+        from zipfile import ZipFile
+
+        data = _read(library, filename)
+        if sha256(data).hexdigest() != BUNDLES[filename][1]:
+            raise ValueError('Tracker bundle digest differs')
+        status_file = status_file.resolve()
+        supports_flash = filename in (FLASH_BUNDLE, MAX_BUNDLE)
+        image = (_flash_image(library, consolidated_bundle=data if filename == MAX_BUNDLE else None)
+                 if supports_flash else None)
+        with self._lock:
+            if (self._process is not None and self._process.poll() is None
+                    and self._status_file == status_file and self._filename == filename
+                    and self._flash_enabled == (image is not None)
+                    and (self._process.stdin is None or not self._process.stdin.closed)):
+                return self._url
+            self._stop()
+            self._directory = TemporaryDirectory(prefix='ascent-tracker-view-')
+            root = Path(self._directory.name)
+            try:
+                with ZipFile(BytesIO(data)) as bundle:
+                    for name in VIEW_FILES + (FLASH_VIEW_FILES if supports_flash else ()):
+                        target = root / name
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(bundle.read(name))
+                bootstrap = ('import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); '
+                             'sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")')
+                options = ['--parent-pipe'] if supports_flash else []
+                if image is not None:
+                    image_name = Path(MAX_BUNDLE_IMAGE).name if filename == MAX_BUNDLE else FLASH_IMAGE
+                    application = root / image_name
+                    application.write_bytes(image)
+                    options += ['--aat-application', str(application), '--aat-backups',
+                                str(status_file.parent / 'tracker-aat-recovery')]
+                self._process = subprocess.Popen(
+                    [sys.executable, '-I', '-B', '-c', bootstrap, str(root / 'host'),
+                     str(root / 'host/widget_server.py'), str(status_file), *options],
+                    stdin=subprocess.PIPE if supports_flash else None, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                result = Queue()
+                stream = self._process.stdout
+
+                def announce():
+                    try:
+                        result.put(stream.readline(128))
+                    except (OSError, ValueError):
+                        result.put(b'')
+
+                Thread(target=announce, daemon=True).start()
+                try:
+                    announcement = result.get(timeout=5).strip().decode('ascii')
+                except (Empty, UnicodeError):
+                    raise OSError('Tracker did not report a ready view') from None
+                match = re.fullmatch(r'http://127\.0\.0\.1:([0-9]{1,5})/', announcement)
+                if not match or not 0 < int(match[1]) <= 65535:
+                    raise OSError('Tracker reported an invalid view address')
+                self._status_file = status_file
+                self._filename = filename
+                self._flash_enabled = image is not None
+                self._url = announcement
+                return announcement
+            except Exception:
+                self._stop()
+                raise
+
+
+view = TrackerView()

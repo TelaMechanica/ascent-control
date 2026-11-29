@@ -112,6 +112,64 @@
       }
       inspect.onclick=readReceiver;
     }
+    const packagesPanel=node('div',undefined,'panel');
+    packagesPanel.appendChild(node('div','STANDALONE WIDGET PACKAGES','panel-title'));
+    const packagesBody=node('div',undefined,'panel-body');
+    packagesPanel.appendChild(packagesBody);root.appendChild(packagesPanel);
+    const packageStatus=node('p');packageStatus.setAttribute('role','status');
+    packagesBody.appendChild(packageStatus);
+    const packageRows=node('div');packagesBody.appendChild(packageRows);
+    const sources={library:'Widgets library', downloads:'Downloads',
+      application:'AC / AC+ folder',application_widgets:'AC / AC+ Widgets folder'};
+    let packageBusy=false;
+    async function refreshPackages(action, body){
+      if(closed||packageBusy)return;
+      packageBusy=true;packageRows.replaceChildren();
+      try{
+        if(action){
+          const result=await request('/api/widgets/packages/'+action,'POST',body);
+          if(closed)return;
+          if(!result?.ok)throw Error('Widget action did not complete.');
+        }
+        const result=await request('/api/widgets/packages/discover','GET');
+        if(closed)return;
+        if(result?.ok!==true||!Array.isArray(result.packages))throw Error('Widget packages are unavailable.');
+        packageStatus.textContent=action==='import'?'Package is in the Widgets library.':
+          action==='load'?'Tracker view loaded.':action==='unload'?'Tracker view unloaded.':
+          result.packages.length?'':'No supported widget ZIPs found.';
+        for(const item of result.packages){
+          if(!item||typeof item.name!=='string'||!Object.hasOwn(sources,item.source))continue;
+          const row=node('div',undefined,'kv');
+          row.appendChild(node('bdi',item.name,'mono'));
+          row.appendChild(node('span',sources[item.source]+' · '+(item.kind==='preview'?'Catalog preview':
+            item.kind==='receiver'?'Receiver package':'Desktop widget')));
+          if(item.source!=='library'){
+            const button=node('button','Import to Widgets','secondary');button.type='button';
+            button.onclick=()=>refreshPackages('import',{source:item.source,name:item.name});
+            row.appendChild(button);
+          }else if(item.kind==='host'&&result.tracker?.name!==item.name){
+            const button=node('button','Load','secondary');button.type='button';
+            button.onclick=()=>refreshPackages('load',{name:item.name});row.appendChild(button);
+          }
+          packageRows.appendChild(row);
+        }
+        if(result.tracker?.loaded===true){
+          const row=node('div',undefined,'toolbar');
+          const url=result.tracker.url;
+          if(typeof url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(url)){
+            const link=node('a','Open Tracker','secondary');link.href=url;link.target='_blank';
+            link.rel='noopener noreferrer';row.appendChild(link);
+          }
+          const button=node('button','Unload Tracker','secondary');button.type='button';
+          button.onclick=()=>refreshPackages('unload',{});row.appendChild(button);
+          packageRows.appendChild(row);
+        }
+      }catch(problem){
+        if(!closed)packageStatus.textContent=problem.message||'Widget package action was not confirmed.';
+      }finally{packageBusy=false;}
+    }
+    const findPackages=node('button','Scan for widget packages','secondary');findPackages.type='button';
+    findPackages.onclick=()=>refreshPackages();packagesBody.appendChild(findPackages);
     function valid(doc){
       if(!doc||doc.schema!=='ascent.widget_catalog_host.v0'||!phases.has(doc.phase)||
          !Number.isSafeInteger(doc.generation)||doc.generation<0||doc.registration_performed!==false||
@@ -197,7 +255,7 @@
         }
       }
     }
-    open.onclick=()=>read('open');rescan.onclick=()=>read('rescan');
+    open.onclick=()=>read('open');rescan.onclick=()=>{read('rescan');refreshPackages();};
     draw();read();
     return {close(){closed=true;epoch++;clearTimer();}};
   }

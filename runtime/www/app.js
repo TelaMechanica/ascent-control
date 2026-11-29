@@ -295,7 +295,7 @@ function connectionState(){
 // host-available; the group auto-hides when nothing under it is visible, so the
 // disclosure never opens onto an empty box. Host-local widgets (MAPSTER, WIDGET
 // LAYOUT) need no receiver; PICKER/NETRUNNER gate on the widget catalog.
-const WIDGET_VIEWS=['maps','netrunner','picker','widgetlayout'];
+const WIDGET_VIEWS=['widgetmanager','maps','netrunner','picker','widgetlayout'];
 const PORTED_WIDGETS=new Set(['widgetlayout']);
 function widgetHostPageAvailable(view){
   if(!PORTED_WIDGETS.has(view))return false;
