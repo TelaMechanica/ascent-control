@@ -1104,8 +1104,8 @@
     {
       "source": "runtime/www/domains/widget_catalog.js",
       "target": "runtime/www/domains/widget_catalog.js",
-      "sha256": "87a1c188e7c9496c02ff5a2104d667d76de1c3fe15d883d17b57e3faf8cdabbe",
-      "bytes": 17689
+      "sha256": "a65ae079b15c103259b4466d2a20673dac47f2a4e9af9b4fe3fa864e9027022b",
+      "bytes": 18378
     },
     {
       "source": "ascent_core/service_key_policy.py",
@@ -1182,8 +1182,8 @@
     {
       "source": "ascent_core/tracker_bench.py",
       "target": "ascent_core/tracker_bench.py",
-      "sha256": "d4cfb1ebe044f870593d09325593ccef05be35dd771580e2239197182d9a556a",
-      "bytes": 14208
+      "sha256": "9fbfd9f5b23844f86e5a9d07d8c133ff578c5c54ea0ee9c81a2b31fd808d6e4b",
+      "bytes": 16219
     }
   ],
   "dependencies": {
@@ -1301,7 +1301,7 @@
     "ascent_core/service_receiver.py": "3c09175ce27bd0c7c7ffd92508372112b087690167677f0eeae0b578e7558a01",
     "ascent_core/service_records.py": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
-    "ascent_core/tracker_bench.py": "d4cfb1ebe044f870593d09325593ccef05be35dd771580e2239197182d9a556a",
+    "ascent_core/tracker_bench.py": "9fbfd9f5b23844f86e5a9d07d8c133ff578c5c54ea0ee9c81a2b31fd808d6e4b",
     "ascent_core/widget_catalog.py": "0ee95fd67e3524afc39d8b31ced8c7a423d5a67892ca0c5773cfc0acb8f02c2a",
     "ascent_core/widget_catalog_host.py": "8480cc2ab7bec693b3e0701dd81c61506441fc05589496eb10a8c1ff9df32c01",
     "ascent_core/widget_catalog_io.py": "a24c29c7d98150e39786b86bc10c96781eb814fe750efe87b5e89959c2fcf4f9",
@@ -1335,7 +1335,7 @@
     "docs/SHARED_SOURCE_IMPORT.json": "76206d3ceab3302c76e17a3afd2531f6e06b41655c5c932dc7f1236793b993ee",
     "docs/SOURCE_REVIEW.md": "6f08de97f00d27fc1a8094d516cee51032bc696b671de1b930b6822c5fe9a731",
     "docs/STANDALONE_WIDGET_INVENTORY.md": "aacfd6823d1741077fa54a17a71c797ca9e6d7da3dfc8d1668aaf98fca8aba87",
-    "docs/STATUS.md": "5c884da37e729c5f324e351c4106a68103d8a599de6312a10df204255ffc9224",
+    "docs/STATUS.md": "27e3cb0e7e24c67046ccb12ba330ea8542ae698df5b095d12a2b5aa2fa7cf924",
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "c30da8d0c84f442858a09bef03012bf1c091da10a1a4700b764c5fcd8aad9f95",
     "docs/sdk/PUBLISHER_TRUST.md": "681143d4ebf1c41280d7698a89ab21e8b710efbf87d404d70cd1f13343ca70fe",
@@ -1513,7 +1513,7 @@
     "runtime/www/assets/rc/svg/tbs_tango_2.svg": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
     "runtime/www/domains/rc_source.js": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
     "runtime/www/domains/rf_diagnostics.js": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-    "runtime/www/domains/widget_catalog.js": "87a1c188e7c9496c02ff5a2104d667d76de1c3fe15d883d17b57e3faf8cdabbe",
+    "runtime/www/domains/widget_catalog.js": "a65ae079b15c103259b4466d2a20673dac47f2a4e9af9b4fe3fa864e9027022b",
     "runtime/www/i18n.js": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
     "runtime/www/i18n/en.json": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
     "runtime/www/i18n/ru.json": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",
@@ -1544,7 +1544,7 @@
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "da88f00f740f88fdc70415aebaeaa06cd6b94da9b5b4193a529fdab7b7929d11",
+    "tests/locked_ui.py": "995250a724ebc3314e5e20b6f08f6408e70d956bf4fa1b5d1cd48412dfc732b7",
     "tests/max_ethernet_ui_check.cjs": "d58d83ae3ec16c0a616d6c54786a3b906ceb4aca225eefb51e9d36faea27f316",
     "tests/public_diagnostics_flow.cjs": "d2fd1468bce578182bc81dac7d16fd40b49071f77a411790479f62b0786b4396",
     "tests/public_live_interaction.cjs": "56a71f9bb168ab0af163cde6c0bed1e26e1102dcf9bb2ad95b026630f71b51ae",
@@ -1596,7 +1596,7 @@
     "tests/test_service_windows_environment.py": "616ca3f23b04f678430e8b8e6ef13f6db51b87a932c30c24184d26d617b6234d",
     "tests/test_service_windows_parity.py": "043ea06eac1a69fd1d5678425877a68413dcc8fbcbe89599940321b45812b901",
     "tests/test_shared_import.py": "ca3c244f53ed026db7533c9c0f54b5971f14abdb9980406503db42d2f0cf0178",
-    "tests/test_tracker_package_lifecycle.py": "c5e99f8963fb6fa51d8bbe66ca23b9ce823f3688811d23e511d58dba9b7b5a0d",
+    "tests/test_tracker_package_lifecycle.py": "434a427f9d252c777aa14f5d4a9bc50b6a634c80801dec76c9649677d816db72",
     "tests/test_vtx_recovery.py": "fea8c3d79585099ee307d472f7c99db1cf275573f203df040dd4dc7fb8605223",
     "tests/test_widget_catalog.py": "8ab992e9c1f7f82ccbf3a7da26a2db79588346a79f2c27e03d2b006656604afe",
     "tests/test_widget_catalog_host.py": "2d1234c6681eb5dc681ab0c66a0a92b4e51231da99ef6fc827354476ac3a3e35",
@@ -1608,7 +1608,7 @@
     "tests/test_widget_layout_store.py": "ffafdaa377cfb9ac5823ce8bd5635c92a2fa218e92ef6b45367c1bf6003649b3",
     "tests/test_widget_source_inventory.py": "6dd9c1ba464ab766d6a80ee5365ab46a3f67c58bb58ba27f3796ef9bb69aad80",
     "tests/test_windows_device_inventory_native.py": "88ecfa16d21a59dd343b181c545fee2e0e6ada5752dbc6d478d0803feba1997d",
-    "tests/widget_catalog_render.cjs": "b65ec2f59c051d8fe3a5a4b61effaf87d564dfcf5787fa7a9d56087e98cea7de",
+    "tests/widget_catalog_render.cjs": "3f5b9b25dd1b953d752fae8fb1d8736f9438f61d37074691af1ca69ce450981d",
     "third_party/licenses/LGPL-2.1.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
     "third_party/licenses/NOTICE-GStreamer.txt": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
     "third_party/licenses/Python-3.12.7-LICENSE.txt": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419",

@@ -513,3 +513,14 @@ working copy under `%LOCALAPPDATA%\Ascent Control\RecoveryRuns`. ToolPlatform
 requires one present USBBurn device and the libusb-win32 driver. The vendor
 tool performs the manual writes. This application reports tool launch and kit
 verification. Hardware qualification for this restoration is pending.
+
+### NetRunner receiver bundle in Widget Manager
+
+The reviewed NetRunner receiver ZIP lists its Classic, MAX and Pro variants
+during the local package scan. Classic is available in the archive only. The
+existing Receiver Manager admits the MAX and eligible Pro variants after its
+normal enrollment and target checks. A scan does not contact the receiver.
+Import checks for a conflicting library file before writing any variant, then
+publishes the complete receiver ZIP after its admitted files. Receiver
+deployment and standalone desktop activation are outside this compatibility
+increment.

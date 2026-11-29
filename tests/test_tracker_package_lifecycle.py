@@ -40,3 +40,48 @@ def test_verified_packages_are_discovered_imported_loaded_and_unloaded(tmp_path,
     with pytest.raises(OSError):
         tracker_bench.import_candidate(roots, library, 'downloads', name, {})
     assert (library / name).read_bytes() == b'conflict'
+
+
+def test_netrunner_bundle_profiles_are_local_and_conflicting_import_is_non_mutating(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+
+    downloads = tmp_path / 'downloads'
+    library = tmp_path / 'library'
+    downloads.mkdir()
+    library.mkdir()
+    roots = {'downloads': downloads, 'library': library}
+    name = tracker_bench.NETRUNNER_BUNDLE
+    package = downloads / name
+    pins = json.loads((Path(__file__).resolve().parents[1] /
+                       'runtime/netrunner-download-pins.json').read_text())
+    profiles = {
+        profile: {'file': f'variants/{profile}.zip', 'version': version}
+        for profile, version in (('classic', '2.10.1'), ('max', '2.10.2'), ('pro', '2.10.1'))
+    }
+    derived = {release_id + '.zip': profile.encode() for profile, release_id in
+               tracker_bench.NETRUNNER_VARIANTS.items()}
+    with ZipFile(package, 'w') as outer:
+        outer.writestr('bundle.json', json.dumps({
+            'schema': 'ascent.receiver_widget_bundle.v1', 'id': 'netrunner',
+            'version': '2.10.2', 'profiles': profiles,
+        }))
+    monkeypatch.setitem(tracker_bench.RECEIVER_BUNDLES, name, (
+        'netrunner', '2.10.2', sha256(package.read_bytes()).hexdigest()))
+    monkeypatch.setattr(tracker_bench, '_netrunner_flat_archives', lambda data, pins: derived)
+    [item] = tracker_bench.discover(roots, pins)
+    assert item['profiles'] == [
+        {'profile': 'classic', 'version': '2.10.1', 'manager_release': None},
+        {'profile': 'max', 'version': '2.10.2', 'manager_release': 'netrunner-max-2.10.2'},
+        {'profile': 'pro', 'version': '2.10.1', 'manager_release': 'netrunner-pro-2.10.1'},
+    ]
+    conflict = library / 'netrunner-pro-2.10.1.zip'
+    conflict.write_bytes(b'old')
+    with pytest.raises(OSError):
+        tracker_bench.import_candidate(roots, library, 'downloads', name, pins)
+    assert list(library.iterdir()) == [conflict] and conflict.read_bytes() == b'old'
+    conflict.unlink()
+    assert tracker_bench.import_candidate(roots, library, 'downloads', name, pins)
+    assert not tracker_bench.import_candidate(roots, library, 'downloads', name, pins)
+    assert (library / name).read_bytes() == package.read_bytes()
+    assert all((library / filename).read_bytes() == data for filename, data in derived.items())

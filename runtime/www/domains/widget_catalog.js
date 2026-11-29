@@ -121,6 +121,15 @@
     const packageRows=node('div');packagesBody.appendChild(packageRows);
     const sources={library:'Widgets library', downloads:'Downloads',
       application:'AC / AC+ folder',application_widgets:'AC / AC+ Widgets folder'};
+    const receiverProfiles={classic:'VRX Classic', max:'VRX MAX', pro:'VRX Pro'};
+    function profileDetails(item){
+      if(item.kind!=='receiver'||item.id!=='netrunner'||!Array.isArray(item.profiles))return '';
+      return item.profiles.filter(entry=>entry&&Object.hasOwn(receiverProfiles,entry.profile)&&
+        typeof entry.version==='string'&&/^\d+\.\d+\.\d+$/.test(entry.version)).map(entry=>{
+          const profile=receiverProfiles[entry.profile]+' '+entry.version;
+          return entry.manager_release?profile:profile+' (package only)';
+        }).join(' · ');
+    }
     let packageBusy=false;
     async function refreshPackages(action, body){
       if(closed||packageBusy)return;
@@ -143,6 +152,8 @@
           row.appendChild(node('bdi',item.name,'mono'));
           row.appendChild(node('span',sources[item.source]+' · '+(item.kind==='preview'?'Catalog preview':
             item.kind==='receiver'?'Receiver package':'Desktop widget')));
+          const details=profileDetails(item);
+          if(details)row.appendChild(node('span',details));
           if(item.source!=='library'){
             const button=node('button','Import to Widgets','secondary');button.type='button';
             button.onclick=()=>refreshPackages('import',{source:item.source,name:item.name});
