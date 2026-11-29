@@ -6,7 +6,7 @@ ui.state.app={local_credential_preparation:true};
 ui.state.capabilities={connection_state:'connected_recognized',role:'ground'};
 ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_Max',firmware:'19.2.14'}};
 const normal=ui.localServicePanel();
-assert(normal.includes('ONE TOUCH SERVICE MODE'));
+assert(/>SERVICE MODE<\//.test(normal));
 assert(normal.includes('ACTIVATE SERVICE MODE'));
 assert(!normal.includes('id="serviceActivate" disabled'));
 assert(!normal.includes('Credential type'));

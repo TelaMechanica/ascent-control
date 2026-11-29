@@ -2721,7 +2721,7 @@ function localServicePanel(){
     }
     body+='</details>';
   }
-  return panel(receiverSelected?'ONE TOUCH SERVICE MODE':'SERVICE MODE CREDENTIALS',body);
+  return panel(receiverSelected?'SERVICE MODE':'SERVICE MODE CREDENTIALS',body);
 }
 
 async function localServiceRequest(action='status'){
