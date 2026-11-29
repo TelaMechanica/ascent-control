@@ -482,6 +482,30 @@ def local_service_activate(body=None):
         DEVICE_MUTATION_LOCK.release()
 
 
+def _fcc_request(action, body=None):
+    from ascent_core.service_access import AccessDenied
+    if action == 'set' and (not isinstance(body, dict) or set(body) != {'review_id', 'enable', 'confirmed'}
+                            or body['confirmed'] is not True or type(body['enable']) is not bool):
+        return {'ok': False, 'error': 'FCC_REQUEST_INVALID'}, 400
+    if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+        return {'ok': False, 'error': 'DEVICE_BUSY'}, 409
+    try:
+        if DEVICE_OPERATION_STATE.get('active') or HOST_STATE.get('shutting_down'):
+            return {'ok': False, 'error': 'DEVICE_BUSY'}, 409
+        receiver_service = _receiver_service()
+        if action == 'status':
+            result = _FCC.status(receiver_service)
+        else:
+            result = _FCC.apply(receiver_service, review_id=body['review_id'], enable=body['enable'])
+        return {'ok': True, **result}, 200
+    except (AccessDenied, CredentialError) as error:
+        return {'ok': False, 'error': str(error)}, 409
+    except (OSError, subprocess.TimeoutExpired):
+        return {'ok': False, 'error': 'FCC_RECEIVER_REPLY_UNVERIFIED'}, 409
+    finally:
+        DEVICE_MUTATION_LOCK.release()
+
+
 def _receiver_service():
     global _RECEIVER_SERVICE
     if _RECEIVER_SERVICE is None:
@@ -702,7 +726,10 @@ import caddx_layout_store as layoutstore
 
 import firmware_builder
 import zipfile
+from acplus_fcc import FccControl
+_FCC = FccControl()
 import wallpaper_image
+import acplus_wallpaper
 import vtx_recovery
 
 import caddx_repeater as rep
@@ -6284,6 +6311,12 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._allow_local_request(write=False):
             return
         p = urlparse(self.path).path
+        if p == '/api/acplus/fcc/status':
+            if not self._require_service_mode() or not self._require_host_session():
+                return
+            result, status = _fcc_request('status')
+            self.json_response(result, status)
+            return
         if p == '/api/vtx-recovery':
             if not self._require_host_session():
                 return
@@ -6345,12 +6378,22 @@ class Handler(SimpleHTTPRequestHandler):
             result = max_ethernet_status((query.get('connection_token') or [None])[0])
             self.json_response(result, 200 if result.get('ok') else 409)
             return
+        if p == '/api/acplus/background/review':
+            if not self._require_service_mode() or not self._require_host_session():
+                return
+            from ascent_core.service_access import AccessDenied
+            try:
+                self.json_response(acplus_wallpaper.review(_receiver_service()))
+            except (AccessDenied, CredentialError) as error:
+                self.json_response({'ok': False, 'error': str(error)}, 409)
+            return
         if p == "/api/app":
             self.json_response({
                 "name": "Ascent Control",
                 "version": APP_VERSION,
                 "edition": APP_EDITION,
                 "service_mode_available": SERVICE_MODE_AVAILABLE,
+                "background_receiver_stage": SERVICE_MODE_AVAILABLE and bool(_HOST_SESSION_TOKEN) and os.name == "nt",
                 "local_credential_preparation": SERVICE_MODE_AVAILABLE and bool(_HOST_SESSION_TOKEN) and os.name == "nt",
                 "mode": "operation-qualified",
                 "ground": HOST_CFG["ground"],
@@ -6554,6 +6597,23 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._allow_local_request(write=True):
             return
         p = urlparse(self.path).path
+        if p == '/api/acplus/fcc/apply':
+            if not self._require_service_mode() or not self._require_host_session():
+                return
+            try:
+                request_target = urlparse(self.path)
+                lengths = self.headers.get_all('Content-Length', [])
+                if (request_target.params or request_target.query or request_target.fragment
+                        or len(lengths) != 1 or self.headers.get_all('Transfer-Encoding', [])
+                        or not 0 < int(lengths[0]) <= 4096):
+                    raise ValueError('Invalid FCC request framing')
+                body = self._read_json_body()
+            except (UnicodeError, ValueError):
+                self.json_response({'ok': False, 'error': 'FCC_REQUEST_INVALID'}, 400)
+                return
+            result, status = _fcc_request('set', body)
+            self.json_response(result, status)
+            return
         if p in ('/api/widgets/packages/import', '/api/widgets/packages/load', '/api/widgets/packages/unload'):
             self._local_widget_package_reply(p.rsplit('/', 1)[1])
             return
@@ -6893,21 +6953,36 @@ class Handler(SimpleHTTPRequestHandler):
                 file_filter='Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg|All files (*.*)|*.*'))
             return
         if p == '/api/wallpaper/prepare':
-            self.json_response(wallpaper_prepare(self._read_json_body()))
+            result = wallpaper_prepare(self._read_json_body())
+            if SERVICE_MODE_AVAILABLE and _HOST_SESSION_TOKEN and self.headers.get('X-Ascent-Host-Token'):
+                if not self._require_host_session():
+                    return
+                result = acplus_wallpaper.remember(result)
+            self.json_response(result)
             return
-        if p.startswith("/api/device-history/"):
-            action = p[len("/api/device-history/"):]
-            handler = {"forget": device_history_forget,
-                       "clear": device_history_clear,
-                       "export": device_history_export}.get(action)
-            if handler is None:
-                self.json_response({"ok": False, "error": "UNKNOWN_HISTORY_ACTION"}, 404)
+        if p == '/api/acplus/background/stage':
+            if not self._require_service_mode() or not self._require_host_session():
+                return
+            from ascent_core.service_access import AccessDenied
+            try:
+                body = self._read_json_body()
+                if set(body) != {'preparation_id', 'expected_target'} or not isinstance(body['expected_target'], dict):
+                    raise ValueError('Invalid background stage')
+            except (ValueError, UnicodeError):
+                self.json_response({'ok': False, 'error': 'INVALID_BACKGROUND_STAGE'}, 400)
+                return
+            if (HOST_STATE.get('shutting_down') or DEVICE_OPERATION_STATE.get('active')
+                    or not DEVICE_MUTATION_LOCK.acquire(blocking=False)):
+                self.json_response({'ok': False, 'error': 'DEVICE_BUSY'}, 409)
                 return
             try:
-                self.json_response(handler(self._read_json_body()))
-            except knownrx.RegistryError as e:
-                self.json_response({"ok": False, "error": e.code,
-                                    "message": sanitize_error(str(e))}, 400)
+                self.json_response(acplus_wallpaper.stage(_receiver_service(), **body))
+            except (AccessDenied, CredentialError) as error:
+                self.json_response({'ok': False, 'error': str(error)}, 409)
+            except OSError:
+                self.json_response({'ok': False, 'error': 'WALLPAPER_STAGE_UNCONFIRMED'}, 409)
+            finally:
+                DEVICE_MUTATION_LOCK.release()
             return
         if p == "/api/repeater/read":
             try:
