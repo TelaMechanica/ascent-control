@@ -2932,7 +2932,12 @@ async function localServiceActivate(){
     if(!response.ok||!doc.ok){
       w.activation=doc&&doc.ok===false?doc:null;
       const step=Array.isArray(doc?.steps)?doc.steps.find(item=>item.step===doc.stage&&['FAILED','BLOCKED'].includes(item.status)):null;
-      throw new Error(humanError(step?.reason||doc?.message||doc?.detail||doc?.error||doc?.failure_class));
+      const untested=doc?.failure_class==='INITIAL_ACCESS_UNAVAILABLE'&&step?.step==='INITIAL_ACCESS'
+        &&step?.status==='BLOCKED'&&/unproven|not qualified/i.test(step.reason||'');
+      const message=untested
+        ? 'This hardware and firmware combination is untested for first-time Service Mode activation. Activation may fail. AC+ stopped before attempting first access.'
+        : humanError(step?.reason||doc?.message||doc?.detail||doc?.error||doc?.failure_class);
+      throw new Error(message);
     }
     w.activation=doc;
   }catch(error){w.error=humanError(error.message||error);}
