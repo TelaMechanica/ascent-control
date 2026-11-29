@@ -7,9 +7,11 @@ sys.dont_write_bytecode=True
 # runtime) are PUBLIC as of 2026-11-29 by owner directive — they are no longer blocked. The
 # 'widget_' catalog-infra prefix stays gated through PUBLIC_WIDGET_IMPORTS (its public subset is
 # allowlisted there, file by file). Genuinely-private receiver/service-mode provisioning, fleet
-# admin, and the FCC-unlock / wallpaper / industrial-RTSP device features stay blocked.
+# admin, and the industrial-RTSP device feature stay blocked. The FCC-unlock and wallpaper device
+# features are PUBLIC as of 2026-11-29 by owner directive (treating FCC compliance as the
+# operator's responsibility, vendor parity) and are no longer blocked.
 BLOCKED=('service_mode','private_receiver','widget_',
-         'caddx_industrial_rtsp','caddx_fcc_unlock','caddx_wallpaper',
+         'caddx_industrial_rtsp',
          'receiver_operations','receiver_fleet','update_enroll')
 
 
