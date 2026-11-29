@@ -102,7 +102,8 @@ async function checkActivationProgress(){
   })});
   await flow.localServiceActivate();
   const blocked=flow.localServicePanel();
-  assert(blocked.includes('First access is unproven on this firmware.'));
+  assert(blocked.includes('This hardware and firmware combination is untested'));
+  assert(blocked.includes('Activation may fail. AC+ stopped before attempting first access.'));
   assert(blocked.includes('Selected receiver'));
   assert(!blocked.includes('Verified receiver'));
   assert(blocked.includes('The receiver was not modified.'));
