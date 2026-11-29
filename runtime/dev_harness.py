@@ -6425,6 +6425,28 @@ class Handler(SimpleHTTPRequestHandler):
                              ('ascent-host-proof:' + values[0]).encode('ascii'), hashlib.sha256).hexdigest()
             self.json_response({'proof': proof})
             return
+        if (p == '/api/service-mode/local/status' and
+                parse_qs(urlparse(self.path).query).get('view') == ['enrollment']):
+            # Read-only enrollment status for the selected receiver: ENROLLED (ACTIVE)
+            # vs not (INACTIVE). Uses the existing trust binding; changes no receiver
+            # state and performs no activation. Same edition + host-session gate as the
+            # rest of the local Service Mode surface.
+            if not self._require_service_mode() or not self._require_host_session():
+                return
+            from ascent_core.service_access import AccessDenied
+            try:
+                service = _receiver_service()
+                target = service._selector.capture()
+                with service.enrolled(target, key_type=None):
+                    self.json_response({'ok': True, 'enrolled': True})
+            except AccessDenied as error:
+                if str(error) == 'RECEIVER_ENROLLMENT_REQUIRED':
+                    self.json_response({'ok': True, 'enrolled': False})
+                else:
+                    self.json_response({'ok': False, 'error': 'ENROLLMENT_STATUS_UNAVAILABLE'}, 409)
+            except CredentialError:
+                self.json_response({'ok': False, 'error': 'ENROLLMENT_STATUS_UNAVAILABLE'}, 409)
+            return
         if p == '/api/service-mode/local/status':
             if not self._require_service_mode(): return
             if not self._require_host_session(): return

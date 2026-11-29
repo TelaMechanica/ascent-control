@@ -157,3 +157,31 @@ def test_ac_edition_hides_service_mode_endpoints(server, monkeypatch):
                          ('POST', '/api/service-mode/local/activate')]:
         status, doc = request(server, method, path, token=TOKEN, body={'confirmed': True})
         assert status == 404 and doc['error'] == 'SERVICE_MODE_NOT_AVAILABLE'
+
+
+@pytest.mark.parametrize('enrolled', [True, False])
+def test_saved_enrollment_is_scoped_to_desktop_and_selected_receiver(server, monkeypatch, enrolled):
+    from contextlib import contextmanager
+    from ascent_core.service_access import AccessDenied
+
+    target = object()
+
+    class Service:
+        _selector = None
+
+        def capture(self):
+            return target
+
+        @contextmanager
+        def enrolled(self, selected, *, key_type):
+            assert selected is target and key_type is None
+            if not enrolled:
+                raise AccessDenied('RECEIVER_ENROLLMENT_REQUIRED')
+            yield
+
+    service = Service()
+    service._selector = service
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    path = '/api/service-mode/local/status?view=enrollment'
+    assert request(server, 'GET', path)[0] == 403
+    assert request(server, 'GET', path, token=TOKEN) == (200, {'ok': True, 'enrolled': enrolled})
