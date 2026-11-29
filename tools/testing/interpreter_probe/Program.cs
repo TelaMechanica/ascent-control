@@ -16,7 +16,12 @@ if (args.Length == 1 && args[0] == "token-policy")
         passed.Add(Check(Origin("/"), Origin("/api/service-mode/local/" + path), method));
         passed.Add(!Check(Origin("/"), Origin("/api/service-mode/local/" + path), method, false));
     }
-    foreach (var entry in new[] { ("GET", "/api/widgets/local/catalog"), ("POST", "/api/widgets/local/rescan"), ("POST", "/api/widgets/local/open-folder") })
+    foreach (var entry in new[] {
+        ("GET", "/api/widgets/local/catalog"), ("POST", "/api/widgets/local/rescan"), ("POST", "/api/widgets/local/open-folder"),
+        ("GET", "/api/widgets/packages/discover"), ("POST", "/api/widgets/packages/import"),
+        ("POST", "/api/widgets/packages/load"), ("POST", "/api/widgets/packages/unload"),
+        ("GET", "/api/vtx-recovery"), ("POST", "/api/vtx-recovery/action")
+    })
     {
         passed.Add(Check(Origin("/"), Origin(entry.Item2), entry.Item1));
         passed.Add(!Check(Origin("/"), Origin(entry.Item2), entry.Item1, false));
@@ -26,6 +31,8 @@ if (args.Length == 1 && args[0] == "token-policy")
         passed.Add(!Check(Origin("/"), Origin(entry.Item2), entry.Item1, sender: new object()));
     }
     passed.Add(!Check(Origin("/"), Origin("/api/widgets/local/catalog/extra")));
+    passed.Add(!Check(Origin("/"), Origin("/api/widgets/packages/discover/extra")));
+    passed.Add(!Check(Origin("/"), Origin("/api/vtx-recovery/action/extra"), "POST"));
     passed.Add(!Check(Origin("/"), Origin("/api/service-mode/local/status"), sender: new object()));
     passed.Add(!Check("https://widget.invalid/", Origin("/api/service-mode/local/status")));
     passed.Add(!Check(Origin("/widget/view"), Origin("/api/service-mode/local/status")));
