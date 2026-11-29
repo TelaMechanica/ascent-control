@@ -68,6 +68,43 @@ def _capture_keyscan(args, env, *, source=subprocess.DEVNULL):
         return result, bytes(data)
 
 
+def _run_logged_verify(args, environment):
+    """Diagnostic verify run: keep ssh -vvv stderr and log its tail to the
+    operator-local host log so a verify-time reset is nameable (which KEX / cipher
+    / auth step the receiver closes on). Returns the ssh exit code. The audit and UI
+    stay redacted -- this writes only to host.log, exactly like the service-channel
+    diagnostic. Used only when the real _windows_run is in effect (never in tests)."""
+    import sys as _sys
+    with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.PIPE, env=environment,
+                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
+        tail = []
+        def drain():
+            try:
+                for raw in process.stderr:
+                    line = raw.decode('utf-8', 'replace').rstrip()
+                    if line:
+                        tail.append(line)
+                        del tail[:-120]
+            except OSError:
+                pass
+        reader = Thread(target=drain, daemon=True)
+        reader.start()
+        try:
+            code = process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            process.kill(); process.wait()
+            code = None
+        finally:
+            reader.join(timeout=1)
+        try:
+            for line in tail:
+                print(f"[service-verify] {line}", file=_sys.stderr, flush=True)
+        except Exception:
+            pass
+        return code if code is not None else 255
+
+
 @dataclass(frozen=True, repr=False)
 class AuthenticationProof:
     binding: object
@@ -304,7 +341,13 @@ class ReadinessSsh:
         host_fingerprint = host_key_fingerprint(host_public_key)
         client_fingerprint = host_key_fingerprint(credential.public_key)
         with self._authenticated_args(target, host_public_key, credential, check) as (args, env):
-            if self._run([*args, 'true'], env) != 0:
+            if self._run is _windows_run:
+                # Diagnostic: name the exact step the receiver resets on. Inserts
+                # -vvv on the verify ssh and logs its stderr tail to host.log only.
+                code = _run_logged_verify([args[0], '-vvv', *args[1:], 'true'], env)
+            else:
+                code = self._run([*args, 'true'], env)
+            if code != 0:
                 raise AccessDenied('SSH_READINESS_NOT_VERIFIED')
         proof = AuthenticationProof(target.binding, host_fingerprint, client_fingerprint, time.monotonic(), self)
         with self._lock: self._proofs[id(proof)] = proof
