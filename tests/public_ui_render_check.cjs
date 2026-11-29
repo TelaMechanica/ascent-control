@@ -62,7 +62,7 @@ function boot(options={}) {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync('runtime/www/i18n.js', 'utf8'), ctx, { filename: 'i18n.js' });
   vm.runInContext(require(require('path').join(process.cwd(),'tests/helpers/ui_source.js'))() +
-                  '\n;globalThis.__ui={state,renderAppBrand,localServiceActivate,localServicePanel,localServiceState,localServiceRequest,fwVariantPanel,fwVariantBuildGate,netState,reloadDeviceHistory,backgroundImagePanel,prepareBackgroundImage,backgroundImageState,saveBackgroundImage,advancedOn,renderDevice,renderFirmware,renderFleet,renderSettings,renderDiagnostics,renderLive,liveState,startLivePoll,paintLiveTelemetry,paintLiveVideoStatus,setMode,setNav,pageVisible,renderWidgetManager,renderWidgetLayout,render};\n',
+                  '\n;globalThis.__ui={state,syncLoadedWidgetMenu,renderAppBrand,localServiceActivate,localServicePanel,localServiceState,localServiceRequest,fwVariantPanel,fwVariantBuildGate,netState,reloadDeviceHistory,backgroundImagePanel,prepareBackgroundImage,backgroundImageState,saveBackgroundImage,advancedOn,renderDevice,renderFirmware,renderFleet,renderSettings,renderDiagnostics,renderLive,liveState,startLivePoll,paintLiveTelemetry,paintLiveVideoStatus,setMode,setNav,pageVisible,renderWidgetManager,renderWidgetLayout,render};\n',
                   ctx, { filename: 'app.js' });
   return ctx;
 }
@@ -102,7 +102,24 @@ ctx.document.querySelector('#advanced').checked=false;
 ui.render();
 ok(ui.state.view==='device','Closing Advanced returns from VTX Recovery to Device Info');
 ok(html.includes('data-view="widgetmanager"'),'read-only Widget Manager navigation present');
-for(const view of ['maps','netrunner','picker','widgetlayout'])ok(html.includes('data-view="'+view+'"'),view+' widget navigation present');
+for(const view of ['maps','netrunner','picker'])ok(!html.includes('data-view="'+view+'"'),view+' has no fixed navigation entry');
+const menu=ctx.document.querySelector('#widgetsMenu'),items=[];
+menu.querySelectorAll=()=>items.slice();
+menu.appendChild=item=>{items.push(item);item.remove=()=>items.splice(items.indexOf(item),1);};
+ui.syncLoadedWidgetMenu({tracker:{loaded:false},declarative:[]});
+ok(items.length===0,'no widget names appear before a view is loaded');
+const widgetText='<img src=x onerror=synthetic()>';
+ui.syncLoadedWidgetMenu({tracker:{loaded:true,url:'http://127.0.0.1:43210/'},
+ declarative:[{id:'fixture',display_name:'Fixture',text:widgetText}]});
+ok(items.map(item=>item.textContent).join(',')==='Tracker,Fixture'&&items[0].href==='http://127.0.0.1:43210/',
+ 'only the two loaded widget names appear and Tracker opens its own GUI');
+const widgetContent=ctx.document.querySelector('#content');
+widgetContent.replaceChildren=(...children)=>{widgetContent.children=children;};
+items[1].onclick();
+ok(ui.state.view==='loaded-widget:fixture'&&widgetContent.children[1].textContent===widgetText,
+ 'loaded SDK view opens its own page and renders literal text');
+ui.syncLoadedWidgetMenu({tracker:{loaded:false},declarative:[]});
+ok(items.length===0&&ui.state.view==='device','Unload removes the navigation entry and clears the selected view');
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
 const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
 const restrictedRequests=code.match(/\/api\/(?:service-mode|widgets|picker|netrunner|cot|relay\/press)[A-Za-z0-9_/-]*/g)||[];
