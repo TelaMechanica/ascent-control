@@ -93,6 +93,12 @@ public partial class MainWindow : Window
 
         // Every navigation error (including a mid-session backend crash reload) surfaces
         // in the overlay instead of silently leaving a blank/frozen page.
+        Browser.CoreWebView2.DocumentTitleChanged += (_, _) =>
+        {
+            var title = Browser.CoreWebView2.DocumentTitle;
+            if (title is "Ascent Control" or "Ascent Control+")
+                Title = title;
+        };
         Browser.CoreWebView2.NavigationCompleted += (_, args) =>
         {
             if (args.IsSuccess)

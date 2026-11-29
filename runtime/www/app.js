@@ -5393,9 +5393,16 @@ onConnectionChange(reloadRfPage);
 
 onConnectionChange(reloadFirmwarePage);
 
+function renderAppBrand(){
+  const plus=state.app?.edition==='acplus';
+  $('.brand-title').textContent=plus?'ASCENT CONTROL+':'ASCENT CONTROL';
+  document.title=plus?'Ascent Control+':'Ascent Control';
+  $('#build').textContent=state.app?.version||'';
+}
+
 async function refresh(){
   $('#status').textContent='REFRESHING READ-ONLY DEVICE STATE…';
-  try{state.app=await fetchJson('/api/app'); $('#build').textContent=state.app.version;}catch{}
+  try{state.app=await fetchJson('/api/app'); renderAppBrand();}catch{}
   try{const cs=await fetchJson('/api/connection-state',true); if(cs?.active?.serial_identity||cs?.active?.network_target){state.activeConnection={connected:true,...cs.active};}}catch{}
   // Clearing a stale "connected" is the 1 s poll's job (refreshConnections, against
   // connection_inventory's active_candidate_id), not this read's: this is also the
