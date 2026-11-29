@@ -5493,19 +5493,7 @@ def _save_firmware_prelight_backup(identity: dict, plan: dict, selection: dict) 
             "rf_band_table_unavailable": rf_error}
 
 def _firmware_port_resolver(container_id: str, expected_vid: str, expected_pid: str):
-    """2.0.51 ForceSearchMode == 3, with our own device-identity discipline.
-
-    The vendor retries the OLD COM name PortRetryTimeLimit times 1000 ms apart and only
-    then searches USB for a matching VID+PID (UsbSerialportFSM.Reopen, 2.0.51). It
-    searches globally, so on a bench with two Ascent units it can reopen the wrong one.
-    We keep the same two-phase shape and the same timings, but the search half is
-    restricted to the SAME Windows USB ContainerId -- CLAUDE.md, Multi-device
-    correlation: destination identity is never "the first matching device".
-
-    This is a real, observed requirement, not a hypothetical: the vendor log shows one
-    Ascent VRX Max moving COM13 -> COM6 across the clean-mode reboot and COM6 -> COM13
-    coming back (2026-04-25 14:53:04 and 14:55:00).
-    """
+    """Poll for the selected device's correlated COM interface after reboot."""
     cid = str(container_id or "").strip().upper()
 
     def resolve(previous_port, *, settle_s, poll_budget_s, phase, progress=None):
@@ -5517,50 +5505,32 @@ def _firmware_port_resolver(container_id: str, expected_vid: str, expected_pid: 
             time.sleep(settle_s)
         started = time.monotonic()
         deadline = started + poll_budget_s
-        same_port_attempts = 0
         last_error = None
         while time.monotonic() < deadline:
             elapsed = round(time.monotonic() - started, 1)
-            if same_port_attempts < fwupg.PORT_RETRY_LIMIT:
-                same_port_attempts += 1
-                strategy = "same_port"
+            port = _firmware_search_port(cid, expected_vid, expected_pid)
+            if port:
                 try:
-                    probe = fwupg.default_serial_factory(previous_port).open()
+                    probe = fwupg.default_serial_factory(port).open()
                     probe.close()
-                    return previous_port, {"strategy": strategy,
-                                           "same_port_attempts": same_port_attempts,
-                                           "elapsed_s": elapsed}
+                    return port, {"strategy": "usb_search_same_container",
+                                  "elapsed_s": elapsed}
                 except Exception as exc:
                     last_error = sanitize_error(f"{type(exc).__name__}: {exc}")
             else:
-                strategy = "usb_search_same_container"
-                try:
-                    port = _firmware_search_port(cid, expected_vid, expected_pid)
-                    if port:
-                        probe = fwupg.default_serial_factory(port).open()
-                        probe.close()
-                        return port, {"strategy": strategy,
-                                      "same_port_attempts": same_port_attempts,
-                                      "elapsed_s": elapsed}
-                    last_error = "no serial interface on the committed ContainerId yet"
-                except CaddxWriteError:
-                    raise
-                except FirmwareUpgradeError:
-                    raise
-                except Exception as exc:
-                    last_error = sanitize_error(f"{type(exc).__name__}: {exc}")
+                last_error = "no serial interface on the selected USB device yet"
             if progress:
                 progress({"phase": phase, "settle_s": settle_s,
                           "poll_budget_s": poll_budget_s, "elapsed_s": elapsed,
-                          "strategy": strategy, "last_error": last_error})
+                          "strategy": "usb_search_same_container", "last_error": last_error})
             time.sleep(fwupg.PORT_RETRY_INTERVAL)
         raise FirmwareUpgradeError("RECONNECT_TIMEOUT", "Reconnection timeout", stage=phase,
                                    evidence={"last_error": last_error,
                                              "settle_s": settle_s,
-                                             "poll_budget_s": poll_budget_s,
-                                             "same_port_attempts": same_port_attempts})
+                                             "poll_budget_s": poll_budget_s})
 
     return resolve
+
 
 def _firmware_search_port(container_id: str, expected_vid: str, expected_pid: str) -> str | None:
     """The COM interface on exactly this physical device, or None.
@@ -5573,25 +5543,24 @@ def _firmware_search_port(container_id: str, expected_vid: str, expected_pid: st
         raise FirmwareUpgradeError("INVENTORY_UNAVAILABLE",
                                    "Windows USB inventory is unavailable during reconnect",
                                    stage="reconnect")
-    ports = []
+    owners = {}
+    expected = (container_id, expected_vid, expected_pid)
     for u in inv.get("usb") or []:
         ucid = str(u.get("ContainerId") or "").strip().upper()
-        if not container_id or ucid != container_id:
-            continue
         name = str(u.get("Name") or "")
         cls = str(u.get("PNPClass") or "").lower()
         port = _extract_com(name) if (cls == "ports" or "(COM" in name) else None
-        if not port:
-            continue
-        vid, pid = _vid_pid(str(u.get("PNPDeviceID") or ""))
-        if vid == expected_vid and pid == expected_pid:
-            ports.append(port)
-    ports = sorted(set(ports))
-    if len(ports) > 1:
+        if port:
+            vid, pid = _vid_pid(str(u.get("PNPDeviceID") or ""))
+            owners.setdefault(port.upper(), set()).add((ucid, vid, pid))
+    ports = sorted(port for port, identities in owners.items() if expected in identities)
+    if len(ports) > 1 or any(owners[port] != {expected} for port in ports):
         raise FirmwareUpgradeError("RECONNECT_SERIAL_AMBIGUOUS",
-                                   "multiple serial interfaces match the device ContainerId",
+                                   "Windows does not report a unique serial interface for the selected device.",
                                    stage="reconnect", evidence={"ports": ports})
     return ports[0] if ports else None
+
+
 
 def _upgrade_firmware_locked(body: dict) -> dict:
     """The qualified flash. Every gate is re-proven here from fresh state."""
@@ -5631,6 +5600,13 @@ def _upgrade_firmware_locked(body: dict) -> dict:
     if not eligibility.get('eligible'):
         raise FirmwareUpgradeError('OPERATION_NOT_QUALIFIED', 'this device is not qualified for a firmware upgrade', stage='qualification', evidence=eligibility)
     resolver = _firmware_port_resolver(container_id, vid, pid)
+    def correlate_port(open_port: str) -> None:
+        if _firmware_search_port(container_id, vid, pid) != open_port.upper():
+            raise FirmwareUpgradeError(
+                "FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED",
+                "The open serial port cannot be correlated with the selected USB device.",
+                stage="qualification")
+
     backup_holder: dict = {}
 
     def before_transfer(ctx: dict) -> dict:
@@ -5649,7 +5625,8 @@ def _upgrade_firmware_locked(body: dict) -> dict:
     session = FirmwareUpgradeSession(port, port_resolver=resolver, progress=lambda p: _set_write_progress(**p))
     try:
         with session:
-            result = firmware_run_upgrade(session, image, on_before_transfer=before_transfer)
+            result = firmware_run_upgrade(session, image, on_before_transfer=before_transfer,
+                                          correlate_port=correlate_port)
     except FirmwareUpgradeError as exc:
         ev = dict(exc.evidence or {})
         ev.setdefault('backup', backup_holder or None)
@@ -5664,8 +5641,15 @@ def _upgrade_firmware_locked(body: dict) -> dict:
     if version_check['comparable']:
         version_check['match'] = fwupg.flashed_version_matches(expected_label, observed_label)
     try:
+        correlate_port(session.port)
         bundle = serial_read_bundle(session.port, True)
-        SESSION.set_identity(bundle.get('identity') or verify)
+        correlate_port(session.port)
+        if not stable_identity_matches(verify, bundle.get("identity") or {}):
+            raise FirmwareUpgradeError(
+                "FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED",
+                "The refreshed serial identity differs from the verified device.",
+                stage="verify_final")
+        SESSION.set_identity(verify)
         SESSION.set_serial_bundle(bundle.get('report'))
         rb = bundle.get('rf_bands') or {}
         if rb.get('available') and rb.get('state') == 'ok':
@@ -5676,7 +5660,7 @@ def _upgrade_firmware_locked(body: dict) -> dict:
         bundle = {'error': sanitize_error(f'{type(exc).__name__}: {exc}')}
     INVENTORY_CACHE.invalidate()
     SESSION.live_candidate()
-    return {'ok': True, 'operation_id': FIRMWARE_OPERATION_ID, 'eligibility': eligibility, 'backup': result.get('backup') or (backup_holder or None), 'plan': result['plan'], 'stages': result['stages'], 'warnings': result['warnings'], 'status': result['status'], 'firmware_before': result['firmware_before'], 'firmware_after': result['firmware_after'], 'firmware_changed': result['firmware_changed'], 'verified': bool(result['firmware_changed']) and identity_stable and (version_check['match'] is True), 'post_flash_identity_stable': identity_stable, 'version_check': version_check, 'port': session.port, 'port_changed': session.port != str(port).upper(), 'clean_reconnect': result['clean_reconnect'], 'final_reconnect': result['final_reconnect'], 'elapsed_s': result['elapsed_s'], 'post_read': {'error': bundle.get('error')} if bundle.get('error') else {'ok': True}, 'captured_at': utc_now()}
+    return {'ok': True, 'device_flash_complete': result['device_flash_complete'], 'operation_id': FIRMWARE_OPERATION_ID, 'eligibility': eligibility, 'backup': result.get('backup') or (backup_holder or None), 'plan': result['plan'], 'stages': result['stages'], 'warnings': result['warnings'], 'status': result['status'], 'firmware_before': result['firmware_before'], 'firmware_after': result['firmware_after'], 'firmware_changed': result['firmware_changed'], 'verified': bool(result['firmware_changed']) and identity_stable and (version_check['match'] is True), 'post_flash_identity_stable': identity_stable, 'version_check': version_check, 'port': session.port, 'port_changed': session.port != str(port).upper(), 'clean_reconnect': result['clean_reconnect'], 'final_reconnect': result['final_reconnect'], 'elapsed_s': result['elapsed_s'], 'post_read': {'error': bundle.get('error')} if bundle.get('error') else {'ok': True}, 'captured_at': utc_now()}
 
 def upgrade_firmware(body: dict) -> dict:
     """Serialize the flash against every other device mutation."""
@@ -7161,7 +7145,8 @@ class Handler(SimpleHTTPRequestHandler):
                               "CONFIRMATION_REQUIRED"}:
                     status = 400
                 elif e.code in {"OPERATION_NOT_QUALIFIED", "PHYSICAL_IDENTITY_INCOMPLETE",
-                                "FRESH_IDENTITY_MISMATCH",
+                                "FRESH_IDENTITY_MISMATCH", "LEGACY_LITE_BRIDGE_REQUIRED",
+                                "FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED",
                                 "FIRMWARE_RECEIVE_MAX_SIZE_UNSAFE"}:
                     status = 403
                 elif e.code in {"DEVICE_BUSY", "HOST_SHUTTING_DOWN",

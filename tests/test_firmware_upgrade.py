@@ -33,6 +33,36 @@ DEVICE_HW = 'Ascent-VRX-Max-V2.2-10.0'
 DEVICE_SN = '9005'
 
 
+@pytest.mark.parametrize(('firmware', 'filename', 'blocked'), [
+    ('Ascent_H_Sky_16_1_33', 'Ascent_H_Sky_17_5_8.img', True),
+    ('Ascent_L_Sky_16_1_33', 'Ascent_L_Sky_16.4.5.img', True),
+    ('Ascent_L_Sky_16_1_33', 'firmware.img', True),
+    ('Ascent_H_Sky_16_1_33', 'Ascent_H_Sky_16_4_4.img', False),
+    ('Ascent_H_Sky_16_4_4', 'Ascent_H_Sky_17_5_8.img', False),
+    ('Ascent_L_Gnd_16_1_33', 'Ascent_L_Gnd_17_5_8.img', False),
+    ('Ascent_GT_Pro_Z40_16_1_33', 'Ascent_GT_Pro_17_5_8_Z40_0.img', False),
+])
+def test_legacy_lite_bridge_selection(tmp_path, firmware, filename, blocked):
+    path = tmp_path / filename
+    path.write_bytes(b'firmware fixture')
+    result = fw.validate_selection(str(path), {'firmware': firmware})
+    assert result['ok'] is not blocked
+    if blocked:
+        assert 'legacy_lite_bridge_required' in result['blocking']
+
+
+def test_legacy_lite_bridge_refuses_fresh_identity_before_reboot(tmp_path):
+    path = tmp_path / 'Ascent_H_Sky_17_5_8.img'
+    path.write_bytes(b'firmware fixture')
+    device = FakeDevice(firmware='Ascent_H_Sky_16_1_33')
+    with make_session(device) as session:
+        with pytest.raises(fw.FirmwareUpgradeError) as failure:
+            fw.run_upgrade(session, fw.inspect_image(str(path)),
+                           on_before_transfer=lambda _: pytest.fail('preflight callback ran'))
+    assert failure.value.code == 'LEGACY_LITE_BRIDGE_REQUIRED'
+    assert not device.clean_mode
+
+
 # ======================================================================================
 # Fake device
 # ======================================================================================
@@ -608,9 +638,9 @@ def test_full_upgrade_sequence_order_and_content(image_file):
     with make_session(dev, resolver=resolver) as s:
         result = fw.run_upgrade(s, img)
 
-    # The exact vendor order, with no extra commands.
+    # AC adds a same-handle identity read after the clean reconnect.
     assert [e['command'] for e in dev.log] == [
-        60, 3, 114, 115, 116, 116, 116, 117, 118, 118, 118, 60]
+        60, 3, 60, 114, 115, 116, 116, 116, 117, 118, 118, 118, 60]
     assert dev.bad_crc == 0
     # Exactly one reboot is issued by the host: the "clean" one. The post-flash
     # reboot is the device's own -- the vendor does not send command 3 there.
@@ -632,10 +662,11 @@ def test_full_upgrade_sequence_order_and_content(image_file):
     # Post-flash version reread -- the vendor's own Send_FindDevice after success.
     assert result['firmware_before'] == DEVICE_FW
     assert result['firmware_after'] == 'Ascent_VRX_Max_19_2_5'
+    assert result['device_flash_complete'] is True
     assert result['firmware_changed'] is True
     assert result['status']['queries'] == 3
     assert [st['stage'] for st in result['stages']] == [
-        'FIND_DEVICE', 'REBOOT_CLEAN', 'REMOTE_UPGRADE', 'SENDFILE_START',
+        'FIND_DEVICE', 'REBOOT_CLEAN', 'FIND_DEVICE_CLEAN', 'REMOTE_UPGRADE', 'SENDFILE_START',
         'SENDFILE_DATA', 'SENDFILE_END', 'UPGRADE_STATUS', 'FIND_DEVICE_POST']
 
 
@@ -823,6 +854,177 @@ def test_ack_timeout_when_the_device_says_nothing(image_file):
     assert len(dev.log) >= 2
     assert retries == list(range(len(retries)))
     assert len(set(seqs)) == len(seqs)
+
+
+@pytest.mark.parametrize('change', ['serial', 'missing_identity', 'receive_size'])
+def test_clean_reconnect_refuses_unproven_handle_before_upgrade(image_file, change):
+    dev = FakeDevice()
+    original = dev._dispatch
+
+    def dispatch(hdr, payload):
+        if hdr.command == fw.CMD_FIND_DEVICE and dev.clean_mode:
+            if change == 'missing_identity':
+                return dev._reply(hdr, device_info_payload(serial_number=''))
+            if change == 'serial':
+                return dev._reply(hdr, device_info_payload(serial_number='OTHER'))
+            return dev._reply(hdr, device_info_payload(receive_max_size=4096))
+        return original(hdr, payload)
+
+    dev._dispatch = dispatch
+    with make_session(dev) as session:
+        with pytest.raises(fw.FirmwareUpgradeError) as failure:
+            fw.run_upgrade(session, fw.inspect_image(image_file))
+    assert failure.value.stage == 'verify_clean'
+    assert [e['command'] for e in dev.log] == [60, 3, 60]
+
+
+def test_final_readback_failure_retains_device_flash_completion(image_file):
+    dev = FakeDevice()
+    original = dev._dispatch
+
+    def dispatch(hdr, payload):
+        if hdr.command == fw.CMD_FIND_DEVICE and dev.flashed:
+            return dev._reply(hdr, device_info_payload(serial_number='OTHER'))
+        return original(hdr, payload)
+
+    dev._dispatch = dispatch
+    with make_session(dev) as session:
+        with pytest.raises(fw.FirmwareUpgradeError) as failure:
+            fw.run_upgrade(session, fw.inspect_image(image_file))
+    assert failure.value.stage == 'verify_final'
+    assert failure.value.evidence['device_flash_complete'] is True
+    assert failure.value.evidence['status']['final']['percent'] == 100
+
+
+def test_clean_mode_without_identity_times_out_before_upgrade(image_file):
+    from itertools import count
+
+    dev = FakeDevice()
+    original = dev._dispatch
+    dev._dispatch = lambda hdr, payload: (
+        None if dev.clean_mode and hdr.command == 60 else original(hdr, payload))
+    ticks = count()
+    with fw.FirmwareUpgradeSession(
+            'COM10', serial_factory=fake_factory(dev), port_resolver=instant_resolver(),
+            sleep=lambda _: None, monotonic=lambda: next(ticks) / 10) as session:
+        with pytest.raises(fw.FirmwareUpgradeError) as failure:
+            fw.run_upgrade(session, fw.inspect_image(image_file))
+    assert failure.value.stage == '60-clean'
+    assert {entry['command'] for entry in dev.log} == {3, 60}
+
+
+def test_windows_firmware_reconnect_ignores_reused_com(monkeypatch):
+    from types import SimpleNamespace
+
+    def usb(port, cid, pid='0002'):
+        return {'Name': f'USB Serial (COM{port})', 'PNPClass': 'Ports', 'ContainerId': cid,
+                'PNPDeviceID': f'USB\\VID_1D75&PID_{pid}\\{cid}'}
+
+    rows = [usb(10, 'OTHER'), usb(11, 'SELECTED')]
+    monkeypatch.setattr(h.INVENTORY_CACHE, 'get',
+                        lambda **_: SimpleNamespace(inventory={'usb': rows}))
+    opened = []
+
+    def factory(port):
+        opened.append(port)
+        return SimpleNamespace(open=lambda: SimpleNamespace(close=lambda: None))
+
+    monkeypatch.setattr(fw, 'default_serial_factory', factory)
+    resolve = h._firmware_port_resolver('SELECTED', '1D75', '0002')
+    assert resolve('COM10', settle_s=0, poll_budget_s=1, phase='reconnect_clean')[0] == 'COM11'
+    assert opened == ['COM11']
+    rows[1] = usb(11, 'SELECTED', pid='0003')
+    assert h._firmware_search_port('SELECTED', '1D75', '0002') is None
+    rows[1] = usb(11, 'SELECTED')
+    rows.append(usb(11, 'OTHER'))
+    with pytest.raises(fw.FirmwareUpgradeError, match='unique serial interface'):
+        resolve('COM10', settle_s=0, poll_budget_s=1, phase='reconnect_clean')
+    assert opened == ['COM11']
+
+
+@pytest.mark.parametrize(('phase', 'expected_commands'), [
+    ('reconnect_clean', {60, 3}),
+    ('reconnect_final', {60, 3, 114, 115, 116, 117, 118}),
+])
+def test_resolved_port_disappearing_before_open_has_structured_outcome(
+        image_file, phase, expected_commands):
+    dev = FakeDevice()
+
+    def resolve(previous_port, *, settle_s, poll_budget_s, phase, progress=None):
+        return ({'reconnect_clean': 'COM11', 'reconnect_final': 'COM12'}[phase], {})
+
+    missing = {'reconnect_clean': 'COM11', 'reconnect_final': 'COM12'}[phase]
+
+    def factory(port):
+        if port == missing:
+            raise fw.ProbeError('port disappeared before acquisition')
+        return FakePort(dev, port)
+
+    with fw.FirmwareUpgradeSession('COM10', serial_factory=factory, port_resolver=resolve,
+                                   sleep=lambda _: None) as session:
+        with pytest.raises(fw.FirmwareUpgradeError) as failure:
+            fw.run_upgrade(session, fw.inspect_image(image_file))
+    assert failure.value.stage == phase
+    assert failure.value.code == 'FIRMWARE_RECONNECT_OPEN_FAILED'
+    assert failure.value.evidence['port'] == missing
+    assert {entry['command'] for entry in dev.log} == expected_commands
+    if phase == 'reconnect_final':
+        assert failure.value.evidence['device_flash_complete'] is True
+        assert failure.value.evidence['status']['final']['percent'] == 100
+    else:
+        assert 'device_flash_complete' not in failure.value.evidence
+
+
+def test_topology_loss_after_clean_identity_read_stops_before_command_114(image_file):
+    dev = FakeDevice()
+    checks = []
+
+    def correlate(port):
+        checks.append((port, [entry['command'] for entry in dev.log]))
+        if len(checks) == 3:
+            raise fw.FirmwareUpgradeError(
+                'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED', 'fixture target changed',
+                stage='qualification')
+
+    with make_session(dev, resolver=instant_resolver('COM11')) as session:
+        with pytest.raises(fw.FirmwareUpgradeError) as failure:
+            fw.run_upgrade(session, fw.inspect_image(image_file), correlate_port=correlate)
+    assert failure.value.code == 'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED'
+    assert checks == [('COM10', [60]), ('COM11', [60, 3]), ('COM11', [60, 3, 60])]
+    assert [entry['command'] for entry in dev.log] == [60, 3, 60]
+
+
+def test_windows_reconnect_refreshes_inventory_after_open_failure(monkeypatch):
+    from types import SimpleNamespace
+
+    checks = []
+    opened = []
+    elapsed = 0
+
+    def search(*identity):
+        assert identity == ('SELECTED', '1D75', '0002')
+        port = 'COM11' if not checks else 'COM12'
+        checks.append(port)
+        return port
+
+    def sleep(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+
+    def factory(port):
+        opened.append(port)
+        if port == 'COM11':
+            raise fw.ProbeError('first correlated port vanished')
+        return SimpleNamespace(open=lambda: SimpleNamespace(close=lambda: None))
+
+    monkeypatch.setattr(h, '_firmware_search_port', search)
+    monkeypatch.setattr(h, 'time', SimpleNamespace(monotonic=lambda: elapsed, sleep=sleep))
+    monkeypatch.setattr(fw, 'default_serial_factory', factory)
+    resolve = h._firmware_port_resolver('SELECTED', '1D75', '0002')
+    port, evidence = resolve('COM10', settle_s=0, poll_budget_s=10, phase='reconnect_clean')
+    assert port == 'COM12'
+    assert checks == opened == ['COM11', 'COM12']
+    assert evidence['elapsed_s'] == fw.PORT_RETRY_INTERVAL
 
 
 def test_a_reply_with_a_foreign_seq_is_not_accepted():
