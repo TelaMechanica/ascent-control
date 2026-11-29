@@ -2111,7 +2111,7 @@
     "tools/testing/interpreter_probe/Program.cs": "a7f33d8c82eccadd2b32fe2a7fbaa996fce3d65a2bd66859312666f855489174",
     "tools/testing/widget_catalog_windows_worker.py": "a17f978e59a2a7779ce734f4999db4235e43fc0115d39f85971c5370062e23de",
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
-    "tools/verify_public_build.py": "ba951965d3b187988324379c3c6150cf32e7ce9ef187e6bbd0fbb3d33ce74c45",
+    "tools/verify_public_build.py": "efdbc15cd96656b640f362430944f0609638f603ddd9b423c26f1d1bc1f52e20",
     "tools/widget_sdk.py": "c9655333d6d5c580cf79660f33bcfee1ff493e4d17ed3db2e0ebe094cf435f3e",
     "runtime/netrunner-download-pins.json": "98b3b79f8caf90e9e2462501696dda4e59c7f8b4383fe33288fcc4e59fd33187",
     "ascent_core/activation_orchestrator.py": "1a1978a08c4eff0199146a6f6540889111689646077146560e9d99d91011a649",

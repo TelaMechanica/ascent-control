@@ -3,13 +3,19 @@ from pathlib import Path
 import argparse, ast, hashlib, json, os, stat, subprocess, sys
 
 sys.dont_write_bytecode=True
-BLOCKED=('service_mode','private_receiver','widget_','picker','netrunner','caddx_picker',
-         'caddx_vrx_runtime','caddx_cot','caddx_kmz','caddx_map_composite',
+# Widget-tab modules (MAPSTER, NETRUNNER, PICKER, WIDGET LAYOUT, and the receiver widget
+# runtime) are PUBLIC as of 2026-11-29 by owner directive — they are no longer blocked. The
+# 'widget_' catalog-infra prefix stays gated through PUBLIC_WIDGET_IMPORTS (its public subset is
+# allowlisted there, file by file). Genuinely-private receiver/service-mode provisioning, fleet
+# admin, and the FCC-unlock / wallpaper / industrial-RTSP device features stay blocked.
+BLOCKED=('service_mode','private_receiver','widget_',
          'caddx_industrial_rtsp','caddx_fcc_unlock','caddx_wallpaper',
          'receiver_operations','receiver_fleet','update_enroll')
 
 
-# Curated read-only catalog edges only; receiver widget implementations remain blocked.
+# Allowlisted imports of the 'widget_' catalog-infra modules (still blocked by default above).
+# Widget-tab implementations (picker/netrunner/mapster/widget-runtime) are public outright now
+# and need no entry here.
 PUBLIC_WIDGET_IMPORTS = {
     ('ascent_core', 'service_receiver.py', 1): {'widget_sdk'},
     ('ascent_core', 'widget_sdk.py', 1): {'widget_catalog_io'},
