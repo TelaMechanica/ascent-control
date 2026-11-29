@@ -1,4 +1,5 @@
 """Discovery and retention of the reviewed standalone Tracker bench bundle."""
+import json
 from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
@@ -62,7 +63,7 @@ def _store(library, filename, data):
                 with open_folder(library) as folder:
                     existing = folder.read(filename, folder.stat(filename), len(data))
                 if existing != data:
-                    raise FileExistsError('A different Tracker bundle already occupies the widget folder')
+                    raise FileExistsError('A different widget ZIP already occupies that filename')
                 return False
             return True
         finally:
@@ -85,6 +86,8 @@ def _package(folder, name, pins, budget):
         if sha256(data).hexdigest() != expected:
             raise ValueError('Widget ZIP digest differs')
         item = {'id': widget, 'version': version, 'kind': 'receiver'}
+        if name == NETRUNNER_BUNDLE:
+            item['profiles'] = _netrunner_profiles(data, pins, version)
     elif pin or release:
         expected = pin[1] if pin else release['sha256']
         if sha256(data).hexdigest() != expected:
@@ -124,6 +127,28 @@ def discover(roots, pins):
 
 
 
+def _netrunner_profiles(data, pins, version):
+    """Describe the reviewed receiver bundle independently of any receiver."""
+    try:
+        with ZipFile(BytesIO(data)) as outer:
+            manifest = json.loads(outer.read('bundle.json'))
+        if (manifest['schema'], manifest['id'], manifest['version']) != (
+                'ascent.receiver_widget_bundle.v1', 'netrunner', version):
+            raise ValueError('NetRunner bundle descriptor differs')
+        profiles = []
+        for profile, info in manifest['profiles'].items():
+            if profile not in ('classic', 'max', 'pro') or info['file'] != f'variants/{profile}.zip':
+                raise ValueError('NetRunner profile differs')
+            release_id = NETRUNNER_VARIANTS.get(profile)
+            release = pins.get(release_id)
+            profiles.append({'profile': profile, 'version': info['version'],
+                             'manager_release': release_id if release and
+                             release['version'] == info['version'] else None})
+        return profiles
+    except (KeyError, BadZipFile, TypeError, AttributeError) as error:
+        raise ValueError('NetRunner bundle inventory differs') from error
+
+
 def _netrunner_flat_archives(data, pins):
     """Derive only the flat archives already admitted by the receiver manager."""
     derived = {}
@@ -156,10 +181,23 @@ def import_candidate(roots, library, source, name, pins):
     with open_folder(roots[source]) as folder:
         data, _ = _package(folder, name, pins, MAX_CONSOLIDATED_BYTES)
     derived = _netrunner_flat_archives(data, pins) if name == NETRUNNER_BUNDLE else {}
-    copied = _store(library, name, data)
+    if not derived:
+        return _store(library, name, data)
+    library.mkdir(parents=True, exist_ok=True)
+    # Check for conflicts before publishing any of the package's admitted variants.
+    # Per-file hard links still enforce the conflict rule if another writer races us.
+    with open_folder(library) as folder:
+        for filename, archive in ((name, data), *derived.items()):
+            try:
+                existing = folder.read(filename, folder.stat(filename), len(archive))
+            except FileNotFoundError:
+                continue
+            if existing != archive:
+                raise FileExistsError('A different widget ZIP already occupies that filename')
+    copied = False
     for filename, archive in derived.items():
         copied = _store(library, filename, archive) or copied
-    return copied
+    return _store(library, name, data) or copied
 
 
 VIEW_FILES = (

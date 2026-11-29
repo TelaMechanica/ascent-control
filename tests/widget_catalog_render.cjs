@@ -98,6 +98,22 @@ function mount(request, options={}){
  const noTime=doc();noTime.observed_at='0';
  const uncertain=mount(async()=>noTime);await flush();assert(!uncertain.root.textContent.includes('Last scan completed at'));uncertain.page.close();
 
+ const scanPaths=[];
+ const netrunner=mount(async path=>{
+  scanPaths.push(path);
+  if(path.endsWith('/packages/discover'))return {ok:true,packages:[
+   {id:'netrunner',source:'downloads',name:'ascent-netrunner-2.10.2-bundle.zip',kind:'receiver',profiles:[
+    {profile:'classic',version:'2.10.1',manager_release:null},
+    {profile:'max',version:'2.10.2',manager_release:'netrunner-max-2.10.2'},
+    {profile:'pro',version:'2.10.1',manager_release:'netrunner-pro-2.10.1'}]}]};
+  return doc();
+ },{receiverActions:true});
+ await flush();await button(netrunner.root,'Scan for widget packages').onclick();
+ assert.deepEqual(scanPaths,['/api/widgets/local/catalog','/api/widgets/packages/discover']);
+ assert(netrunner.root.textContent.includes('VRX Classic 2.10.1 (package only) · VRX MAX 2.10.2 · VRX Pro 2.10.1'));
+ assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
+ netrunner.page.close();
+
  const target={serial_number:'1234',device_name:'Ascent_VRX_pro'};
  const receiverCalls=[];
  let confirm=false;
