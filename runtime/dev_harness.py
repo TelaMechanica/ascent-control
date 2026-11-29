@@ -701,7 +701,9 @@ import caddx_widget_config as widgetcfg
 import caddx_layout_store as layoutstore
 
 import firmware_builder
+import zipfile
 import wallpaper_image
+import vtx_recovery
 
 import caddx_repeater as rep
 
@@ -6281,6 +6283,14 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._allow_local_request(write=False):
             return
         p = urlparse(self.path).path
+        if p == '/api/vtx-recovery':
+            if not self._require_host_session():
+                return
+            try:
+                self.json_response(vtx_recovery.page_document())
+            except vtx_recovery.RecoveryError as exc:
+                self.json_response({'ok': False, 'error': exc.code, 'message': str(exc)}, 409)
+            return
         if p == '/api/widgets/packages/discover':
             self._local_widget_package_reply('discover')
             return
@@ -6850,6 +6860,32 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self.json_response({"ok": False, "error": "CONFIG_WRITE_FAILED",
                                     "message": sanitize_error(f"{type(e).__name__}: {e}")}, 502)
+            return
+        if p == '/api/vtx-recovery/action':
+            if not self._require_host_session():
+                return
+            try:
+                body = self._read_json_body()
+                if set(body) != {'action'}:
+                    raise ValueError('Expected a recovery action.')
+            except (UnicodeError, ValueError):
+                self.json_response({'ok': False, 'error': 'INVALID_RECOVERY_REQUEST'}, 400)
+                return
+            if (HOST_STATE.get('shutting_down') or DEVICE_OPERATION_STATE.get('active') or
+                    not DEVICE_MUTATION_LOCK.acquire(blocking=False)):
+                self.json_response({'ok': False, 'error': 'DEVICE_BUSY',
+                                    'message': 'A device operation or application shutdown is in progress.'}, 409)
+                return
+            try:
+                self.json_response(vtx_recovery.perform_action(body['action']))
+            except vtx_recovery.RecoveryError as exc:
+                status = 400 if exc.code == 'ACTION_NOT_ALLOWED' else 409
+                self.json_response({'ok': False, 'error': exc.code, 'message': str(exc)}, status)
+            except (OSError, ValueError, RuntimeError, zipfile.BadZipFile):
+                self.json_response({'ok': False, 'error': 'RECOVERY_ACTION_FAILED',
+                                    'message': 'Windows could not prepare or open the recovery kit.'}, 500)
+            finally:
+                DEVICE_MUTATION_LOCK.release()
             return
         if p == '/api/wallpaper/browse':
             self.json_response(firmware_browse(title='Choose a background image',

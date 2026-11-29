@@ -78,6 +78,15 @@ for(const fn of ['renderDevice','renderFleet','renderSettings','renderDiagnostic
 const html=fs.readFileSync('runtime/www/index.html','utf8');
 ok(html.includes('id="modeConfiguration"')&&html.includes('id="modeLive"'),'Config and Live remain present');
 for(const view of ['device','firmware','rf','hub','rc','fleet'])ok(html.includes('data-view="'+view+'"'),view+' navigation retained');
+ok(html.includes('data-view="recovery"')&&ui.pageVisible('recovery')&&!ui.advancedOn(),
+   'VTX Recovery is reachable with Advanced off');
+ui.state.recoveryLoading=true;
+ui.setNav('recovery');
+ui.state.recovery={windows:true,artifacts_ok:false,artifacts:[],bootrom:{state:'NOT_DETECTED',device_count:0}};
+ui.render();
+const kitUnavailable=ctx.document.querySelector('#content').innerHTML;
+ok(kitUnavailable.includes('LOCAL RECOVERY KIT')&&kitUnavailable.includes('data-recovery-action="launch_tool" disabled'),
+   'Recovery shows kit status and blocks tool launch while the kit is missing');
 ok(html.includes('data-view="widgetmanager"'),'read-only Widget Manager navigation present');
 for(const view of ['maps','netrunner','picker','widgetlayout'])ok(html.includes('data-view="'+view+'"'),view+' widget navigation present');
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
