@@ -3067,6 +3067,39 @@ async function openRecoveryTool(action){
   }
 }
 
+function serviceKeyModePanel(){
+  // Advanced-only: choose how the Service Mode receiver key is stored. Portable is the
+  // default (one key file you can copy between laptops); Windows-protected locks it to
+  // this PC. Reuses .setting-row/.segmented styles, no new CSS.
+  if(!advancedOn()) return '';
+  const mode=state.serviceKeyMode||'portable';
+  return panel('SERVICE MODE KEY',
+    `<div class="setting-row"><div><h3>Receiver key storage</h3>`
+    +`<p><strong>Portable Access Key</strong> (default) keeps the Service Mode key as a normal `
+    +`OpenSSH file under <code>Keys\\receiver_access</code> that you can copy to any laptop. `
+    +`<strong>Windows-protected</strong> locks the key to this Windows user on this PC (DPAPI).</p></div>`
+    +`<div class="segmented"><button id="keyModePortable" class="${mode==='portable'?'active':''}">PORTABLE</button>`
+    +`<button id="keyModeProtected" class="${mode==='windows_protected'?'active':''}">WINDOWS-PROTECTED</button></div></div>`);
+}
+
+function loadServiceKeyMode(){
+  if(state._keyModeLoaded) return;
+  state._keyModeLoaded=true;
+  fetch('/api/settings/service-key-mode').then(r=>r.json()).then(d=>{
+    if(d&&d.ok){ state.serviceKeyMode=d.service_key_mode; if($('#keyModePortable')) renderSettings(); }
+  }).catch(()=>{});
+}
+
+async function setServiceKeyMode(mode){
+  try{
+    const r=await fetch('/api/settings/service-key-mode',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
+    const d=await r.json();
+    if(d&&d.ok) state.serviceKeyMode=d.service_key_mode;
+  }catch{}
+  renderSettings();
+}
+
 function renderSettings(){
   let out=pageHead('APPLICATION SETTINGS','LOCAL PREFERENCES');
   const theme=document.body.classList.contains('day')?'day':'night';
@@ -3078,6 +3111,7 @@ function renderSettings(){
       + Object.entries(i18n.locales()).map(([code,m])=>
           `<option value="${code}"${i18n.locale()===code?' selected':''}>${esc(m.native)}</option>`).join('')
       + `</select></div></div>`)}${panel('LOCAL SAVE DIRECTORY',saveDirBody())}${''}${panel('BATTERY WARNINGS',batteryWarningsBody())}${panel('NETWORK DEVICES',networkDevicesBody())}${''}${panel('CONNECTION',kv('Ground address',state.app?.ground||'192.168.3.102')+`<div class="notice">Ground address is supplied by the launcher in this alpha. Editable connection profiles come after device discovery is qualified.</div>`)}</div>`;
+  out+=serviceKeyModePanel();
   out+=backgroundImagePanel();
   if(!deviceOwnsServiceMode())out+=localServicePanel();
   $('#content').innerHTML=out;
@@ -3087,6 +3121,9 @@ function renderSettings(){
   $('#backgroundStage')?.addEventListener('click',stageBackgroundImage);
   $('#backgroundSave')?.addEventListener('click',saveBackgroundImage);
   if(!deviceOwnsServiceMode())bindLocalServicePanel();
+  loadServiceKeyMode();
+  $('#keyModePortable')?.addEventListener('click',()=>setServiceKeyMode('portable'));
+  $('#keyModeProtected')?.addEventListener('click',()=>setServiceKeyMode('windows_protected'));
   $('#nightBtn').onclick=()=>setTheme('night'); $('#dayBtn').onclick=()=>setTheme('day');
   const ls=$('#langSel'); if(ls) ls.onchange=e=>setLanguage(e.target.value);
   $('#saveDirApply')?.addEventListener('click',()=>applySaveDir(false));

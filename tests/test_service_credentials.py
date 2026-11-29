@@ -3,7 +3,7 @@ import base64
 from pathlib import Path
 import struct
 import pytest
-from ascent_core.service_credentials import CredentialError, ManagedCredential, ProtectedCredentialStore, CurrentUserDpapi
+from ascent_core.service_credentials import CredentialError, ManagedCredential, ProtectedCredentialStore, PortableKeyStore, CurrentUserDpapi
 
 
 def synthetic():
@@ -76,6 +76,45 @@ def test_non_windows_default_has_no_plaintext_fallback(tmp_path):
     with pytest.raises(CredentialError, match='WINDOWS_PROTECTION_REQUIRED'):
         ProtectedCredentialStore(tmp_path/'store').create(synthetic())
     assert not (tmp_path/'store').exists()
+
+
+def _real_ed25519_key(tmp_path):
+    """A real OpenSSH keypair; PortableKeyStore derives the public via ssh-keygen -y,
+    so the synthetic canary key used elsewhere cannot exercise it."""
+    import shutil, subprocess
+    if not shutil.which('ssh-keygen'):
+        pytest.skip('ssh-keygen not available')
+    path = tmp_path / 'gen'
+    subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 't', '-f', str(path)],
+                   check=True, stdin=subprocess.DEVNULL)
+    return path.read_bytes(), (tmp_path / 'gen.pub').read_text().strip()
+
+
+def test_portable_key_store_roundtrip_is_plaintext_and_create_only(tmp_path):
+    private, public = _real_ed25519_key(tmp_path)
+    store = PortableKeyStore(tmp_path / 'Keys')
+    assert store.status() == {'credential_present': False, 'receiver_access': False}
+    status = store.create(ManagedCredential(public, private))
+    assert status['credential_present'] is True and status['receiver_access'] is False
+    assert status['protection'] == 'portable'
+    assert set(status) == {'credential_present', 'fingerprint', 'protection', 'key_path', 'receiver_access'}
+    # Portable, by design: the private key is on disk verbatim, copyable to another machine.
+    assert (tmp_path / 'Keys' / 'receiver_access').read_bytes() == private
+    loaded = store.load()
+    assert loaded.private_key == private
+    assert loaded.public_key.split()[1] == public.split()[1]   # public re-derived, matches
+    with pytest.raises(CredentialError, match='ALREADY_PRESENT'):
+        store.create(ManagedCredential(public, private))
+
+
+def test_portable_key_store_absent_and_symlink_refused(tmp_path):
+    store = PortableKeyStore(tmp_path / 'Keys')
+    with pytest.raises(CredentialError, match='NOT_PRESENT'):
+        store.load()
+    (tmp_path / 'Keys').mkdir()
+    (tmp_path / 'Keys' / 'receiver_access').symlink_to(tmp_path / 'missing')
+    with pytest.raises(CredentialError, match='FILE_INVALID'):
+        store.load()
 
 
 @pytest.mark.parametrize('raw', [b'{}', b'[]', b'null', b'{"schema":1,"schema":2}', b'bad'])

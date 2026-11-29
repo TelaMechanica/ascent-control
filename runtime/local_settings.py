@@ -237,6 +237,36 @@ def set_regional_rf_policy(policy: object) -> dict:
     return {"ok": True, "policy": policy}
 
 
+SERVICE_KEY_MODE_KEY = "service_key_mode"
+SERVICE_KEY_MODES = ("portable", "windows_protected")
+SERVICE_KEY_MODE_DEFAULT = "portable"
+
+
+def service_key_mode() -> str:
+    """How the Service Mode receiver key is stored.
+
+    ``portable`` (the default) keeps the key as a normal OpenSSH file under
+    ``config_root/Keys`` that the operator can copy between machines -- one key works on
+    every laptop. ``windows_protected`` keeps it in a DPAPI envelope locked to this
+    Windows user on this PC. An unrecognised stored value reads as the default rather
+    than raising, so a hand-edited or newer settings file cannot wedge Service Mode.
+    """
+    value = load().get(SERVICE_KEY_MODE_KEY)
+    return value if value in SERVICE_KEY_MODES else SERVICE_KEY_MODE_DEFAULT
+
+
+def set_service_key_mode(mode: object) -> dict:
+    if mode not in SERVICE_KEY_MODES:
+        raise LocalSettingsError(
+            "SERVICE_KEY_MODE_INVALID",
+            f"mode must be one of {', '.join(SERVICE_KEY_MODES)}")
+    doc = load()
+    doc[SERVICE_KEY_MODE_KEY] = mode
+    doc["updated_at"] = _utc_now()
+    _write(doc)
+    return {"ok": True, "service_key_mode": mode}
+
+
 # --------------------------------------------------------------------------- #
 # Battery warnings — colours the VRX battery voltage in the header.
 # --------------------------------------------------------------------------- #
