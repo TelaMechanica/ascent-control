@@ -1040,6 +1040,40 @@ def test_exact_max_wf_clean_alias_requires_the_same_usb_identity(changed):
         fw._require_reconnected_identity(before, clean, 'verify_clean')
 
 
+@pytest.mark.parametrize('proven', [True, False])
+def test_existing_max_wf_clean_mode_resumes_only_on_proven_usb(image_file, proven):
+    dev = FakeDevice()
+    dev.clean_mode = True
+    delegate = dev._dispatch
+
+    def dispatch(header, payload):
+        if header.command == fw.CMD_FIND_DEVICE:
+            if dev.flashed:
+                return dev._reply(header, device_info_payload(
+                    device_name='Ascent_VRX_max_WF', hardware='Ascent-VRX-Max-V2.2-10.0',
+                    firmware='Ascent_VRX_Max_19_2_14'))
+            return dev._reply(header, device_info_payload(
+                device_name='Ascent_VRX_max', hardware='Ascent-VRX-Max-V2.2-0.0',
+                firmware='Ascent_VRX_Max_18_20_5', serial_number=''))
+        return delegate(header, payload)
+
+    dev._dispatch = dispatch
+    with make_session(dev, resolver=instant_resolver('COM11')) as session:
+        if proven:
+            result = fw.run_upgrade(session, fw.inspect_image(image_file),
+                                    prove_usb_identity=lambda _port: True)
+            assert result['device_flash_complete']
+            assert result['clean_reconnect']['strategy'] == 'verified_existing_clean_mode'
+            assert fw.CMD_REMOTE_UPGRADE in [entry['command'] for entry in dev.log]
+        else:
+            with pytest.raises(fw.FirmwareUpgradeError) as result:
+                fw.run_upgrade(session, fw.inspect_image(image_file),
+                               prove_usb_identity=lambda _port: False)
+            assert result.value.code == 'FIRMWARE_INITIAL_IDENTITY_INCOMPLETE'
+            assert [entry['command'] for entry in dev.log] == [fw.CMD_FIND_DEVICE]
+    assert fw.CMD_REBOOT not in [entry['command'] for entry in dev.log]
+
+
 def test_topology_loss_after_clean_identity_read_stops_before_command_114(image_file):
     dev = FakeDevice()
     checks = []
