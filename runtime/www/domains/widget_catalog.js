@@ -18,7 +18,7 @@
     PACKAGE_LIMIT:'Folder has too many ZIP packages. No complete catalog is available.',
     BYTE_LIMIT:'Package bytes exceed the scan limit. No complete catalog is available.'
   });
-  function mount({root, document, request, advanced=false, selectedReceiver=()=>null, selectedTarget=null, receiverActions=false, confirmAction, onLoadedWidgets, schedule=global.setTimeout, cancel=global.clearTimeout}) {
+  function mount({root, document, request, advanced=false, selectedReceiver=()=>null, selectedTarget=null, receiverActions=false, onLoadedWidgets, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
     root.replaceChildren();
@@ -289,7 +289,7 @@
       WIDGET_ARCHIVE_INVALID:'The receiver package could not be verified.',
       DEVICE_BUSY:'Another receiver operation is running.'
     };
-    const receiverActionLabels={install:'Install',update:'Update to',rollback:'Roll back to'};
+    const receiverActionsAllowed=new Set(['install','update','rollback']);
     async function inspectReceiver(item,setState,verifyVersion){
       if(closed||receiverBusy||packageBusy)return;
       receiverBusy=true;
@@ -320,7 +320,7 @@
           status.textContent+=' Requested version was not verified.';
           return;
         }
-        const releases=(info.available_releases||[]).filter(release=>ids.has(release.id)&&receiverActionLabels[release.action]);
+        const releases=(info.available_releases||[]).filter(release=>ids.has(release.id)&&receiverActionsAllowed.has(release.action));
         if(!releases.length){
           if(info.installed_version!==item.version){
             const archives=(info.release_archives||[]).filter(archive=>ids.has(archive.id));
@@ -336,8 +336,10 @@
           return;
         }
         const release=releases[0];
-        const verb=receiverActionLabels[release.action];
-        if(!serial||!confirmAction?.(verb+' '+release.version+' on receiver '+serial+'?'))return;
+        if(!serial){
+          status.textContent+=' The receiver did not report a serial. No files were changed.';
+          return;
+        }
         status.textContent='Loading '+release.version+' onto receiver '+serial+'…';
         const result=await request('/api/widgets/manager/action','POST',{widget_id:'netrunner',action:release.action,
           release_id:release.id,confirm:true,expected_target:target});

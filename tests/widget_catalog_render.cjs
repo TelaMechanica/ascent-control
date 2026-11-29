@@ -160,20 +160,20 @@ function mount(request, options={}){
   bundle.page.close();
  }
 
- let imported=false, mutation=null, confirmed=false;
+ let imported=false, mutation=null, selectedSerial="0123";
  const managed=mount(async(path,method,body)=>{
    if(path.endsWith('/packages/discover'))return {ok:true,packages:[
      {id:'netrunner',kind:'receiver',source:imported?'library':'downloads',name:'bundle.zip',
        version:'2.10.2',profiles:[{profile:'max',manager_release:'netrunner-max-2.10.2'}]}]};
    if(path.endsWith('/packages/import')){imported=true;return {ok:true};}
-   if(path==='/api/widgets/manager')return {ok:true,receiver:{device_name:'Ascent_VRX_max_WF',serial_number:'0123'},
+   if(path==='/api/widgets/manager')return {ok:true,receiver:{device_name:'Ascent_VRX_max_WF',serial_number:selectedSerial},
      installed_version:mutation?'2.10.2':null,
      release_archives:[{id:'netrunner-max-2.10.2',version:'2.10.2',state:'verified'}],
      available_releases:mutation?[]:[{id:'netrunner-max-2.10.2',version:'2.10.2',action:'install'}]};
    if(path==='/api/widgets/manager/action'){mutation=body;return {ok:true};}
    return doc();
  },{advanced:false,observePackages:true,receiverActions:true,selectedReceiver:()=> 'Ascent_VRX_max_WF',
-   confirmAction:prompt=>{assert(prompt.includes('0123'));return confirmed;}});
+   selectedTarget:{model:'Ascent_VRX_max_WF',serial_number:'0123'}});
  await flush();
  const widgetTable=label=>walk(managed.root).find(el=>el.tagName==='table'&&el.attrs['aria-label']===label);
  const widths=table=>walk(table).filter(el=>el.tagName==='col').map(el=>el.style.width);
@@ -189,10 +189,11 @@ function mount(request, options={}){
  assert.equal(panel.attrs.popover,'auto');
  const load=button(panel,'Load');
  assert(load);
+ selectedSerial='9999';
  await load.onclick();
  assert.equal(mutation,null);
  assert(!button(managed.root,'Install 2.10.2'));
- confirmed=true;
+ selectedSerial='0123';
  await load.onclick();
  assert.equal(mutation.release_id,'netrunner-max-2.10.2');
  assert.equal(mutation.expected_target.serial_number,'0123');

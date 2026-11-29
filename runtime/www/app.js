@@ -2843,8 +2843,11 @@ function localServicePanel(){
   const receiverSelected=deviceOwnsServiceMode(),advanced=advancedOn();
   if(!state.app?.local_credential_preparation||(!receiverSelected&&!advanced))return '';
   const w=localServiceState();
+  const status=state.serviceEnrollment;
+  const label=status?.identity===vendorRfIdentity()?status.label:'CHECKING…';
+  const enrollmentActive=label==='ACTIVE';
   let body='';
-  if(receiverSelected){
+  if(receiverSelected&&!enrollmentActive){
     if(w.blocker){
       body='<div class="notice warn">Automatic Service Mode setup is not available for this receiver and firmware: '+esc(w.blocker)+'. The receiver was not changed. If this receiver already authorizes your key, use the manual verification under Advanced.</div>';
     }else{
@@ -2913,8 +2916,6 @@ function localServicePanel(){
     }
   }
   if(receiverSelected){
-    const status=state.serviceEnrollment;
-    const label=status?.identity===vendorRfIdentity()?status.label:'CHECKING…';
     body=kv('Enrollment',val(label,label==='ACTIVE'?'good':label==='INACTIVE'?'muted':'warnc'),false)+body;
   }
   return panel(receiverSelected?'SERVICE MODE':'SERVICE MODE CREDENTIALS',body);
@@ -3113,7 +3114,7 @@ async function setServiceKeyMode(mode){
     const r=await fetch('/api/settings/service-key-mode',{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
     const d=await r.json();
-    if(d&&d.ok) state.serviceKeyMode=d.service_key_mode;
+    if(d&&d.ok){state.serviceKeyMode=d.service_key_mode;state.serviceEnrollment=null;}
   }catch{}
   renderSettings();
 }
@@ -4530,7 +4531,6 @@ function renderWidgetManager(){
     selectedReceiver:()=>receiver,
     selectedTarget:selected?{model:receiver,name:productDoc()?.display_name||receiver,serial_number:selected.serial_number}:null,
     receiverActions:state.app?.service_mode_available===true,
-    confirmAction:message=>window.confirm(message),
     onLoadedWidgets:syncLoadedWidgetMenu,
     request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?120000:15000,
       'Widget Manager request timed out.',method==='POST'?

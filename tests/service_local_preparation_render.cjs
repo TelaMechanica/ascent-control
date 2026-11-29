@@ -11,6 +11,11 @@ assert(normal.includes('ACTIVATE SERVICE MODE'));
 assert(!normal.includes('id="serviceActivate" disabled'));
 assert(!normal.includes('Credential type'));
 assert(!normal.includes('receiver fingerprint'));
+ui.state.serviceEnrollment={identity:require('node:vm').runInContext('vendorRfIdentity()',ctx),label:'ACTIVE'};
+assert(ui.localServicePanel().includes('ACTIVE'));
+assert(!ui.localServicePanel().includes('ACTIVATE SERVICE MODE'));
+ui.state.serviceEnrollment=null;
+
 ui.localServiceState().busy=true;
 assert(ui.localServicePanel().includes('id="serviceActivate" disabled'));
 ui.localServiceState().busy=false;
