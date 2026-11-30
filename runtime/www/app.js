@@ -347,7 +347,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
     if(view.id==='netrunner'&&(!netrunnerInstalled||(netrunnerPackage&&view.name!==netrunnerPackage.name)||
       widgetReceiverKey(view.receiver)!==key))continue;
-    if(view.id==='picker'&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
+    if(['picker','mapster'].includes(view.id)&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
     if(view.id==='picker'&&maxPicker&&(!pickerLoaded||widgetReceiverKey(view.receiver)!==key||
       (pickerPackage&&view.name!==pickerPackage.name)))continue;
     loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true,
@@ -419,7 +419,7 @@ function renderLoadedWidget(view){
     content.replaceChildren(status);
     void (async()=>{
       try{
-        const result=await fetchJson('/api/widgets/packages/load',true,15000,'Widget view timed out.',{
+        const result=await fetchJson('/api/widgets/packages/load',true,view.id==='mapster'?45000:15000,'Widget view timed out.',{
           method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({name:view.packageName,source:view.packageSource})});
         if(result?.ok!==true)throw Error('Widget view could not start.');

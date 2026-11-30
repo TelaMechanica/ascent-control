@@ -185,3 +185,30 @@ def test_saved_enrollment_is_scoped_to_desktop_and_selected_receiver(server, mon
     path = '/api/service-mode/local/status?view=enrollment'
     assert request(server, 'GET', path)[0] == 403
     assert request(server, 'GET', path, token=TOKEN) == (200, {'ok': True, 'enrolled': enrolled})
+
+
+@pytest.mark.parametrize('installed,runtime,bound', [(False, True, False), (True, False, False), (True, True, True)])
+def test_max_mapster_desktop_keeps_receiver_tabs_behind_verified_runtime(monkeypatch, installed, runtime, bound):
+    from types import SimpleNamespace
+    from ascent_core.mapster_status import MAPSTER_DESKTOP_ARCHIVE
+
+    target = {'device_name': 'Ascent_VRX_max_WF', 'serial_number': 'fixture'}
+    captured = ('binding fixture', target)
+    calls = []
+    monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', True)
+    monkeypatch.setattr(app, '_receiver_service', lambda: SimpleNamespace(
+        capture_mapster_view=lambda: captured,
+        mapster_max_widget=lambda **_: {'ok': True, 'installed_version': '1.2.2' if installed else None},
+        mapster_max_runtime_verified=lambda **_: runtime,
+    ))
+    handler = SimpleNamespace(
+        path='/api/widgets/packages/load',
+        headers=SimpleNamespace(get_all=lambda name, default: ['100'] if name == 'Content-Length' else default),
+        _read_json_body=lambda: {'name': MAPSTER_DESKTOP_ARCHIVE, 'source': 'application'},
+        server=SimpleNamespace(server_address=('127.0.0.1', 49179),
+                               reviewed_widget_views=SimpleNamespace(load=lambda *args, **kwargs: calls.append(kwargs))),
+    )
+    assert app.Handler._local_widget_package_request(handler, 'load') == {'ok': True}
+    assert ('mapster_binding' in calls[0]) is bound
+    if bound:
+        assert calls[0]['binding'] == captured
