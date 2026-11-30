@@ -356,20 +356,22 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   if(netrunnerInstalled&&!loadedWidgetPages.has('loaded-widget:netrunner')){
     loadedWidgetPages.set('loaded-widget:netrunner',{id:'netrunner',name:'NetRunner',scope:key,
       packageName:netrunnerPackage?.name,packageSource:netrunnerPackage?.source,
-      text:netrunnerPackage?'':'Import the current NetRunner desktop ZIP to open its page.'});
+      text:netrunnerPackage?'':'Import the current NetRunner ZIP to open its page.'});
   }
   if(pickerLoaded&&!loadedWidgetPages.has('loaded-widget:picker')){
     loadedWidgetPages.set('loaded-widget:picker',{id:'picker',name:'Picker',scope:key,
       packageName:pickerPackage?.name,packageSource:pickerPackage?.source,
-      text:pickerPackage?'':'Import the current Picker desktop ZIP to open its page.'});
+      text:pickerPackage?'':'Import the current Picker ZIP to open its page.'});
   }
   if(!loadedWidgetPages.has('loaded-widget:mapster')){
     const sources=['library','application_widgets','application'];
     const candidates=(Array.isArray(packages)?packages:[]).filter(item=>
-      item?.id==='mapster'&&item.kind==='monitor'&&typeof item.name==='string'&&sources.includes(item.source));
+      item?.id==='mapster'&&typeof item.name==='string'&&sources.includes(item.source)&&
+      (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
     const choose=rows=>sources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
     const pkg=choose(candidates.filter(item=>item.preferred===true))||choose(candidates);
-    if(pkg)loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',packageName:pkg.name,packageSource:pkg.source});
+    if(pkg)loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',packageName:pkg.name,
+      packageSource:pkg.source,desktopName:pkg.desktop_name});
   }
   for(const view of Array.isArray(declarative)?declarative:[]){
     if(view?.id==='netrunner'||(view?.id==='picker'&&maxPicker)||typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
@@ -425,7 +427,7 @@ function renderLoadedWidget(view){
         if(result?.ok!==true)throw Error('Widget view could not start.');
         const found=await fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.');
         if(view.scope&&view.scope!==widgetReceiverKey(selectedWidgetTarget()))return;
-        if(!found?.monitors?.some(item=>item.id===view.id&&item.name===view.packageName&&
+        if(!found?.monitors?.some(item=>item.id===view.id&&item.name===(view.desktopName||view.packageName)&&
           (!view.scope||widgetReceiverKey(item.receiver)===view.scope)&&
           /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(item.url)))throw Error('Widget view did not provide a local address.');
         syncLoadedWidgetMenu(found);

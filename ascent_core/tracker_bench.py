@@ -77,6 +77,45 @@ def _store(library, filename, data):
             temporary.unlink(missing_ok=True)
 
 
+UNIFIED_WIDGETS = frozenset(('ascent-mapster.zip', 'ascent-picker.zip', 'ascent-netrunner.zip'))
+
+
+def _unified_widget(data, name, pins):
+    versions = {'ascent-mapster.zip': ('mapster', '1.2.2', reviewed_views.CURRENT_MAPSTER,
+                                     'ascent-mapster-bench-2671451.zip', 'ascent-mapster-max-1.2.2.zip'),
+                'ascent-picker.zip': ('picker', '1.2.1', reviewed_views.CURRENT_PICKER,
+                                     'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip'),
+                'ascent-netrunner.zip': ('netrunner', '2.10.2', reviewed_views.CURRENT_NETRUNNER,
+                                        'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE)}
+    identity = versions.get(name)
+    if identity is None:
+        return None
+    widget, version, review, desktop, receiver = identity
+    expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
+    if widget == 'mapster':
+        from .mapster_status import (CLASSIC_STATUS_ARCHIVE, CLASSIC_LOAD_ARCHIVE, CLASSIC_UNLOAD_ARCHIVE,
+                                     CLASSIC_RESTORE_ARCHIVE, _CLASSIC_STATUS_PROGRAM, _CLASSIC_LOAD_PROGRAM,
+                                     _CLASSIC_UNLOAD_PROGRAM, _CLASSIC_RESTORE_DIGEST)
+        expected.update({CLASSIC_STATUS_ARCHIVE: _CLASSIC_STATUS_PROGRAM.archive_digest,
+                         CLASSIC_LOAD_ARCHIVE: _CLASSIC_LOAD_PROGRAM.archive_digest,
+                         CLASSIC_UNLOAD_ARCHIVE: _CLASSIC_UNLOAD_PROGRAM.archive_digest,
+                         CLASSIC_RESTORE_ARCHIVE: _CLASSIC_RESTORE_DIGEST})
+    try:
+        with ZipFile(BytesIO(data)) as archive:
+            entries = archive.infolist()
+            if (len(entries) != len(expected) or {entry.filename for entry in entries} != set(expected)
+                    or sum(entry.file_size for entry in entries) > MAX_CONSOLIDATED_BYTES):
+                raise ValueError('Widget package inventory differs')
+            files = {entry.filename: archive.read(entry) for entry in entries}
+    except (BadZipFile, RuntimeError, NotImplementedError) as error:
+        raise ValueError('Invalid widget package archive') from error
+    if any(sha256(files[filename]).hexdigest() != digest for filename, digest in expected.items()):
+        raise ValueError('Widget package component digest differs')
+    if widget == 'netrunner':
+        files.update(_netrunner_flat_archives(files[receiver], pins))
+    return {'id': widget, 'version': version, 'kind': 'unified', 'desktop_name': desktop}, files
+
+
 def _package(folder, name, pins, budget):
     if not isinstance(name, str) or not _safe_name(name) or not name.lower().endswith('.zip'):
         raise ValueError('Invalid widget ZIP name')
@@ -84,6 +123,10 @@ def _package(folder, name, pins, budget):
     monitor = reviewed_views.REVIEWS.get(name)
     pin = BUNDLES.get(name)
     limit = MAX_CONSOLIDATED_BYTES if name == MAX_BUNDLE else MAX_ARCHIVE_BYTES
+    if name in UNIFIED_WIDGETS:
+        data = folder.read(name, folder.stat(name), min(MAX_CONSOLIDATED_BYTES, budget))
+        item, _ = _unified_widget(data, name, pins)
+        return data, item
     receiver = RECEIVER_BUNDLES.get(name)
     if release or receiver:
         limit = MAX_CONSOLIDATED_BYTES
@@ -116,7 +159,7 @@ def _package(folder, name, pins, budget):
 
 def discover(roots, pins):
     rows = []
-    reviewed = set(BUNDLES) | set(RECEIVER_BUNDLES) | set(reviewed_views.REVIEWS) | {key + '.zip' for key in pins}
+    reviewed = set(BUNDLES) | set(RECEIVER_BUNDLES) | UNIFIED_WIDGETS | set(reviewed_views.REVIEWS) | {key + '.zip' for key in pins}
     for source, path in roots.items():
         try:
             with open_folder(path) as folder, folder.entries() as entries:
@@ -192,7 +235,8 @@ def import_candidate(roots, library, source, name, pins):
         raise ValueError('Unknown widget source')
     with open_folder(roots[source]) as folder:
         data, _ = _package(folder, name, pins, MAX_CONSOLIDATED_BYTES)
-    derived = _netrunner_flat_archives(data, pins) if name == NETRUNNER_BUNDLE else {}
+    unified = _unified_widget(data, name, pins)
+    derived = unified[1] if unified else _netrunner_flat_archives(data, pins) if name == NETRUNNER_BUNDLE else {}
     if not derived:
         return _store(library, name, data)
     library.mkdir(parents=True, exist_ok=True)

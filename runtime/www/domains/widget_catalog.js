@@ -128,11 +128,11 @@
           if(closed)return;
           if(reply?.ok!==true){
             if(reply?.error==='PICKER_REVIEWED_PACKAGE_REQUIRED'||reply?.error==='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
-              actionProblem='Import the reviewed Picker desktop ZIP into the Widgets library.';
+              actionProblem='Import the current Picker ZIP into the Widgets library.';
             else if(reply?.error==='PICKER_PAYLOAD_REQUIRED'||reply?.error==='PICKER_PAYLOAD_UNVERIFIED')
-              actionProblem='Import the reviewed Picker receiver bundle before loading.';
+              actionProblem='Import the current Picker ZIP before loading.';
             else if(reply?.error==='MAPSTER_INSTALL_PACKAGES_REQUIRED')
-              actionProblem='Import the reviewed Mapster receiver bundle before loading.';
+              actionProblem='Import the current Mapster ZIP before loading.';
             else actionProblem='The receiver did not verify the widget change.';
           }
         }
@@ -271,7 +271,9 @@
             actions.unshift({label:'Open desktop view',run:()=>onOpenMonitor?.(view.id)});
           return actions;
         }
+        const unifiedIds=new Set([...packages.values()].filter(item=>item.kind==='unified').map(item=>item.id));
         for(const item of packages.values()){
+          if(unifiedIds.has(item.id)&&item.kind!=='unified')continue;
           const inLibrary=item.source==='library';
           const actions=[];
           const preview=declarative.find(view=>view?.id===item.id&&view.name===item.name&&view.sha256===item.sha256);
@@ -287,6 +289,8 @@
             state='Desktop view loaded';listedMonitors.add(monitor);actions.push(...monitorActions(monitor));
           }else if(item.kind==='monitor'&&item.id!=='netrunner'){
             actions.push({label:'Load desktop view',action:'load',body:{name:item.name}});
+          }else if(item.kind==='unified'){
+            state='Imported';
           }else if(item.kind==='receiver'){
             state='Receiver package';
           }else if(preview){
@@ -300,7 +304,7 @@
         }
         if(activeTracker&&!trackerListed)packageRow('Tracker','','Loaded',trackerActions,activeTracker.name);
         for(const view of monitors){
-          if(view&&Object.hasOwn(titles,view.id)&&!listedMonitors.has(view))
+          if(view&&Object.hasOwn(titles,view.id)&&!listedMonitors.has(view)&&!unifiedIds.has(view.id))
             packageRow(titles[view.id],view.build,'Desktop view loaded',monitorActions(view),view.name);
         }
         for(const view of declarative){
