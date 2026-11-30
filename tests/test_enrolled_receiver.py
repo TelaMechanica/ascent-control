@@ -827,3 +827,44 @@ def test_picker_manager_distinguishes_exact_payload_from_live_owner(monkeypatch)
     unknown = inventory.replace(next(iter(_PICKER_MAX_FILES.values())), '0' * 64, 1)
     replies.append({'rc': 0, 'stdout': unknown + trailer})
     assert service.picker_max_inventory(reviewed_target=binding) == {'state': 'Unknown'}
+
+
+def test_picker_upload_requires_a_pinned_asset_and_exact_receiver_receipt(monkeypatch):
+    from contextlib import contextmanager
+    from hashlib import sha256
+
+    from ascent_core.picker_unload import PICKER_MAX_FILES
+    from ascent_core.receiver_ssh import ReadinessSsh
+
+    payload = b'picker asset fixture'
+    digest = sha256(payload).hexdigest()
+    monkeypatch.setitem(PICKER_MAX_FILES, 'ascent_picker_rt', digest)
+    calls = []
+    receipts = [(0, b'PICKER_TRANSFER_VERIFIED\n'), (0, b'other\n')]
+
+    @contextmanager
+    def authenticated(*args, stdin, channel_timeout):
+        assert stdin and channel_timeout == 30
+        yield ['test-openssh'], {}
+
+    def capture(args, _env, *, source, timeout):
+        assert source.read() == payload
+        assert timeout == 25
+        assert '(set -C; cat > /tmp/picker-ascent_picker_rt)' in args[-1]
+        assert digest in args[-1]
+        calls.append(args)
+        return receipts.pop(0)
+
+    transport = ReadinessSsh(channel=None, capture=capture)
+    monkeypatch.setattr(transport, '_authenticated_args', authenticated)
+    enrolled = SimpleNamespace(target=None, host_public_key=None, credential=None, check=None)
+    for name, data in (('../ascent_picker_rt', payload), ('picker-ascent_picker_rt', b'changed')):
+        with pytest.raises(AccessDenied, match='PICKER_PAYLOAD_UNVERIFIED'):
+            transport._upload_reviewed_picker_asset(enrolled, name, data)
+    assert not calls
+    assert transport._upload_reviewed_picker_asset(enrolled, 'picker-ascent_picker_rt', payload) == {
+        'remote_path': '/tmp/picker-ascent_picker_rt',
+    }
+    with pytest.raises(AccessDenied, match='PICKER_TRANSFER_UNCONFIRMED'):
+        transport._upload_reviewed_picker_asset(enrolled, 'picker-ascent_picker_rt', payload)
+    assert len(calls) == 2

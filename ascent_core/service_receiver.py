@@ -17,20 +17,13 @@ import shlex
 import sqlite3
 from threading import RLock
 import time
+from .picker_unload import PICKER_MAX_FILES as _PICKER_MAX_FILES
 from .service_access import AccessDenied
 from .service_credentials import CredentialError
 from .service_enrollment import ReceiverEnrollment
 from .service_records import host_key_fingerprint
 from .service_key_policy import CLIENT_KEY_TYPES, compatible_key_types, require_compatible_key_type
 
-
-_PICKER_MAX_FILES = {
-    'ascent_picker_rt': '34f764af63d5a37e5823b6bd32e8a6ed115d5ec60ad83612f7d135fbb2069f66',
-    'ascent_picker_overlay': '3ecb3a1ed94d5c510afb879be495f4c8e649fe59a80259521d0197c07d8ad6b1',
-    'libascent_uart_mirror_tap.so': '35b27ea25dc1189bedacfcf15b4193103092bec0cb66421b2e0b3c62e9b5b4b7',
-    'libascent_frame_overlay.so': 'f9cfa97a38d3a141eff20a7c8d90b5a12140bd2f8dc2d756e14a94f10241fe1b',
-    'picker-start.sh': 'fbf70405e99adfd19f5d56aa8a49ddac481de443afc8099b0b9b2636eceb646a',
-}
 
 _PICKER_MAX_INVENTORY = r"""set -e
     if [ -f /tmp/fpvdata/bin/GlassesUI ] ||
@@ -362,8 +355,8 @@ class ReceiverService:
                     state = 'Loaded'
         return {'version': '1.2.1', 'state': state}
 
-    def unload_picker_max(self, *, reviewed_target, library):
-        from .picker_unload import PICKER_MAX_UNLOAD
+    def apply_picker_max_action(self, *, reviewed_target, library, action):
+        from .picker_unload import PICKER_MAX_BUNDLE, PICKER_MAX_LOAD, PICKER_MAX_UNLOAD, picker_max_load_assets
         from .reviewed_receiver_program import run_receiver_program
         from .widget_catalog_io import open_folder
         from .widget_sdk import MAX_ARCHIVE_BYTES
@@ -376,12 +369,23 @@ class ReceiverService:
                 target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
             raise AccessDenied('PICKER_RECEIVER_UNSUPPORTED')
 
+        if action not in ('install', 'unload'):
+            raise AccessDenied('PICKER_ACTION_INVALID')
+        loading = action == 'install'
+        bundle = None
         try:
             name = 'ascent-picker-bench-94ba4e3.zip'
             with open_folder(library) as folder:
                 archive = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+                if loading:
+                    try:
+                        bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
+                    except OSError:
+                        raise AccessDenied('PICKER_PAYLOAD_REQUIRED') from None
         except OSError:
             raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
+
+        assets = picker_max_load_assets(bundle) if loading else {}
 
         with self.enrolled(target, key_type=None) as enrollment:
             def execute(command, timeout):
@@ -390,10 +394,21 @@ class ReceiverService:
                 enrollment.check()
                 return reply
 
-            outcome = run_receiver_program(archive, PICKER_MAX_UNLOAD, execute)
+            def upload(filename):
+                if filename not in assets:
+                    raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+                enrollment.check()
+                result = self._transport._upload_reviewed_picker_asset(enrollment, filename, assets[filename])
+                enrollment.check()
+                return result
+
+            if loading:
+                outcome = run_receiver_program(archive, PICKER_MAX_LOAD, execute, payload=bundle, upload=upload)
+            else:
+                outcome = run_receiver_program(archive, PICKER_MAX_UNLOAD, execute)
             enrollment.check()
-        if outcome.get('ok') is not True or outcome.get('effects') != 'REMOVED':
-            raise AccessDenied('PICKER_REMOVAL_UNCONFIRMED')
+        if outcome.get('ok') is not True or outcome.get('effects') != ('LOADED' if loading else 'REMOVED'):
+            raise AccessDenied('PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED')
 
     def picker_view_binding(self):
         self._require()

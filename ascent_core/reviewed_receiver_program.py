@@ -42,6 +42,9 @@ class Transport:
     def run(self, command, timeout=30):
         return self._request({"command": command, "timeout": timeout})
 
+    def upload(self, _path, filename):
+        return self._request({"upload": filename})
+
 module = importlib.import_module(sys.argv[1])
 try:
     result = getattr(module, sys.argv[2])(SimpleNamespace(transport=Transport()))
@@ -61,7 +64,7 @@ class ReceiverProgram:
     command_timeouts: dict[str, int]
 
 
-def run_receiver_program(archive, program, execute):
+def run_receiver_program(archive, program, execute, *, payload=None, upload=None):
     """Keep the receiver session in the host. Reject any unreviewed command."""
     if (not isinstance(archive, bytes) or len(archive) > MAX_ARCHIVE_BYTES
             or sha256(archive).hexdigest() != program.archive_digest):
@@ -76,6 +79,8 @@ def run_receiver_program(archive, program, execute):
                     path.write_bytes(bundle.read(name))
         except (BadZipFile, KeyError):
             raise AccessDenied('WIDGET_PROVIDER_FILES_MISSING') from None
+        if payload is not None:
+            (root / 'verified-picker-receiver.zip').write_bytes(payload)
         env = {name: value for name, value in os.environ.items() if name.upper() in _ENV_KEYS}
         with subprocess.Popen(
             [sys.executable, '-I', '-B', '-c', _WORKER, program.module, program.function],
@@ -83,7 +88,7 @@ def run_receiver_program(archive, program, execute):
             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         ) as process:
             try:
-                result = _exchange(process, program.command_timeouts, execute)
+                result = _exchange(process, program.command_timeouts, execute, upload)
                 try:
                     exited = process.wait(timeout=1)
                 except subprocess.TimeoutExpired:
@@ -100,8 +105,8 @@ def run_receiver_program(archive, program, execute):
                     process.wait()
 
 
-def _exchange(process, allowed_commands, execute):
-    deadline = time.monotonic() + 120
+def _exchange(process, allowed_commands, execute, upload):
+    deadline = time.monotonic() + (240 if upload else 120)
     for sent in range(_MAX_COMMANDS + 1):
         pending = Queue(maxsize=1)
 
@@ -123,7 +128,11 @@ def _exchange(process, allowed_commands, execute):
             return message['result']
         if not isinstance(message, dict) or sent == _MAX_COMMANDS:
             raise AccessDenied('WIDGET_PROGRAM_UNCONFIRMED')
-        if set(message) == {'command', 'timeout'}:
+        if set(message) == {'upload'}:
+            if upload is None or not isinstance(message['upload'], str):
+                raise AccessDenied('WIDGET_PROGRAM_COMMAND_UNAPPROVED')
+            result = upload(message['upload'])
+        elif set(message) == {'command', 'timeout'}:
             command, timeout = message['command'], message['timeout']
             if not isinstance(command, str) or type(timeout) is not int:
                 raise AccessDenied('WIDGET_PROGRAM_COMMAND_UNAPPROVED')
