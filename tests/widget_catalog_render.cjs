@@ -232,6 +232,27 @@ function mount(request, options={}){
   pickerWidgets.page.close();
  }
 
+ for(const finalState of ['Absent','Unknown']){
+  let action;
+  const pickerWidgets=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    assert.equal(method,'POST');
+    action=body;
+    return {ok:true};
+   }
+   return {ok:true,receiver,picker_inventory:action?{state:finalState}:{state:'Loaded',version:'1.2.1'}};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  await button(pickerWidgets.root,'Unload').onclick();
+  assert.equal(action.widget_id,'picker');
+  assert.equal(action.release_id,'picker-max-1.2.1');
+  assert.equal(action.expected_target.serial_number,receiver.serial_number);
+  assert.equal(action.confirm,true);
+  assert.equal(walk(pickerWidgets.root).some(node=>node.textContent==='Unloaded'&&node.className==='bad'),finalState==='Absent');
+  if(finalState==='Unknown')assert(pickerWidgets.root.textContent.includes('The receiver did not verify Picker removal.'));
+  pickerWidgets.page.close();
+ }
+
  const classic={...receiver,device_name:'Ascent_VRX'};
  const classicWidgets=mount(async()=>({ok:true,receiver:classic,
   installed_version:null,classic_handoff_verified:true,available_releases:[]}),
