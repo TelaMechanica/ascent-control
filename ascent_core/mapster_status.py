@@ -203,6 +203,27 @@ def run_mapster_classic_industrial_unload(status, unload, load, restore, execute
     return after
 
 
+def run_mapster_classic_industrial_reload(status, load, restore, execute, stage):
+    transfer = build_mapster_classic_restore(restore)
+    before = run_mapster_classic_inventory(status, execute)
+    if before.get('ok') is not True or before.get('state') != 'unloaded':
+        raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+
+    def restore_files(command, timeout):
+        return stage(transfer, command, timeout)
+
+    result = run_receiver_program(load, _CLASSIC_LOAD_PROGRAM, restore_files)
+    if result.get('ok') is not True:
+        raise AccessDenied('MAPSTER_CLASSIC_RESTORE_UNCONFIRMED')
+    for attempt in range(5):
+        if attempt:
+            sleep(1)
+        after = run_mapster_classic_inventory(status, execute)
+        if after.get('ok') is True and after.get('state') == 'loaded':
+            return after
+    raise AccessDenied('MAPSTER_CLASSIC_RESTORE_UNCONFIRMED')
+
+
 def classify_classic_inventory(report):
     if report.get('ok') is not True:
         return report

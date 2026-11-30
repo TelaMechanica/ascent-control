@@ -652,6 +652,40 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
             raise AccessDenied('PICKER_TRANSFER_UNCONFIRMED')
         return {'remote_path': path}
 
+    def _restore_reviewed_classic_mapster(self, enrollment, transfer, command, timeout):
+        from .mapster_status import CLASSIC_RESTORE_TRANSFER_DIGEST, _CLASSIC_LOAD_PROGRAM
+
+        if (not isinstance(transfer, bytes) or not 0 < len(transfer) <= 2 * 1024 * 1024
+                or hashlib.sha256(transfer).hexdigest() != CLASSIC_RESTORE_TRANSFER_DIGEST
+                or _CLASSIC_LOAD_PROGRAM.command_timeouts.get(hashlib.sha256(command.encode()).hexdigest()) != timeout):
+            raise AccessDenied('MAPSTER_CLASSIC_TRANSFER_UNVERIFIED')
+        staged_command = f"""set -eu
+umask 077
+stage=/usrdata/ascent/.mapster-classic-load
+test -d /usrdata/ascent
+test ! -L /usrdata/ascent
+test "$(readlink -f /usrdata/ascent)" = /usrdata/ascent
+mkdir "$stage"
+cleanup() {{
+    rm -f "$stage/ascent_map_engine" "$stage/manifest.json" "$stage/payload.sha256"
+    rmdir "$stage"
+}}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+tar -xf - -C "$stage"
+(
+{command}
+)
+"""
+        with self._authenticated_args(
+            enrollment.target, enrollment.host_public_key, enrollment.credential,
+            enrollment.check, stdin=True, channel_timeout=timeout + 5,
+        ) as (args, env), TemporaryFile() as source:
+            source.write(transfer)
+            source.seek(0)
+            code, reply = self._capture([*args, staged_command], env, source=source, timeout=timeout)
+        return {'rc': code, 'stdout': reply.decode('utf-8', errors='replace')}
+
     def _install_reviewed_mapster_files(self, enrollment, transfer):
         from .mapster_status import INSTALLER_DIGEST
 

@@ -452,8 +452,11 @@ class ReceiverService:
             read_mapster_renderer(target, enrollment.check)
             enrollment.check()
 
-    def mapster_classic_inventory(self, *, reviewed_target, library):
-        from .mapster_status import CLASSIC_STATUS_ARCHIVE, run_mapster_classic_inventory
+    def mapster_classic_inventory(self, *, reviewed_target, library, action='status'):
+        from .mapster_status import (
+            CLASSIC_LOAD_ARCHIVE, CLASSIC_RESTORE_ARCHIVE, CLASSIC_STATUS_ARCHIVE, CLASSIC_UNLOAD_ARCHIVE,
+            run_mapster_classic_industrial_reload, run_mapster_classic_industrial_unload, run_mapster_classic_inventory,
+        )
         from .widget_catalog_io import open_folder
         from .widget_sdk import MAX_ARCHIVE_BYTES
 
@@ -464,10 +467,16 @@ class ReceiverService:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if (target.device_name, target.hardware) != ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0'):
             raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
+        if action not in ('status', 'install', 'unload'):
+            raise AccessDenied('MAPSTER_ACTION_INVALID')
+        names = [CLASSIC_STATUS_ARCHIVE]
+        if action != 'status':
+            names.extend((CLASSIC_LOAD_ARCHIVE, CLASSIC_RESTORE_ARCHIVE))
+        if action == 'unload':
+            names.append(CLASSIC_UNLOAD_ARCHIVE)
         try:
-            name = CLASSIC_STATUS_ARCHIVE
             with open_folder(library) as folder:
-                archive = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+                archives = {name: folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES) for name in names}
         except OSError:
             raise AccessDenied('MAPSTER_CLASSIC_PROVIDER_REQUIRED') from None
         with self.enrolled(target, key_type=None) as enrollment:
@@ -477,7 +486,21 @@ class ReceiverService:
                 enrollment.check()
                 return reply
 
-            return run_mapster_classic_inventory(archive, execute)
+            status = archives[CLASSIC_STATUS_ARCHIVE]
+            if action == 'status':
+                return run_mapster_classic_inventory(status, execute)
+            load, restore = archives[CLASSIC_LOAD_ARCHIVE], archives[CLASSIC_RESTORE_ARCHIVE]
+            if action == 'unload':
+                return run_mapster_classic_industrial_unload(status, archives[CLASSIC_UNLOAD_ARCHIVE],
+                                                             load, restore, execute)
+
+            def stage(transfer, command, timeout):
+                enrollment.check()
+                reply = self._transport._restore_reviewed_classic_mapster(enrollment, transfer, command, timeout)
+                enrollment.check()
+                return reply
+
+            return run_mapster_classic_industrial_reload(status, load, restore, execute, stage)
 
     def mapster_max_runtime_verified(self, *, reviewed_target):
         from .mapster_status import RUNTIME_STATUS_COMMAND, read_mapster_renderer
