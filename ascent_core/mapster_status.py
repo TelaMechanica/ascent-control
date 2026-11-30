@@ -1,5 +1,6 @@
 """Read-only renderer status for private AC+ Mapster."""
 from contextlib import contextmanager
+from dataclasses import replace
 from errno import EADDRINUSE
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,11 +13,43 @@ import stat
 from threading import Event, Lock, Thread
 from time import monotonic, sleep
 
+from .reviewed_receiver_program import ReceiverProgram, run_receiver_program
 from .service_access import AccessDenied
 from .service_channel import windows_source_socket
 
 _BRIDGE_PORT = 50140
 _BRIDGE_REPLY_LIMIT = 8192
+
+
+MAPSTER_DESKTOP_ARCHIVE = 'ascent-mapster-bench-2671451.zip'
+_MAPSTER_MAX_STATUS = ReceiverProgram(
+    'ece1aa644ab4e5b2e75e65e02620221c23e0bfb5ae214f1bb62b6a70bbe18139',
+    ('host/mapster_lifecycle.py',),
+    'mapster_lifecycle',
+    'status',
+    {'b6db7b9db0ce3c0e4f037998fcbb151adc230a613ab564130a3cd9f7c3125608': 20},
+)
+_MAPSTER_MAX_UNLOAD = replace(
+    _MAPSTER_MAX_STATUS,
+    function='unload',
+    command_timeouts={'558e6cbf893e70b5623fbd7dda78ba416f00dbb08ebf062b7ca6489f15921186': 35},
+)
+
+
+def run_mapster_max_inventory(archive, execute):
+    return run_receiver_program(archive, _MAPSTER_MAX_STATUS, execute)
+
+
+def run_mapster_max_unload(archive, execute):
+    before = run_mapster_max_inventory(archive, execute)
+    if before.get('ok') is not True or before.get('installed_version') != '1.2.2':
+        raise AccessDenied('MAPSTER_OWNERSHIP_UNVERIFIED')
+    result = run_receiver_program(archive, _MAPSTER_MAX_UNLOAD, execute)
+    if result.get('ok') is not True or result.get('effects') != 'REMOVED':
+        raise AccessDenied(result.get('error') or 'MAPSTER_REMOVAL_UNCONFIRMED')
+    after = run_mapster_max_inventory(archive, execute)
+    if after.get('ok') is not True or after.get('files_present') is not False:
+        raise AccessDenied('MAPSTER_REMOVAL_UNCONFIRMED')
 
 
 _RUNTIME_PROBE = """
