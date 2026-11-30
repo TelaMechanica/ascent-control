@@ -281,6 +281,56 @@ def classify_classic_inventory(report):
     return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_STATE_UNVERIFIED'}
 
 
+CLASSIC_STOCK_INSTALL_ARCHIVE = 'classic-stock-install.zip'
+_CLASSIC_STOCK_INSTALL_PROGRAM = ReceiverProgram(
+    '4a4a15c0d6bb01cbad47d9b7740d9616bd5540917ae8edd9842b0e8a5f6127e6',
+    (*_CLASSIC_STATUS_PROGRAM.files, 'host/mapster_classic_stock_install.py'),
+    'mapster_classic_stock_install', 'install',
+    {'4aa1705d733bd1777c44b268faebf1aef08e7c75cc69fac3a3ca975974b5940d': 45},
+)
+CLASSIC_STOCK_ACTIVATE_ARCHIVE = 'classic-stock-activate.zip'
+_CLASSIC_STOCK_ACTIVATE_PROGRAM = ReceiverProgram(
+    '6baea94a2cd9a04b3f4b7ae878b497685c62c8348b37170c35aa19172a433209',
+    (*_CLASSIC_UNLOAD_PROGRAM.files, 'host/mapster_classic_migrate.py', 'host/mapster_classic_activate.py',
+     'host/mapster_classic_stock_install.py', 'host/mapster_classic_stock_activate.py'),
+    'mapster_classic_stock_activate', 'activate_stock',
+    {'6fca2d69850f89e5c9b52af2b5c0d0a8dc1d11062f3cb79dc03e261e424bc967': 45},
+)
+CLASSIC_STOCK_BOOT_ARCHIVE = 'classic-stock-boot.zip'
+_CLASSIC_STOCK_BOOT_PROGRAM = ReceiverProgram(
+    '78e39c444c965f298cd853de66f54b188969ae07c483de42da78f6ab8216d71e',
+    (*_CLASSIC_STOCK_INSTALL_PROGRAM.files, 'host/mapster_classic_boot.py'),
+    'mapster_classic_boot', 'attach_boot',
+    {'2cad00a0b07ab09bb9e79b0bf66ef90d5b827fbd4f3fd1d4eec2e7cd84c54760': 45},
+)
+CLASSIC_OBSERVER_BOOT_ARCHIVE = 'classic-observer-boot.zip'
+_CLASSIC_OBSERVER_BOOT_PROGRAM = ReceiverProgram(
+    '5fbeb90fa72e28172ed143ff7b17c1c5239db846f9b2502cbfe349a9050e3236',
+    (*_CLASSIC_STOCK_INSTALL_PROGRAM.files, 'host/mapster_classic_observer_boot.py'),
+    'mapster_classic_observer_boot', 'attach_observer',
+    {'9bcab528dab55f884e7c374d21dd6758ae47c7e6d158447939fdd6e11fda7e4e': 45},
+)
+CLASSIC_STOCK_LIFECYCLE_ARCHIVE = 'classic-stock-lifecycle.zip'
+_CLASSIC_STOCK_UNLOAD_PROGRAM = ReceiverProgram(
+    '7c37475c6002d394d33334201d7de37d5676a8ef1350adf51424d0aab6173962',
+    (*_CLASSIC_LOAD_PROGRAM.files, 'host/mapster_classic_stock_install.py', 'host/mapster_classic_stock_lifecycle.py'),
+    'mapster_classic_stock_lifecycle', 'unload_stock',
+    {'41376297c469ccfa88eb97c235d00ea5776c5962d9029e896c9d485467be22fb': 35},
+)
+_CLASSIC_STOCK_RELOAD_PROGRAM = ReceiverProgram(
+    _CLASSIC_STOCK_UNLOAD_PROGRAM.archive_digest, _CLASSIC_STOCK_UNLOAD_PROGRAM.files,
+    'mapster_classic_stock_lifecycle', 'reload_stock',
+    {'d14a8046f0517c1006c16f83e5e848a130668181d7af7ff4c780ee84811aacdc': 35},
+)
+CLASSIC_STOCK_DETACH_ARCHIVE = 'classic-stock-detach.zip'
+_CLASSIC_STOCK_DETACH_PROGRAM = ReceiverProgram(
+    'cac8a26b26e2e82c5d06268118a6c690fb5de026482e31f4182f796af391648a',
+    (*_CLASSIC_STOCK_UNLOAD_PROGRAM.files, 'host/mapster_classic_boot.py',
+     'host/mapster_classic_observer_boot.py', 'host/mapster_classic_stock_detach.py'),
+    'mapster_classic_stock_detach', 'detach_stock',
+    {'4dfe8acaa5cd7ba58b702441c94721b7a9145de30cdfdd1626512f1a6e0236a3': 45},
+)
+
 CLASSIC_STOCK_PAYLOAD = 'classic-mapster-stock.zip'
 _CLASSIC_STOCK_PAYLOAD_DIGEST = '657dffe9809c7f65b92a4a4f053cbf142627a6641c286bb86cefb4352b04399c'
 _CLASSIC_STOCK_TRANSFER_DIGEST = 'ff0e0a21bb5388860d3f56da3a2354a7f98bbaeecbf7d32129734354fb4e67d9'
@@ -299,9 +349,89 @@ def build_mapster_classic_stock_transfer(archive, *, reload=False):
     return transfer
 
 
+CLASSIC_STOCK_ABSENCE_COMMAND = """set -eu
+parent=/usrdata/ascent
+root="$parent/native-widgets-v1"
+test -d /usrdata
+test "$(readlink -f /usrdata)" = /usrdata
+if [ -e "$parent" ] || [ -L "$parent" ]; then
+    test -d "$parent"
+    test ! -L "$parent"
+    test "$(readlink -f "$parent")" = "$parent"
+fi
+test ! -e "$root"
+test ! -L "$root"
+echo MAPSTER_CLASSIC_RUNTIME_ABSENT
+"""
+
+
 def run_mapster_classic_inventory(archive, execute):
     """Identify which reviewed Classic runtime layout is present."""
     return classify_classic_inventory(run_receiver_program(archive, _CLASSIC_STATUS_PROGRAM, execute))
+
+
+_CLASSIC_STOCK_WORKERS = {
+    CLASSIC_STOCK_INSTALL_ARCHIVE: _CLASSIC_STOCK_INSTALL_PROGRAM,
+    CLASSIC_STOCK_ACTIVATE_ARCHIVE: _CLASSIC_STOCK_ACTIVATE_PROGRAM,
+    CLASSIC_STOCK_BOOT_ARCHIVE: _CLASSIC_STOCK_BOOT_PROGRAM,
+    CLASSIC_OBSERVER_BOOT_ARCHIVE: _CLASSIC_OBSERVER_BOOT_PROGRAM,
+    CLASSIC_STOCK_LIFECYCLE_ARCHIVE: _CLASSIC_STOCK_UNLOAD_PROGRAM,
+    CLASSIC_STOCK_DETACH_ARCHIVE: _CLASSIC_STOCK_DETACH_PROGRAM,
+}
+
+
+def run_mapster_classic_stock_action(status, archives, execute, stage, *, action):
+    for name, program in _CLASSIC_STOCK_WORKERS.items():
+        if sha256(archives.get(name, b'')).hexdigest() != program.archive_digest:
+            raise AccessDenied('MAPSTER_CLASSIC_STOCK_PROVIDER_UNVERIFIED')
+    payload = archives.get(CLASSIC_STOCK_PAYLOAD, b'')
+    reload_transfer = build_mapster_classic_stock_transfer(payload, reload=True)
+    before = run_mapster_classic_inventory(status, execute)
+    state = before.get('state') if before.get('ok') is True else None
+
+    def run(name, *, program=None, transfer=None):
+        selected = program or _CLASSIC_STOCK_WORKERS[name]
+        operation = execute if transfer is None else lambda command, timeout: stage(
+            selected, transfer, command, timeout)
+        result = run_receiver_program(archives[name], selected, operation)
+        if result.get('ok') is not True:
+            raise AccessDenied(result.get('error') or 'MAPSTER_CLASSIC_STOCK_ACTION_UNCONFIRMED')
+        return result
+
+    if action == 'unload':
+        if state not in ('stock_loaded', 'stock_unloaded'):
+            raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+        if state == 'stock_loaded':
+            run(CLASSIC_STOCK_LIFECYCLE_ARCHIVE)
+        result = run(CLASSIC_STOCK_DETACH_ARCHIVE)
+        after = run_mapster_classic_inventory(status, execute)
+        if after.get('ok') is not True or after.get('state') != 'stock_unloaded':
+            raise AccessDenied('MAPSTER_CLASSIC_REMOVAL_UNCONFIRMED')
+        return {**after, 'reboot_required': result.get('reboot_required') is True}
+
+    if action != 'install':
+        raise AccessDenied('MAPSTER_ACTION_INVALID')
+    if state == 'stock_unloaded':
+        run(CLASSIC_STOCK_LIFECYCLE_ARCHIVE, program=_CLASSIC_STOCK_RELOAD_PROGRAM, transfer=reload_transfer)
+    elif state not in ('stock_loaded', 'stock_staged'):
+        if before.get('error') != 'MAPSTER_CLASSIC_INVENTORY_UNVERIFIED':
+            raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+        absent = execute(CLASSIC_STOCK_ABSENCE_COMMAND, 10)
+        if absent.get('rc') != 0 or absent.get('stdout') != 'MAPSTER_CLASSIC_RUNTIME_ABSENT\n':
+            raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+        run(CLASSIC_STOCK_INSTALL_ARCHIVE, transfer=build_mapster_classic_stock_transfer(payload))
+
+    for name in (CLASSIC_STOCK_BOOT_ARCHIVE, CLASSIC_OBSERVER_BOOT_ARCHIVE):
+        if run(name).get('reboot_required') is not True:
+            raise AccessDenied('MAPSTER_CLASSIC_STARTUP_UNCONFIRMED')
+    run(CLASSIC_STOCK_ACTIVATE_ARCHIVE)
+    for attempt in range(5):
+        if attempt:
+            sleep(1)
+        after = run_mapster_classic_inventory(status, execute)
+        if after.get('ok') is True and after.get('state') == 'stock_loaded':
+            return {**after, 'reboot_required': True}
+    raise AccessDenied('MAPSTER_CLASSIC_STOCK_ACTIVATION_UNCONFIRMED')
 
 
 _RUNTIME_PROBE = """
