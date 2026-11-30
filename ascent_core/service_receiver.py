@@ -294,7 +294,7 @@ class ReceiverService:
             return select_mapster_dataset(target, check, slot_id=slot_id, token=token)
 
     def mapster_renderer_status(self, *, reviewed_target):
-        from .mapster_status import read_mapster_renderer
+        from .mapster_status import CLASSIC_OVERLAY_STATUS_COMMAND, read_mapster_renderer
 
         if reviewed_target != self.capture_mapster_view():
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
@@ -303,6 +303,11 @@ class ReceiverService:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         with self.enrolled(target, key_type=None) as enrollment:
             report = read_mapster_renderer(target, enrollment.check)
+            if target.device_name == 'Ascent_VRX':
+                overlay = self._transport._run_reviewed_widget_command(enrollment, CLASSIC_OVERLAY_STATUS_COMMAND, 10)
+                enrollment.check()
+                report = {**report, 'overlay_attached': overlay.get('rc') == 0
+                          and overlay.get('stdout') == 'MAPSTER_OVERLAY_ATTACHED\n'}
         return {'connected': True, 'widget_active': False,
                 'overlay_attached': report.get('overlay_attached') is True,
                 'engine_publishing': report['renderer'] == 'ACTIVE', 'renderer': report['renderer'],

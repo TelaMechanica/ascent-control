@@ -132,3 +132,36 @@ def select_mapster_dataset(target, check, *, slot_id, token, connect=None):
             'projection': projection, 'dataset_generation': status['dataset_generation']}
 
 
+_CLASSIC_OVERLAY_PROBE = """
+set -eu
+umask 077
+root=/usrdata/ascent/native-widgets-v1
+status=/tmp/ascent_native_overlay_bridge_status
+lease=/tmp/ascent_native_widgets.enable
+field() { awk -F= -v key="$1" '$1==key {print $2}' "$status"; }
+active_ui() {
+    [ -f "$lease" ] && [ ! -L "$lease" ] &&
+    [ -f "$status" ] && [ ! -L "$status" ] || return 1
+    pid=$(field pid)
+    tick=$(field native_overlay_ms)
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    case "$tick" in ''|*[!0-9]*) return 1;; esac
+    now=$(awk '{printf "%.0f", $1*1000}' /proc/uptime)
+    [ "$tick" -le "$now" ] && [ "$((now-tick))" -le 3000 ] || return 1
+    executable=$(sha256sum "/proc/$pid/exe") || return 1
+    [ "${executable%% *}" = 4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06 ] &&
+    grep -qF "$root/libascent_native_qt_overlay.so" "/proc/$pid/maps"
+}
+"""
+
+
+CLASSIC_OVERLAY_STATUS_COMMAND = _CLASSIC_OVERLAY_PROBE + """
+marker=/usrdata/ascent/widget_state/mapster.unloaded
+if [ ! -e "$marker" ] && [ ! -L "$marker" ] &&
+    [ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ] &&
+    active_ui && [ "$(field attached)" = 1 ] && [ "$(field map_hidden)" = 0 ]; then
+    echo MAPSTER_OVERLAY_ATTACHED
+else
+    echo MAPSTER_OVERLAY_UNVERIFIED
+fi
+"""
