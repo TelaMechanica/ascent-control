@@ -23,7 +23,9 @@
     "gstsdp-1.0-0.dll",
     "gsttag-1.0-0.dll",
     "gstvideo-1.0-0.dll",
+    "gstwinrt-1.0-0.dll",
     "intl-8.dll",
+    "jpeg8.dll",
     "orc-0.4-0.dll",
     "pcre2-8-0.dll",
     "z-1.dll"
@@ -38,9 +40,11 @@
     "gstrtpmanager.dll",
     "gstudp.dll",
     "gstvideoparsersbad.dll",
+    "gstmediafoundation.dll",
+    "gstjpeg.dll",
     "gstd3d11.dll"
   ],
-  "total_bytes": 18063360,
+  "total_bytes": 20706816,
   "license": "LGPL-2.1-or-later (GStreamer core and staged plugins)",
   "excluded": [
     "gstlibav.dll (avdec_h264/avdec_h265) -- FFmpeg-derived software decoders",

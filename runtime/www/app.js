@@ -3744,8 +3744,49 @@ function liveVideoSelection(){
   return {...options,url:options.endpoint==='manual'?options.manualUrl.trim():(profile?.rtsp_url||'')};
 }
 
+function liveUsbVideoPanel(){
+  if(!hostChannel())return '';
+  const live=liveState();
+  const video=live.video?.input==='usb'?live.video:null;
+  const inputs=live.usbInputs??[];
+  return panel('USB VIDEO',
+    '<div class="toolbar"><label>Video input <select id="usbVideoInput" class="text-input">'
+    +'<option value="">Select a video input</option>'
+    +inputs.map(input=>'<option value="'+esc(input.id)+'"'+(input.id===live.usbId?' selected':'')+'>'+esc(input.name)+'</option>').join('')
+    +'</select></label><button class="secondary" id="usbVideoRefresh">REFRESH INPUTS</button>'
+    +'<button class="action" id="usbVideoStart"'+(live.usbId?'':' disabled')+'>OPEN USB VIDEO</button>'
+    +'<button class="secondary" id="usbVideoStop">STOP</button></div>'
+    +'<p class="muted">Enable UVC in the glasses GUI or connect an HDMI capture device, then refresh inputs.</p>'
+    +'<div id="usbVideoStatus" role="status">'+(video?.message?notice(safeErr(video.message),video.ok===false?'error':''):'')+'</div>');
+}
+function bindLiveUsbVideo(){
+  const input=$('#usbVideoInput');
+  if(!input)return;
+  const live=liveState();
+  input.addEventListener('change',()=>{
+    live.usbId=input.value;
+    $('#usbVideoStart').disabled=!input.value;
+  });
+  $('#usbVideoRefresh').addEventListener('click',()=>{
+    live.usbId='';
+    live.usbInputs=[];
+    live.video={input:'usb',ok:null,message:'Reading video inputs…'};
+    render();
+    hostChannel().postMessage({type:'video',action:'list-usb'});
+  });
+  $('#usbVideoStart').addEventListener('click',()=>{
+    if(!input.value)return;
+    live.video={input:'usb',ok:null,message:'Opening USB video…'};
+    hostChannel().postMessage({type:'video',action:'start-usb',usbId:input.value});
+    paintLiveVideoStatus();
+  });
+  $('#usbVideoStop').addEventListener('click',()=>{
+    live.video={input:'usb'};
+    hostChannel().postMessage({type:'video',action:'stop'});
+  });
+}
 function liveVideoPanel(){
-  const l=liveState(); const v=l.video;
+  const l=liveState(); const v=l.video?.input==='usb'?null:l.video;
   const host=hostChannel();
   const prof=l.doc?.eligibility?.profiles||{};
   const playback=liveVideoSelection(), url=playback.url;
@@ -4120,18 +4161,18 @@ function liveCrsfPanel(){
 
 function renderLive(){
   const l=liveState();
-  let out=pageHead('LIVE','CGC v0.3.5 CONTROL PLANE — UDP 9001');
+  let out=pageHead('LIVE','CGC v0.3.5 CONTROL PLANE — UDP 9001')+liveUsbVideoPanel();
   if(maxEthernetTarget()){
     out+=liveVideoPanel()+'<div id="maxEthPanel">'+maxEthernetPanel(true)+'</div>'
       +'<div id="liveHidControls">'+liveSticksPanel()+'</div>'+liveResultPanel();
     $('#content').innerHTML=out;l.hidControlsKey=liveHidControlsKey();
-    bindLive();bindMaxEthernet();return;
+    bindLiveUsbVideo();bindLive();bindMaxEthernet();return;
   }
   const readError=l.doc?.error||(!l.doc&&l.error);
   if(!l.doc||readError){
     out+=readError?notice('Could not read live state. '+humanError(readError),'error')
       :notice('Reading live state…');
-    $('#content').innerHTML=out;return;
+    $('#content').innerHTML=out;bindLiveUsbVideo();return;
   }
   /* ADVANCED is reachable here too. The toggle lives in the config nav, which is
      hidden in LIVE, yet several rows below gate on advancedOn() -- so without a
@@ -4157,6 +4198,7 @@ function renderLive(){
   else out+=notice('Controls are hidden because live control is not available for the selected device. Nothing here would reach the right unit.','warn');
   $('#content').innerHTML=out;
   l.hidControlsKey=liveHidControlsKey();
+  bindLiveUsbVideo();
   bindLive();
 }
 
@@ -4168,10 +4210,11 @@ function liveHidControlsKey(){
     (st?.channel_map||[]).map(r=>[r.source,r.index,r.value,r.mode,r.assigned])]);
 }
 function paintLiveVideoStatus(){
-  const target=$('#liveVideoStatus'); if(!target)return;
-  const fragment=document.createElement('div');fragment.innerHTML=liveVideoPanel();
-  const source=fragment.querySelector('#liveVideoStatus');
-  if(source)target.innerHTML=source.innerHTML;
+  const fragment=document.createElement('div');fragment.innerHTML=liveVideoPanel()+liveUsbVideoPanel();
+  for(const id of ['liveVideoStatus','usbVideoStatus']){
+    const source=fragment.querySelector('#'+id),target=$('#'+id);
+    if(source&&target)target.innerHTML=source.innerHTML;
+  }
 }
 function paintLiveTelemetry(forceControls=false){
   const l=liveState(), key=liveHidControlsKey();
@@ -5758,6 +5801,12 @@ $('#connectionSelect')?.addEventListener?.('change',()=>{
     if(d.type==='video'){
       const previous=liveState().video||{};
       liveState().video={...previous,...d,pipeline:d.pipeline??previous.pipeline};
+      if(Array.isArray(d.usbInputs)){
+        liveState().usbInputs=d.usbInputs;
+        liveState().usbId='';
+        if(state.mode==='live')render();
+        return;
+      }
     } else if(d.type==='hid'){
       const prev=liveState().hid||{};
       // A start/stop reply carries no device list; keep the last one so the

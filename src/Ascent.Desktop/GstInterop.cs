@@ -101,6 +101,11 @@ internal static class GstInterop
     [DllImport(GstLib, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
     internal static extern IntPtr gst_bin_get_by_name(IntPtr bin, string name);
 
+    [DllImport("gobject-2.0-0.dll", EntryPoint = "g_object_set", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void SetStringProperty(IntPtr obj,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string property,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string value, IntPtr end);
+
     [DllImport(GstLib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern IntPtr gst_element_get_bus(IntPtr element);
 

@@ -59,7 +59,7 @@ $MsiName     = "gstreamer-1.0-msvc-x86_64-$GstVersion.msi"
 $MsiUrl      = "https://gstreamer.freedesktop.org/data/pkg/windows/$GstVersion/msvc/$MsiName"
 $MsiSha256   = '31cbc21fa0950b5c1e79c80959b2799805cb05a7a35953a13a9f790776137605'
 
-# The ten plugins that satisfy the application pipeline, including the elements
+# The plugins that satisfy the application pipeline, including the elements
 # rtspsrc and decodebin3 build at runtime rather than at parse time. Each was
 # resolved with gst-inspect against this exact version, not from memory.
 $Plugins = @(
@@ -72,6 +72,8 @@ $Plugins = @(
   'gstrtpmanager.dll',          # rtpjitterbuffer, rtpsession, rtp*demux
   'gstudp.dll',                 # udpsrc, udpsink
   'gstvideoparsersbad.dll',     # h264parse, h265parse
+  'gstmediafoundation.dll',    # mfvideosrc
+  'gstjpeg.dll',               # jpegdec for MJPEG cameras
   'gstd3d11.dll'                # d3d11videosink + d3d11h264dec + d3d11h265dec
 )
 
@@ -216,6 +218,8 @@ New-Item -ItemType Directory -Force -Path $licDir | Out-Null
 $lgpl = Join-Path $here '..\third_party\licenses\LGPL-2.1.txt'
 if (-not (Test-Path $lgpl)) { throw "The LGPL-2.1 text is missing at $lgpl; it must ship with the runtime." }
 Copy-Item $lgpl -Destination $licDir -Force
+$jpegLicenses = Join-Path $here '..\release\gstreamer-metadata\licenses\libjpeg-turbo'
+Copy-Item -LiteralPath $jpegLicenses -Destination $licDir -Recurse -Force
 
 # Per-plugin licence inventory. Every plugin staged here reports LGPL; the
 # inventory is generated rather than asserted so that adding a plugin with a
@@ -231,6 +235,8 @@ $inventory = $Plugins | ForEach-Object {
     'gstrtpmanager.dll'        { 'gst-plugins-good' }
     'gstudp.dll'               { 'gst-plugins-good' }
     'gstvideoparsersbad.dll'   { 'gst-plugins-bad' }
+    'gstmediafoundation.dll'   { 'gst-plugins-bad' }
+    'gstjpeg.dll'              { 'gst-plugins-good' }
     'gstd3d11.dll'             { 'gst-plugins-bad' }
     default                    { 'unknown' }
   }
@@ -249,9 +255,13 @@ SHA-256:  $MsiSha256
 
 Ascent Control bundles a trimmed subset of the GStreamer runtime so that video
 works without a separate installation. The bundled components -- the GStreamer
-core libraries and the ten plugins listed in plugin-licenses.json -- are licensed
+core libraries and the plugins listed in plugin-licenses.json -- are licensed
 under the GNU Lesser General Public License, version 2.1 or later. The full text
 is in LGPL-2.1.txt beside this file.
+
+The MJPEG decoder uses libjpeg-turbo 3.1.0 (jpeg8.dll). Its license and
+upstream documentation accompany this file in libjpeg-turbo/. Source:
+https://github.com/libjpeg-turbo/libjpeg-turbo/tree/3.1.0
 
 These components are UNMODIFIED binaries from the official distribution named
 above. Nothing was patched, recompiled or statically linked into Ascent Control;

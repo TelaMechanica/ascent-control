@@ -7,9 +7,13 @@ SHA-256:  31cbc21fa0950b5c1e79c80959b2799805cb05a7a35953a13a9f790776137605
 
 Ascent Control bundles a trimmed subset of the GStreamer runtime so that video
 works without a separate installation. The bundled components -- the GStreamer
-core libraries and the ten plugins listed in plugin-licenses.json -- are licensed
+core libraries and the plugins listed in plugin-licenses.json -- are licensed
 under the GNU Lesser General Public License, version 2.1 or later. The full text
 is in LGPL-2.1.txt beside this file.
+
+The MJPEG decoder uses libjpeg-turbo 3.1.0 (jpeg8.dll). Its license and
+upstream documentation accompany this file in libjpeg-turbo/. Source:
+https://github.com/libjpeg-turbo/libjpeg-turbo/tree/3.1.0
 
 These components are UNMODIFIED binaries from the official distribution named
 above. Nothing was patched, recompiled or statically linked into Ascent Control;

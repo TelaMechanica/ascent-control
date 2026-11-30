@@ -121,6 +121,9 @@ public partial class MainWindow : Window
         // goes over HTTP to the Python backend, and should stay there.
         Browser.CoreWebView2.WebMessageReceived += (_, args) =>
         {
+            if (_backendBaseUri is null || !Uri.TryCreate(args.Source, UriKind.Absolute, out var source)
+                || !string.Equals(source.GetLeftPart(UriPartial.Authority), _backendBaseUri.GetLeftPart(UriPartial.Authority),
+                    StringComparison.OrdinalIgnoreCase)) return;
             string raw;
             try { raw = args.WebMessageAsJson; }
             catch (Exception ex) { _log?.WriteLine("[video] bad web message: " + ex.Message); return; }
@@ -371,9 +374,12 @@ public partial class MainWindow : Window
     }
 
 
+    private Dictionary<string, UsbVideoDevices.Input> _usbVideoInputs = new();
+
     private void HandleVideoMessage(string rawJson)
     {
         string action, url;
+        string? usbId;
         var options = new VideoPlaybackOptions();
         try
         {
@@ -382,6 +388,7 @@ public partial class MainWindow : Window
             if (!root.TryGetProperty("type", out var type) || type.GetString() != "video") return;
             action = root.TryGetProperty("action", out var a) ? (a.GetString() ?? "") : "";
             url = root.TryGetProperty("url", out var u) ? (u.GetString() ?? "") : "";
+            usbId = root.TryGetProperty("usbId", out var input) ? input.GetString() : null;
             options = new VideoPlaybackOptions(
                 root.TryGetProperty("transport", out var t) ? t.GetString() ?? "auto" : "auto",
                 root.TryGetProperty("latencyMs", out var l) ? l.GetInt32() : 20);
@@ -398,19 +405,34 @@ public partial class MainWindow : Window
         {
             try
             {
+                if (action == "list-usb")
+                {
+                    _usbVideoInputs.Clear();
+                    foreach (var device in UsbVideoDevices.List())
+                        _usbVideoInputs.Add(Guid.NewGuid().ToString("N"), device);
+                    ReplyVideo(true, _usbVideoInputs.Count == 0 ? "No USB video inputs found." : "Select a video input.",
+                        null, usbInputs: _usbVideoInputs.Select(entry => new { id = entry.Key, name = entry.Value.Name }).ToArray());
+                    return;
+                }
                 if (action == "stop")
                 {
                     _video?.StopVideo();
                     ReplyVideo(true, "Video stopped.", null);
                     return;
                 }
-                if (action != "start")
+                if (action is not ("start" or "start-usb"))
                 {
                     ReplyVideo(false, $"Unknown video action '{action}'.", null);
                     return;
                 }
-                if (string.IsNullOrWhiteSpace(url) ||
-                    !url.StartsWith("rtsp://", StringComparison.OrdinalIgnoreCase))
+                UsbVideoDevices.Input? usbInput = null;
+                if (action == "start-usb" && (usbId is null || !_usbVideoInputs.TryGetValue(usbId, out usbInput)))
+                {
+                    ReplyVideo(false, "Select a USB video input.", null);
+                    return;
+                }
+                if (action == "start" && (string.IsNullOrWhiteSpace(url) ||
+                    !url.StartsWith("rtsp://", StringComparison.OrdinalIgnoreCase)))
                 {
                     // The URL comes from the backend's own endpoint catalog, so a value
                     // that is not rtsp:// means something upstream is wrong.
@@ -430,10 +452,10 @@ public partial class MainWindow : Window
                 }
                 _video.Show();
                 _video.Activate();
-                var reason = _video.Play(url, options);
+                var reason = action == "start-usb" ? _video.PlayUsb(usbInput!.Path) : _video.Play(url, options);
                 ReplyVideo(reason is null,
                            reason ?? "Playback requested; waiting for decoded frames.",
-                           VideoWindow.DescribePipeline(VideoPlaybackOptions.DisplayEndpoint(url), options.LatencyMs, options.Transport));
+                           action == "start-usb" ? null : VideoWindow.DescribePipeline(VideoPlaybackOptions.DisplayEndpoint(url), options.LatencyMs, options.Transport));
             }
             catch (Exception ex)
             {
@@ -443,7 +465,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private void ReplyVideo(bool ok, string message, string? pipeline, VideoPlaybackStatus? playback = null)
+    private void ReplyVideo(bool ok, string message, string? pipeline, VideoPlaybackStatus? playback = null, object? usbInputs = null)
     {
         try
         {
@@ -453,6 +475,7 @@ public partial class MainWindow : Window
                 ok,
                 message,
                 pipeline,
+                usbInputs,
                 playback,
                 runtime = GstInterop.RuntimeDirectory,
                 // Which runtime actually ran, and where it came from. Shown in the

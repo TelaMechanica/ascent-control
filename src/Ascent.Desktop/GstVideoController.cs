@@ -50,9 +50,19 @@ internal sealed class GstVideoController : IDisposable
         return StartPipeline(description, windowHandle);
     }
 
+    internal string? StartUsb(string devicePath, IntPtr windowHandle)
+    {
+        if (string.IsNullOrWhiteSpace(devicePath)) return "Select a USB video input.";
+        if (windowHandle == IntPtr.Zero) return "The video surface is not ready yet.";
+        var init = GstInterop.Initialise();
+        if (init is not null) return init;
+        const string description = "mfvideosrc name=source ! decodebin3 ! queue name=video-queue ! videoconvert ! d3d11videosink name=video-sink sync=false";
+        return StartPipeline(description, windowHandle, devicePath);
+    }
+
     // Same lifecycle used by native host fixtures with a finite local fakesrc/fakesink.
     // It never changes receiver configuration or assumes buffers were displayed.
-    internal string? StartPipeline(string description, IntPtr windowHandle)
+    internal string? StartPipeline(string description, IntPtr windowHandle, string? usbDevicePath = null)
     {
         Stop();
         var pipeline = GstInterop.gst_parse_launch(description, out var error);
@@ -64,6 +74,17 @@ internal sealed class GstVideoController : IDisposable
             return reason;
         }
         if (pipeline == IntPtr.Zero) return "Could not build the video pipeline.";
+        if (usbDevicePath is not null)
+        {
+            var source = GstInterop.gst_bin_get_by_name(pipeline, "source");
+            if (source == IntPtr.Zero)
+            {
+                GstInterop.gst_object_unref(pipeline);
+                return "The pipeline has no USB capture source.";
+            }
+            try { GstInterop.SetStringProperty(source, "device-path", usbDevicePath, IntPtr.Zero); }
+            finally { GstInterop.gst_object_unref(source); }
+        }
         var sink = GstInterop.gst_bin_get_by_name(pipeline, "video-sink");
         if (sink == IntPtr.Zero)
         {

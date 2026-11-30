@@ -168,6 +168,22 @@ ok(screenHtml().includes('band-grid')&&!screenHtml().includes('GROUND CONFIGURAT
 screen.document.querySelector('#advanced').checked=true;
 vm.runInContext('renderRf()',screen);
 ok(screenHtml().includes('band-grid')&&screenHtml().includes('GROUND CONFIGURATION UDP'),'Advanced RF includes raw traffic alongside the band columns');
+const videoMessages=[];
+const usb=boot({window:{chrome:{webview:{postMessage:message=>videoMessages.push(message)}}}});
+const usbNode=id=>usb.document.querySelector('#'+id);
+usb.__ui.renderLive();
+ok(usbNode('content').innerHTML.includes('USB VIDEO'),'USB Video renders without receiver live state');
+usbNode('usbVideoRefresh').onclick();
+ok(videoMessages.length===1&&videoMessages[0].action==='list-usb','Refreshing USB video lists devices only');
+usbNode('usbVideoStart').onclick();
+ok(videoMessages.length===1,'Opening USB video requires an explicit device selection');
+usbNode('usbVideoInput').value='fixture-device-id';
+usbNode('usbVideoInput').onchange();
+usbNode('usbVideoStart').onclick();
+ok(videoMessages.length===2&&videoMessages[1].action==='start-usb'&&
+   videoMessages[1].usbId==='fixture-device-id','USB playback sends only the selected device token');
+usbNode('usbVideoStop').onclick();
+ok(videoMessages.length===3&&videoMessages[2].action==='stop','USB video can be stopped from Live');
 process.exitCode=failed?1:0;
 
 }

@@ -58,7 +58,15 @@ public partial class VideoWindow : Window
         GstVideoController.BuildDescription(rtspUri, latencyMs, transport: transport);
 
     /// <summary>Start the stream. Returns null on success or a reason to show.</summary>
-    internal string? Play(string rtspUri, VideoPlaybackOptions? options = null)
+    internal string? Play(string rtspUri, VideoPlaybackOptions? options = null) =>
+        PlayOnSurface(handle => _controller.Start(rtspUri, handle, options),
+            VideoPlaybackOptions.DisplayEndpoint(rtspUri) +
+            $" transport={options?.Transport ?? "auto"} buffer_ms={options?.LatencyMs ?? 20}");
+
+    internal string? PlayUsb(string devicePath) =>
+        PlayOnSurface(handle => _controller.StartUsb(devicePath, handle), "USB video");
+
+    private string? PlayOnSurface(Func<IntPtr, string?> start, string source)
     {
         Interlocked.Increment(ref _generation);
         Status.Text = "STARTING VIDEO…";
@@ -88,14 +96,13 @@ public partial class VideoWindow : Window
             handle = _surface.SurfaceHandle;
         }
 
-        var reason = _controller.Start(rtspUri, handle, options);
+        var reason = start(handle);
         if (reason is not null)
         {
             _log?.WriteLine("[video] start failed: " + reason);
             return ShowFailure("Video could not start.", reason);
         }
-        _log?.WriteLine("[video] playback requested " + VideoPlaybackOptions.DisplayEndpoint(rtspUri)
-            + $" transport={options?.Transport ?? "auto"} buffer_ms={options?.LatencyMs ?? 20}");
+        _log?.WriteLine("[video] playback requested " + source);
         return null;
     }
 
