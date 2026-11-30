@@ -23,6 +23,8 @@ from .service_records import host_key_fingerprint
 from .service_key_policy import CLIENT_KEY_TYPES, compatible_key_types, require_compatible_key_type
 
 
+_PICKER_RUNTIME_STATUS = 'if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then (cd /usrdata/ascent/native-widgets-v1 && sha256sum -c payload.sha256 >/dev/null 2>&1) || exit 8; printf \'%s\\n\' STATUS | /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client; else for tool in timeout bash; do command -v "$tool" >/dev/null 2>&1 || { printf \'PICKER_IPC_UNAVAILABLE missing=%s\\n\' "$tool"; exit 0; }; done; timeout 3 bash -c \'exec 3<>/dev/tcp/127.0.0.1/50126 || exit 7; printf \'"\'"\'%s\\n\'"\'"\' STATUS >&3; cat <&3\'; fi'
+
 _NETRUNNER_RTSP_ENCODER_SHA256 = '313102f1bfdf3be77a90e2b6bb17eacd94431aeb40ccf54cdcf8c349038e0bef'
 _NETRUNNER_RTSP_FIELDS = {'rtsp_br': (1024, 51200, 4096), 'venc_gop': (10, 120, 30)}
 
@@ -135,6 +137,28 @@ class ReceiverService:
         """Read NetRunner's interface inputs through the selected trust binding."""
         with self.enrolled(target, key_type=key_type) as enrollment:
             return self._transport.read_network_inventory(enrollment)
+
+    def picker_view_binding(self):
+        self._require()
+        target = self._selector.capture()
+        if (not target.serial_number or target.device_name.lower()
+                not in ('ascent_vrx_max_hf', 'ascent_vrx_max_wf', 'ascent_vrx_max')):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        return target.binding, self._widget_target_document(target)
+
+    def picker_view_runtime(self, *, reviewed_target):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, _PICKER_RUNTIME_STATUS, 5)
+            enrollment.check()
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or not 0 < len(output) <= 4096:
+            raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
+        return {'runtime_text': output}
 
     def netrunner_view_binding(self, release_pins):
         self._require()
