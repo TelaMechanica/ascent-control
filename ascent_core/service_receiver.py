@@ -3,9 +3,11 @@
 Caller must already have an authorized client key on the receiver. First-access
 installation remains a separate private adapter, not implied by this controller.
 """
+from base64 import b64decode
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
+import json
 from pathlib import Path
 import re
 from typing import Callable
@@ -17,6 +19,10 @@ from .service_credentials import CredentialError
 from .service_enrollment import ReceiverEnrollment
 from .service_records import host_key_fingerprint
 from .service_key_policy import CLIENT_KEY_TYPES, compatible_key_types, require_compatible_key_type
+
+
+_NETRUNNER_RTSP_ENCODER_SHA256 = '313102f1bfdf3be77a90e2b6bb17eacd94431aeb40ccf54cdcf8c349038e0bef'
+_NETRUNNER_RTSP_FIELDS = {'rtsp_br': (1024, 51200, 4096), 'venc_gop': (10, 120, 30)}
 
 
 @dataclass(frozen=True, repr=False)
@@ -202,6 +208,71 @@ echo __WIFI_END__
         mode, observed = self._netrunner_wifi_observation(wifi)
         return {'interfaces_text': interfaces, 'device_name': target.device_name,
                 'observed_wifi_mode': mode, 'observed_wifi': observed}
+
+    def netrunner_view_rtsp_settings(self, reviewed_target, release_pins, check_view):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        _, releases = self._netrunner_releases(target, release_pins)
+        # Match the Industrial profile by the actual encoder binary.
+        command = (
+            "set -e; app=/ar8030soc/ar_ldy_gnd; config=/factory/config.json; "
+            "test -f \"$app\"; test -f \"$config\"; test ! -L \"$config\"; "
+            "encoder=$(sha256sum \"$app\"); "
+            f'test "${{encoder%% *}}" = {_NETRUNNER_RTSP_ENCODER_SHA256} || exit 8; '
+            "test \"$(wc -c < \"$config\")\" -le 65536; "
+            "before=$(sha256sum \"$config\"); "
+            "printf '%s\\n' \"${before%% *}\"; "
+            "head -c 65537 \"$config\" | base64 | tr -d '\\n'; echo; "
+            "after=$(sha256sum \"$config\"); printf '%s\\n' \"${after%% *}\""
+        )
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            installed = self._transport.inspect_netrunner_tools(enrollment)
+            if not any(pin['files'] == installed for pin in releases.values()):
+                raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 20)
+            enrollment.check()
+            check_view()
+        if reply.get('rc') == 8:
+            raise AccessDenied('NETRUNNER_RTSP_PROFILE_UNSUPPORTED')
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 87520:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_UNAVAILABLE')
+        lines = output.splitlines()
+        if len(lines) != 3 or lines[0] != lines[2]:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_UNAVAILABLE')
+
+        def unique_fields(pairs):
+            fields = dict(pairs)
+            if len(fields) != len(pairs):
+                raise ValueError('Duplicate encoder field')
+            return fields
+
+        try:
+            raw = b64decode(lines[1], validate=True)
+            if len(raw) > 65536 or hashlib.sha256(raw).hexdigest() != lines[0]:
+                raise ValueError('Encoder settings digest mismatch')
+            config = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_fields)
+            if not isinstance(config, dict):
+                raise ValueError('Invalid encoder settings')
+        except (ValueError, RecursionError):
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_UNAVAILABLE') from None
+        return self._netrunner_rtsp_settings(config, lines[0])
+
+    @staticmethod
+    def _netrunner_rtsp_settings(config, digest):
+        fields = {}
+        for name, (lower, upper, default) in _NETRUNNER_RTSP_FIELDS.items():
+            value = config.get(name)
+            valid = type(value) is int and lower <= value <= upper
+            fields[name] = {'present': name in config, 'valid': valid,
+                            'startup_value': value if valid else default}
+        return {'fields': fields, 'digest': digest, 'runtime_state': 'unknown'}
 
     @staticmethod
     def _netrunner_releases(target, release_pins):
