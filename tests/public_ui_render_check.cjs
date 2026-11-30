@@ -222,7 +222,8 @@ ok(screenHtml().includes('band-grid')&&screenHtml().includes('GROUND CONFIGURATI
 const mapsterName='fixture-mapster.zip';
 const mapsterPackage={id:'mapster',kind:'monitor',name:mapsterName,source:'application_widgets',preferred:true};
 const mapsterRequests=[];
-const mapster=boot({fetch:async(path,args)=>{
+const mapsterWindow={addEventListener(type,listener){this['on'+type]=listener;}};
+const mapster=boot({window:mapsterWindow,fetch:async(path,args)=>{
  if(!path.startsWith('/api/widgets/packages/'))return new Promise(()=>{});
  mapsterRequests.push([path,args]);
  const reply=path.endsWith('/discover')?{ok:true,packages:[mapsterPackage],
@@ -244,6 +245,25 @@ setImmediate(()=>{
  const [open]=mapsterRequests;
  ok(open?.[0]==='/api/widgets/packages/load'&&JSON.parse(open[1].body).name===mapsterName&&JSON.parse(open[1].body).source==='application_widgets'&&
     mapsterContent.children[0]?.src==='http://127.0.0.1:43210/','Selecting Mapster starts the reviewed package and embeds its pane');
+ const frame=mapsterContent.children[0];
+ frame.contentWindow={};
+ mapsterContent.querySelector=selector=>selector==='iframe[data-widget-frame]'?frame:null;
+ const mapReceiver={device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
+ mapster.__ui.state.activeConnection={connected:true,serial_identity:mapReceiver};
+ mapster.__ui.state.app={service_mode_available:true};
+ mapster.__ui.state.capabilities={role:'receiver'};
+ mapster.__ui.syncLoadedWidgetMenu({monitors:[{id:'mapster',name:mapsterName,url:frame.src,receiver:mapReceiver}]});
+ const message={data:'ascent:mapster:open-layout',origin:frame.src.slice(0,-1),source:frame.contentWindow};
+ mapsterWindow.onmessage({...message,origin:'http://127.0.0.1:43100'});
+ mapsterWindow.onmessage({...message,source:{}});
+ ok(mapster.__ui.state.view==='loaded-widget:mapster','Foreign frames cannot open Widget Layout');
+ mapster.__ui.state.activeConnection={connected:true,serial_identity:{...mapReceiver,serial_number:'other'}};
+ mapsterWindow.onmessage(message);
+ ok(mapster.__ui.state.view==='loaded-widget:mapster','A stale Mapster frame cannot open layout on another receiver');
+ mapster.__ui.state.activeConnection={connected:true,serial_identity:mapReceiver};
+ mapsterWindow.onmessage(message);
+ ok(mapster.__ui.state.view==='widgetlayout'&&mapster.__ui.state.layout.sel==='map-main',
+    'Bound Mapster frame opens Widget Layout with the map selected');
  process.exitCode=failed?1:0;
 });
 
