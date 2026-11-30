@@ -150,6 +150,21 @@ echo __WIFI_STATIONS__
 if stations=$(iw dev wlan0 station dump 2>/dev/null || /sbin/iw dev wlan0 station dump 2>/dev/null); then
     printf '%s\n' "$stations" | awk '$1=="Station" && $3=="(on" && $4=="wlan0)" {count++} END {printf "%d\n", count}'
 fi
+echo __WIFI_AP_OWNER__
+root=/tmp/ascent-netrunner-ap-v1
+if [ -d "$root" ] && [ ! -L "$root" ]; then
+    if [ -f "$root/started" ] && [ ! -L "$root/started" ] && grep -qx NETRUNNER_AP_STARTED "$root/started"; then
+        echo started
+        for daemon in hostapd dhcp; do
+            file=$root/$daemon.pid
+            [ -f "$file" ] && [ ! -L "$file" ] || break
+            read -r pid < "$file" || break
+            case "$pid" in ''|*[!0-9]*) break;; esac
+            [ "$pid" -gt 1 ] && tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$root/$daemon.conf" || break
+            echo "$daemon"
+        done
+    fi
+fi
 echo __WIFI_END__
 """
 
@@ -163,11 +178,16 @@ echo __WIFI_END__
         link, stations_marker, stations = link.partition('__WIFI_STATIONS__\n')
         if not link_marker or not stations_marker:
             return None, {}
+        stations, _, ownership = stations.removesuffix('__WIFI_END__\n').partition('__WIFI_AP_OWNER__\n')
+        owner_lines = ownership.splitlines()
+        ownership_observed = {'ap_cleanup_pending': True} if owner_lines[:1] == ['started'] else {}
         modes = re.findall(r'^\s*type (AP|managed)\s*$', info, re.MULTILINE)
         if len(modes) != 1:
-            return None, {}
+            return None, ownership_observed
         mode = 'AP' if modes[0] == 'AP' else 'CLIENT'
-        observed = {}
+        observed = dict(ownership_observed)
+        if mode == 'AP' and owner_lines == ['started', 'hostapd', 'dhcp']:
+            observed['ap_owned'] = True
         channel = re.findall(r'^[ \t]+channel ([0-9]{1,3}) \([0-9]{4,5} MHz\), width: ([0-9]{1,3}) MHz',
                              info, re.MULTILINE)
         if len(channel) == 1:
@@ -177,16 +197,16 @@ echo __WIFI_END__
         if mode == 'CLIENT':
             lines = link.strip().splitlines()
             if lines == ['Not connected.']:
-                return mode, {'associated': False}
+                return mode, {**ownership_observed, 'associated': False}
             if lines and re.fullmatch(r'Connected to (?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2} \(on wlan0\)', lines[0]):
                 observed['associated'] = True
             else:
-                return mode, {}
+                return mode, ownership_observed
         source = info if mode == 'AP' else link
         ssids = re.findall(r'^[ \t]+(?:ssid |SSID: )([^\r\n]+)$', source, re.MULTILINE)
         if len(ssids) == 1 and ssids[0].isprintable() and len(ssids[0].encode('utf-8')) <= 32:
             observed['ssid'] = ssids[0]
-        clients = stations.removesuffix('__WIFI_END__\n').strip()
+        clients = stations.strip()
         if mode == 'AP' and re.fullmatch(r'[0-9]{1,4}', clients):
             observed['associated_clients'] = int(clients)
         return mode, observed
@@ -614,6 +634,158 @@ printf '%s\n' "$status" | sed -n 's/^bssid=//p'
         except (ValueError, RecursionError):
             raise AccessDenied('NETRUNNER_AP_CHANNELS_UNAVAILABLE') from None
         return {'channels': sorted(set(report['channels']))}
+
+    def _prepare_netrunner_access_point(self, *, reviewed_target, check_view, release_pins, change):
+        if not isinstance(change, dict) or set(change) != {'ssid_hex', 'psk', 'channel'}:
+            raise AccessDenied('NETRUNNER_AP_INVALID')
+        ssid, psk, channel = (change[name] for name in ('ssid_hex', 'psk', 'channel'))
+        if (not isinstance(ssid, str) or not re.fullmatch(r'(?:[a-f0-9]{2}){1,32}', ssid)
+                or not isinstance(psk, str) or not re.fullmatch('[a-f0-9]{64}', psk)
+                or type(channel) is not int):
+            raise AccessDenied('NETRUNNER_AP_INVALID')
+        try:
+            label = bytes.fromhex(ssid).decode('utf-8')
+        except UnicodeError:
+            raise AccessDenied('NETRUNNER_AP_INVALID') from None
+        if not label.isprintable() or label != label.strip():
+            raise AccessDenied('NETRUNNER_AP_INVALID')
+
+        # This is the Industrial default AP subnet. USB management must remain reachable.
+        ap_network = IPv4Network('192.168.0.0/24')
+        receiver = reviewed_target[1]
+        try:
+            management = [IPv4Address(receiver[key]) for key in ('host', 'source_ip')]
+        except ValueError:
+            raise AccessDenied('NETRUNNER_AP_MANAGEMENT_UNCONFIRMED') from None
+        if any(address in ap_network for address in management):
+            raise AccessDenied('NETRUNNER_AP_MANAGEMENT_OVERLAP')
+        channels = self.netrunner_view_ap_channels(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
+        if channel not in channels['channels']:
+            raise AccessDenied('NETRUNNER_AP_CHANNEL_UNAVAILABLE')
+        return {
+            'ssid': label,
+            'channel': channel,
+            'hostapd': (
+                'interface=wlan0\ndriver=nl80211\nctrl_interface=/tmp/ascent-netrunner-ap-v1/control\n'
+                f'ssid2={ssid}\nhw_mode={"g" if channel <= 13 else "a"}\nchannel={channel}\n'
+                'auth_algs=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\n'
+                f'wpa_psk={psk}\n'
+            ).encode('ascii'),
+            'address': '192.168.0.1/24',
+        }
+
+    def netrunner_view_start_ap(self, *, reviewed_target, check_view, release_pins, change):
+        settings = self._prepare_netrunner_access_point(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins, change=change)
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            result = self._transport._run_reviewed_widget_command(
+                enrollment, 'ip -o -4 addr show scope global', 5)
+            addresses = result.get('stdout')
+            if result.get('rc') != 0 or not isinstance(addresses, str) or not 0 < len(addresses) <= 8192:
+                raise AccessDenied('NETRUNNER_AP_MANAGEMENT_UNCONFIRMED')
+            ap_network = IPv4Interface(settings['address']).network
+            for line in addresses.splitlines():
+                fields = line.split()
+                try:
+                    if len(fields) < 4 or fields[2] != 'inet':
+                        raise ValueError
+                    network = IPv4Interface(fields[3]).network
+                except ValueError:
+                    raise AccessDenied('NETRUNNER_AP_MANAGEMENT_UNCONFIRMED') from None
+                if fields[1] == 'wlan0' or network.overlaps(ap_network):
+                    raise AccessDenied('NETRUNNER_AP_NETWORK_IN_USE')
+            check_view()
+            enrollment.check()
+            result = self._transport._run_reviewed_widget_command(
+                enrollment, self._NETRUNNER_START_AP, 25, source_data=settings['hostapd'])
+            enrollment.check()
+            check_view()
+        if result.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_AP_RADIO_IN_USE')
+        if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_STARTED\n':
+            raise AccessDenied('NETRUNNER_AP_START_UNCONFIRMED')
+        return {'ok': True, 'state': 'AP'}
+
+    def netrunner_view_stop_ap(self, *, reviewed_target, check_view, release_pins):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        profile, releases = self._netrunner_releases(target, release_pins)
+        if profile != 'max':
+            raise AccessDenied('NETRUNNER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            if not any(observed == pin['files'] for pin in releases.values()):
+                raise AccessDenied('NETRUNNER_TOOLS_UNVERIFIED')
+            check_view()
+            self._stop_enrolled_netrunner_ap(enrollment)
+            check_view()
+        return {'ok': True, 'state': 'STOPPED'}
+
+    _NETRUNNER_START_AP = r"""set -eu
+root=/tmp/ascent-netrunner-ap-v1
+command -v pidof >/dev/null
+if pidof wpa_supplicant hostapd udhcpd >/dev/null; then exit 11; fi
+current=$(ip -o -4 addr show dev wlan0)
+[ -z "$current" ] || exit 11
+umask 077
+mkdir "$root" || exit 11
+assigned=no
+is_owned() {
+    [ -f "$1" ] || return 1
+    read -r pid < "$1" || return 1
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$pid" -gt 1 ] && tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$2"
+}
+cleanup() {
+    if is_owned "$root/dhcp.pid" "$root/dhcp.conf"; then kill "$pid" || true; fi
+    if is_owned "$root/hostapd.pid" "$root/hostapd.conf"; then kill "$pid" || true; fi
+    if [ "$assigned" = yes ]; then ip -4 addr del 192.168.0.1/24 dev wlan0 || true; fi
+    rm -f "$root/hostapd.pid" "$root/hostapd.conf" "$root/dhcp.pid" "$root/dhcp.conf" "$root/leases" "$root/started"
+    rmdir "$root/control" "$root" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 13' HUP INT TERM
+head -c 1025 > "$root/hostapd.conf"
+[ "$(wc -c < "$root/hostapd.conf")" -le 1024 ]
+cat > "$root/dhcp.conf" <<'DHCP'
+interface wlan0
+start 192.168.0.20
+end 192.168.0.254
+option subnet 255.255.255.0
+pidfile /tmp/ascent-netrunner-ap-v1/dhcp.pid
+lease_file /tmp/ascent-netrunner-ap-v1/leases
+DHCP
+touch "$root/leases"
+ip link set dev wlan0 up
+ip -4 addr add 192.168.0.1/24 dev wlan0 label wlan0:ascent-ap
+assigned=yes
+hostapd -B -P "$root/hostapd.pid" "$root/hostapd.conf" >/dev/null 2>&1
+ready=no
+for attempt in 1 2 3 4 5 6 7 8; do
+    if hostapd_cli -p "$root/control" -i wlan0 status 2>/dev/null | grep -qx state=ENABLED; then
+        ready=yes
+        break
+    fi
+    sleep 1
+done
+[ "$ready" = yes ]
+is_owned "$root/hostapd.pid" "$root/hostapd.conf"
+udhcpd "$root/dhcp.conf" >/dev/null 2>&1
+is_owned "$root/dhcp.pid" "$root/dhcp.conf"
+echo NETRUNNER_AP_STARTED > "$root/started"
+trap - EXIT
+echo NETRUNNER_AP_STARTED
+"""
 
     def netrunner_view_save_startup_policy(self, *, reviewed_target, check_view, release_pins, change):
         if not isinstance(change, dict) or set(change) != {'mode', 'ssid_hex', 'psk', 'hidden', 'channel'}:
