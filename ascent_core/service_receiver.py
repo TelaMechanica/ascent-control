@@ -325,6 +325,13 @@ class ReceiverService:
         target = self._selector.capture()
         return self._run_picker_widget(target, library=library, action='status')
 
+    def load_picker_widget(self, *, reviewed_target, library, payload_library):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return self._run_picker_widget(target, library=library, action='load', payload_library=payload_library)
+
     def unload_picker_widget(self, *, reviewed_target, library):
         self._require()
         target = self._selector.capture()
@@ -332,13 +339,14 @@ class ReceiverService:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         return self._run_picker_widget(target, library=library, action='unload')
 
-    def _run_picker_widget(self, target, *, library, action):
+    def _run_picker_widget(self, target, *, library, action, payload_library=None):
         from .picker_widget_program import run_picker_program
 
         return self._run_reviewed_max_widget(target, run_picker_program, library=library,
-                                             action=action, unsupported='PICKER_PROFILE_UNSUPPORTED')
+                                             action=action, unsupported='PICKER_PROFILE_UNSUPPORTED',
+                                             payload_library=payload_library)
 
-    def _run_reviewed_max_widget(self, target, program, *, library, action, unsupported):
+    def _run_reviewed_max_widget(self, target, program, *, library, action, unsupported, payload_library=None):
         if not target.serial_number:
             raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
         if target.device_name.lower() not in ('ascent_vrx_max_hf', 'ascent_vrx_max_wf', 'ascent_vrx_max'):
@@ -348,7 +356,14 @@ class ReceiverService:
                 enrollment.check()
                 return self._transport._run_reviewed_widget_command(enrollment, command, timeout)
 
-            report = program(library, action, execute)
+            if payload_library is None:
+                report = program(library, action, execute)
+            else:
+                def upload(filename, payload, digest):
+                    enrollment.check()
+                    return self._transport._upload_reviewed_picker_asset(enrollment, filename, payload, digest)
+
+                report = program(library, action, execute, payload_library=payload_library, upload=upload)
             enrollment.check()
         return {**report, 'receiver': self._widget_target_document(target)}
 

@@ -255,11 +255,11 @@ function mount(request, options={}){
      name:'picker-bundle.zip',version:'1.2.1',source:'library',profiles:[{profile:'max'}]}]};
    if(path==='/api/widgets/manager')return {ok:true,receiver:pickerTarget,release_archives:[],
      widget_providers:[{ok:true,id:'picker',receiver:pickerTarget,installed_version:pickerRemoved?null:'1.2.1',
-       release_id:'picker-max-1.2.1',can_unload:!pickerRemoved,
+       release_id:'picker-max-1.2.1',can_unload:!pickerRemoved,can_load:pickerRemoved,load_version:'1.2.1',
        unloaded_version:pickerRemoved?'1.2.1':null,files_present:!pickerRemoved}]};
    if(path==='/api/widgets/manager/action'){
      pickerMutation=body;
-     pickerRemoved=true;
+     pickerRemoved=body.action==='unload';
      return {ok:true};
    }
    return doc();
@@ -274,6 +274,11 @@ function mount(request, options={}){
  assert.equal(pickerMutation.expected_target.serial_number,'0123');
  assert.deepEqual(pickerRows,[]);
  assert(walk(pickerManager.root).some(el=>el.textContent==='Unloaded'&&el.className==='bad'));
+ await button(pickerManager.root,'Load').onclick();
+ assert.equal(pickerMutation.action,'install');
+ assert.equal(pickerMutation.release_id,'picker-max-1.2.1');
+ assert.equal(pickerRows[0].id,'picker');
+ assert(pickerManager.root.textContent.includes('Picker loaded on receiver 0123.'));
  pickerManager.page.close();
 
  const disconnected=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[

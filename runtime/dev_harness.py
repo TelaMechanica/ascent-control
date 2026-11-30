@@ -652,7 +652,7 @@ def netrunner_widget_status():
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
-        from ascent_core.picker_widget_program import ARCHIVE_NAME, RELEASE_ID, picker_provider_root
+        from ascent_core.picker_widget_program import ARCHIVE_NAME, RELEASE_ID, picker_payload_available, picker_provider_root
 
         receiver = _receiver_service()
         library = local_settings.widget_library_root()
@@ -671,6 +671,13 @@ def netrunner_widget_status():
                     picker['unloaded_version'] = '1.2.1'
             result['widget_providers'] = [{
                 **picker, 'id': 'picker', 'name': 'Picker', 'release_id': RELEASE_ID,
+                'load_version': '1.2.1',
+                'runtime_active': (picker.get('runtime_running') is True and picker.get('quiesced') is not True
+                                   and picker.get('reason') not in ('PICKER_OWNER_UNVERIFIED', 'PICKER_OWNER_FAULTED')),
+                'can_load': (picker.get('ok') is True and picker.get('reason') == 'PICKER_PAYLOAD_ABSENT'
+                             and all(picker.get(field) is False for field in
+                                     ('files_present', 'runtime_running', 'libraries_mapped', 'startup_hook_present'))
+                             and picker_payload_available(library)),
                 'can_unload': (picker.get('ok') is True and picker.get('installed_version') == '1.2.1'
                                and picker.get('reason') in (None, 'PICKER_OWNER_NOT_QUIESCED')),
             }]
@@ -700,7 +707,8 @@ def netrunner_widget_action(body):
             or body['action'] not in ('install', 'update', 'rollback', 'unload')
             or not isinstance(body['expected_target'], dict)
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))
-            or (body['widget_id'] == 'picker' and (body['action'], body.get('release_id')) != ('unload', RELEASE_ID))):
+            or (body['widget_id'] == 'picker' and (body['action'], body.get('release_id')) not in
+                (('install', RELEASE_ID), ('unload', RELEASE_ID)))):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
@@ -714,9 +722,16 @@ def netrunner_widget_action(body):
         action = body['action']
         if widget_id == 'picker':
             picker_root = picker_provider_root(library, local_settings.config_root() / 'WidgetProviders')
-            result = receiver.unload_picker_widget(reviewed_target=body['expected_target'], library=picker_root)
-            if result.get('ok') is not True or result.get('effects') != 'REMOVED':
-                return {'ok': False, 'error': result.get('reason') or 'PICKER_REMOVAL_UNCONFIRMED'}
+            target = body['expected_target']
+            if action == 'install':
+                result = receiver.load_picker_widget(reviewed_target=target, library=picker_root,
+                                                     payload_library=library)
+                effect, failure = 'LOADED', 'PICKER_LOAD_UNCONFIRMED'
+            else:
+                result = receiver.unload_picker_widget(reviewed_target=target, library=picker_root)
+                effect, failure = 'REMOVED', 'PICKER_REMOVAL_UNCONFIRMED'
+            if result.get('ok') is not True or result.get('effects') != effect:
+                return {'ok': False, 'error': result.get('reason') or failure}
             transaction = secrets.token_hex(8)
         else:
             transaction = receiver.apply_netrunner_widget_action(

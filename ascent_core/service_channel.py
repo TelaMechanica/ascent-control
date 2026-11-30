@@ -42,7 +42,7 @@ class SelectedSshChannel:
 
     @contextmanager
     def open(self, target, check, *, lifetime=8):
-        if type(lifetime) is not int or not 1 <= lifetime <= 45:
+        if type(lifetime) is not int or not 1 <= lifetime <= 70:
             raise AccessDenied('RECEIVER_CHANNEL_TIMEOUT_INVALID')
         if self._connector is None and os.name != 'nt':
             raise AccessDenied('WINDOWS_RECEIVER_TRANSPORT_REQUIRED')

@@ -75,3 +75,35 @@ def test_import_retains_the_exact_picker_provider_when_the_library_zip_is_remove
     with pytest.raises(AccessDenied, match='ARCHIVE_UNVERIFIED'):
         picker.remember_picker_provider(library, store)
     assert (store / name).read_bytes() == archive
+
+
+def test_worker_upload_requires_an_explicit_host_callback():
+    source = """
+from pathlib import Path
+
+
+def load(session):
+    payload = Path('verified-picker-receiver.zip')
+    assert payload.read_bytes() == b'fixture payload'
+    return session.transport.upload(payload, 'reviewed-fixture')
+"""
+    raw = BytesIO()
+    with ZipFile(raw, 'w') as bundle:
+        bundle.writestr('host/fixture.py', source)
+    archive = raw.getvalue()
+    program = ReceiverProgram(sha256(archive).hexdigest(), ('host/fixture.py',), 'fixture', 'load', {})
+    payload = b'fixture payload'
+    calls = []
+
+    def upload(name):
+        calls.append(name)
+        return {'remote_path': '/tmp/reviewed-fixture'}
+
+    def unexpected(*_):
+        pytest.fail('Unexpected receiver command')
+
+    with pytest.raises(AccessDenied, match='COMMAND_UNAPPROVED'):
+        run_receiver_program(archive, program, unexpected, payload=payload)
+    assert run_receiver_program(archive, program, unexpected, payload=payload, upload=upload) == {
+        'remote_path': '/tmp/reviewed-fixture'}
+    assert calls == ['reviewed-fixture']

@@ -109,7 +109,7 @@ registered worker checks Picker state and requests only individually reviewed
 receiver commands. The host retains receiver credentials and rechecks the
 selected receiver for each command. Import keeps the verified Picker adapter
 outside the catalog, so removing the library ZIP does not prevent Unload.
-Picker Load and Update and other receiver widget adapters still need integration.
+Picker Load uses the reviewed MAX bundle and verifies the receiver runtime after launch. Additional Picker releases and other receiver widget adapters need their own reviewed lifecycle integration.
 
 ## Reviewed first-party desktop views
 

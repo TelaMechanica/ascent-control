@@ -386,6 +386,12 @@
       WIDGET_PROVIDER_FILES_MISSING:'The widget package is missing files required for this action.',
       WIDGET_PROGRAM_COMMAND_UNAPPROVED:'The widget requested a receiver action outside its reviewed operations.',
       WIDGET_PROGRAM_UNCONFIRMED:'The widget did not verify the receiver action.',
+      PICKER_PAYLOAD_ABSENT:'Import the reviewed Picker receiver bundle to load Picker.',
+      PICKER_PAYLOAD_REQUIRED:'Import the reviewed Picker receiver bundle to load Picker.',
+      PICKER_PAYLOAD_UNVERIFIED:'AC+ could not verify the reviewed Picker files.',
+      PICKER_TRANSFER_UNCONFIRMED:'The receiver could not verify the uploaded Picker file.',
+      PICKER_LOAD_UNCONFIRMED:'The receiver did not report Picker running after loading.',
+      PICKER_INSTALL_STATE_UNVERIFIED:'The receiver still has Picker files or an active Picker runtime.',
       PICKER_PROVIDER_REQUIRED:'Import the reviewed Picker desktop package to check this VRX.',
       PICKER_SHARED_RUNTIME:'Picker shares its receiver runtime with other widgets.',
       PICKER_LIBRARIES_IN_USE:'The receiver is still using Picker’s display libraries.',
@@ -396,9 +402,10 @@
       PICKER_RECEIVER_LOCK_HELD:'Picker’s receiver operation lock is still present.',
       RECEIVER_BINDING_CHANGED:receiverErrors.RECEIVER_BINDING_CHANGED,
     };
-    function providerCanUnload(provider){
-      return matchesReceiver(provider)&&provider.can_unload===true&&
-        typeof provider.release_id==='string'&&provider.release_id.length>0;
+    function providerCanAct(provider,action,version){
+      return matchesReceiver(provider)&&typeof provider.release_id==='string'&&provider.release_id.length>0&&
+        (action==='install'?provider.can_load===true&&provider.load_version===version:
+          provider.can_unload===true&&provider.installed_version===version);
     }
     function publishProviderStatus(providers,rows,installed){
       if(!library||!Array.isArray(providers))return;
@@ -408,58 +415,64 @@
         const version=verified?provider.installed_version:null;
         const name=titles[provider.id];
         if(version&&!rows.some(row=>row.item.id===provider.id&&row.item.version===version)){
-          packageRow(name,version,'Loaded',{id:provider.id,kind:'receiver',source:'receiver',version},[]);
+          packageRow(name,version,provider.runtime_active===false?'Runtime unavailable':'Loaded',{id:provider.id,kind:'receiver',source:'receiver',version},[]);
         }
         for(const row of rows){
           if(row.item.id!==provider.id)continue;
           if(version&&version===row.item.version){
-            row.setState('Loaded');
-            if(!installed.some(item=>item.id===provider.id))
+            const active=provider.runtime_active!==false;
+            row.setState(active?'Loaded':'Runtime unavailable');
+            if(active&&!installed.some(item=>item.id===provider.id))
               installed.push({id:provider.id,name,version,serial:provider.receiver.serial_number});
-            if(providerCanUnload(provider))
-              row.setActions([{label:'Unload',run:()=>unloadProvider(provider.id,name,version)}]);
-            else row.setActions([],providerErrors[provider.reason]||name+' removal is unavailable.');
-          }else if(verified&&provider.files_present===false&&provider.unloaded_version===row.item.version){
-            row.setState('Unloaded');
-            row.setActions([],name+' is unloaded from this receiver.');
+            row.setActions(providerCanAct(provider,'unload',version)?
+              [{label:'Unload',run:()=>performProviderAction(provider.id,name,version,'unload')}]:[],
+              providerErrors[provider.reason]||name+' removal is unavailable.');
           }else{
-            row.setState(verified?'Imported':'Status unavailable');
-            row.setActions([],providerErrors[provider.reason]||'No verified '+name+' action is available.');
+            const rowVersion=row.item.version;
+            const unloaded=verified&&provider.files_present===false&&provider.unloaded_version===rowVersion;
+            row.setState(unloaded?'Unloaded':verified?'Imported':'Status unavailable');
+            const canLoad=providerCanAct(provider,'install',rowVersion);
+            row.setActions(canLoad?
+              [{label:'Load',run:()=>performProviderAction(provider.id,name,rowVersion,'install')}]:[],
+              providerErrors[provider.reason]||'No verified '+name+' action is available.');
           }
         }
       }
     }
-    async function unloadProvider(id,name,version){
+    async function performProviderAction(id,name,version,action){
       if(closed||receiverBusy||packageBusy)return;
       receiverBusy=true;
       review.hidden=false;
+      const loading=action==='install';
+      const verb=loading?'load':'unload';
       const status=node('p','Checking selected receiver…');status.setAttribute('role','status');
       review.replaceChildren(node('strong',name+' '+version),status);
       try{
         const info=await request('/api/widgets/manager','GET');
         if(closed)return;
         const provider=info?.widget_providers?.find(item=>item.id===id);
-        if(!providerCanUnload(provider)||provider.installed_version!==version){
-          status.textContent=providerErrors[provider?.reason]||name+' removal is no longer available.';
+        if(!providerCanAct(provider,action,version)){
+          status.textContent=providerErrors[provider?.reason]||'The option to '+verb+' '+name+' is no longer available.';
           return;
         }
         const serial=provider.receiver.serial_number;
-        status.textContent='Unloading '+name+' from receiver '+serial+'…';
-        const result=await request('/api/widgets/manager/action','POST',{widget_id:id,action:'unload',
+        status.textContent=receiverActionProgress[action]+' '+name+' '+(loading?'on':'from')+' receiver '+serial+'…';
+        const result=await request('/api/widgets/manager/action','POST',{widget_id:id,action,
           release_id:provider.release_id,confirm:true,expected_target:provider.receiver});
         if(closed)return;
         if(result?.ok!==true){
-          status.textContent=providerErrors[result?.error]||'The receiver did not verify '+name+' removal.';
+          status.textContent=providerErrors[result?.error]||'The receiver could not verify the request to '+verb+' '+name+'.';
           return;
         }
         const after=await request('/api/widgets/manager','GET');
         if(closed)return;
         publishReceiverStatus(after);
         const observed=after?.widget_providers?.find(item=>item.id===id);
-        status.textContent=matchesReceiver(observed)&&observed.files_present===false?
-          name+' unloaded from receiver '+serial+'.':name+' removal could not be read back.';
+        const verified=matchesReceiver(observed)&&(loading?observed.installed_version===version&&observed.runtime_active!==false:observed.files_present===false);
+        status.textContent=verified?name+' '+(loading?'loaded on':'unloaded from')+' receiver '+serial+'.':
+          'AC+ could not verify the request to '+verb+' '+name+' on the receiver.';
       }catch{
-        if(!closed)status.textContent=name+' removal could not be verified. Check receiver status before retrying.';
+        if(!closed)status.textContent='AC+ could not verify the request to '+verb+' '+name+'. Check receiver status before retrying.';
       }finally{receiverBusy=false;}
     }
     const receiverActionLabels={install:'Load',update:'Update',rollback:'Roll Back',unload:'Unload'};

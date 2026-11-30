@@ -581,6 +581,31 @@ class ReadinessSsh:
         if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
             raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
 
+    def _upload_reviewed_picker_asset(self, enrollment, filename, payload, expected_digest):
+        allowed = ('picker-ascent_picker_rt', 'picker-ascent_picker_overlay',
+                   'picker-libascent_uart_mirror_tap.so', 'picker-libascent_frame_overlay.so',
+                   'picker-picker-start.sh')
+        if (filename not in allowed or not isinstance(payload, bytes)
+                or not 0 < len(payload) <= 1024 * 1024
+                or hashlib.sha256(payload).hexdigest() != expected_digest):
+            raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+        path = f'/tmp/{filename}'
+        command = f"""set -e; umask 077; test ! -L {path}; \
+if [ ! -e {path} ]; then (set -C; cat > {path}); fi; \
+test -f {path}; test "$(sha256sum {path} | cut -d ' ' -f1)" = {expected_digest}; \
+echo PICKER_TRANSFER_VERIFIED"""
+        with TemporaryFile() as source:
+            source.write(payload)
+            source.seek(0)
+            with self._authenticated_args(
+                enrollment.target, enrollment.host_public_key, enrollment.credential,
+                enrollment.check, stdin=True, channel_timeout=30
+            ) as (args, env):
+                code, reply = self._capture([*args, command], env, source=source, timeout=25)
+        if code != 0 or reply.strip() != b'PICKER_TRANSFER_VERIFIED':
+            raise AccessDenied('PICKER_TRANSFER_UNCONFIRMED')
+        return {'remote_path': path}
+
     def _run_reviewed_widget_command(self, enrollment, command, timeout):
         """Execute one step already verified by the host-owned program registry."""
         with self._authenticated_args(
