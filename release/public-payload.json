@@ -1556,7 +1556,7 @@
     "runtime/www/index.html": "d13a63f5bee259be56a8a2ee634d30438612492eb703b124d87e279172611bfc",
     "src/Ascent.Desktop/App.xaml": "c224747501fff732ca28f968e11c59109f726e60d69c9668843a3f232552c054",
     "src/Ascent.Desktop/App.xaml.cs": "c6011d45cdad7c170a0c4c0c3038316f2db8313183e0354dab943b2a9cfe0b93",
-    "src/Ascent.Desktop/Ascent.Desktop.csproj": "fa14b74deb17c05960405b78211e4a4e79636e3076b48d009603d48834cfd172",
+    "src/Ascent.Desktop/Ascent.Desktop.csproj": "b4e999943ecaa1220a7cca7336d5114de7abe3a4375b3bbe7f64c3cfbc06f0d9",
     "src/Ascent.Desktop/Assets/AscentControl.ico": "b1bb2afcf46f9fbf8d233ff84958ccf17596021ab639f11313801ae5f3da652e",
     "src/Ascent.Desktop/Assets/AscentControlIcon.png": "03d93cfd69f86cfe17591f04de53afbdb0d49113e22016838089e9271cb36060",
     "src/Ascent.Desktop/BackendHost.cs": "3e61de3af500c9203cc4c858b4d7415ad038e3b6f6d9aa74a71f9ad18ea12fba",

@@ -1026,6 +1026,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\mapster_status.py">
+      <Link>ascent_core\mapster_status.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\receiver_ssh.py">
       <Link>ascent_core\receiver_ssh.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
