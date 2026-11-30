@@ -5828,7 +5828,12 @@ async function refresh(){
   state.capabilities=await fetchJson('/api/device-capabilities',true);
   applyNavVisibility();
   void fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.')
-    .then(result=>{if(result?.ok===true)syncLoadedWidgetMenu(result);}).catch(()=>{});
+    .then(result=>{
+      if(result?.ok!==true)return;
+      const openWidget=state.view.startsWith('loaded-widget:');
+      syncLoadedWidgetMenu(result);
+      if(openWidget)render();
+    }).catch(()=>{});
   await refreshConnections();
   // Re-read now that discovery has reported. The page set is identical across the
   // three not-connected states, so this changes no visibility -- it is what lets
