@@ -155,6 +155,18 @@ vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:{...widgetTargetFi
 ok(!items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'A report for another receiver does not expose NetRunner');
 vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:'2.10.2'});",ctx);
 ok(items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Verified receiver installation exposes NetRunner');
+const activeNetRunner=()=>vm.runInContext("loadedWidgetPages.get('loaded-widget:netrunner')",ctx);
+ok(!activeNetRunner()?.url,'An unbound NetRunner page cannot represent a verified receiver');
+const oldNetRunnerPackage={id:'netrunner',kind:'monitor',source:'library',name:'old-netrunner.zip'};
+const currentNetRunnerPackage={...oldNetRunnerPackage,name:'current-netrunner.zip',preferred:true};
+ui.syncLoadedWidgetMenu({packages:[oldNetRunnerPackage]});
+ok(!activeNetRunner()?.packageName,'NetRunner does not start a package that cannot bind to the receiver');
+ui.syncLoadedWidgetMenu({packages:[oldNetRunnerPackage,currentNetRunnerPackage]});
+ok(activeNetRunner()?.packageName===currentNetRunnerPackage.name,'NetRunner selects the receiver-bound desktop package');
+ui.syncLoadedWidgetMenu({monitors:[{...netrunnerMonitor,receiver:{...widgetTarget,serial_number:'other'}}]});
+ok(!activeNetRunner()?.url,'NetRunner does not reuse a page bound to another receiver');
+ui.syncLoadedWidgetMenu({monitors:[{...netrunnerMonitor,receiver:widgetTarget}]});
+ok(activeNetRunner()?.url===netrunnerMonitor.url,'NetRunner embeds the page bound to the selected receiver');
 vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:null});",ctx);
 ok(!items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Verified removal hides NetRunner');
 vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:'2.10.2'});",ctx);
