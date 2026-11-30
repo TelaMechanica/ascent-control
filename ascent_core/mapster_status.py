@@ -58,7 +58,7 @@ def run_mapster_max_unload(archive, execute):
 
 
 INSTALLER_DIGEST = '2f8d8041a635c87d6e23d7e3f68ddba23ee00bcbb437d3152effac8c4fe78e2d'
-_RECEIVER_ARCHIVE = 'ascent-mapster-max-1.2.2.zip'
+MAPSTER_MAX_RECEIVER_ARCHIVE = 'ascent-mapster-max-1.2.2.zip'
 _RECEIVER_ARCHIVE_DIGEST = '1467b46004c83e306ef12845b36a836eced35eb32eea35cb3a7933b95613f1d4'
 _RECEIVER_FILES = {
     'receiver-package.json': '2eff671083d5f2b34326f899fc7fad3b8051b93f00470b8dc0926bbb40244749',
@@ -68,6 +68,19 @@ _RECEIVER_FILES = {
     'payload/ascent-start.sh': 'ebf36e97c09b1ac0ef8aff57b25b4adea03b33b2a5baec81686da87cfe89535c',
     'payload/S99zascent': '8ce5712663ea3f239bbe6345eaef967f237e6a66434f34affcfaf7e7ad4f2a49',
 }
+
+
+def mapster_max_package_available(library):
+    from .widget_catalog_io import open_folder
+    from .widget_sdk import MAX_ARCHIVE_BYTES
+
+    try:
+        with open_folder(library) as folder:
+            name = MAPSTER_MAX_RECEIVER_ARCHIVE
+            data = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+        return sha256(data).hexdigest() == _RECEIVER_ARCHIVE_DIGEST
+    except OSError:
+        return False
 
 
 def build_mapster_max_transfer(desktop, receiver):

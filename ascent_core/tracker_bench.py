@@ -32,6 +32,8 @@ BUNDLES = {
         '0.1.3', 'fd7ed6a35f804c0515fa0f17fa9e4f9a854b53aa70088f717cf1b17b1c6b44c9'),
 }
 RECEIVER_BUNDLES = {
+    'ascent-mapster-max-1.2.2.zip': ('mapster', '1.2.2',
+        '1467b46004c83e306ef12845b36a836eced35eb32eea35cb3a7933b95613f1d4'),
     'ascent-picker-1.2.1-bundle.zip': ('picker', '1.2.1',
         '5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a'),
     'ascent-netrunner-2.10.2-bundle.zip': ('netrunner', '2.10.2',
