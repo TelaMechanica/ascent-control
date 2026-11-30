@@ -6348,17 +6348,28 @@ class Handler(SimpleHTTPRequestHandler):
                     except (AccessDenied, CredentialError):
                         raise ValueError('Selected receiver cannot open NetRunner') from None
 
-                    def receiver_network():
+                    def read_receiver(operation):
                         if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
                             raise AccessDenied('DEVICE_BUSY')
                         try:
                             if DEVICE_OPERATION_STATE.get('active'):
                                 raise AccessDenied('DEVICE_BUSY')
-                            return service.netrunner_view_network(binding, pins)
+                            return operation()
                         finally:
                             DEVICE_MUTATION_LOCK.release()
 
-                    options = {'binding': binding, 'netrunner_network': receiver_network}
+                    def receiver_rtsp(check_view):
+                        try:
+                            report = read_receiver(lambda: service.netrunner_view_rtsp_settings(binding, pins, check_view))
+                        except AccessDenied as error:
+                            if str(error) != 'NETRUNNER_RTSP_PROFILE_UNSUPPORTED':
+                                raise
+                            return {'ok': False, 'message': 'Encoder settings are unavailable for this receiver profile.'}
+                        return {'ok': True, **report}
+
+                    options = {'binding': binding,
+                               'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins)),
+                               'netrunner_rtsp': receiver_rtsp}
                 self.server.reviewed_widget_views.load(
                     roots[source], config_root, body['name'],
                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)

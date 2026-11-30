@@ -517,3 +517,45 @@ def test_netrunner_wifi_observation_requires_qualified_readback(info, link, stat
     output = f'__WIFI__\n{info}__WIFI_LINK__\n{link}__WIFI_STATIONS__\n{stations}__WIFI_END__\n'
     assert ReceiverService._netrunner_wifi_observation({'rc': 0, 'stdout': output}) == expected
     assert ReceiverService._netrunner_wifi_observation({'rc': 0, 'stdout': output[:-2]}) == (None, {})
+
+
+def test_netrunner_rtsp_reads_only_the_bound_receiver_and_projects_encoder_fields(monkeypatch):
+    from base64 import b64encode
+    from contextlib import nullcontext
+    from hashlib import sha256
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    inventory = {'probe': 'a' * 64}
+    pins = {'fixture': {'widget_id': 'netrunner', 'files': dict(inventory)}}
+    replies = []
+    reads = []
+    transport = SimpleNamespace(
+        inspect_netrunner_tools=lambda _: inventory,
+        _run_reviewed_widget_command=lambda *args: reads.append(args) or replies.pop(0))
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=transport, enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    selected = service.netrunner_view_binding(pins)
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        service.netrunner_view_rtsp_settings((target.binding, {}), pins, lambda: None)
+    inventory.clear()
+    with pytest.raises(AccessDenied, match='NETRUNNER_INSTALLED_RELEASE_UNKNOWN'):
+        service.netrunner_view_rtsp_settings(selected, pins, lambda: None)
+    assert not reads
+    inventory.update(pins['fixture']['files'])
+    raw = b'{"rtsp_br":4096,"venc_gop":true,"other":"fixture"}'
+    digest = sha256(raw).hexdigest()
+    payload = b64encode(raw).decode('ascii')
+    replies.append({'rc': 0, 'stdout': f'{digest}\n{payload}\n{digest}\n'})
+    assert service.netrunner_view_rtsp_settings(selected, pins, lambda: None) == {
+        'digest': digest, 'runtime_state': 'unknown',
+        'fields': {
+            'rtsp_br': {'present': True, 'valid': True, 'startup_value': 4096},
+            'venc_gop': {'present': True, 'valid': False, 'startup_value': 30},
+        },
+    }
+    replies.append({'rc': 0, 'stdout': f'{digest}\n{payload}\n{"0" * 64}\n'})
+    with pytest.raises(AccessDenied, match='NETRUNNER_RTSP_SETTINGS_UNAVAILABLE'):
+        service.netrunner_view_rtsp_settings(selected, pins, lambda: None)
