@@ -271,9 +271,15 @@
             actions.unshift({label:'Open desktop view',run:()=>onOpenMonitor?.(view.id)});
           return actions;
         }
-        const unifiedIds=new Set([...packages.values()].filter(item=>item.kind==='unified').map(item=>item.id));
+        const newestUnified=new Map();
         for(const item of packages.values()){
-          if(unifiedIds.has(item.id)&&item.kind!=='unified')continue;
+          if(item.kind!=='unified')continue;
+          const current=newestUnified.get(item.id);
+          if(!current||String(item.version).localeCompare(String(current.version),undefined,{numeric:true})>0)
+            newestUnified.set(item.id,item);
+        }
+        for(const item of packages.values()){
+          if(newestUnified.has(item.id)&&newestUnified.get(item.id)!==item)continue;
           const inLibrary=item.source==='library';
           const actions=[];
           const preview=declarative.find(view=>view?.id===item.id&&view.name===item.name&&view.sha256===item.sha256);
@@ -304,7 +310,7 @@
         }
         if(activeTracker&&!trackerListed)packageRow('Tracker','','Loaded',trackerActions,activeTracker.name);
         for(const view of monitors){
-          if(view&&Object.hasOwn(titles,view.id)&&!listedMonitors.has(view)&&!unifiedIds.has(view.id))
+          if(view&&Object.hasOwn(titles,view.id)&&!listedMonitors.has(view)&&!newestUnified.has(view.id))
             packageRow(titles[view.id],view.build,'Desktop view loaded',monitorActions(view),view.name);
         }
         for(const view of declarative){

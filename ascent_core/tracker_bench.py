@@ -77,21 +77,31 @@ def _store(library, filename, data):
             temporary.unlink(missing_ok=True)
 
 
-UNIFIED_WIDGETS = frozenset(('ascent-mapster.zip', 'ascent-picker.zip', 'ascent-netrunner.zip'))
+_UNIFIED_LEGACY = {
+    'ascent-mapster.zip': ('mapster', '1.2.2', reviewed_views.CURRENT_MAPSTER,
+                          'ascent-mapster-bench-2671451.zip', 'ascent-mapster-max-1.2.2.zip'),
+    'ascent-picker.zip': ('picker', '1.2.1', reviewed_views.CURRENT_PICKER,
+                         'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip'),
+    'ascent-netrunner.zip': ('netrunner', '2.10.2', reviewed_views.CURRENT_NETRUNNER,
+                            'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE),
+}
+_UNIFIED_RELEASES = {'ascent-mapster-1.2.3.zip': ('ascent-mapster.zip', '1.2.3'),
+                     'ascent-picker-1.2.2.zip': ('ascent-picker.zip', '1.2.2'),
+                     'ascent-netrunner-2.10.3.zip': ('ascent-netrunner.zip', '2.10.3')}
+UNIFIED_WIDGETS = frozenset(_UNIFIED_LEGACY) | frozenset(_UNIFIED_RELEASES)
 
 
 def _unified_widget(data, name, pins):
-    versions = {'ascent-mapster.zip': ('mapster', '1.2.2', reviewed_views.CURRENT_MAPSTER,
-                                     'ascent-mapster-bench-2671451.zip', 'ascent-mapster-max-1.2.2.zip'),
-                'ascent-picker.zip': ('picker', '1.2.1', reviewed_views.CURRENT_PICKER,
-                                     'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip'),
-                'ascent-netrunner.zip': ('netrunner', '2.10.2', reviewed_views.CURRENT_NETRUNNER,
-                                        'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE)}
-    identity = versions.get(name)
+    release = _UNIFIED_RELEASES.get(name)
+    identity = _UNIFIED_LEGACY.get(release[0] if release else name)
     if identity is None:
         return None
     widget, version, review, desktop, receiver = identity
     expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
+    if release:
+        version = release[1]
+        manifest = {'schema': 'ascent.widget.package.v1', 'id': widget, 'version': version}
+        expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     if widget == 'mapster':
         from .mapster_status import (CLASSIC_STATUS_ARCHIVE, CLASSIC_LOAD_ARCHIVE, CLASSIC_UNLOAD_ARCHIVE,
                                      CLASSIC_RESTORE_ARCHIVE, _CLASSIC_STATUS_PROGRAM, _CLASSIC_LOAD_PROGRAM,
@@ -111,6 +121,7 @@ def _unified_widget(data, name, pins):
         raise ValueError('Invalid widget package archive') from error
     if any(sha256(files[filename]).hexdigest() != digest for filename, digest in expected.items()):
         raise ValueError('Widget package component digest differs')
+    files.pop('widget-package.json', None)
     if widget == 'netrunner':
         files.update(_netrunner_flat_archives(files[receiver], pins))
     return {'id': widget, 'version': version, 'kind': 'unified', 'desktop_name': desktop}, files
