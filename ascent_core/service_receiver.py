@@ -267,6 +267,17 @@ class ReceiverService:
             raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
         return target.binding, self._widget_target_document(target)
 
+    def mapster_catalog(self, *, reviewed_target):
+        from .mapster_status import read_mapster_catalog
+
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            return read_mapster_catalog(target, enrollment.check)
+
     def mapster_renderer_status(self, *, reviewed_target):
         from .mapster_status import read_mapster_renderer
 

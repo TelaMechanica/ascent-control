@@ -6354,18 +6354,19 @@ class Handler(SimpleHTTPRequestHandler):
                                 raise AccessDenied('RECEIVER_BINDING_CHANGED')
                             return {}
 
-                        def read_mapster_status():
+                        def read_mapster_receiver(operation):
                             if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
                                 raise AccessDenied('DEVICE_BUSY')
                             try:
                                 if DEVICE_OPERATION_STATE.get('active'):
                                     raise AccessDenied('DEVICE_BUSY')
-                                return mapster_service.mapster_renderer_status(reviewed_target=mapster_binding)
+                                return operation(reviewed_target=mapster_binding)
                             finally:
                                 DEVICE_MUTATION_LOCK.release()
 
-                        options = {'binding': mapster_binding, 'mapster_status': read_mapster_status,
-                                   'mapster_binding': current_mapster_binding}
+                        options = {'binding': mapster_binding, 'mapster_binding': current_mapster_binding,
+                                   'mapster_status': lambda: read_mapster_receiver(mapster_service.mapster_renderer_status),
+                                   'mapster_catalog': lambda: read_mapster_receiver(mapster_service.mapster_catalog)}
                 if review is reviewed_views.CURRENT_PICKER:
                     def picker_aliases():
                         aliases = vtx_nicknames.deployment_projection()['aliases']
