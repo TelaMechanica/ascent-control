@@ -204,14 +204,21 @@
           ],null,receiverRows);
         }else if(report.receiver.device_name==='Ascent_VRX'&&mapster?.ok===true&&
           mapster.files_present===true&&mapster.installed_version==='1.2.5'){
+          const unload=mapster.unload_available===true?[{label:'Unload',run:()=>refreshReceiver({
+            widget_id:'mapster',action:'unload',confirm:true,expected_target:report.receiver,
+            release_id:'mapster-classic-1.2.5',version:'1.2.5'
+          })}]:[];
           packageRow('Mapster',mapster.installed_version,mapster.runtime_verified===true?'Loaded':'Runtime unavailable',
-            [],null,receiverRows);
-        }else if(mapster?.ok===true&&mapster.files_present===false&&(lastMapsterUnload||mapster.load_available===true)){
+            unload,null,receiverRows);
+        }else if(mapster?.ok===true&&mapster.files_present===false&&
+          (lastMapsterUnload||mapster.unloaded_version||mapster.load_available===true)){
+          const classic=report.receiver.device_name==='Ascent_VRX';
+          const version=classic?'1.2.5':'1.2.2';
           const load=mapster.load_available===true?[{label:'Load',run:()=>refreshReceiver({
             widget_id:'mapster',action:'install',confirm:true,expected_target:report.receiver,
-            release_id:'mapster-max-1.2.2',version:'1.2.2'
+            release_id:classic?'mapster-classic-1.2.5':'mapster-max-1.2.2',version
           })}]:[];
-          packageRow('Mapster','1.2.2',lastMapsterUnload?'Unloaded':'Imported',load,null,receiverRows);
+          packageRow('Mapster',version,lastMapsterUnload||mapster.unloaded_version?'Unloaded':'Imported',load,null,receiverRows);
         }
         if(operation?.widget_id==='mapster'&&!actionProblem)void refreshPackages();
         receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');

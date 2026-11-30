@@ -655,7 +655,7 @@ def _mapster_widget_package_root(library, *, classic=False):
 
 
 def netrunner_widget_status():
-    from ascent_core.mapster_status import mapster_max_package_available
+    from ascent_core.mapster_status import mapster_classic_packages_available, mapster_max_package_available
     from ascent_core.picker_unload import picker_max_load_available
     from ascent_core.service_access import AccessDenied
 
@@ -700,9 +700,14 @@ def netrunner_widget_status():
                     if inventory.get('ok') is True and inventory.get('installed_version') == '1.2.5':
                         mapster = {'ok': True, 'files_present': True, 'installed_version': '1.2.5',
                                    'runtime_verified': False}
+                        if inventory.get('state') == 'loaded':
+                            mapster['unload_available'] = mapster_classic_packages_available(library, unloading=True)
                         if inventory.get('runtime_active') is True:
                             service.mapster_renderer_status(reviewed_target=binding)
                             mapster['runtime_verified'] = True
+                    elif inventory.get('ok') is True and inventory.get('state') == 'unloaded':
+                        mapster = {'ok': True, 'files_present': False, 'unloaded_version': '1.2.5',
+                                   'load_available': mapster_classic_packages_available(library)}
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 pass
         return {'ok': True, **report, 'picker_inventory': picker, 'mapster_inventory': mapster}
@@ -729,7 +734,7 @@ def netrunner_widget_action(body):
                                           or body.get('release_id') != 'picker-max-1.2.1'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if body['widget_id'] == 'mapster' and (body['action'] not in ('install', 'unload')
-                                           or body.get('release_id') != 'mapster-max-1.2.2'):
+                                           or body.get('release_id') not in ('mapster-max-1.2.2', 'mapster-classic-1.2.5')):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
@@ -743,8 +748,16 @@ def netrunner_widget_action(body):
             return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
         if body['widget_id'] == 'mapster':
             library = local_settings.widget_library_root()
-            _receiver_service().mapster_max_widget(reviewed_target=body['expected_target'],
-                library=_mapster_widget_package_root(library), payload_library=library, action=body['action'])
+            service = _receiver_service()
+            if body['release_id'] == 'mapster-classic-1.2.5':
+                binding = service.capture_mapster_view()
+                if binding[1] != body['expected_target']:
+                    raise AccessDenied('RECEIVER_BINDING_CHANGED')
+                service.mapster_classic_inventory(reviewed_target=binding, action=body['action'],
+                    library=_mapster_widget_package_root(library, classic=True))
+            else:
+                service.mapster_max_widget(reviewed_target=body['expected_target'],
+                    library=_mapster_widget_package_root(library), payload_library=library, action=body['action'])
             return {'ok': True, 'widget_id': 'mapster', 'action': body['action']}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         transaction = _receiver_service().apply_netrunner_widget_action(

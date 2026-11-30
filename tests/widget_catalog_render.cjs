@@ -354,6 +354,28 @@ function mount(request, options={}){
   classicMap.page.close();
  }
 
+ let classicUnloaded=false;
+ const classicActions=[];
+ const classicMapManager=mount(async(path,method,body)=>{
+  if(path.endsWith('/manager/action')){
+   classicActions.push(body);
+   classicUnloaded=body.action==='unload';
+   return {ok:true};
+  }
+  return {ok:true,receiver:classic,mapster_inventory:classicUnloaded?
+   {ok:true,files_present:false,unloaded_version:'1.2.5',load_available:true}:
+   {ok:true,files_present:true,installed_version:'1.2.5',runtime_verified:true,unload_available:true}};
+ },{advanced:false,selectedTarget:classic});
+ await flush();
+ await button(classicMapManager.root,'Unload').onclick();
+ assert(classicMapManager.root.textContent.includes('Unloaded'));
+ await button(classicMapManager.root,'Load').onclick();
+ assert(classicMapManager.root.textContent.includes('Loaded'));
+ assert.deepEqual(classicActions.map(a=>[a.action,a.release_id]),
+  [['unload','mapster-classic-1.2.5'],['install','mapster-classic-1.2.5']]);
+ assert(classicActions.every(a=>a.expected_target.device_name==='Ascent_VRX'));
+ classicMapManager.page.close();
+
  const {boot}=require('./public_ui_render_check.cjs');const ui=boot().__ui;
  ui.state.connections={candidates:[]};ui.state.capabilities={pages:{widgetmanager:{visible:false}}};
  assert.equal(ui.pageVisible('widgetmanager'),true);
