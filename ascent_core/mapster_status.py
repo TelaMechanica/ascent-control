@@ -5,14 +5,19 @@ from errno import EADDRINUSE
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv4Address
+from io import BytesIO
 import json
 import os
 import re
 from secrets import token_hex
 import stat
+from tarfile import TarInfo, open as open_tar
 from threading import Event, Lock, Thread
 from time import monotonic, sleep
 
+from zipfile import ZipFile
+
+from .widget_sdk import verify_release_payload
 from .reviewed_receiver_program import ReceiverProgram, run_receiver_program
 from .service_access import AccessDenied
 from .service_channel import windows_source_socket
@@ -52,6 +57,46 @@ def run_mapster_max_unload(archive, execute):
         raise AccessDenied('MAPSTER_REMOVAL_UNCONFIRMED')
 
 
+INSTALLER_DIGEST = '2f8d8041a635c87d6e23d7e3f68ddba23ee00bcbb437d3152effac8c4fe78e2d'
+_RECEIVER_ARCHIVE = 'ascent-mapster-max-1.2.2.zip'
+_RECEIVER_ARCHIVE_DIGEST = '1467b46004c83e306ef12845b36a836eced35eb32eea35cb3a7933b95613f1d4'
+_RECEIVER_FILES = {
+    'receiver-package.json': '2eff671083d5f2b34326f899fc7fad3b8051b93f00470b8dc0926bbb40244749',
+    'payload/ascent_map_engine': '1c3feb0d3549928e8f5e47b29665b09fc136354da9081cb245d4c7798081ac4d',
+    'payload/ascent_runtime_bridge': '489d3c5785cc15b7db75e9f3bea196b2e3ed043e73cd1c34840d27486a126e3d',
+    'payload/libascent_frame_overlay.so': 'b9a0ee64bd7213f94b9f366a2754a0c184fee8e1704d4930fa7e931931306128',
+    'payload/ascent-start.sh': 'ebf36e97c09b1ac0ef8aff57b25b4adea03b33b2a5baec81686da87cfe89535c',
+    'payload/S99zascent': '8ce5712663ea3f239bbe6345eaef967f237e6a66434f34affcfaf7e7ad4f2a49',
+}
+
+
+def build_mapster_max_transfer(desktop, receiver):
+    """Verify both pinned archives before constructing the fixed installer input."""
+    if sha256(desktop).hexdigest() != _MAPSTER_MAX_STATUS.archive_digest:
+        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    with ZipFile(BytesIO(desktop)) as bundle:
+        installer = bundle.read('receiver/install-max.sh')
+    if sha256(installer).hexdigest() != INSTALLER_DIGEST:
+        raise AccessDenied('MAPSTER_INSTALLER_UNVERIFIED')
+    payload = verify_release_payload(receiver, archive_digest=_RECEIVER_ARCHIVE_DIGEST,
+                                     file_digests=_RECEIVER_FILES)
+    files = {'install-max.sh': installer}
+    files.update({name.removeprefix('payload/'): data for name, data in payload.items()
+                  if name.startswith('payload/')})
+    return _receiver_transfer(files)
+
+
+def _receiver_transfer(files):
+    output = BytesIO()
+    with open_tar(fileobj=output, mode='w') as bundle:
+        for name, data in files.items():
+            entry = TarInfo(name)
+            entry.size = len(data)
+            entry.mode = 0o600
+            bundle.addfile(entry, BytesIO(data))
+    return output.getvalue()
+
+
 _RUNTIME_PROBE = """
 mapster_running() {
     test ! -e /usrdata/ascent/widget_state/mapster.unloaded &&
@@ -74,6 +119,43 @@ mapster_running() {
 
 RUNTIME_STATUS_COMMAND = _RUNTIME_PROBE + """
 if mapster_running; then echo MAPSTER_RUNTIME_RUNNING; else echo MAPSTER_RUNTIME_UNAVAILABLE; fi
+"""
+
+
+ACTIVATE_COMMAND = _RUNTIME_PROBE + """
+set -e
+root=/opt/ascent
+state=/usrdata/ascent/widget_state
+marker=$state/mapster.unloaded
+saved=$root/.mapster-unload-lock/marker
+
+if mapster_running; then echo MAPSTER_RUNTIME_RUNNING; exit 0; fi
+test "$(readlink -f "$root")" = "$root"
+test "$(readlink -f "$state")" = "$state"
+if ! mkdir "$root/.mapster-unload-lock"; then echo MAPSTER_RECEIVER_LOCK_HELD; exit 0; fi
+active=no
+finish() {
+    code=$?
+    trap - 0 HUP INT TERM
+    if [ -f "$saved" ]; then
+        if [ "$active" = yes ]; then rm -f "$saved" || exit 74
+        else mv "$saved" "$marker" || exit 74; fi
+    fi
+    rmdir "$root/.mapster-unload-lock" || exit 74
+    exit "$code"
+}
+trap finish 0
+trap 'exit 73' HUP INT TERM
+test ! -L "$marker"
+if [ -e "$marker" ]; then test -f "$marker"; mv "$marker" "$saved"; fi
+test ! -L "$root/ascent-start.sh"
+test "$(sha256sum "$root/ascent-start.sh" | cut -d ' ' -f1)" = """ + _RECEIVER_FILES['payload/ascent-start.sh'] + """
+"$root/ascent-start.sh" >/dev/null 2>&1
+for attempt in 1 2 3 4 5; do
+    if mapster_running; then active=yes; echo MAPSTER_RUNTIME_RUNNING; exit 0; fi
+    sleep 1
+done
+exit 1
 """
 
 
