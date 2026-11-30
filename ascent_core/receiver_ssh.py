@@ -624,6 +624,34 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
                 code, reply = self._capture([*args, command], env, source=source, timeout=20)
         return {'rc': code, 'stdout': reply.decode('utf-8', errors='replace')}
 
+    def _upload_reviewed_picker_asset(self, enrollment, filename, payload):
+        from .picker_unload import PICKER_MAX_FILES
+
+        name = filename.removeprefix('picker-') if isinstance(filename, str) else ''
+        digest = PICKER_MAX_FILES.get(name)
+        if (digest is None or filename != 'picker-' + name or not isinstance(payload, bytes)
+                or not 0 < len(payload) <= 1024 * 1024
+                or hashlib.sha256(payload).hexdigest() != digest):
+            raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+        path = f'/tmp/{filename}'
+        command = (
+            f'set -e; umask 077; test ! -L {path}; '
+            f'if [ ! -e {path} ]; then (set -C; cat > {path}); fi; '
+            f'test -f {path}; test ! -L {path}; '
+            f"""test "$(sha256sum {path} | cut -d ' ' -f1)" = {digest}; """
+            'echo PICKER_TRANSFER_VERIFIED'
+        )
+        with self._authenticated_args(
+            enrollment.target, enrollment.host_public_key, enrollment.credential,
+            enrollment.check, stdin=True, channel_timeout=30,
+        ) as (args, env), TemporaryFile() as source:
+            source.write(payload)
+            source.seek(0)
+            code, reply = self._capture([*args, command], env, source=source, timeout=25)
+        if code != 0 or reply.strip() != b'PICKER_TRANSFER_VERIFIED':
+            raise AccessDenied('PICKER_TRANSFER_UNCONFIRMED')
+        return {'remote_path': path}
+
     def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
         """Execute one step already verified by the host-owned program registry."""
         with self._authenticated_args(

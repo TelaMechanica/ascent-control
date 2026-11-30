@@ -645,6 +645,7 @@ def receiver_readiness_request(action, body):
 
 
 def netrunner_widget_status():
+    from ascent_core.picker_unload import picker_max_load_available
     from ascent_core.service_access import AccessDenied
 
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
@@ -659,6 +660,8 @@ def netrunner_widget_status():
             picker = service.picker_max_inventory(reviewed_target=report['receiver'])
         except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
             picker = None
+        if picker and picker.get('state') == 'Absent':
+            picker['load_available'] = picker_max_load_available(local_settings.widget_library_root())
         return {'ok': True, **report, 'picker_inventory': picker}
     except (AccessDenied, CredentialError) as error:
         return {'ok': False, 'error': str(error)}
@@ -679,7 +682,8 @@ def netrunner_widget_action(body):
             or not isinstance(body['expected_target'], dict)
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
-    if body['widget_id'] == 'picker' and (body['action'], body.get('release_id')) != ('unload', 'picker-max-1.2.1'):
+    if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload')
+                                          or body.get('release_id') != 'picker-max-1.2.1'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
@@ -687,9 +691,10 @@ def netrunner_widget_action(body):
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         if body['widget_id'] == 'picker':
-            _receiver_service().unload_picker_max(
-                reviewed_target=body['expected_target'], library=local_settings.widget_library_root())
-            return {'ok': True, 'widget_id': 'picker', 'action': 'unload'}
+            _receiver_service().apply_picker_max_action(
+                reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
+                action=body['action'])
+            return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         transaction = _receiver_service().apply_netrunner_widget_action(
             reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
