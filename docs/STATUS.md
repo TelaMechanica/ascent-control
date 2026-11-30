@@ -3,7 +3,9 @@
 ## Widget SDK contract discovery
 
 The SDK CLI exposes the local validator contract as JSON. Validation and
-runtime authorization continue to use their existing boundaries.
+runtime authorization continue to use their existing boundaries. The generated
+example and validator share the same schema, manifest SDK and view type.
+Conformance tests validate packages built from the discovered contract.
 
 ## 0.50.1 core test candidate
 

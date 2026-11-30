@@ -7,15 +7,19 @@ import sys
 import re
 import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ascent_core.widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid, inspect_package, inspect_package_bytes, package_contract
+from ascent_core.widget_sdk import (
+    MANIFEST_SCHEMA, MANIFEST_SDK, MAX_ARCHIVE_BYTES, VIEW_TYPE,
+    PackageInvalid, inspect_package, inspect_package_bytes, package_contract,
+)
 from ascent_core.widget_catalog_io import open_folder
 from ascent_core.widget_catalog import scan_folder
 
 
 def build_example(output):
-    view = b'{"type":"text","text":"Hello from a widget"}\n'
-    manifest = {'schema': 'ascent.widget.v0', 'id': 'example-hello', 'version': '0.1.0',
-                'sdk': '0.1', 'display_name': 'Hello widget', 'capabilities': [],
+    view = (json.dumps({'type': VIEW_TYPE, 'text': 'Hello from a widget'},
+                       separators=(',', ':')) + '\n').encode()
+    manifest = {'schema': MANIFEST_SCHEMA, 'id': 'example-hello', 'version': '0.1.0',
+                'sdk': MANIFEST_SDK, 'display_name': 'Hello widget', 'capabilities': [],
                 'files': {'view.json': hashlib.sha256(view).hexdigest()}, 'view': 'view.json'}
     with output.open('xb') as target:
         with zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_STORED) as archive:
