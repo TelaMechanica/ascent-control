@@ -652,6 +652,36 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
             raise AccessDenied('PICKER_TRANSFER_UNCONFIRMED')
         return {'remote_path': path}
 
+    def _install_reviewed_mapster_files(self, enrollment, transfer):
+        from .mapster_status import INSTALLER_DIGEST
+
+        if not isinstance(transfer, bytes) or not 0 < len(transfer) <= 2 * 1024 * 1024:
+            raise AccessDenied('MAPSTER_TRANSFER_INVALID')
+        command = f"""set -e
+umask 077
+stage=$(mktemp -d /tmp/ascent-mapster.XXXXXX)
+cleanup() {{
+    rm -f "$stage/install-max.sh" "$stage/ascent_map_engine" "$stage/ascent_runtime_bridge" \
+        "$stage/libascent_frame_overlay.so" "$stage/ascent-start.sh" "$stage/S99zascent"
+    rmdir "$stage"
+}}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+tar -xf - -C "$stage"
+test "$(sha256sum "$stage/install-max.sh" | cut -d ' ' -f1)" = {INSTALLER_DIGEST}
+sh "$stage/install-max.sh" "$stage"
+"""
+        with TemporaryFile() as source:
+            source.write(transfer)
+            source.seek(0)
+            with self._authenticated_args(
+                enrollment.target, enrollment.host_public_key, enrollment.credential,
+                enrollment.check, stdin=True, channel_timeout=65
+            ) as (args, env):
+                code, reply = self._capture([*args, command], env, source=source, timeout=60)
+        if code != 0 or reply.strip() != b'MAPSTER_FILES_VERIFIED':
+            raise AccessDenied('MAPSTER_INSTALL_UNCONFIRMED')
+
     def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
         """Execute one step already verified by the host-owned program registry."""
         with self._authenticated_args(
