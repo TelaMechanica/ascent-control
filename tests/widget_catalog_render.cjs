@@ -236,19 +236,20 @@ function mount(request, options={}){
  removedFromLibrary=true;
  await button(managed.root,'Scan for widgets').onclick();
  assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Loaded'&&el.className==='good'));
- assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Installed on receiver'));
  assert.equal(receiverWidgets[0].version,'2.10.3');
  await button(widgetTable('VRX widgets'),'Unload').onclick();
  assert.equal(mutation.action,'unload');
  assert.equal(mutation.expected_target.serial_number,'0123');
  assert.deepEqual(receiverWidgets,[]);
  assert(managed.root.textContent.includes('Unloaded from receiver 0123.'));
+ assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Unloaded'&&el.className==='bad'));
  removedFromLibrary=false;
  statusUnavailable=true;
  await button(managed.root,'Scan for widgets').onclick();
  assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Status unavailable'));
  assert(!button(widgetTable('VRX widgets'),'Load'));
  let pickerRemoved=false,pickerRows=[],pickerMutation=null;
+ let pendingPickerMutation=null,pickerActionsSettled=0;
  const pickerTarget={device_name:'Ascent_VRX_max_WF',serial_number:'0123'};
  const pickerManager=mount(async(path,method,body)=>{
    if(path.endsWith('/packages/discover'))return {ok:true,packages:[{id:'picker',kind:'receiver',
@@ -260,12 +261,14 @@ function mount(request, options={}){
    if(path==='/api/widgets/manager/action'){
      pickerMutation=body;
      pickerRemoved=body.action==='unload';
+     if(pendingPickerMutation)await pendingPickerMutation;
      return {ok:true};
    }
    return doc();
  },{observePackages:true,receiverActions:true,selectedReceiver:()=>pickerTarget.device_name,
    selectedTarget:{model:pickerTarget.device_name,serial_number:pickerTarget.serial_number},
-   onLoadedWidgets:value=>{if(value.receiverWidgets)pickerRows=value.receiverWidgets;}});
+   onLoadedWidgets:value=>{if(value.receiverWidgets)pickerRows=value.receiverWidgets;},
+   onReceiverActionSettled:()=>{pickerActionsSettled++;}});
  await flush();
  assert.equal(pickerRows[0].id,'picker');
  await button(pickerManager.root,'Unload').onclick();
@@ -279,7 +282,15 @@ function mount(request, options={}){
  assert.equal(pickerMutation.release_id,'picker-max-1.2.1');
  assert.equal(pickerRows[0].id,'picker');
  assert(pickerManager.root.textContent.includes('Picker loaded on receiver 0123.'));
+ let settlePicker;
+ pendingPickerMutation=new Promise(resolve=>{settlePicker=resolve;});
+ const leavingPage=button(pickerManager.root,'Unload').onclick();
+ await flush();
+ assert.equal(pickerMutation.action,'unload');
  pickerManager.page.close();
+ settlePicker();
+ await leavingPage;
+ assert.equal(pickerActionsSettled,1);
 
  const receiverNav=ctx.AscentWidgetCatalog.receiverNavigation;
  const selected={model:pickerTarget.device_name,serial_number:'0123'};

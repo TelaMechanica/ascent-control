@@ -42,7 +42,7 @@
     }
     return installed;
   }
-  function mount({root, document, request, advanced=false, selectedReceiver=()=>null, selectedTarget=null, receiverActions=false, onLoadedWidgets, schedule=global.setTimeout, cancel=global.clearTimeout}) {
+  function mount({root, document, request, advanced=false, selectedReceiver=()=>null, selectedTarget=null, receiverActions=false, onLoadedWidgets, onReceiverActionSettled, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
     root.replaceChildren();
@@ -143,7 +143,7 @@
       const row=node('tr');
       const commit=/^[a-f0-9]{7,40}$/i.test(build||'');
       const buildLabel=commit||!build?'—':build;
-      const packageType=item.source==='receiver'?'Installed on receiver':item.kind==='receiver'?(item.profiles?.length>1?'Receiver bundle':'Receiver package')
+      const packageType=item.source==='receiver'?'':item.kind==='receiver'?(item.profiles?.length>1?'Receiver bundle':'Receiver package')
         :item.kind==='preview'?'SDK preview':'Desktop widget';
       const nameCell=node('td');
       nameCell.appendChild(node('div',name));
@@ -155,7 +155,8 @@
       };
       const variant=Object.hasOwn(variants,filename)?' · '+variants[filename]:'';
       const commitDetail=advanced&&commit?' · Commit '+build.slice(0,7):'';
-      nameCell.appendChild(node('small',packageType+variant+commitDetail,'muted'));
+      if(packageType||variant||commitDetail)
+        nameCell.appendChild(node('small',packageType+variant+commitDetail,'muted'));
       row.appendChild(nameCell);
       row.appendChild(node('td',buildLabel));
       const stateCell=node('td');row.appendChild(stateCell);
@@ -369,12 +370,13 @@
       for(let i=rows.length-1;i>=0;i--){
         if(rows[i].item.source==='receiver')rows.splice(i,1);
       }
-      const installedRelease=archives.find(archive=>archive.version===info?.installed_version);
-      if(library&&installedRelease&&!rows.some(row=>row.item.id==='netrunner'&&
-        receiverReleaseIds(row.item).has(installedRelease.id))){
-        packageRow('NetRunner',installedRelease.version,'Loaded',{id:'netrunner',kind:'receiver',
-          source:'receiver',version:installedRelease.version,profiles:[{manager_release:installedRelease.id}]},
-          [{label:'Receiver actions'}]);
+      const observedVersion=verified&&(info.installed_version||(info.files_present===false?info.unloaded_version||unloadedVersion:null));
+      const observedRelease=archives.find(archive=>archive.version===observedVersion);
+      if(library&&observedRelease&&!rows.some(row=>row.item.id==='netrunner'&&
+        receiverReleaseIds(row.item).has(observedRelease.id))){
+        packageRow('NetRunner',observedRelease.version,info.installed_version?'Loaded':'Unloaded',
+          {id:'netrunner',kind:'receiver',source:'receiver',version:observedRelease.version,
+            profiles:[{manager_release:observedRelease.id}]},[]);
       }
       const importedIds=new Set(rows.filter(row=>row.item.id==='netrunner'&&row.item.source==='library')
         .flatMap(row=>[...receiverReleaseIds(row.item)]));
@@ -427,14 +429,25 @@
           provider.can_unload===true&&provider.installed_version===version);
     }
     function publishProviderStatus(providers,rows){
-      if(!library||!Array.isArray(providers))return;
+      if(!library)return;
+      if(!Array.isArray(providers))providers=[];
+      const picker=providers.some(provider=>provider?.id==='picker');
+      if(!picker){
+        for(const row of rows){
+          if(row.item.id==='picker')
+            row.setActions([],'Import the reviewed Picker desktop package to manage this VRX.');
+        }
+      }
       for(const provider of providers){
         if(!provider||!Object.hasOwn(titles,provider.id)||provider.id==='netrunner')continue;
         const verified=matchesReceiver(provider);
         const version=verified?provider.installed_version:null;
         const name=titles[provider.id];
-        if(version&&!rows.some(row=>row.item.id===provider.id&&row.item.version===version)){
-          packageRow(name,version,provider.runtime_active===false?'Runtime unavailable':'Loaded',{id:provider.id,kind:'receiver',source:'receiver',version},[]);
+        const unloadedVersion=verified&&provider.files_present===false?provider.unloaded_version:null;
+        const recorded=version||unloadedVersion;
+        if(recorded&&!rows.some(row=>row.item.id===provider.id&&row.item.version===recorded)){
+          const state=version?(provider.runtime_active===false?'Runtime unavailable':'Loaded'):'Unloaded';
+          packageRow(name,recorded,state,{id:provider.id,kind:'receiver',source:'receiver',version:recorded},[]);
         }
         for(const row of rows){
           if(row.item.id!==provider.id)continue;
@@ -448,7 +461,7 @@
             const rowVersion=row.item.version;
             const unloaded=verified&&provider.files_present===false&&provider.unloaded_version===rowVersion;
             row.setState(unloaded?'Unloaded':verified?'Imported':'Status unavailable');
-            const canLoad=providerCanAct(provider,'install',rowVersion);
+            const canLoad=row.item.source==='library'&&providerCanAct(provider,'install',rowVersion);
             row.setActions(canLoad?
               [{label:'Load',run:()=>performProviderAction(provider.id,name,rowVersion,'install')}]:[],
               providerErrors[provider.reason]||'No verified '+name+' action is available.');
@@ -459,6 +472,7 @@
     async function performProviderAction(id,name,version,action){
       if(closed||receiverBusy||packageBusy)return;
       receiverBusy=true;
+      let dispatched=false;
       review.hidden=false;
       const loading=action==='install';
       const verb=loading?'load':'unload';
@@ -474,6 +488,7 @@
         }
         const serial=provider.receiver.serial_number;
         status.textContent=receiverActionProgress[action]+' '+name+' '+(loading?'on':'from')+' receiver '+serial+'…';
+        dispatched=true;
         const result=await request('/api/widgets/manager/action','POST',{widget_id:id,action,
           release_id:provider.release_id,confirm:true,expected_target:provider.receiver});
         if(closed)return;
@@ -490,13 +505,17 @@
           'AC+ could not verify the request to '+verb+' '+name+' on the receiver.';
       }catch{
         if(!closed)status.textContent='AC+ could not verify the request to '+verb+' '+name+'. Check receiver status before retrying.';
-      }finally{receiverBusy=false;}
+      }finally{
+        receiverBusy=false;
+        if(closed&&dispatched)onReceiverActionSettled?.();
+      }
     }
     const receiverActionLabels={install:'Load',update:'Update',rollback:'Roll Back',unload:'Unload'};
     const receiverActionProgress={install:'Loading',update:'Updating',rollback:'Rolling back',unload:'Unloading'};
     async function inspectReceiver(item,verification,requestedRelease){
       if(closed||receiverBusy||packageBusy)return;
       receiverBusy=true;
+      let dispatched=false;
       review.hidden=false;review.replaceChildren();
       const title=node('strong','NetRunner '+item.version);review.appendChild(title);
       const status=node('p','Checking selected receiver…');status.setAttribute('role','status');review.appendChild(status);
@@ -549,6 +568,7 @@
         }[release.action];
         title.textContent='NetRunner '+release.version;
         status.textContent=progress+' '+destination+'…';
+        dispatched=true;
         const result=await request('/api/widgets/manager/action','POST',{widget_id:'netrunner',action:release.action,
           release_id:release.id,confirm:true,expected_target:target});
         if(closed)return;
@@ -558,7 +578,10 @@
         }else status.textContent=receiverErrors[result?.error]||verb+' was not confirmed. Check the receiver before retrying.';
       }catch{
         if(!closed)status.textContent='The receiver did not confirm the request. Check its status before retrying.';
-      }finally{receiverBusy=false;}
+      }finally{
+        receiverBusy=false;
+        if(closed&&dispatched)onReceiverActionSettled?.();
+      }
     }
     function valid(doc){
       if(!doc||doc.schema!=='ascent.widget_catalog_host.v0'||!phases.has(doc.phase)||

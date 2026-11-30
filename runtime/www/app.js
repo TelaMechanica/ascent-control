@@ -4611,6 +4611,9 @@ function renderWidgetManager(){
     selectedTarget:selected?{model:receiver,name:productDoc()?.display_name||receiver,serial_number:selected.serial_number}:null,
     receiverActions:state.app?.service_mode_available===true,
     onLoadedWidgets:syncLoadedWidgetMenu,
+    onReceiverActionSettled:()=>{
+      if(key===vendorRfIdentity())void refreshReceiverWidgetNavigation().catch(()=>{});
+    },
     request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?globalThis.AscentWidgetCatalog.receiverActionTimeoutMs:
       path==='/api/widgets/manager'?globalThis.AscentWidgetCatalog.receiverStatusTimeoutMs:15000,
       'Widget Manager request timed out.',method==='POST'?
