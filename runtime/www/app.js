@@ -339,6 +339,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
     if(view.id==='netrunner'&&(!netrunnerInstalled||(netrunnerPackage&&view.name!==netrunnerPackage.name)||
       widgetReceiverKey(view.receiver)!==key))continue;
+    if(view.id==='picker'&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
     loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true});
   }
   if(netrunnerInstalled&&!loadedWidgetPages.has('loaded-widget:netrunner')){

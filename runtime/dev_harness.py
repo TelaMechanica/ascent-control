@@ -6341,6 +6341,26 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('Invalid reviewed widget source')
                 config_root = local_settings.config_root() / 'WidgetViewData'
                 options = {}
+                if review is reviewed_views.CURRENT_PICKER and SERVICE_MODE_AVAILABLE:
+                    from ascent_core.service_access import AccessDenied
+                    try:
+                        picker_service = _receiver_service()
+                        picker_binding = picker_service.picker_view_binding()
+                    except (AccessDenied, CredentialError):
+                        pass
+                    else:
+                        def picker_runtime():
+                            if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                                raise AccessDenied('DEVICE_BUSY')
+                            try:
+                                if DEVICE_OPERATION_STATE.get('active'):
+                                    raise AccessDenied('DEVICE_BUSY')
+                                return picker_service.picker_view_runtime(
+                                    reviewed_target=picker_binding)
+                            finally:
+                                DEVICE_MUTATION_LOCK.release()
+
+                        options = {'binding': picker_binding, 'picker_runtime': picker_runtime}
                 if review is reviewed_views.CURRENT_NETRUNNER:
                     from ascent_core.service_access import AccessDenied
                     try:
