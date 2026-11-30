@@ -909,3 +909,41 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
         service.apply_picker_max_action(reviewed_target=service._widget_target_document(target),
                                         library=tmp_path, action='install')
     assert calls == [install_lock, _PICKER_MAX_INVENTORY, release_lock]
+
+
+def test_max_mapster_runtime_requires_the_right_processes_and_a_bridge_reply(monkeypatch):
+    from contextlib import nullcontext
+    from ascent_core import mapster_status
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    replies = iter(('MAPSTER_RUNTIME_UNAVAILABLE\n', 'MAPSTER_RUNTIME_RUNNING\n',
+                    'MAPSTER_RUNTIME_RUNNING\n'))
+    calls = []
+
+    def command(_enrollment, command, timeout):
+        assert command == mapster_status.RUNTIME_STATUS_COMMAND and timeout == 10
+        return {'rc': 0, 'stdout': next(replies)}
+
+    def bridge(receiver, check):
+        assert receiver is target
+        check()
+        calls.append(receiver)
+        if len(calls) == 2:
+            raise AccessDenied('MAPSTER_BRIDGE_REPLY_INVALID')
+        return {'renderer': 'IDLE'}
+
+    monkeypatch.setattr(mapster_status, 'read_mapster_renderer', bridge)
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(_run_reviewed_widget_command=command),
+                              enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    binding = service.capture_mapster_view()
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        service.mapster_max_runtime_verified(reviewed_target=None)
+    assert service.mapster_max_runtime_verified(reviewed_target=binding) is False
+    assert not calls
+    assert service.mapster_max_runtime_verified(reviewed_target=binding) is True
+    with pytest.raises(AccessDenied, match='MAPSTER_BRIDGE_REPLY_INVALID'):
+        service.mapster_max_runtime_verified(reviewed_target=binding)

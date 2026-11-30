@@ -397,6 +397,25 @@ class ReceiverService:
                     'message': 'The receiver confirmed the Mapster overlay is attached to GlassesUI.'}
         return {'ok': True, 'requested_visibility': 'hide'}
 
+    def mapster_max_runtime_verified(self, *, reviewed_target):
+        from .mapster_status import RUNTIME_STATUS_COMMAND, read_mapster_renderer
+
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            return False
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = self._transport._run_reviewed_widget_command(enrollment, RUNTIME_STATUS_COMMAND, 10)
+            enrollment.check()
+            if reply.get('rc') != 0 or reply.get('stdout') != 'MAPSTER_RUNTIME_RUNNING\n':
+                return False
+            read_mapster_renderer(target, enrollment.check)
+            enrollment.check()
+            return True
+
     def mapster_renderer_status(self, *, reviewed_target):
         from .mapster_status import CLASSIC_OVERLAY_STATUS_COMMAND, read_mapster_renderer
 
