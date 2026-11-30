@@ -4655,7 +4655,7 @@ function renderWidgetManager(){
     onReceiverReport:acceptWidgetReceiverReport,
     onLoadedWidgets:syncLoadedWidgetMenu,
     onOpenMonitor:id=>setNav('loaded-widget:'+id),
-    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?(body?.widget_id==='picker'&&body.action==='install'?250000:120000):path==='/api/widgets/manager'?65000:15000,
+    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?(body?.action==='install'&&['picker','mapster'].includes(body.widget_id)?250000:120000):path==='/api/widgets/manager'?65000:15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
 }

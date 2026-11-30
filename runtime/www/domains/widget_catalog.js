@@ -131,6 +131,8 @@
               actionProblem='Import the reviewed Picker desktop ZIP into the Widgets library.';
             else if(reply?.error==='PICKER_PAYLOAD_REQUIRED'||reply?.error==='PICKER_PAYLOAD_UNVERIFIED')
               actionProblem='Import the reviewed Picker receiver bundle before loading.';
+            else if(reply?.error==='MAPSTER_INSTALL_PACKAGES_REQUIRED')
+              actionProblem='Import the reviewed Mapster receiver bundle before loading.';
             else actionProblem='The receiver did not verify the widget change.';
           }
         }
@@ -150,8 +152,13 @@
             }else actionProblem='The receiver did not verify the Picker runtime.';
           }else if(operation.widget_id==='mapster'){
             const observed=report.mapster_inventory;
-            if(observed?.ok===true&&observed.files_present===false)lastMapsterUnload=operation.version;
-            else actionProblem='The receiver did not verify Mapster removal.';
+            if(operation.action==='unload'){
+              if(observed?.ok===true&&observed.files_present===false)lastMapsterUnload=operation.version;
+              else actionProblem='The receiver did not verify Mapster removal.';
+            }else if(observed?.ok===true&&observed.files_present===true&&
+              observed.runtime_verified===true&&observed.installed_version===operation.version){
+              lastMapsterUnload=null;
+            }else actionProblem='The receiver did not verify the Mapster runtime.';
           }else if(operation.action==='unload'){
             if(!installed&&report.files_present===false)lastUnload=operation.version;
             else actionProblem='The receiver did not verify removal.';
@@ -195,8 +202,12 @@
             {label:'Unload',run:()=>refreshReceiver({widget_id:'mapster',action:'unload',confirm:true,
               expected_target:report.receiver,release_id:'mapster-max-1.2.2',version:mapster.installed_version})}
           ],null,receiverRows);
-        }else if(mapster?.ok===true&&mapster.files_present===false&&lastMapsterUnload){
-          packageRow('Mapster',lastMapsterUnload,'Unloaded',[],null,receiverRows);
+        }else if(mapster?.ok===true&&mapster.files_present===false&&(lastMapsterUnload||mapster.load_available===true)){
+          const load=mapster.load_available===true?[{label:'Load',run:()=>refreshReceiver({
+            widget_id:'mapster',action:'install',confirm:true,expected_target:report.receiver,
+            release_id:'mapster-max-1.2.2',version:'1.2.2'
+          })}]:[];
+          packageRow('Mapster','1.2.2',lastMapsterUnload?'Unloaded':'Imported',load,null,receiverRows);
         }
         receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){

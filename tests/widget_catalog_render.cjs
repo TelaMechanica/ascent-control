@@ -312,6 +312,28 @@ function mount(request, options={}){
  assert(walk(mapsterManager.root).some(node=>node.textContent==='Unloaded'&&node.className==='bad'));
  mapsterManager.page.close();
 
+ for(const runtimeVerified of [true,false]){
+  let action;
+  const manager=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    action=body;
+    return {ok:true};
+   }
+   return {ok:true,receiver,mapster_inventory:action?
+    {ok:true,files_present:true,installed_version:'1.2.2',runtime_verified:runtimeVerified}:
+    {ok:true,files_present:false,load_available:true}};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(manager.root.textContent.includes('Imported'));
+  await button(manager.root,'Load').onclick();
+  assert.equal(action.widget_id,'mapster');
+  assert.equal(action.action,'install');
+  assert.equal(action.expected_target.serial_number,receiver.serial_number);
+  assert.equal(walk(manager.root).some(node=>node.textContent==='Loaded'&&node.className==='good'),runtimeVerified);
+  if(!runtimeVerified)assert(manager.root.textContent.includes('The receiver did not verify the Mapster runtime.'));
+  manager.page.close();
+ }
+
  const classic={...receiver,device_name:'Ascent_VRX'};
  const classicWidgets=mount(async()=>({ok:true,receiver:classic,
   installed_version:null,classic_handoff_verified:true,available_releases:[]}),

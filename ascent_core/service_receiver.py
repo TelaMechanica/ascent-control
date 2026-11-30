@@ -397,8 +397,11 @@ class ReceiverService:
                     'message': 'The receiver confirmed the Mapster overlay is attached to GlassesUI.'}
         return {'ok': True, 'requested_visibility': 'hide'}
 
-    def mapster_max_widget(self, *, reviewed_target, library, action):
-        from .mapster_status import MAPSTER_DESKTOP_ARCHIVE, run_mapster_max_inventory, run_mapster_max_unload
+    def mapster_max_widget(self, *, reviewed_target, library, action, payload_library=None):
+        from .mapster_status import (
+            ACTIVATE_COMMAND, MAPSTER_DESKTOP_ARCHIVE, MAPSTER_MAX_RECEIVER_ARCHIVE,
+            build_mapster_max_transfer, read_mapster_renderer, run_mapster_max_inventory, run_mapster_max_unload,
+        )
         from .widget_catalog_io import open_folder
         from .widget_sdk import MAX_ARCHIVE_BYTES
 
@@ -409,8 +412,7 @@ class ReceiverService:
         if (not target.serial_number or
                 target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
             raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
-        program = {'status': run_mapster_max_inventory, 'unload': run_mapster_max_unload}.get(action)
-        if program is None:
+        if action not in ('status', 'unload', 'install'):
             raise AccessDenied('MAPSTER_ACTION_INVALID')
         try:
             name = MAPSTER_DESKTOP_ARCHIVE
@@ -418,6 +420,17 @@ class ReceiverService:
                 archive = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
         except OSError:
             raise AccessDenied('MAPSTER_PROVIDER_REQUIRED') from None
+        if action == 'install':
+            if payload_library is None:
+                raise AccessDenied('MAPSTER_INSTALL_PACKAGES_REQUIRED')
+            try:
+                name = MAPSTER_MAX_RECEIVER_ARCHIVE
+                with open_folder(payload_library) as folder:
+                    payload = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+            except OSError:
+                raise AccessDenied('MAPSTER_INSTALL_PACKAGES_REQUIRED') from None
+            transfer = build_mapster_max_transfer(archive, payload)
+
         with self.enrolled(target, key_type=None) as enrollment:
             def execute(command, timeout):
                 enrollment.check()
@@ -425,7 +438,19 @@ class ReceiverService:
                 enrollment.check()
                 return reply
 
-            return program(archive, execute)
+            if action == 'unload':
+                return run_mapster_max_unload(archive, execute)
+            status = run_mapster_max_inventory(archive, execute)
+            if action == 'status':
+                return status
+            if status.get('ok') is not True or status.get('files_present') is not False:
+                raise AccessDenied('MAPSTER_OWNERSHIP_UNVERIFIED')
+            self._transport._install_reviewed_mapster_files(enrollment, transfer)
+            reply = execute(ACTIVATE_COMMAND, 60)
+            if reply.get('rc') != 0 or reply.get('stdout') != 'MAPSTER_RUNTIME_RUNNING\n':
+                raise AccessDenied('MAPSTER_ACTIVATION_UNCONFIRMED')
+            read_mapster_renderer(target, enrollment.check)
+            enrollment.check()
 
     def mapster_max_runtime_verified(self, *, reviewed_target):
         from .mapster_status import RUNTIME_STATUS_COMMAND, read_mapster_renderer

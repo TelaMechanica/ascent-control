@@ -654,6 +654,7 @@ def _mapster_widget_package_root(library):
 
 
 def netrunner_widget_status():
+    from ascent_core.mapster_status import mapster_max_package_available
     from ascent_core.picker_unload import picker_max_load_available
     from ascent_core.service_access import AccessDenied
 
@@ -677,6 +678,8 @@ def netrunner_widget_status():
             library = _mapster_widget_package_root(local_settings.widget_library_root())
             try:
                 mapster = service.mapster_max_widget(reviewed_target=target, library=library, action='status')
+                if mapster.get('ok') is True and mapster.get('files_present') is False:
+                    mapster['load_available'] = mapster_max_package_available(local_settings.widget_library_root())
                 if mapster.get('ok') is True and mapster.get('files_present') is True:
                     mapster['runtime_verified'] = False
                     try:
@@ -710,7 +713,8 @@ def netrunner_widget_action(body):
     if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload')
                                           or body.get('release_id') != 'picker-max-1.2.1'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
-    if body['widget_id'] == 'mapster' and (body['action'], body.get('release_id')) != ('unload', 'mapster-max-1.2.2'):
+    if body['widget_id'] == 'mapster' and (body['action'] not in ('install', 'unload')
+                                           or body.get('release_id') != 'mapster-max-1.2.2'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
@@ -723,9 +727,10 @@ def netrunner_widget_action(body):
                 action=body['action'])
             return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
         if body['widget_id'] == 'mapster':
+            library = local_settings.widget_library_root()
             _receiver_service().mapster_max_widget(reviewed_target=body['expected_target'],
-                library=_mapster_widget_package_root(local_settings.widget_library_root()), action='unload')
-            return {'ok': True, 'widget_id': 'mapster', 'action': 'unload'}
+                library=_mapster_widget_package_root(library), payload_library=library, action=body['action'])
+            return {'ok': True, 'widget_id': 'mapster', 'action': body['action']}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         transaction = _receiver_service().apply_netrunner_widget_action(
             reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
