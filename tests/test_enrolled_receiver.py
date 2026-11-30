@@ -748,3 +748,26 @@ def test_netrunner_ap_ownership_requires_the_marker_and_both_daemons():
     ):
         response = {'rc': 0, 'stdout': base + receipt + '__WIFI_END__\n'}
         assert ReceiverService._netrunner_wifi_observation(response) == ('AP', expected)
+
+
+def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
+    from contextlib import nullcontext
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX', serial_number='fixture',
+                             hardware='fixture', firmware='Ascent_G_Gnd_19_2_14',
+                             host='fixture', source_ip=None)
+    calls = []
+    transport = SimpleNamespace(_run_reviewed_widget_command=lambda *args: (
+        calls.append(args) or {'rc': 0, 'stdout': 'STATUS fixture\n'}))
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=transport, enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    classic = service.picker_view_binding()
+    assert service.picker_view_runtime(reviewed_target=classic) == {'runtime_text': 'STATUS fixture\n'}
+    target.device_name = 'Ascent_VRX_pro'
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        service.picker_view_runtime(reviewed_target=classic)
+    with pytest.raises(AccessDenied, match='PICKER_PROFILE_UNSUPPORTED'):
+        service.picker_view_binding()
+    assert len(calls) == 1
