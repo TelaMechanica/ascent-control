@@ -22,7 +22,8 @@ from .windows_tools import _windows_run
 _NETRUNNER_TOOLS = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
 _NETRUNNER_ROOT = '/usrdata/ascent/netrunner'
 _NETRUNNER_STARTUP = '/etc/init.d/S99znetrunner'
-_NETRUNNER_TEMP_FILES = ('/tmp/ascent_hostapd.conf', '/tmp/ascent_udhcpd.conf', '/tmp/ascent_wpa.log')
+_NETRUNNER_AP_CONFIG_FILES = ('/tmp/ascent_hostapd.conf', '/tmp/ascent_udhcpd.conf')
+_NETRUNNER_TEMP_FILES = (*_NETRUNNER_AP_CONFIG_FILES, '/tmp/ascent_wpa.log')
 _NETRUNNER_CONTROL_DIR = '/tmp/ascent_wpa_ctrl'
 
 
@@ -336,7 +337,7 @@ class ReadinessSsh:
             raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
         startup_cases = '|'.join(sorted(set(startup_hashes))) or 'no-approved-startup'
         transient_files = ' '.join(_NETRUNNER_TEMP_FILES)
-        config_args = ' '.join(f'-e {path}' for path in (*_NETRUNNER_TEMP_FILES, f'{root}/wpa.conf'))
+        config_args = ' '.join(f'-e {path}' for path in (*_NETRUNNER_AP_CONFIG_FILES, f'{root}/wpa.conf'))
         control = _NETRUNNER_CONTROL_DIR
         socket = f'{control}/wlan0'
         command = rf"""set -e
@@ -359,22 +360,51 @@ class ReadinessSsh:
             echo NETRUNNER_OWNERSHIP_UNVERIFIED
             exit 0
         fi
-        network_idle() {{
+        process_identity() {{
+            pid=$1
+            start=$(awk '{{sub(/^.*\) /,""); print $20}}' "/proc/$pid/stat") || return 2
+            case "$start" in ''|*[!0-9]*) return 2;; esac
+            exe=$(readlink "/proc/$pid/exe") || return 2
+            argv=$(tr '\000' '\n' < "/proc/$pid/cmdline") || return 2
+            case "$exe" in {root}/wpa_supplicant|'{root}/wpa_supplicant (deleted)') return 0;; esac
+            if printf '%s\n' "$argv" | grep -Fxq {config_args}; then return 0; fi
+            return 1
+        }}
+        network_inventory() {{
+            owned=
             command -v pidof >/dev/null || return 2
+            if [ -f {root}/wpa.conf ]; then
+                # Historic client launches did not record a DHCP owner.
+                if dhcp_pids=$(pidof udhcpc); then
+                    [ -n "$dhcp_pids" ] || return 2
+                    for dhcp in $dhcp_pids; do
+                        case "$dhcp" in *[!0-9]*) return 2;; esac
+                        [ "$dhcp" -gt 1 ] || return 2
+                        args=$(tr '\000' '\n' < "/proc/$dhcp/cmdline") ||
+                            {{ [ ! -d "/proc/$dhcp" ] && continue; return 2; }}
+                        if printf '%s\n' "$args" | awk '$0=="-iwlan0" || (prev=="-i" && $0=="wlan0") {{active=1}} {{prev=$0}} END {{exit !active}}'; then
+                            return 3
+                        fi
+                    done
+                elif [ "$?" -ne 1 ]; then return 2
+                fi
+            fi
             pids=$(pidof wpa_supplicant hostapd udhcpd) || {{ [ "$?" -eq 1 ] && return 0; return 2; }}
             [ -n "$pids" ] || return 2
-            for pid in $pids; do
-                case "$pid" in *[!0-9]*) return 2;; esac
-                exe=$(readlink "/proc/$pid/exe") || {{ [ ! -d "/proc/$pid" ] && continue; return 2; }}
-                case "$exe" in {root}/wpa_supplicant|'{root}/wpa_supplicant (deleted)') return 1;; esac
-                argv=$(tr '\000' '\n' < "/proc/$pid/cmdline") || {{ [ ! -d "/proc/$pid" ] && continue; return 2; }}
-                if printf '%s\n' "$argv" | grep -Fxq {config_args}; then return 1; fi
+            for current_pid in $pids; do
+                case "$current_pid" in *[!0-9]*) return 2;; esac
+                [ "$current_pid" -gt 1 ] || return 2
+                if process_identity "$current_pid"; then
+                    owned="$owned $current_pid:$start"
+                elif [ "$?" -eq 2 ] && [ -d "/proc/$current_pid" ]; then return 2
+                fi
             done
+            return 0
         }}
-        if network_idle; then
+        if network_inventory; then
             :
-        elif [ "$?" -eq 1 ]; then
-            echo NETRUNNER_NETWORK_ACTIVE
+        elif [ "$?" -eq 3 ]; then
+            echo NETRUNNER_LEGACY_DHCP_ACTIVE
             exit 0
         else
             echo NETRUNNER_NETWORK_STATE_UNVERIFIED
@@ -451,9 +481,22 @@ class ReadinessSsh:
         }}
         trap restore 0
         trap 'exit 73' HUP INT TERM
-        network_idle
+        network_inventory
         verify_startup
         if [ -f {_NETRUNNER_STARTUP} ]; then mv {_NETRUNNER_STARTUP} {retired_startup}; fi
+        for process in $owned; do
+            pid_to_stop=${{process%%:*}}
+            if process_identity "$pid_to_stop"; then
+                if [ "$start" = "${{process#*:}}" ]; then kill "$pid_to_stop"; fi
+            elif [ "$?" -eq 2 ] && [ -d "/proc/$pid_to_stop" ]; then exit 1
+            fi
+        done
+        for attempt in 1 2 3 4 5; do
+            network_inventory
+            if [ -z "$owned" ]; then break; fi
+            sleep 1
+        done
+        test -z "$owned"
         for name in {tool_names}; do mv "{root}/$name" {retired}/; done
         for name in boot.conf wpa.conf; do
             if [ -e "{root}/$name" ] || [ -L "{root}/$name" ]; then
@@ -462,7 +505,8 @@ class ReadinessSsh:
                 mv "{root}/$name" {retired}/
             fi
         done
-        network_idle
+        network_inventory
+        test -z "$owned"
         for previous in {root}/.previous-*; do
             if [ -d "$previous" ]; then
                 verified_backup "$previous"
@@ -491,8 +535,8 @@ class ReadinessSsh:
                                       enrollment.credential, enrollment.check) as (args, env):
             code, output = self._capture([*args, command], env)
         receipt = output.strip()
-        if code == 0 and receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_ACTIVE',
-                                     b'NETRUNNER_NETWORK_STATE_UNVERIFIED'):
+        if code == 0 and receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_STATE_UNVERIFIED',
+                                     b'NETRUNNER_LEGACY_DHCP_ACTIVE'):
             raise AccessDenied(receipt.decode('ascii'))
         if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
             raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
