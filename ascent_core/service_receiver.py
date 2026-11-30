@@ -293,6 +293,39 @@ class ReceiverService:
 
             return select_mapster_dataset(target, check, slot_id=slot_id, token=token)
 
+    def mapster_set_visibility(self, *, reviewed_target, visible, check_view):
+        from .mapster_status import (CLASSIC_SHOW_OVERLAY_COMMAND, CLASSIC_HIDE_OVERLAY_COMMAND,
+                                     SHOW_OVERLAY_COMMAND, HIDE_OVERLAY_COMMAND)
+
+        if type(visible) is not bool:
+            raise AccessDenied('MAPSTER_REQUEST_INVALID')
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        classic = target.device_name == 'Ascent_VRX'
+        if visible:
+            command = CLASSIC_SHOW_OVERLAY_COMMAND if classic else SHOW_OVERLAY_COMMAND
+        else:
+            command = CLASSIC_HIDE_OVERLAY_COMMAND if classic else HIDE_OVERLAY_COMMAND
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 60 if visible and not classic else 15)
+            enrollment.check()
+            check_view()
+        receipt = reply.get('stdout', '').strip()
+        if reply.get('rc') == 0 and receipt in ('MAPSTER_RUNTIME_UNAVAILABLE', 'MAPSTER_RECEIVER_LOCK_HELD'):
+            raise AccessDenied(receipt)
+        expected = 'MAPSTER_OVERLAY_ATTACHED' if visible else 'MAPSTER_VISIBILITY_HIDDEN'
+        if reply.get('rc') != 0 or receipt != expected:
+            raise AccessDenied('MAPSTER_OVERLAY_UNCONFIRMED' if visible else 'MAPSTER_VISIBILITY_UNCONFIRMED')
+        if visible:
+            return {'ok': True, 'overlay_attached': True,
+                    'message': 'The receiver confirmed the Mapster overlay is attached to GlassesUI.'}
+        return {'ok': True, 'requested_visibility': 'hide'}
+
     def mapster_renderer_status(self, *, reviewed_target):
         from .mapster_status import CLASSIC_OVERLAY_STATUS_COMMAND, read_mapster_renderer
 

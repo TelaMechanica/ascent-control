@@ -165,3 +165,164 @@ else
     echo MAPSTER_OVERLAY_UNVERIFIED
 fi
 """
+
+
+_RUNTIME_PROBE = """
+mapster_running() {
+    test ! -e /usrdata/ascent/widget_state/mapster.unloaded &&
+    test ! -L /usrdata/ascent/widget_state/mapster.unloaded || return 1
+    engine=no
+    bridge=no
+    for pid in $(pidof ascent_map_engine); do
+        case "$pid" in ''|*[!0-9]*) return 1;; esac
+        if [ "$(readlink "/proc/$pid/exe")" = /opt/ascent/bin/ascent_map_engine ]; then engine=yes; fi
+    done
+    for pid in $(pidof ascent_runtime_bridge); do
+        case "$pid" in ''|*[!0-9]*) return 1;; esac
+        case "$(readlink "/proc/$pid/exe")" in
+            /opt/ascent/bin/ascent_runtime_bridge|/usrdata/ascent/runtime/ascent_runtime_bridge) bridge=yes;;
+        esac
+    done
+    [ "$engine" = yes ] && [ "$bridge" = yes ]
+}
+"""
+
+_OVERLAY_VISIBILITY_WRITE = r"""
+write_visibility() {
+    state=$1
+    requested=$2
+    visible=/tmp/ascent_overlay_visible
+    test "$(readlink -f "$state")" = "$state" || return 1
+    for path in "$state/ascent_overlay_visible" "$visible"; do
+        test ! -L "$path" || return 1
+        if [ -e "$path" ]; then test -f "$path" || return 1; fi
+    done
+    saved=$(mktemp "$state/.ascent_overlay_visible.XXXXXX") || return 1
+    live=$(mktemp /tmp/.ascent_overlay_visible.XXXXXX) || return 1
+    printf '%s\n' "$requested" > "$saved" || return 1
+    printf '%s\n' "$requested" > "$live" || return 1
+    mv -f "$saved" "$state/ascent_overlay_visible" || return 1
+    mv -f "$live" "$visible" || return 1
+    grep -qx "$requested" "$state/ascent_overlay_visible" &&
+        grep -qx "$requested" "$visible"
+}
+"""
+
+
+CLASSIC_SHOW_OVERLAY_COMMAND = _CLASSIC_OVERLAY_PROBE + _OVERLAY_VISIBILITY_WRITE + """
+set -e
+lock="$root/.mapster-classic-unload"
+[ -d "$root" ] && [ "$(readlink -f "$root")" = "$root" ]
+mkdir "$lock" || { echo MAPSTER_RECEIVER_LOCK_HELD; exit 0; }
+saved=''
+live=''
+cleanup() {
+    if [ -n "$saved" ]; then rm -f "$saved"; fi
+    if [ -n "$live" ]; then rm -f "$live"; fi
+    rmdir "$lock"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+[ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ]
+marker=/usrdata/ascent/widget_state/mapster.unloaded
+[ ! -e "$marker" ] && [ ! -L "$marker" ]
+active_ui || { echo MAPSTER_RUNTIME_UNAVAILABLE; exit 0; }
+write_visibility "$root/layout" show
+for attempt in 1 2 3 4 5; do
+    if active_ui && [ "$(field attached)" = 1 ] && [ "$(field map_hidden)" = 0 ]; then
+        echo MAPSTER_OVERLAY_ATTACHED
+        exit 0
+    fi
+    sleep 1
+done
+exit 1
+"""
+
+
+def _hide_overlay_command(probe, guard, state, check):
+    return probe + _OVERLAY_VISIBILITY_WRITE + f"""
+set -e
+guard={guard}
+state={state}
+test "$(readlink -f "$(dirname "$guard")")" = "$(dirname "$guard")"
+mkdir "$guard" || {{ echo MAPSTER_RECEIVER_LOCK_HELD; exit 0; }}
+saved=''
+live=''
+cleanup() {{
+    if [ -n "$saved" ]; then rm -f "$saved"; fi
+    if [ -n "$live" ]; then rm -f "$live"; fi
+    rmdir "$guard"
+}}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+{check} || {{ echo MAPSTER_RUNTIME_UNAVAILABLE; exit 0; }}
+write_visibility "$state" hide
+echo MAPSTER_VISIBILITY_HIDDEN
+"""
+
+
+HIDE_OVERLAY_COMMAND = _hide_overlay_command(
+    _RUNTIME_PROBE, '/opt/ascent/.mapster-unload-lock',
+    '/usrdata/ascent/widget_state', 'mapster_running',
+)
+CLASSIC_HIDE_OVERLAY_COMMAND = _hide_overlay_command(
+    _CLASSIC_OVERLAY_PROBE, '"$root/.mapster-classic-unload"', '"$root/layout"',
+    '[ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ] && '
+    '[ ! -e /usrdata/ascent/widget_state/mapster.unloaded ] && '
+    '[ ! -L /usrdata/ascent/widget_state/mapster.unloaded ] && active_ui',
+)
+
+
+SHOW_OVERLAY_COMMAND = _RUNTIME_PROBE + _OVERLAY_VISIBILITY_WRITE + """
+set -e
+root=/opt/ascent
+starter=$root/ascent-start.sh
+overlay=$root/bin/libascent_frame_overlay.so
+flag=$root/var/show_map
+guard=$root/.mapster-unload-lock
+if ! mkdir "$guard"; then echo MAPSTER_RECEIVER_LOCK_HELD; exit 0; fi
+created=no
+attached=no
+saved=''
+live=''
+cleanup() {
+    code=$?
+    trap - 0 HUP INT TERM
+    if [ -n "$saved" ]; then rm -f "$saved" || exit 74; fi
+    if [ -n "$live" ]; then rm -f "$live" || exit 74; fi
+    if [ "$created" = yes ] && [ "$attached" = no ]; then rm -f "$flag" || exit 74; fi
+    rmdir "$guard" || exit 74
+    exit "$code"
+}
+trap cleanup 0
+trap 'exit 73' HUP INT TERM
+mapster_running || { echo MAPSTER_RUNTIME_UNAVAILABLE; exit 0; }
+test "$(readlink -f "$root/var")" = "$root/var"
+test ! -L "$starter"
+test ! -L "$overlay"
+test "$(sha256sum "$starter" | cut -d ' ' -f1)" = ebf36e97c09b1ac0ef8aff57b25b4adea03b33b2a5baec81686da87cfe89535c
+test "$(sha256sum "$overlay" | cut -d ' ' -f1)" = b9a0ee64bd7213f94b9f366a2754a0c184fee8e1704d4930fa7e931931306128
+test ! -L "$flag"
+if [ ! -e "$flag" ]; then
+    (set -C; : > "$flag")
+    created=yes
+else
+    test -f "$flag"
+fi
+"$starter" >/dev/null 2>&1
+inode=$(ls -i "$overlay" | awk '{print $1}')
+test -n "$inode"
+for pid in $(pidof GlassesUI); do
+    case "$pid" in ''|*[!0-9]*) exit 1;; esac
+    if awk -v inode="$inode" -v path="$overlay" '
+        ("i" $5) == ("i" inode) && $6 == path && NF == 6 {found=1}
+        END {exit !found}
+    ' "/proc/$pid/maps"; then
+        write_visibility /usrdata/ascent/widget_state show
+        attached=yes
+        echo MAPSTER_OVERLAY_ATTACHED
+        exit 0
+    fi
+done
+exit 1
+"""
