@@ -202,6 +202,10 @@
             {label:'Unload',run:()=>refreshReceiver({widget_id:'mapster',action:'unload',confirm:true,
               expected_target:report.receiver,release_id:'mapster-max-1.2.2',version:mapster.installed_version})}
           ],null,receiverRows);
+        }else if(report.receiver.device_name==='Ascent_VRX'&&mapster?.ok===true&&
+          mapster.files_present===true&&mapster.installed_version==='1.2.5'){
+          packageRow('Mapster',mapster.installed_version,mapster.runtime_verified===true?'Loaded':'Runtime unavailable',
+            [],null,receiverRows);
         }else if(mapster?.ok===true&&mapster.files_present===false&&(lastMapsterUnload||mapster.load_available===true)){
           const load=mapster.load_available===true?[{label:'Load',run:()=>refreshReceiver({
             widget_id:'mapster',action:'install',confirm:true,expected_target:report.receiver,
