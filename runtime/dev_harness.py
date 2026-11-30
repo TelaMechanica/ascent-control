@@ -531,7 +531,8 @@ def _receiver_service():
             credentials=_selected_service_credential,
             enrollments=ProtectedEnrollments(local_settings.config_root() / 'receiver-trust-v1'),
             transport=ReadinessSsh(channel=SelectedSshChannel()),
-            enabled=lambda: os.name == 'nt' and bool(_HOST_SESSION_TOKEN) and not HOST_STATE['shutting_down'])
+            enabled=lambda: os.name == 'nt' and bool(_HOST_SESSION_TOKEN) and not HOST_STATE['shutting_down'],
+            rtsp_baseline_db=local_settings.config_root() / 'netrunner-rtsp-baselines.sqlite3')
     return _RECEIVER_SERVICE
 
 
@@ -644,6 +645,7 @@ def receiver_readiness_request(action, body):
 
 
 def netrunner_widget_status():
+    from ascent_core.picker_unload import picker_max_load_available
     from ascent_core.service_access import AccessDenied
 
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
@@ -652,8 +654,19 @@ def netrunner_widget_status():
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
-        return {'ok': True, **_receiver_service().netrunner_widget_status(
-            library=local_settings.widget_library_root(), release_pins=pins)}
+        service = _receiver_service()
+        report = service.netrunner_widget_status(library=local_settings.widget_library_root(), release_pins=pins)
+        try:
+            target = report['receiver']
+            if target['device_name'] == 'Ascent_VRX':
+                picker = service.picker_classic_runtime(reviewed_target=target)
+            else:
+                picker = service.picker_max_inventory(reviewed_target=target)
+        except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+            picker = None
+        if picker and picker.get('state') == 'Absent':
+            picker['load_available'] = picker_max_load_available(local_settings.widget_library_root())
+        return {'ok': True, **report, 'picker_inventory': picker}
     except (AccessDenied, CredentialError) as error:
         return {'ok': False, 'error': str(error)}
     except (OSError, subprocess.TimeoutExpired):
@@ -668,16 +681,24 @@ def netrunner_widget_action(body):
 
     fields = {'widget_id', 'action', 'confirm', 'expected_target'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
-            or body['widget_id'] != 'netrunner' or body['confirm'] is not True
-            or body['action'] not in ('install', 'update', 'rollback')
+            or body['widget_id'] not in ('netrunner', 'picker') or body['confirm'] is not True
+            or body['action'] not in ('install', 'update', 'rollback', 'unload')
             or not isinstance(body['expected_target'], dict)
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
+        return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+    if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload')
+                                          or body.get('release_id') != 'picker-max-1.2.1'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
     try:
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
+        if body['widget_id'] == 'picker':
+            _receiver_service().apply_picker_max_action(
+                reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
+                action=body['action'])
+            return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         transaction = _receiver_service().apply_netrunner_widget_action(
             reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
@@ -6331,11 +6352,209 @@ class Handler(SimpleHTTPRequestHandler):
             copied = tracker_bench.import_candidate(roots, library, body['source'], body['name'], pins)
             self.server.widget_catalog_status(rescan=True)
             return {'ok': True, 'copied': copied}
-        if action == 'load' and set(body) == {'name'} and isinstance(body['name'], str):
-            if body['name'] in reviewed_views.REVIEWS:
+        if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
+            source = body.get('source', 'library')
+            if body['name'] == 'ascent-mapster.zip' and source in ('application', 'application_widgets'):
+                tracker_bench.import_candidate(roots, library, source, body['name'], pins)
+                body = {**body, 'name': 'ascent-mapster-bench-2671451.zip'}
+                source = 'library'
+            review = reviewed_views.REVIEWS.get(body['name'])
+            if review is not None:
+                allowed = ('library', 'application', 'application_widgets') if review.widget == 'mapster' else ('library',)
+                if source not in allowed:
+                    raise ValueError('Invalid reviewed widget source')
                 config_root = local_settings.config_root() / 'WidgetViewData'
-                self.server.reviewed_widget_views.load(library, config_root, body['name'])
+                options = {}
+                if review is reviewed_views.CURRENT_PICKER:
+                    def picker_aliases():
+                        aliases = vtx_nicknames.deployment_projection()['aliases']
+                        return {'entries': [{'bb_id': bb_id, 'nickname': nickname}
+                                            for bb_id, nickname in aliases.items()]}
+
+                    options['picker_aliases'] = picker_aliases
+                if review is reviewed_views.CURRENT_PICKER and SERVICE_MODE_AVAILABLE:
+                    from ascent_core.service_access import AccessDenied
+                    try:
+                        picker_service = _receiver_service()
+                        picker_binding = picker_service.picker_view_binding()
+                    except (AccessDenied, CredentialError):
+                        pass
+                    else:
+                        def read_picker_receiver(operation):
+                            if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                                raise AccessDenied('DEVICE_BUSY')
+                            try:
+                                if DEVICE_OPERATION_STATE.get('active'):
+                                    raise AccessDenied('DEVICE_BUSY')
+                                return operation(reviewed_target=picker_binding)
+                            finally:
+                                DEVICE_MUTATION_LOCK.release()
+
+                        def picker_config(change):
+                            try:
+                                return read_picker_receiver(lambda **target: picker_service.picker_view_config(
+                                    **target, change=change))
+                            except AccessDenied as error:
+                                if change is None:
+                                    raise
+                                return {'ok': False, 'error': str(error)}
+
+                        options.update({'binding': picker_binding,
+                                   'picker_runtime': lambda: read_picker_receiver(picker_service.picker_view_runtime),
+                                   'picker_fleet': lambda: read_picker_receiver(picker_service.picker_view_fleet),
+                                   'picker_config': picker_config})
+                if review is reviewed_views.CURRENT_NETRUNNER:
+                    from ascent_core.service_access import AccessDenied
+                    try:
+                        service = _receiver_service()
+                        binding = service.netrunner_view_binding(pins)
+                    except (AccessDenied, CredentialError):
+                        raise ValueError('Selected receiver cannot open NetRunner') from None
+
+                    def read_receiver(operation):
+                        if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                            raise AccessDenied('DEVICE_BUSY')
+                        try:
+                            if DEVICE_OPERATION_STATE.get('active'):
+                                raise AccessDenied('DEVICE_BUSY')
+                            return operation()
+                        finally:
+                            DEVICE_MUTATION_LOCK.release()
+
+                    def receiver_rtsp(check_view):
+                        try:
+                            report = read_receiver(lambda: service.netrunner_view_rtsp_settings(binding, pins, check_view))
+                        except AccessDenied as error:
+                            if str(error) != 'NETRUNNER_RTSP_PROFILE_UNSUPPORTED':
+                                raise
+                            return {'ok': False, 'message': 'Encoder settings are unavailable for this receiver profile.'}
+                        return {'ok': True, **report}
+
+                    def update_rtsp(change, check_view, *, restore):
+                        def operation():
+                            if restore:
+                                if set(change) != {'digest'}:
+                                    raise AccessDenied('NETRUNNER_RTSP_SETTINGS_INVALID')
+                                return service.netrunner_view_restore_rtsp(
+                                    reviewed_target=binding, release_pins=pins, check_view=check_view,
+                                    digest=change['digest'])
+                            return service.netrunner_view_save_rtsp(
+                                reviewed_target=binding, release_pins=pins, check_view=check_view, change=change)
+
+                        try:
+                            report = read_receiver(operation)
+                        except AccessDenied as error:
+                            message = {
+                                'DEVICE_BUSY': 'Another receiver operation is in progress.',
+                                'NETRUNNER_RTSP_SETTINGS_CHANGED': 'Receiver settings changed. Read Settings before trying again.',
+                                'NETRUNNER_RTSP_SETTINGS_INVALID': 'Enter a valid bitrate and keyframe interval.',
+                                'NETRUNNER_RTSP_BASELINE_UNAVAILABLE': 'Original settings are unavailable for this receiver.',
+                            }.get(str(error), 'Save was not confirmed. Read Settings before trying again.')
+                            return {'ok': False, 'message': message}
+                        return {'ok': True, **report}
+
+                    def read_startup(check_view):
+                        report = read_receiver(lambda: service.netrunner_view_startup_policy(
+                            reviewed_target=binding, release_pins=pins, check_view=check_view))
+                        return {'ok': True, **report}
+
+                    def install_startup(change, check_view):
+                        script = change.get('script')
+                        if set(change) != {'script'} or not isinstance(script, str):
+                            return {'ok': False, 'message': 'Startup setup is unavailable for this receiver.'}
+                        try:
+                            report = read_receiver(lambda: service.netrunner_view_install_startup_policy(
+                                reviewed_target=binding, release_pins=pins,
+                                check_view=check_view, payload=script.encode('utf-8')))
+                        except (AccessDenied, UnicodeError) as error:
+                            message = {
+                                'DEVICE_BUSY': 'Another receiver operation is in progress.',
+                                'NETRUNNER_STARTUP_ALREADY_PRESENT': 'Startup files are already present. Read Startup Policy to check.',
+                            }.get(str(error), 'Could not confirm startup setup. Read Startup Policy to check.')
+                            return {'ok': False, 'message': message}
+                        return {'ok': True, **report}
+
+                    def save_startup(change, check_view):
+                        try:
+                            report = read_receiver(lambda: service.netrunner_view_save_startup_policy(
+                                reviewed_target=binding, release_pins=pins,
+                                check_view=check_view, change=change))
+                        except AccessDenied as error:
+                            message = {
+                                'DEVICE_BUSY': 'Another receiver operation is in progress.',
+                                'NETRUNNER_STARTUP_INVALID': 'Enter valid Wi-Fi startup settings.',
+                                'NETRUNNER_AP_CHANNEL_UNAVAILABLE': 'The receiver did not report that AP channel as available.',
+                                'NETRUNNER_AP_MANAGEMENT_OVERLAP': 'The AP subnet overlaps the receiver management connection.',
+                            }.get(str(error), 'Could not confirm startup settings were saved. Read Startup Policy to check.')
+                            return {'ok': False, 'message': message}
+                        return {'ok': True, **report}
+
+                    def read_channels(check_view):
+                        report = read_receiver(lambda: service.netrunner_view_ap_channels(
+                            reviewed_target=binding, release_pins=pins, check_view=check_view))
+                        return {'ok': True, **report}
+
+                    def scan_wifi(change, check_view):
+                        if change != {}:
+                            raise AccessDenied('NETRUNNER_SCAN_INVALID')
+                        return read_receiver(lambda: service.netrunner_view_scan(
+                            reviewed_target=binding, release_pins=pins, check_view=check_view))
+
+                    def disconnect_wifi(change, check_view):
+                        if change != {}:
+                            raise AccessDenied('NETRUNNER_DISCONNECT_INVALID')
+                        return read_receiver(lambda: service.netrunner_view_disconnect_client(
+                            reviewed_target=binding, release_pins=pins, check_view=check_view))
+
+                    def reconnect_wifi(change, check_view):
+                        if change != {}:
+                            raise AccessDenied('NETRUNNER_RECONNECT_INVALID')
+                        return read_receiver(lambda: service.netrunner_view_reconnect_client(
+                            reviewed_target=binding, release_pins=pins, check_view=check_view))
+
+                    def join_wifi(change, check_view):
+                        try:
+                            return read_receiver(lambda: service.netrunner_view_join_client(
+                                reviewed_target=binding, release_pins=pins,
+                                check_view=check_view, change=change))
+                        except AccessDenied as error:
+                            if str(error) != 'NETRUNNER_JOIN_REQUIRES_IDLE_CLIENT':
+                                raise
+                            return {'ok': False, 'message': 'Disconnect the current Wi-Fi network before joining another.'}
+
+                    def start_ap(change, check_view):
+                        return read_receiver(lambda: service.netrunner_view_start_ap(
+                            reviewed_target=binding, release_pins=pins,
+                            check_view=check_view, change=change))
+
+                    def update_ap(change, check_view):
+                        return read_receiver(lambda: service.netrunner_view_update_ap(
+                            reviewed_target=binding, release_pins=pins,
+                            check_view=check_view, change=change))
+
+                    def stop_ap(change, check_view):
+                        if change != {}:
+                            raise AccessDenied('NETRUNNER_AP_INVALID')
+                        return read_receiver(lambda: service.netrunner_view_stop_ap(
+                            reviewed_target=binding, release_pins=pins, check_view=check_view))
+
+                    options = {'binding': binding,
+                               'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins))}
+                    if binding[1]['device_name'] != 'Ascent_VRX':
+                        options.update(netrunner_rtsp=receiver_rtsp, netrunner_rtsp_update=update_rtsp,
+                                       netrunner_startup=read_startup)
+                    if binding[1]['device_name'] in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max'):
+                        options.update(netrunner_startup_install=install_startup,
+                                       netrunner_startup_save=save_startup, netrunner_ap_channels=read_channels,
+                                       netrunner_scan=scan_wifi, netrunner_disconnect=disconnect_wifi,
+                                       netrunner_reconnect=reconnect_wifi, netrunner_join=join_wifi,
+                                       netrunner_ap_start=start_ap, netrunner_ap_stop=stop_ap, netrunner_ap_update=update_ap)
+                self.server.reviewed_widget_views.load(
+                    roots[source], config_root, body['name'],
+                    parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)
                 return {'ok': True}
+            if set(body) != {'name'}:
+                raise ValueError('Invalid widget package request')
             tracker_bench.view.open(library, local_settings.save_root() / 'tracker-status.json', body['name'])
             return {'ok': True, 'tracker': tracker_bench.view.status()}
         if action == 'load' and set(body) == {'name', 'sha256'}:

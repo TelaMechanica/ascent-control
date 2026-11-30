@@ -3,20 +3,199 @@
 Caller must already have an authorized client key on the receiver. First-access
 installation remains a separate private adapter, not implied by this controller.
 """
-from contextlib import contextmanager
+from base64 import b64decode
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import hashlib
+import json
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 from pathlib import Path
 import re
 from typing import Callable
 import secrets
+import shlex
+import sqlite3
 from threading import RLock
 import time
+from .picker_unload import PICKER_MAX_FILES as _PICKER_MAX_FILES
 from .service_access import AccessDenied
 from .service_credentials import CredentialError
 from .service_enrollment import ReceiverEnrollment
 from .service_records import host_key_fingerprint
 from .service_key_policy import CLIENT_KEY_TYPES, compatible_key_types, require_compatible_key_type
+
+
+_PICKER_MAX_INVENTORY = r"""set -e
+    if [ -f /tmp/fpvdata/bin/GlassesUI ] ||
+       [ -f /usrdata/ascent/native-widgets-v1/native-start.sh ]; then
+        echo PICKER_SHARED_NATIVE
+        exit 0
+    fi
+    test ! -L /usrdata/ascent/widgets/picker
+    if [ -e /usrdata/ascent/widgets/picker ]; then test "$(readlink -f /usrdata/ascent/widgets/picker)" = /usrdata/ascent/widgets/picker; fi
+    for name in ascent_picker_rt ascent_picker_overlay libascent_uart_mirror_tap.so libascent_frame_overlay.so picker-start.sh; do
+        path=/usrdata/ascent/widgets/picker/$name
+        test ! -L "$path"
+        if [ -f "$path" ]; then
+            digest=$(sha256sum "$path")
+            printf '%s %s\n' "$name" "${digest%% *}"
+        elif [ ! -e "$path" ]; then printf '%s absent\n' "$name"
+        else exit 7
+        fi
+    done
+    startup=no
+    if [ -f /etc/init.d/S99zascentpicker ]; then startup=yes
+    elif [ -e /etc/init.d/S99zascentpicker ] || [ -L /etc/init.d/S99zascentpicker ]; then exit 7
+    fi
+    if [ -f /etc/init.d/S99ar8030 ]; then
+        if grep -Fq 'LD_PRELOAD=/usrdata/ascent/widgets/picker/libascent_uart_mirror_tap.so' /etc/init.d/S99ar8030; then startup=yes
+        else test "$?" -eq 1
+        fi
+    fi
+    command -v pidof >/dev/null
+    running=no
+    if pidof ascent_picker_rt ascent_picker_overlay >/dev/null; then running=yes
+    else test "$?" -eq 1
+    fi
+    mapped=no
+    pids=$(pidof GlassesUI ar_ldy_gnd) || test "$?" -eq 1
+    for pid in $pids; do
+        case "$pid" in *[!0-9]*) exit 7;; esac
+        if [ ! -r "/proc/$pid/maps" ]; then
+            if [ ! -d "/proc/$pid" ]; then continue; fi
+            exit 7
+        fi
+        if grep -Fq -e /usrdata/ascent/widgets/picker/libascent_uart_mirror_tap.so \
+                    -e /usrdata/ascent/widgets/picker/libascent_frame_overlay.so "/proc/$pid/maps"; then mapped=yes
+        else test "$?" -eq 1
+        fi
+    done
+    printf 'running %s\nmapped %s\nstartup %s\nPICKER_INVENTORY_COMPLETE\n' "$running" "$mapped" "$startup"
+"""
+
+_PICKER_RUNTIME_STATUS = 'if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then (cd /usrdata/ascent/native-widgets-v1 && sha256sum -c payload.sha256 >/dev/null 2>&1) || exit 8; printf \'%s\\n\' STATUS | /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client; else for tool in timeout bash; do command -v "$tool" >/dev/null 2>&1 || { printf \'PICKER_IPC_UNAVAILABLE missing=%s\\n\' "$tool"; exit 0; }; done; timeout 3 bash -c \'exec 3<>/dev/tcp/127.0.0.1/50126 || exit 7; printf \'"\'"\'%s\\n\'"\'"\' STATUS >&3; cat <&3\'; fi'
+
+_NETRUNNER_RTSP_ENCODER_SHA256 = '313102f1bfdf3be77a90e2b6bb17eacd94431aeb40ccf54cdcf8c349038e0bef'
+_NETRUNNER_CLASSIC_HANDOFF = r"""printf '\n__CLASSIC_SD__\n';
+awk '$1=="/dev/mmcblk2p1" && $2=="/usrdata/record" {
+    if ($3!="vfat" && $3!="exfat") print "unsupported"
+    else if ($4 ~ /(^|,)rw(,|$)/) print $3 ":rw"
+    else if ($4 ~ /(^|,)ro(,|$)/) print $3 ":ro"
+    else print "unknown"
+}' /proc/mounts && echo END
+printf '__CLASSIC_STREAM__\n'
+if pids=$(pidof ar_ldy_gnd 2>/dev/null); then
+    set -- $pids
+    if [ "$#" -eq 1 ]; then
+        case "$1" in
+            *[!0-9]*) ;;
+            *) if sum=$(sha256sum "/proc/$1/exe" 2>/dev/null); then
+                printf '%s\n' "${sum%% *}"
+            fi ;;
+        esac
+    fi
+fi
+echo END
+echo __CLASSIC_WIFI_ASSETS__
+root=/usrdata/record/ascent/netrunner-vrx-v1
+if [ -L /usrdata/record ] || [ -L /usrdata/record/ascent ] || [ -L "$root" ]; then
+    echo UNVERIFIED
+elif [ ! -e "$root" ]; then
+    echo ABSENT
+elif [ -d "$root" ]; then
+    for name in 8188fu.ko hostapd hostapd_cli busybox; do
+        file=$root/$name
+        if [ -f "$file" ] && [ ! -L "$file" ] && [ "$(wc -c < "$file")" -le 8388608 ]; then
+            if sum=$(sha256sum "$file"); then printf '%s %s\n' "${sum%% *}" "$name"; fi
+        fi
+    done
+fi
+echo END
+"""
+
+_NETRUNNER_RTSP_FIELDS = {'rtsp_br': (1024, 51200, 4096), 'venc_gop': (10, 120, 30)}
+
+
+_OWNED_CONFIG_ROOT = (
+    'test "$(readlink -f "$root")" = "$root"; test -d "$root"; '
+    'engine="$root/ascent_picker_rt"; test -f "$engine"; test ! -L "$engine"; '
+    'sum=$(sha256sum "$engine"); test "${sum%% *}" = ' + '34f764af63d5a37e5823b6bd32e8a6ed115d5ec60ad83612f7d135fbb2069f66'
+)
+
+_CONFIG_DIGEST_COMMAND = (
+    "set -e; root=/usrdata/ascent/widgets/picker; "
+    + _OWNED_CONFIG_ROOT + '; '
+    'file="$root/config.txt"; test ! -L "$file"; '
+    'if [ -f "$file" ]; then sha256sum "$file" | cut -d " " -f1; '
+    'elif [ ! -e "$file" ]; then echo absent; else exit 1; fi'
+)
+
+
+def picker_configuration_candidates(text):
+    if not isinstance(text, str) or not text.isascii() or len(text) > 2048 or not text.endswith('\n'):
+        raise AccessDenied('PICKER_CONFIG_INVALID')
+    lines = text[:-1].split('\n')
+    if len(lines) < 9 or lines[0] != 'ascent_picker_rt v1':
+        raise AccessDenied('PICKER_CONFIG_INVALID')
+    ranges = [('hold_ms', 0, 5000), ('rc_channel', 1, 16), ('rc_enabled', 0, 1),
+              ('cooldown_ms', 0, 300000), ('iconscale', 25, 400), ('theme', 0, 1)]
+    for line, (name, lower, upper) in zip(lines[1:7], ranges):
+        field = re.fullmatch(name + r' ([0-9]{1,6})', line)
+        if field is None or not lower <= int(field[1]) <= upper:
+            raise AccessDenied('PICKER_CONFIG_INVALID')
+    if not re.fullmatch(r'iconstyle [a-z][a-z0-9_-]{0,23}', lines[7]) or lines[8] not in (
+        'display_hidden 0', 'display_hidden 1',
+    ):
+        raise AccessDenied('PICKER_CONFIG_INVALID')
+    cells = iter(lines[9:])
+    seen = set()
+    for count, line in enumerate(cells, 1):
+        if count > 8:
+            raise AccessDenied('PICKER_CONFIG_INVALID')
+        if line == 'empty':
+            continue
+        cell = re.fullmatch(r'cell ((?:[0-9A-F]{2}:){3}[0-9A-F]{2}) [ -~]{1,23}', line)
+        if (cell is None or cell[1] in seen or bytes.fromhex(cell[1].replace(':', '')) in (bytes(4), bytes([255]) * 4) or
+                not re.fullmatch(r'glyph ' + cell[1] + r' [a-z-]{1,23}', next(cells, ''))):
+            raise AccessDenied('PICKER_CONFIG_INVALID')
+        seen.add(cell[1])
+    return seen
+
+
+def picker_config_command(text, expected_digest):
+    if expected_digest is not None and (
+        not isinstance(expected_digest, str) or not re.fullmatch(r'[a-f0-9]{64}', expected_digest)
+    ):
+        raise AccessDenied('PICKER_CONFIG_DIGEST_INVALID')
+    expected = expected_digest or 'absent'
+    digest = hashlib.sha256(text.encode('ascii')).hexdigest()
+    return f"""
+set -e
+root=/usrdata/ascent/widgets/picker
+test "$(readlink -f "$root")" = "$root"
+lock="$root/.install-lock"
+mkdir "$lock" || exit 9
+trap 'rm -f "$lock/config.new"; rmdir "$lock"' EXIT
+{_OWNED_CONFIG_ROOT}
+file="$root/config.txt"
+test ! -L "$file"
+old=absent
+if [ -f "$file" ]; then
+    sum=$(sha256sum "$file")
+    old=${{sum%% *}}
+elif [ -e "$file" ]; then
+    exit 1
+fi
+[ "$old" = {expected} ] || {{ echo PICKER_CONFIG_CONFLICT; exit 8; }}
+if [ "$old" != {digest} ]; then
+    printf '%s' {shlex.quote(text)} > "$lock/config.new"
+    mv -f "$lock/config.new" "$file"
+    sync
+fi
+sum=$(sha256sum "$file")
+[ "${{sum%% *}}" = {digest} ] || exit 7
+echo PICKER_CONFIG_OK
+"""
 
 
 @dataclass(frozen=True, repr=False)
@@ -36,12 +215,13 @@ class EnrolledReceiver:
 
 
 class ReceiverService:
-    def __init__(self, *, selector, credentials, enrollments, transport, enabled):
+    def __init__(self, *, selector, credentials, enrollments, transport, enabled, rtsp_baseline_db=None):
         self._selector = selector
         self._credentials = credentials
         self._enrollments = enrollments
         self._transport = transport
         self._enabled = enabled
+        self._rtsp_baseline_db = rtsp_baseline_db
         self._observations = {}
         self._lock = RLock()
 
@@ -127,6 +307,1298 @@ class ReceiverService:
         with self.enrolled(target, key_type=key_type) as enrollment:
             return self._transport.read_network_inventory(enrollment)
 
+    def picker_max_inventory(self, *, reviewed_target):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            return None
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = self._transport._run_reviewed_widget_command(enrollment, _PICKER_MAX_INVENTORY, 8)
+            enrollment.check()
+            output = reply.get('stdout')
+            if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
+                return None
+            lines = output.splitlines()
+            if (len(lines) != len(_PICKER_MAX_FILES) + 4 or lines[-1] != 'PICKER_INVENTORY_COMPLETE'
+                    or any(line not in (field + ' yes', field + ' no')
+                           for field, line in zip(('running', 'mapped', 'startup'), lines[-4:-1]))):
+                return None
+            files = {}
+            for expected, receipt in zip(_PICKER_MAX_FILES, lines):
+                name, _, value = receipt.partition(' ')
+                if name != expected or not re.fullmatch('absent|[0-9a-f]{64}', value):
+                    return None
+                files[name] = value
+            if files != _PICKER_MAX_FILES:
+                absent = (all(value == 'absent' for value in files.values())
+                          and lines[-4:-1] == ['running no', 'mapped no', 'startup no'])
+                return {'state': 'Absent' if absent else 'Unknown'}
+            if lines[-4] != 'running yes':
+                return {'version': '1.2.1', 'state': 'Runtime unavailable'}
+
+            current = self._transport._run_reviewed_widget_command(enrollment, _PICKER_RUNTIME_STATUS, 5)
+            enrollment.check()
+
+        raw = current.get('stdout')
+        state = 'Runtime unavailable'
+        if current.get('rc') == 0 and isinstance(raw, str) and 0 < len(raw) <= 4096:
+            words = raw.rstrip('\n').split()
+            pairs = [word.split('=', 1) for word in words[1:]]
+            if (raw.endswith('\n') and len(raw.splitlines()) == 1 and words[:1] == ['STATUS']
+                    and all(len(pair) == 2 for pair in pairs)
+                    and len({pair[0] for pair in pairs}) == len(pairs)):
+                fields = dict(pairs)
+                expected = {'result': 'status', 'lifecycle': '1', 'loaded': '1', 'faulted': '0'}
+                if all(fields.get(name) == value for name, value in expected.items()):
+                    state = 'Loaded'
+        return {'version': '1.2.1', 'state': state}
+
+    def apply_picker_max_action(self, *, reviewed_target, library, action):
+        from .picker_unload import PICKER_MAX_BUNDLE, PICKER_MAX_LOAD, PICKER_MAX_UNLOAD, picker_max_load_assets
+        from .reviewed_receiver_program import run_receiver_program
+        from .widget_catalog_io import open_folder
+        from .widget_sdk import MAX_ARCHIVE_BYTES
+
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if (not target.serial_number or
+                target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
+            raise AccessDenied('PICKER_RECEIVER_UNSUPPORTED')
+
+        if action not in ('install', 'unload'):
+            raise AccessDenied('PICKER_ACTION_INVALID')
+        loading = action == 'install'
+        bundle = None
+        try:
+            name = 'ascent-picker-bench-94ba4e3.zip'
+            with open_folder(library) as folder:
+                archive = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+                if loading:
+                    try:
+                        bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
+                    except OSError:
+                        raise AccessDenied('PICKER_PAYLOAD_REQUIRED') from None
+        except OSError:
+            raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
+
+        assets = picker_max_load_assets(bundle) if loading else {}
+
+        locked = False
+        absence_confirmed = False
+        with self.enrolled(target, key_type=None) as enrollment:
+            def run(command, timeout):
+                enrollment.check()
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, timeout)
+                enrollment.check()
+                return reply
+
+            def execute(command, timeout):
+                nonlocal locked, absence_confirmed
+                if loading and locked and not absence_confirmed:
+                    observed = run(_PICKER_MAX_INVENTORY, 8)
+                    expected = [*(f'{name} absent' for name in _PICKER_MAX_FILES),
+                                'running no', 'mapped no', 'startup no', 'PICKER_INVENTORY_COMPLETE']
+                    output = observed.get('stdout')
+                    absence_confirmed = (observed.get('rc') == 0 and isinstance(output, str)
+                                         and len(output) <= 4096 and output.splitlines() == expected)
+                    if not absence_confirmed:
+                        # The worker will reject the process probe and release its own lock.
+                        locked = False
+                        return {'exit': 1, 'stdout': ''}
+                reply = run(command, timeout)
+                if (loading and not locked and command.endswith('echo PICKER_INSTALL_LOCKED')
+                        and reply.get('rc') == 0 and reply.get('stdout', '').strip() == 'PICKER_INSTALL_LOCKED'):
+                    locked = True
+                return reply
+
+            def upload(filename):
+                if not absence_confirmed or filename not in assets:
+                    raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+                enrollment.check()
+                result = self._transport._upload_reviewed_picker_asset(enrollment, filename, assets[filename])
+                enrollment.check()
+                return result
+
+            if loading:
+                outcome = run_receiver_program(archive, PICKER_MAX_LOAD, execute, payload=bundle, upload=upload)
+            else:
+                outcome = run_receiver_program(archive, PICKER_MAX_UNLOAD, execute)
+            enrollment.check()
+        if outcome.get('ok') is not True or outcome.get('effects') != ('LOADED' if loading else 'REMOVED'):
+            raise AccessDenied('PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED')
+
+    def picker_view_binding(self):
+        self._require()
+        target = self._selector.capture()
+        if (not target.serial_number or target.device_name.lower()
+                not in ('ascent_vrx', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf', 'ascent_vrx_max')):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        return target.binding, self._widget_target_document(target)
+
+    def picker_classic_runtime(self, *, reviewed_target):
+        binding = self.picker_view_binding()
+        identity = binding[1]
+        if reviewed_target != identity:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if (identity['device_name'], identity['hardware']) != ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0'):
+            return None
+        raw = self.picker_view_runtime(reviewed_target=binding)['runtime_text']
+        words = raw.rstrip('\n').split()
+        pairs = [word.split('=', 1) for word in words[1:]]
+        if (not raw.endswith('\n') or len(raw.splitlines()) != 1 or words[:1] != ['STATUS']
+                or any(len(pair) != 2 for pair in pairs) or len({pair[0] for pair in pairs}) != len(pairs)):
+            return None
+        fields = dict(pairs)
+        if (fields.get('result') != 'status' or fields.get('enabled') not in ('0', '1')
+                or fields.get('busy') not in ('0', '1') or fields.get('faulted') != '0'
+                or ('lifecycle' in fields and (fields['lifecycle'], fields.get('loaded')) != ('1', '1'))):
+            return None
+        return {'state': 'Loaded'}
+
+    def picker_view_runtime(self, *, reviewed_target):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, _PICKER_RUNTIME_STATUS, 5)
+            enrollment.check()
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or not 0 < len(output) <= 4096:
+            raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
+        return {'runtime_text': output}
+
+    def picker_view_config(self, *, reviewed_target, change=None):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if change is None:
+            command = _CONFIG_DIGEST_COMMAND
+        else:
+            if not isinstance(change, dict) or set(change) != {'configuration', 'expected_digest'}:
+                raise AccessDenied('PICKER_CONFIG_INVALID')
+            text, expected = change['configuration'], change['expected_digest']
+            configured = picker_configuration_candidates(text)
+            selected = self.picker_view_fleet(reviewed_target=reviewed_target)
+            if configured - set(selected['candidates']):
+                raise AccessDenied('PICKER_FLEET_CHANGED')
+            command = picker_config_command(text, expected)
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 15)
+            enrollment.check()
+        receipt = reply.get('stdout', '').strip()
+        if change is None:
+            if reply.get('rc') != 0 or not re.fullmatch(r'absent|[a-f0-9]{64}', receipt):
+                raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
+            return {'digest': None if receipt == 'absent' else receipt}
+        if reply.get('rc') == 8 and receipt == 'PICKER_CONFIG_CONFLICT':
+            raise AccessDenied('PICKER_CONFIG_CONFLICT')
+        if reply.get('rc') != 0 or receipt != 'PICKER_CONFIG_OK':
+            raise AccessDenied('PICKER_CONFIG_UNCONFIRMED')
+        return {'ok': True, 'sha256': hashlib.sha256(text.encode('ascii')).hexdigest()}
+
+    def picker_view_fleet(self, *, reviewed_target):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = self._transport._run_reviewed_widget_command(
+                enrollment, 'head -c 1048577 /factory/user_cfg.json', 10)
+            enrollment.check()
+        raw = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(raw, str) or len(raw.encode('utf-8')) > 1048576:
+            raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
+        try:
+            document = json.loads(raw)
+        except ValueError:
+            raise AccessDenied('PICKER_FLEET_UNAVAILABLE') from None
+        if not isinstance(document, dict):
+            raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
+        candidates = {}
+        for key, value in sorted(document.items()):
+            if not re.fullmatch(r'bb_mac_addr(?:_[0-9]+)?', key):
+                continue
+            if (not isinstance(value, list) or len(value) != 4 or
+                    any(not isinstance(byte, str) or not re.fullmatch(r'0[xX][0-9a-fA-F]{1,2}', byte)
+                        for byte in value)):
+                raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
+            identity = bytes(int(byte, 16) for byte in value)
+            if identity not in (bytes(4), bytes([255]) * 4):
+                candidates[identity.hex(':').upper()] = None
+            if len(candidates) > 256:
+                raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
+        return {'ok': True, 'candidates': list(candidates)}
+
+    def netrunner_view_binding(self, release_pins):
+        self._require()
+        target = self._selector.capture()
+        if target.device_name == 'Ascent_VRX':
+            if not target.serial_number:
+                raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
+        else:
+            self._netrunner_releases(target, release_pins)
+        return target.binding, self._widget_target_document(target)
+
+    _NETRUNNER_READ_WIFI = r"""echo __WIFI__
+iw dev wlan0 info 2>/dev/null || /sbin/iw dev wlan0 info 2>/dev/null
+echo __WIFI_LINK__
+iw dev wlan0 link 2>/dev/null || /sbin/iw dev wlan0 link 2>/dev/null
+echo __WIFI_STATIONS__
+if stations=$(iw dev wlan0 station dump 2>/dev/null || /sbin/iw dev wlan0 station dump 2>/dev/null); then
+    printf '%s\n' "$stations" | awk '$1=="Station" && $3=="(on" && $4=="wlan0)" {count++} END {printf "%d\n", count}'
+fi
+echo __WIFI_AP_OWNER__
+root=/tmp/ascent-netrunner-ap-v1
+if [ -d "$root" ] && [ ! -L "$root" ]; then
+    if [ -f "$root/started" ] && [ ! -L "$root/started" ] && grep -qx NETRUNNER_AP_STARTED "$root/started"; then
+        echo started
+        for daemon in hostapd dhcp; do
+            file=$root/$daemon.pid
+            [ -f "$file" ] && [ ! -L "$file" ] || break
+            read -r pid < "$file" || break
+            case "$pid" in ''|*[!0-9]*) break;; esac
+            [ "$pid" -gt 1 ] && tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$root/$daemon.conf" || break
+            echo "$daemon"
+        done
+    fi
+fi
+echo __WIFI_END__
+"""
+
+    @staticmethod
+    def _netrunner_wifi_observation(reply):
+        output = reply.get('stdout')
+        if (reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096
+                or not output.startswith('__WIFI__\n') or not output.endswith('__WIFI_END__\n')):
+            return None, {}
+        info, link_marker, link = output.removeprefix('__WIFI__\n').partition('__WIFI_LINK__\n')
+        link, stations_marker, stations = link.partition('__WIFI_STATIONS__\n')
+        if not link_marker or not stations_marker:
+            return None, {}
+        stations, _, ownership = stations.removesuffix('__WIFI_END__\n').partition('__WIFI_AP_OWNER__\n')
+        owner_lines = ownership.splitlines()
+        ownership_observed = {'ap_cleanup_pending': True} if owner_lines[:1] == ['started'] else {}
+        modes = re.findall(r'^\s*type (AP|managed)\s*$', info, re.MULTILINE)
+        if len(modes) != 1:
+            return None, ownership_observed
+        mode = 'AP' if modes[0] == 'AP' else 'CLIENT'
+        observed = dict(ownership_observed)
+        if mode == 'AP' and owner_lines == ['started', 'hostapd', 'dhcp']:
+            observed['ap_owned'] = True
+        channel = re.findall(r'^[ \t]+channel ([0-9]{1,3}) \([0-9]{4,5} MHz\), width: ([0-9]{1,3}) MHz',
+                             info, re.MULTILINE)
+        if len(channel) == 1:
+            number, width = map(int, channel[0])
+            if 1 <= number <= 233 and width in (5, 10, 20, 40, 80, 160, 320):
+                observed.update(channel=number, width_mhz=width)
+        if mode == 'CLIENT':
+            lines = link.strip().splitlines()
+            if lines == ['Not connected.']:
+                return mode, {**ownership_observed, 'associated': False}
+            if lines and re.fullmatch(r'Connected to (?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2} \(on wlan0\)', lines[0]):
+                observed['associated'] = True
+            else:
+                return mode, ownership_observed
+        source = info if mode == 'AP' else link
+        ssids = re.findall(r'^[ \t]+(?:ssid |SSID: )([^\r\n]+)$', source, re.MULTILINE)
+        if len(ssids) == 1 and ssids[0].isprintable() and len(ssids[0].encode('utf-8')) <= 32:
+            observed['ssid'] = ssids[0]
+        clients = stations.strip()
+        if mode == 'AP' and re.fullmatch(r'[0-9]{1,4}', clients):
+            observed['associated_clients'] = int(clients)
+        return mode, observed
+
+    @staticmethod
+    def _netrunner_classic_handoff(reply):
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
+            raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
+        prefix = '\n__CLASSIC_SD__\n'
+        if not output.startswith(prefix):
+            raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
+        sd_report = output.removeprefix(prefix)
+        handoff = {'sd': None}
+        sd_report, _, stream = sd_report.partition('__CLASSIC_STREAM__\n')
+        stream, _, assets = stream.partition('__CLASSIC_WIFI_ASSETS__\n')
+        if assets == 'ABSENT\nEND\n':
+            handoff['wifi_assets'] = 'absent'
+        elif assets.endswith('END\n'):
+            expected = {
+                '8188fu.ko': 'bba7c6739bb4839821c336255714439849b453d0b94197f4b32847422ce85ee1',
+                'hostapd': 'c6b43d30f51ebcdd98bdd57491520925deb0df08c3b538c7953fdcd039eeffa7',
+                'hostapd_cli': '4623a4c9e37d48119feefd0ae9d228ac0fbe2b401045f7ff8d4243f8b9089a70',
+                'busybox': '3f278e53cfd24c4ea0a2bdd148a53bd974e1cb6e79904562d5a7d1b451c465bc',
+            }
+            seen = re.findall(r'^([0-9a-f]{64}) (8188fu\.ko|hostapd|hostapd_cli|busybox)$', assets, re.MULTILINE)
+            exact = (len(assets.splitlines()) == 5 and len(seen) == len(expected)
+                     and {name: digest for digest, name in seen} == expected)
+            handoff['wifi_assets'] = 'verified' if exact else 'unverified'
+        profiles = {
+            'c4594e260576b684aeef65ade0fcd86e1a91858645293ad5c3ce8aef3817b044': 'spectator60',
+            '1abc70673b05110c79833d85e9e066193f4c10f962c18e26805f1fe88699ae19': 'stock',
+        }
+        if profile := re.fullmatch(r'([0-9a-f]{64})\nEND\n', stream):
+            if profile[1] in profiles:
+                handoff['running_profile'] = profiles[profile[1]]
+        if sd_report == 'END\n':
+            handoff['sd'] = {'mounted': False}
+        elif match := re.fullmatch(r'(vfat|exfat):(rw|ro)\nEND\n', sd_report):
+            handoff['sd'] = {'mounted': True, 'filesystem': match[1], 'writable': match[2] == 'rw'}
+        if not handoff['sd'] or handoff['sd'].get('mounted') is not True:
+            handoff.pop('wifi_assets', None)
+        return handoff
+
+    def _read_netrunner_classic_handoff(self, enrollment):
+        reply = self._transport._run_reviewed_widget_command(enrollment, _NETRUNNER_CLASSIC_HANDOFF, 10)
+        enrollment.check()
+        return self._netrunner_classic_handoff(reply)
+
+    def netrunner_view_network(self, reviewed_target, release_pins):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        classic = target.device_name == 'Ascent_VRX' and bool(target.serial_number)
+        releases = {} if classic else self._netrunner_releases(target, release_pins)[1]
+        handoff = None
+        with self.enrolled(target, key_type=None) as enrollment:
+            if classic:
+                handoff = self._read_netrunner_classic_handoff(enrollment)
+                if handoff.get('wifi_assets') != 'verified':
+                    raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+            else:
+                observed = self._transport.inspect_netrunner_tools(enrollment)
+                if not any(pin['files'] == observed for pin in releases.values()):
+                    raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+            enrollment.check()
+            interfaces = self._transport.read_network_inventory(enrollment)
+            enrollment.check()
+            wifi = self._transport._run_reviewed_widget_command(enrollment, self._NETRUNNER_READ_WIFI, 6)
+            enrollment.check()
+        if not isinstance(interfaces, str) or not 0 < len(interfaces) <= 8192:
+            raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
+        mode, observed = self._netrunner_wifi_observation(wifi)
+        return {'interfaces_text': interfaces, 'device_name': target.device_name,
+                'observed_wifi_mode': mode, 'observed_wifi': observed,
+                **({'classic_phone_handoff': handoff} if handoff is not None else {})}
+
+    def netrunner_view_startup_policy(self, *, reviewed_target, check_view, release_pins):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        profile, releases = self._netrunner_releases(target, release_pins)
+        command = r"""set -eu
+script=/etc/init.d/S99znetrunner
+root=/usrdata/ascent/netrunner
+config=$root/boot.conf
+if [ -L "$root" ] || [ -L "$script" ] || [ -L "$config" ]; then
+    echo UNVERIFIED
+    exit 0
+fi
+if [ ! -e "$script" ] && [ ! -e "$config" ]; then
+    echo ABSENT
+    exit 0
+fi
+if [ ! -e "$script" ] || [ ! -e "$config" ]; then
+    echo INCOMPLETE
+    exit 0
+fi
+if [ ! -f "$script" ] || [ ! -x "$script" ] || [ ! -f "$config" ] ||
+   [ "$(wc -c < "$config")" -gt 4096 ]; then
+    echo UNVERIFIED
+    exit 0
+fi
+sum=$(sha256sum "$script")
+printf 'SCRIPT %s\n' "${sum%% *}"
+awk '/^MODE=/{count++; mode=$0} END {
+    if (count==1 && mode ~ /^MODE=(AP|CLIENT|OFF)$/) print mode
+    else print "MODE=UNKNOWN"
+}' "$config"
+"""
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            installed = next((pin for pin in releases.values() if observed == pin['files']), None)
+            if installed is None:
+                raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 10)
+            enrollment.check()
+            check_view()
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 128:
+            raise AccessDenied('NETRUNNER_STARTUP_UNAVAILABLE')
+        state = {'ABSENT\n': 'absent', 'INCOMPLETE\n': 'incomplete',
+                 'UNVERIFIED\n': 'unverified'}.get(output)
+        if state:
+            report = {'state': state, 'mode': None}
+            channel_digest = installed['files'].get('ascent_wifi_channels')
+            if state == 'absent' and profile == 'max' and channel_digest and installed.get('startup_sha256'):
+                report['startup_channel_digest'] = channel_digest
+            return report
+        match = re.fullmatch(r'SCRIPT ([0-9a-f]{64})\nMODE=(AP|CLIENT|OFF|UNKNOWN)\n', output)
+        if match is None:
+            raise AccessDenied('NETRUNNER_STARTUP_UNAVAILABLE')
+        digest, mode = match.groups()
+        if digest != installed.get('startup_sha256') or mode == 'UNKNOWN':
+            return {'state': 'unverified', 'mode': None}
+        return {'state': 'saved', 'mode': mode}
+
+    def netrunner_view_install_startup_policy(self, *, reviewed_target, check_view, release_pins, payload):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if not isinstance(payload, bytes) or not 0 < len(payload) <= 8192:
+            raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+        digest = hashlib.sha256(payload).hexdigest()
+        profile, releases = self._netrunner_releases(target, release_pins)
+        if profile != 'max':
+            raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            if not any(pin['files'] == observed and pin.get('startup_sha256') == digest
+                       for pin in releases.values()):
+                raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(
+                enrollment, f'wanted={digest}\n' + self._NETRUNNER_INSTALL_STARTUP,
+                20, source_data=payload)
+            enrollment.check()
+            check_view()
+        if reply.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_STARTUP_ALREADY_PRESENT')
+        if reply.get('rc') != 0 or reply.get('stdout') != 'NETRUNNER_STARTUP_INSTALLED\n':
+            raise AccessDenied('NETRUNNER_STARTUP_INSTALL_UNCONFIRMED')
+        return {'state': 'saved', 'mode': 'OFF'}
+
+    _NETRUNNER_INSTALL_STARTUP = r"""set -eu
+root=/usrdata/ascent/netrunner
+script=/etc/init.d/S99znetrunner
+config=$root/boot.conf
+[ -d "$root" ] && [ ! -L "$root" ] || exit 11
+[ ! -e "$script" ] && [ ! -L "$script" ] && [ ! -e "$config" ] && [ ! -L "$config" ] || exit 11
+umask 077
+script_stage=
+config_stage=
+committed=no
+cleanup() {
+    if [ "$committed" = no ]; then
+        if [ -n "$script_stage" ] && [ "$script_stage" -ef "$script" ]; then rm -f "$script"; fi
+        if [ -n "$config_stage" ] && [ "$config_stage" -ef "$config" ]; then rm -f "$config"; fi
+    fi
+    if [ -n "$script_stage" ]; then rm -f "$script_stage"; fi
+    if [ -n "$config_stage" ]; then rm -f "$config_stage"; fi
+}
+trap cleanup EXIT
+trap 'exit 13' HUP INT TERM
+script_stage=$(mktemp /etc/init.d/.netrunner-startup.XXXXXX)
+config_stage=$(mktemp "$root/.boot.conf.XXXXXX")
+head -c 8193 > "$script_stage"
+sum=$(sha256sum "$script_stage")
+[ "${sum%% *}" = "$wanted" ]
+sh -n "$script_stage"
+chmod 755 "$script_stage"
+printf '%s\n' MODE=OFF > "$config_stage"
+ln -T "$config_stage" "$config"
+ln -T "$script_stage" "$script"
+sum=$(sha256sum "$script")
+[ "${sum%% *}" = "$wanted" ] && grep -qx MODE=OFF "$config"
+sync
+committed=yes
+echo NETRUNNER_STARTUP_INSTALLED
+"""
+
+    def netrunner_view_scan(self, *, reviewed_target, check_view, release_pins):
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_SCAN_REQUIRES_CLIENT',
+            operation=(
+                'reply=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 scan); '
+                'test "$reply" = OK; sleep 4; "$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 scan_results'
+            ),
+        )
+        output = reply.get('stdout')
+        if (reply.get('rc') != 0 or not isinstance(output, str) or len(output.encode('utf-8')) > 16384
+                or not output.lower().startswith('bssid / frequency / signal level / flags / ssid')):
+            raise AccessDenied('NETRUNNER_SCAN_UNAVAILABLE')
+        return {'scan_text': output}
+
+    def netrunner_view_disconnect_client(self, *, reviewed_target, check_view, release_pins):
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_DISCONNECT_REQUIRES_CLIENT',
+            operation=self._NETRUNNER_CLEAR_CLIENT_ADDRESS + (
+                'reply=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 disconnect); '
+                'test "$reply" = OK; status=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status); '
+                'printf "%s\\n" "$status"; '
+                'if printf "%s\\n" "$status" | grep -qx wpa_state=DISCONNECTED; then '
+                'if clear_client_address; '
+                'then echo NETRUNNER_OWNED_ADDRESS_CLEARED; fi; fi'
+            ),
+        )
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
+            raise AccessDenied('NETRUNNER_DISCONNECT_UNCONFIRMED')
+        if re.findall(r'^wpa_state=([A-Z_]+)$', output, re.MULTILINE) != ['DISCONNECTED']:
+            raise AccessDenied('NETRUNNER_DISCONNECT_UNCONFIRMED')
+        return {'ok': True, 'state': 'DISCONNECTED',
+                'address_cleanup_confirmed': 'NETRUNNER_OWNED_ADDRESS_CLEARED' in output.splitlines()}
+
+    def netrunner_view_reconnect_client(self, *, reviewed_target, check_view, release_pins):
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_RECONNECT_REQUIRES_CLIENT',
+            operation=(
+                'reply=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 reconnect); test "$reply" = OK; '
+                'for attempt in 1 2 3 4 5; do '
+                'status=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status); '
+                'if printf "%s\\n" "$status" | grep -qx wpa_state=COMPLETED; then '
+                'printf "%s\\n" "$status"; exit 0; fi; sleep 1; done; exit 7'
+            ),
+        )
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
+            raise AccessDenied('NETRUNNER_RECONNECT_UNCONFIRMED')
+        if re.findall(r'^wpa_state=([A-Z_]+)$', output, re.MULTILINE) != ['COMPLETED']:
+            raise AccessDenied('NETRUNNER_RECONNECT_UNCONFIRMED')
+        return self._netrunner_connected_client(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
+
+    def netrunner_view_join_client(self, *, reviewed_target, check_view, release_pins, change):
+        if not isinstance(change, dict) or set(change) != {'ssid_hex', 'psk', 'hidden'}:
+            raise AccessDenied('NETRUNNER_JOIN_INVALID')
+        ssid, psk, hidden = (change[name] for name in ('ssid_hex', 'psk', 'hidden'))
+        if (not isinstance(ssid, str) or not re.fullmatch(r'(?:[a-f0-9]{2}){1,32}', ssid)
+                or psk is not None and (not isinstance(psk, str) or not re.fullmatch('[a-f0-9]{64}', psk))
+                or type(hidden) is not bool):
+            raise AccessDenied('NETRUNNER_JOIN_INVALID')
+        try:
+            label = bytes.fromhex(ssid).decode('utf-8')
+        except UnicodeError:
+            raise AccessDenied('NETRUNNER_JOIN_INVALID') from None
+        if not label.isprintable() or label != label.strip():
+            raise AccessDenied('NETRUNNER_JOIN_INVALID')
+        source = f"{ssid}\n{psk or '-'}\n{int(hidden)}\n".encode('ascii')
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_JOIN_REQUIRES_CLIENT', source=source, timeout=25,
+            operation=r"""
+read -r ssid
+read -r psk
+read -r hidden
+cli() { "$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 "$@"; }
+status=$(cli status)
+printf '%s\n' "$status" | grep -Eq '^wpa_state=(DISCONNECTED|INACTIVE)$' || exit 11
+id=$(cli add_network)
+case "$id" in ''|*[!0-9]*) exit 12;; esac
+cleanup() { cli remove_network "$id" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+trap 'exit 13' HUP INT TERM
+test "$(cli set_network "$id" ssid "$ssid")" = OK
+test "$(cli set_network "$id" scan_ssid "$hidden")" = OK
+if [ "$psk" = - ]; then
+    test "$(cli set_network "$id" key_mgmt NONE)" = OK
+else
+    test "$(cli set_network "$id" key_mgmt WPA-PSK)" = OK
+    test "$(cli set_network "$id" psk "$psk")" = OK
+fi
+unset psk
+test "$(cli enable_network "$id")" = OK
+for attempt in 1 2 3 4 5 6 7 8; do
+    status=$(cli status)
+    if printf '%s\n' "$status" | grep -qx wpa_state=COMPLETED &&
+       printf '%s\n' "$status" | grep -qx "id=$id"; then
+        trap - EXIT
+        echo NETRUNNER_JOIN_VERIFIED
+        exit 0
+    fi
+    sleep 1
+done
+exit 14
+""",
+        )
+        if reply.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_JOIN_REQUIRES_IDLE_CLIENT')
+        if reply.get('rc') != 0 or reply.get('stdout') != 'NETRUNNER_JOIN_VERIFIED\n':
+            raise AccessDenied('NETRUNNER_JOIN_UNCONFIRMED')
+        return self._netrunner_connected_client(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
+
+    def _netrunner_connected_client(self, *, reviewed_target, check_view, release_pins):
+        options = dict(reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
+        try:
+            lease = self.netrunner_view_request_client_lease(**options)
+            self._apply_netrunner_client_lease(**options, lease=lease)
+        except AccessDenied as error:
+            if str(error) not in ('NETRUNNER_LEASE_UNAVAILABLE', 'NETRUNNER_LEASE_MANAGEMENT_OVERLAP',
+                                  'NETRUNNER_LEASE_APPLY_UNCONFIRMED'):
+                raise
+            return {'ok': True, 'state': 'CONNECTED', 'address': None}
+        return {'ok': True, 'state': 'CONNECTED', 'address': lease['address']}
+
+    def netrunner_view_request_client_lease(self, *, reviewed_target, check_view, release_pins):
+        # A dedicated hook receives the lease without changing interfaces, routes or DNS.
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_LEASE_REQUIRES_CLIENT', timeout=25,
+            operation=r"""
+status=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status)
+printf '%s\n' "$status" | grep -qx wpa_state=COMPLETED || exit 11
+umask 077
+work=$(mktemp -d /tmp/ascent-netrunner-lease.XXXXXX)
+trap 'rm -f "$work/hook" "$work/lease"; rmdir "$work"' EXIT
+trap 'exit 13' HUP INT TERM
+ASCENT_NETRUNNER_LEASE="$work/lease"
+export ASCENT_NETRUNNER_LEASE
+cat > "$work/hook" <<'HOOK'
+#!/bin/sh
+if [ "$1" = bound ] && [ "${interface:-}" = wlan0 ]; then
+    printf '%s %s %s\n' "${ip:-}" "${subnet:-}" "${lease:-}" > "$ASCENT_NETRUNNER_LEASE"
+fi
+HOOK
+chmod 700 "$work/hook"
+udhcpc -i wlan0 -n -q -t 4 -T 2 -s "$work/hook" >/dev/null 2>&1
+test -f "$work/lease"
+head -c 128 "$work/lease"
+printf '%s\n' "$status" | sed -n 's/^bssid=//p'
+""",
+        )
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str):
+            raise AccessDenied('NETRUNNER_LEASE_UNAVAILABLE')
+        receipt = re.fullmatch(
+            r'([0-9.]{7,15}) ([0-9.]{7,15}) ([0-9]{1,10})\n((?:[a-f0-9]{2}:){5}[a-f0-9]{2})\n',
+            output, re.IGNORECASE)
+        if receipt is None:
+            raise AccessDenied('NETRUNNER_LEASE_UNAVAILABLE')
+        try:
+            lease = IPv4Interface('/'.join(receipt.groups()[:2]))
+            management = [IPv4Address(reviewed_target[1][key]) for key in ('host', 'source_ip')]
+        except ValueError:
+            raise AccessDenied('NETRUNNER_LEASE_UNAVAILABLE') from None
+        if (lease.ip.is_unspecified or lease.ip.is_loopback or lease.ip.is_multicast
+                or lease.ip.is_link_local or int(lease.ip) >= 0xf0000000
+                or lease.ip in (lease.network.network_address, lease.network.broadcast_address)):
+            raise AccessDenied('NETRUNNER_LEASE_UNAVAILABLE')
+        if any(address in lease.network for address in management):
+            raise AccessDenied('NETRUNNER_LEASE_MANAGEMENT_OVERLAP')
+        lifetime = min(int(receipt[3]), 86400) - 30
+        if lifetime <= 0:
+            raise AccessDenied('NETRUNNER_LEASE_UNAVAILABLE')
+        return {'address': str(lease), 'lifetime': lifetime, 'bssid': receipt[4]}
+
+    def _apply_netrunner_client_lease(self, *, reviewed_target, check_view, release_pins, lease):
+        address, lifetime, bssid = (lease[key] for key in ('address', 'lifetime', 'bssid'))
+        command = (
+            'status=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status); '
+            'printf "%s\\n" "$status" | grep -qx wpa_state=COMPLETED; '
+            f'printf "%s\\n" "$status" | grep -iFxq bssid={bssid}; '
+            'current=$(ip -o -4 addr show dev wlan0 scope global); test -z "$current"; '
+            f'ip -4 addr add {address} dev wlan0 label wlan0:ascent valid_lft {lifetime} preferred_lft {lifetime}; '
+            f'ip -o -4 addr show dev wlan0 label wlan0:ascent | awk -v expected={address} '
+            """'$3=="inet" && $4==expected {found=1} END {exit !found}'; """
+            'echo NETRUNNER_LEASE_APPLIED'
+        )
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_LEASE_APPLY_UNCONFIRMED', operation=command,
+        )
+        if reply.get('rc') != 0 or reply.get('stdout') != 'NETRUNNER_LEASE_APPLIED\n':
+            raise AccessDenied('NETRUNNER_LEASE_APPLY_UNCONFIRMED')
+
+
+    def _netrunner_client_operation(self, *, reviewed_target, check_view, release_pins,
+                                    client_required, operation, source=None, timeout=15):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        _, profiles = self._netrunner_releases(target, release_pins)
+        check_view()
+        network = self.netrunner_view_network(reviewed_target, release_pins)
+        if network['observed_wifi_mode'] != 'CLIENT':
+            raise AccessDenied(client_required)
+        with self.enrolled(target, key_type=None) as enrollment:
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            digest = observed.get('wpa_cli')
+            if (not isinstance(digest, str) or not re.fullmatch(r'[a-f0-9]{64}', digest)
+                    or not any(observed == pin['files'] for pin in profiles.values())):
+                raise AccessDenied('NETRUNNER_TOOLS_UNVERIFIED')
+            command = (
+                'set -e; tool=/usrdata/ascent/netrunner/wpa_cli; '
+                'test ! -L "$tool"; test -x "$tool"; '
+                'sum=$(sha256sum "$tool"); test "${sum%% *}" = ' + digest + '; '
+                + operation
+            )
+            check_view()
+            enrollment.check()
+            options = {} if source is None else {'source_data': source}
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, timeout, **options)
+            enrollment.check()
+            check_view()
+        return reply
+
+    def netrunner_view_ap_channels(self, *, reviewed_target, check_view, release_pins):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        profile, releases = self._netrunner_releases(target, release_pins)
+        if profile != 'max':
+            raise AccessDenied('NETRUNNER_AP_CHANNELS_UNAVAILABLE')
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            digest = observed.get('ascent_wifi_channels')
+            if (not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest)
+                    or not any(observed == pin['files'] for pin in releases.values())):
+                raise AccessDenied('NETRUNNER_TOOLS_UNVERIFIED')
+            command = (
+                'set -e; probe=/usrdata/ascent/netrunner/ascent_wifi_channels; '
+                'test ! -L "$probe"; test -x "$probe"; sum=$(sha256sum "$probe"); '
+                f'test "${{sum%% *}}" = {digest}; "$probe"'
+            )
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 12)
+            enrollment.check()
+            check_view()
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
+            raise AccessDenied('NETRUNNER_AP_CHANNELS_UNAVAILABLE')
+        try:
+            report = json.loads(output)
+            if (not isinstance(report, dict) or report.get('source') != 'nl80211_get_wiphy'
+                    or report.get('interface') != 'wlan0' or not isinstance(report.get('channels'), list)):
+                raise ValueError
+            allowed = set(range(1, 14)) | set(range(36, 145, 4)) | {149, 153, 157, 161, 165}
+            if any(type(channel) is not int or channel not in allowed for channel in report['channels']):
+                raise ValueError
+        except (ValueError, RecursionError):
+            raise AccessDenied('NETRUNNER_AP_CHANNELS_UNAVAILABLE') from None
+        return {'channels': sorted(set(report['channels']))}
+
+    def _prepare_netrunner_access_point(self, *, reviewed_target, check_view, release_pins, change):
+        if not isinstance(change, dict) or set(change) != {'ssid_hex', 'psk', 'channel'}:
+            raise AccessDenied('NETRUNNER_AP_INVALID')
+        ssid, psk, channel = (change[name] for name in ('ssid_hex', 'psk', 'channel'))
+        if (not isinstance(ssid, str) or not re.fullmatch(r'(?:[a-f0-9]{2}){1,32}', ssid)
+                or not isinstance(psk, str) or not re.fullmatch('[a-f0-9]{64}', psk)
+                or type(channel) is not int):
+            raise AccessDenied('NETRUNNER_AP_INVALID')
+        try:
+            label = bytes.fromhex(ssid).decode('utf-8')
+        except UnicodeError:
+            raise AccessDenied('NETRUNNER_AP_INVALID') from None
+        if not label.isprintable() or label != label.strip():
+            raise AccessDenied('NETRUNNER_AP_INVALID')
+
+        # This is the Industrial default AP subnet. USB management must remain reachable.
+        ap_network = IPv4Network('192.168.0.0/24')
+        receiver = reviewed_target[1]
+        try:
+            management = [IPv4Address(receiver[key]) for key in ('host', 'source_ip')]
+        except ValueError:
+            raise AccessDenied('NETRUNNER_AP_MANAGEMENT_UNCONFIRMED') from None
+        if any(address in ap_network for address in management):
+            raise AccessDenied('NETRUNNER_AP_MANAGEMENT_OVERLAP')
+        channels = self.netrunner_view_ap_channels(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
+        if channel not in channels['channels']:
+            raise AccessDenied('NETRUNNER_AP_CHANNEL_UNAVAILABLE')
+        return {
+            'ssid': label,
+            'channel': channel,
+            'hostapd': (
+                'interface=wlan0\ndriver=nl80211\nctrl_interface=/tmp/ascent-netrunner-ap-v1/control\n'
+                f'ssid2={ssid}\nhw_mode={"g" if channel <= 13 else "a"}\nchannel={channel}\n'
+                'auth_algs=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\n'
+                f'wpa_psk={psk}\n'
+            ).encode('ascii'),
+            'address': '192.168.0.1/24',
+        }
+
+    def netrunner_view_start_ap(self, *, reviewed_target, check_view, release_pins, change):
+        settings = self._prepare_netrunner_access_point(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins, change=change)
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            result = self._transport._run_reviewed_widget_command(
+                enrollment, 'ip -o -4 addr show scope global', 5)
+            addresses = result.get('stdout')
+            if result.get('rc') != 0 or not isinstance(addresses, str) or not 0 < len(addresses) <= 8192:
+                raise AccessDenied('NETRUNNER_AP_MANAGEMENT_UNCONFIRMED')
+            ap_network = IPv4Interface(settings['address']).network
+            for line in addresses.splitlines():
+                fields = line.split()
+                try:
+                    if len(fields) < 4 or fields[2] != 'inet':
+                        raise ValueError
+                    network = IPv4Interface(fields[3]).network
+                except ValueError:
+                    raise AccessDenied('NETRUNNER_AP_MANAGEMENT_UNCONFIRMED') from None
+                if fields[1] == 'wlan0' or network.overlaps(ap_network):
+                    raise AccessDenied('NETRUNNER_AP_NETWORK_IN_USE')
+            check_view()
+            enrollment.check()
+            result = self._transport._run_reviewed_widget_command(
+                enrollment, self._NETRUNNER_START_AP, 25, source_data=settings['hostapd'])
+            enrollment.check()
+            check_view()
+        if result.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_AP_RADIO_IN_USE')
+        if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_STARTED\n':
+            raise AccessDenied('NETRUNNER_AP_START_UNCONFIRMED')
+        return {'ok': True, 'state': 'AP'}
+
+    def netrunner_view_update_ap(self, *, reviewed_target, check_view, release_pins, change):
+        settings = self._prepare_netrunner_access_point(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins, change=change)
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        channel = settings['channel']
+        frequency = (2407 if channel <= 13 else 5000) + channel * 5
+        ssid_digest = hashlib.sha256((settings['ssid'] + '\n').encode('utf-8')).hexdigest()
+        command = f'expected_frequency={frequency}\nexpected_ssid={ssid_digest}\n' + self._NETRUNNER_UPDATE_AP
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            result = self._transport._run_reviewed_widget_command(
+                enrollment, command, 30, source_data=settings['hostapd'])
+            enrollment.check()
+            check_view()
+        if result.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
+        if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_UPDATED\n':
+            raise AccessDenied('NETRUNNER_AP_UPDATE_UNCONFIRMED')
+        return {'ok': True, 'state': 'AP'}
+
+    _NETRUNNER_UPDATE_AP = r"""set -eu
+root=/tmp/ascent-netrunner-ap-v1
+[ -d "$root" ] && [ ! -L "$root" ] || exit 11
+[ -f "$root/started" ] && [ ! -L "$root/started" ] || exit 11
+grep -qx NETRUNNER_AP_STARTED "$root/started" || exit 11
+owned_daemon() {
+    file="$root/$1.pid"
+    [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    read -r pid < "$file" || return 1
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$pid" -gt 1 ] && tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$root/$1.conf"
+}
+owned_daemon hostapd && owned_daemon dhcp || exit 11
+cli() { hostapd_cli -p "$root/control" -i wlan0 "$@"; }
+config="$root/hostapd.conf"
+[ -f "$config" ] && [ ! -L "$config" ] || exit 11
+umask 077
+stage=$(mktemp -d "$root/update.XXXXXX")
+changed=no
+cleanup() {
+    if [ "$changed" = yes ]; then
+        if ! mv -f "$stage/old.conf" "$config"; then return; fi
+        cli reload >/dev/null 2>&1 || true
+    fi
+    rm -f "$stage/new.conf" "$stage/old.conf"
+    rmdir "$stage"
+}
+trap cleanup EXIT
+trap 'exit 13' HUP INT TERM
+head -c 1025 > "$stage/new.conf"
+[ "$(wc -c < "$stage/new.conf")" -le 1024 ]
+cp -p "$config" "$stage/old.conf"
+cmp -s "$stage/old.conf" "$config"
+owned_daemon hostapd && owned_daemon dhcp || exit 11
+changed=yes
+mv -f "$stage/new.conf" "$config"
+[ "$(cli reload)" = OK ]
+for attempt in 1 2 3 4 5 6 7 8; do
+    status=$(cli status)
+    if printf '%s\n' "$status" | grep -qx state=ENABLED &&
+       printf '%s\n' "$status" | grep -Fxq "freq=$expected_frequency"; then
+        ssid_sum=$(printf '%s\n' "$status" | sed -n 's/^ssid\[0\]=//p' | sha256sum)
+        if [ "${ssid_sum%% *}" = "$expected_ssid" ] && owned_daemon dhcp; then
+            changed=no
+            echo NETRUNNER_AP_UPDATED
+            exit 0
+        fi
+    fi
+    sleep 1
+done
+exit 12
+"""
+
+    def netrunner_view_stop_ap(self, *, reviewed_target, check_view, release_pins):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        profile, releases = self._netrunner_releases(target, release_pins)
+        if profile != 'max':
+            raise AccessDenied('NETRUNNER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            if not any(observed == pin['files'] for pin in releases.values()):
+                raise AccessDenied('NETRUNNER_TOOLS_UNVERIFIED')
+            check_view()
+            self._stop_enrolled_netrunner_ap(enrollment)
+            check_view()
+        return {'ok': True, 'state': 'STOPPED'}
+
+    _NETRUNNER_START_AP = r"""set -eu
+root=/tmp/ascent-netrunner-ap-v1
+command -v pidof >/dev/null
+if pidof wpa_supplicant hostapd udhcpd >/dev/null; then exit 11; fi
+current=$(ip -o -4 addr show dev wlan0)
+[ -z "$current" ] || exit 11
+umask 077
+mkdir "$root" || exit 11
+assigned=no
+is_owned() {
+    [ -f "$1" ] || return 1
+    read -r pid < "$1" || return 1
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$pid" -gt 1 ] && tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$2"
+}
+cleanup() {
+    if is_owned "$root/dhcp.pid" "$root/dhcp.conf"; then kill "$pid" || true; fi
+    if is_owned "$root/hostapd.pid" "$root/hostapd.conf"; then kill "$pid" || true; fi
+    if [ "$assigned" = yes ]; then ip -4 addr del 192.168.0.1/24 dev wlan0 || true; fi
+    rm -f "$root/hostapd.pid" "$root/hostapd.conf" "$root/dhcp.pid" "$root/dhcp.conf" "$root/leases" "$root/started"
+    rmdir "$root/control" "$root" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 13' HUP INT TERM
+head -c 1025 > "$root/hostapd.conf"
+[ "$(wc -c < "$root/hostapd.conf")" -le 1024 ]
+cat > "$root/dhcp.conf" <<'DHCP'
+interface wlan0
+start 192.168.0.20
+end 192.168.0.254
+option subnet 255.255.255.0
+pidfile /tmp/ascent-netrunner-ap-v1/dhcp.pid
+lease_file /tmp/ascent-netrunner-ap-v1/leases
+DHCP
+touch "$root/leases"
+ip link set dev wlan0 up
+ip -4 addr add 192.168.0.1/24 dev wlan0 label wlan0:ascent-ap
+assigned=yes
+hostapd -B -P "$root/hostapd.pid" "$root/hostapd.conf" >/dev/null 2>&1
+ready=no
+for attempt in 1 2 3 4 5 6 7 8; do
+    if hostapd_cli -p "$root/control" -i wlan0 status 2>/dev/null | grep -qx state=ENABLED; then
+        ready=yes
+        break
+    fi
+    sleep 1
+done
+[ "$ready" = yes ]
+is_owned "$root/hostapd.pid" "$root/hostapd.conf"
+udhcpd "$root/dhcp.conf" >/dev/null 2>&1
+is_owned "$root/dhcp.pid" "$root/dhcp.conf"
+echo NETRUNNER_AP_STARTED > "$root/started"
+trap - EXIT
+echo NETRUNNER_AP_STARTED
+"""
+
+    def netrunner_view_save_startup_policy(self, *, reviewed_target, check_view, release_pins, change):
+        if not isinstance(change, dict) or set(change) != {'mode', 'ssid_hex', 'psk', 'hidden', 'channel'}:
+            raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+        mode = change['mode']
+        if mode not in ('AP', 'CLIENT', 'OFF'):
+            raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+        lines = [f'MODE={mode}']
+        if mode == 'OFF':
+            if any(change[name] is not None for name in ('ssid_hex', 'psk', 'channel')) or change['hidden'] is not False:
+                raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+        else:
+            ssid_hex, psk, hidden = (change[name] for name in ('ssid_hex', 'psk', 'hidden'))
+            if (not isinstance(ssid_hex, str) or not re.fullmatch(r'(?:[a-f0-9]{2}){1,32}', ssid_hex)
+                    or psk is not None and (not isinstance(psk, str) or not re.fullmatch('[a-f0-9]{64}', psk))
+                    or type(hidden) is not bool):
+                raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+            try:
+                ssid = bytes.fromhex(ssid_hex).decode('utf-8')
+            except UnicodeError:
+                raise AccessDenied('NETRUNNER_STARTUP_INVALID') from None
+            if not ssid.isprintable() or ssid != ssid.strip() or "'" in ssid:
+                raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+            lines.append(f"SSID='{ssid}'")
+            if psk is not None:
+                lines.append(f'PSK={psk}')
+            lines.append(f'HIDDEN={int(hidden)}')
+            if mode == 'AP':
+                channel = change['channel']
+                if psk is None or type(channel) is not int:
+                    raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+                try:
+                    management = [IPv4Address(reviewed_target[1][key]) for key in ('host', 'source_ip')]
+                except ValueError:
+                    raise AccessDenied('NETRUNNER_AP_MANAGEMENT_UNCONFIRMED') from None
+                if any(address in IPv4Network('192.168.0.0/24') for address in management):
+                    raise AccessDenied('NETRUNNER_AP_MANAGEMENT_OVERLAP')
+                channels = self.netrunner_view_ap_channels(
+                    reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
+                if channel not in channels['channels']:
+                    raise AccessDenied('NETRUNNER_AP_CHANNEL_UNAVAILABLE')
+                lines.append(f'CHANNEL={channel}')
+            elif change['channel'] is None:
+                lines.append('ADDRESSING=DHCP')
+            else:
+                raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        profile, releases = self._netrunner_releases(target, release_pins)
+        if profile != 'max':
+            raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+        payload = ('\n'.join(lines) + '\n').encode('utf-8')
+        wanted = hashlib.sha256(payload).hexdigest()
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            release = next((pin for pin in releases.values() if pin['files'] == observed), {})
+            approved = release.get('startup_sha256')
+            if not isinstance(approved, str) or not re.fullmatch('[a-f0-9]{64}', approved):
+                raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+            command = f"approved={approved}\nwanted={wanted}\n" + self._NETRUNNER_SAVE_STARTUP
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(
+                enrollment, command, 15, source_data=payload)
+            enrollment.check()
+            check_view()
+        if reply.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+        if reply.get('rc') == 12:
+            raise AccessDenied('NETRUNNER_STARTUP_CHANGED')
+        if reply.get('rc') != 0 or reply.get('stdout') != 'NETRUNNER_STARTUP_SAVED\n':
+            raise AccessDenied('NETRUNNER_STARTUP_SAVE_UNCONFIRMED')
+        return {'state': 'saved', 'mode': mode}
+
+    _NETRUNNER_SAVE_STARTUP = r"""set -eu
+root=/usrdata/ascent/netrunner
+script=/etc/init.d/S99znetrunner
+config=$root/boot.conf
+[ -d "$root" ] && [ ! -L "$root" ] && [ -f "$script" ] && [ ! -L "$script" ] && [ -x "$script" ] || exit 11
+sum=$(sha256sum "$script")
+case " $approved " in *" ${sum%% *} "*) ;; *) exit 11;; esac
+script_hash=${sum%% *}
+config_hash() {
+    [ -f "$config" ] && [ ! -L "$config" ] || return 1
+    sum=$(sha256sum "$config") || return 1
+    echo "${sum%% *}"
+}
+before=$(config_hash) || exit 11
+umask 077
+stage=$(mktemp "$root/.boot.conf.XXXXXX")
+trap 'rm -f "$stage"' EXIT
+trap 'exit 13' HUP INT TERM
+head -c 1025 > "$stage"
+sum=$(sha256sum "$stage")
+[ "${sum%% *}" = "$wanted" ]
+sh -n "$stage"
+sum=$(sha256sum "$script")
+[ "${sum%% *}" = "$script_hash" ] || exit 12
+[ "$(config_hash)" = "$before" ] || exit 12
+mv -f "$stage" "$config"
+[ "$(config_hash)" = "$wanted" ]
+sync
+echo NETRUNNER_STARTUP_SAVED
+"""
+
+    def netrunner_view_rtsp_settings(self, reviewed_target, release_pins, check_view):
+        config, digest = self._read_netrunner_rtsp(reviewed_target, release_pins, check_view)
+        return {**self._netrunner_rtsp_settings(config, digest),
+                'baseline_available': self._rtsp_baseline_db is not None
+                and self._netrunner_rtsp_baseline(reviewed_target, allow_missing=True) is not None}
+
+    def _netrunner_rtsp_baseline(self, reviewed_target, *, original=None, allow_missing=False):
+        receiver = reviewed_target[1]
+        identity = (receiver.get('device_id'), receiver.get('firmware'), _NETRUNNER_RTSP_ENCODER_SHA256)
+        if self._rtsp_baseline_db is None or not all(isinstance(item, str) and item for item in identity):
+            raise AccessDenied('NETRUNNER_RTSP_BASELINE_UNAVAILABLE')
+        key = hashlib.sha256(json.dumps(identity).encode('utf-8')).hexdigest()
+        try:
+            with closing(sqlite3.connect(self._rtsp_baseline_db)) as db, db:
+                db.execute('CREATE TABLE IF NOT EXISTS encoder_baselines (id TEXT PRIMARY KEY, fields TEXT NOT NULL)')
+                if original is not None:
+                    fields = {name: original[name] for name in _NETRUNNER_RTSP_FIELDS if name in original}
+                    doc = json.dumps(fields, allow_nan=False)
+                    db.execute('INSERT OR IGNORE INTO encoder_baselines VALUES (?, ?)', (key, doc))
+                row = db.execute('SELECT fields FROM encoder_baselines WHERE id = ?', (key,)).fetchone()
+            if row is None and allow_missing:
+                return None
+            baseline = json.loads(row[0]) if row else None
+            if not isinstance(baseline, dict) or set(baseline) - _NETRUNNER_RTSP_FIELDS.keys():
+                raise ValueError('Missing or invalid RTSP baseline')
+        except (OSError, sqlite3.Error, ValueError, RecursionError):
+            raise AccessDenied('NETRUNNER_RTSP_BASELINE_UNAVAILABLE') from None
+        return baseline
+
+    def _read_netrunner_rtsp(self, reviewed_target, release_pins, check_view):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        _, releases = self._netrunner_releases(target, release_pins)
+        # Match the Industrial profile by the actual encoder binary.
+        command = (
+            "set -e; app=/ar8030soc/ar_ldy_gnd; config=/factory/config.json; "
+            "test -f \"$app\"; test -f \"$config\"; test ! -L \"$config\"; "
+            "encoder=$(sha256sum \"$app\"); "
+            f'test "${{encoder%% *}}" = {_NETRUNNER_RTSP_ENCODER_SHA256} || exit 8; '
+            "test \"$(wc -c < \"$config\")\" -le 65536; "
+            "before=$(sha256sum \"$config\"); "
+            "printf '%s\\n' \"${before%% *}\"; "
+            "head -c 65537 \"$config\" | base64 | tr -d '\\n'; echo; "
+            "after=$(sha256sum \"$config\"); printf '%s\\n' \"${after%% *}\""
+        )
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            installed = self._transport.inspect_netrunner_tools(enrollment)
+            if not any(pin['files'] == installed for pin in releases.values()):
+                raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 20)
+            enrollment.check()
+            check_view()
+        if reply.get('rc') == 8:
+            raise AccessDenied('NETRUNNER_RTSP_PROFILE_UNSUPPORTED')
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 87520:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_UNAVAILABLE')
+        lines = output.splitlines()
+        if len(lines) != 3 or lines[0] != lines[2]:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_UNAVAILABLE')
+
+        def unique_fields(pairs):
+            fields = dict(pairs)
+            if len(fields) != len(pairs):
+                raise ValueError('Duplicate encoder field')
+            return fields
+
+        try:
+            raw = b64decode(lines[1], validate=True)
+            if len(raw) > 65536 or hashlib.sha256(raw).hexdigest() != lines[0]:
+                raise ValueError('Encoder settings digest mismatch')
+            config = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_fields)
+            if not isinstance(config, dict):
+                raise ValueError('Invalid encoder settings')
+        except (ValueError, RecursionError):
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_UNAVAILABLE') from None
+        return config, lines[0]
+
+    @staticmethod
+    def _netrunner_rtsp_settings(config, digest):
+        fields = {}
+        for name, (lower, upper, default) in _NETRUNNER_RTSP_FIELDS.items():
+            value = config.get(name)
+            valid = type(value) is int and lower <= value <= upper
+            fields[name] = {'present': name in config, 'valid': valid,
+                            'startup_value': value if valid else default}
+        return {'fields': fields, 'digest': digest, 'runtime_state': 'unknown'}
+
+    def netrunner_view_save_rtsp(self, *, reviewed_target, release_pins, check_view, change):
+        digest = change.get('digest')
+        values = {name: change.get(name) for name in _NETRUNNER_RTSP_FIELDS}
+        if (set(change) != {'digest', *_NETRUNNER_RTSP_FIELDS}
+                or not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest)
+                or any(type(values[name]) is not int or not lower <= values[name] <= upper
+                       for name, (lower, upper, _) in _NETRUNNER_RTSP_FIELDS.items())):
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_INVALID')
+        config, current = self._read_netrunner_rtsp(
+            reviewed_target=reviewed_target, release_pins=release_pins, check_view=check_view)
+        if current != digest:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_CHANGED')
+        if self._rtsp_baseline_db is not None:
+            self._netrunner_rtsp_baseline(reviewed_target, original=config)
+        updated = {**config, **values}
+        return self._commit_netrunner_rtsp(
+            reviewed_target=reviewed_target, release_pins=release_pins, check_view=check_view, digest=digest,
+            config=config, updated=updated)
+
+    def netrunner_view_restore_rtsp(self, *, reviewed_target, release_pins, check_view, digest):
+        if not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest):
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_INVALID')
+        config, current = self._read_netrunner_rtsp(
+            reviewed_target=reviewed_target, release_pins=release_pins, check_view=check_view)
+        if current != digest:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_CHANGED')
+        baseline = self._netrunner_rtsp_baseline(reviewed_target)
+        updated = {name: value for name, value in config.items() if name not in _NETRUNNER_RTSP_FIELDS}
+        updated.update(baseline)
+        return self._commit_netrunner_rtsp(
+            reviewed_target=reviewed_target, release_pins=release_pins, check_view=check_view, digest=digest,
+            config=config, updated=updated)
+
+    def _commit_netrunner_rtsp(self, *, reviewed_target, release_pins, check_view, digest, config, updated):
+        # JSON equality preserves the distinction between true and 1.
+        if json.dumps(config, sort_keys=True) == json.dumps(updated, sort_keys=True):
+            return {**self._netrunner_rtsp_settings(config, digest), 'changed': False,
+                    'baseline_available': self._rtsp_baseline_db is not None}
+        try:
+            payload = (json.dumps(updated, allow_nan=False, indent=2) + '\n').encode('ascii')
+        except (ValueError, RecursionError):
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_INVALID') from None
+        if len(payload) > 65536:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_INVALID')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        _, releases = self._netrunner_releases(target, release_pins)
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            installed = self._transport.inspect_netrunner_tools(enrollment)
+            if not any(pin['files'] == installed for pin in releases.values()):
+                raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+            check_view()
+            enrollment.check()
+            reply = self._transport.save_netrunner_rtsp_settings(
+                enrollment, _NETRUNNER_RTSP_ENCODER_SHA256, digest, payload)
+            enrollment.check()
+            check_view()
+        if reply.get('rc') == 8:
+            raise AccessDenied('NETRUNNER_RTSP_PROFILE_UNSUPPORTED')
+        if reply.get('rc') == 9:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_CHANGED')
+        if reply.get('rc') == 10:
+            raise AccessDenied('DEVICE_BUSY')
+        wanted = hashlib.sha256(payload).hexdigest()
+        if reply.get('rc') != 0 or reply.get('stdout', '').strip() != 'RTSP_ENCODER_SAVED:' + wanted:
+            raise AccessDenied('NETRUNNER_RTSP_SAVE_UNCONFIRMED')
+        saved_config, saved_digest = self._read_netrunner_rtsp(
+            reviewed_target=reviewed_target, release_pins=release_pins, check_view=check_view)
+        if saved_digest != wanted:
+            raise AccessDenied('NETRUNNER_RTSP_SAVE_UNCONFIRMED')
+        return {**self._netrunner_rtsp_settings(saved_config, saved_digest), 'changed': True,
+                'baseline_available': self._rtsp_baseline_db is not None}
+
     @staticmethod
     def _netrunner_releases(target, release_pins):
         if not target.serial_number:
@@ -156,6 +1628,12 @@ class ReceiverService:
 
         self._require()
         target = self._selector.capture()
+        if target.device_name == 'Ascent_VRX' and target.serial_number:
+            with self.enrolled(target, key_type=None) as enrollment:
+                handoff = self._read_netrunner_classic_handoff(enrollment)
+            return {'receiver': self._widget_target_document(target), 'installed_version': None,
+                    'classic_handoff_verified': handoff.get('wifi_assets') == 'verified',
+                    'available_releases': [], 'release_archives': []}
         _, supported = self._netrunner_releases(target, release_pins)
         root = Path(library)
         with self.enrolled(target, key_type=None) as enrollment:
@@ -175,7 +1653,10 @@ class ReceiverService:
             except (OSError, PackageInvalid):
                 archive_state = 'invalid'
             archives.append({'id': release_id, 'version': pin['version'], 'state': archive_state})
-            if archive_state != 'verified' or pin['version'] == installed:
+            if pin['version'] == installed:
+                available.append({'id': release_id, 'version': installed, 'action': 'unload'})
+                continue
+            if archive_state != 'verified':
                 continue
             if not present:
                 action = 'install'
@@ -194,8 +1675,127 @@ class ReceiverService:
         target = self._selector.capture()
         if reviewed_target != self._widget_target_document(target):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if action == 'unload':
+            _, supported = self._netrunner_releases(target, release_pins)
+            pin = supported.get(release_id) if isinstance(release_id, str) else None
+            if pin is None:
+                raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
+            transaction = secrets.token_hex(8)
+            with self.enrolled(target, key_type=None) as enrollment:
+                observed = self._transport.inspect_netrunner_tools(enrollment)
+                enrollment.check()
+                if observed != pin['files']:
+                    raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+                self._settle_netrunner_ap_before_unload(enrollment)
+                self._clear_netrunner_client_address_before_unload(enrollment)
+                self._transport.remove_netrunner(
+                    enrollment, transaction=transaction, expected_files=observed,
+                    approved_backups=[entry['files'] for entry in supported.values()],
+                    startup_hashes=[entry['startup_sha256'] for entry in supported.values() if 'startup_sha256' in entry])
+                enrollment.check()
+                if any(digest is not None for digest in self._transport.inspect_netrunner_tools(enrollment).values()):
+                    raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
+                enrollment.check()
+            return transaction
         return self.apply_selected_netrunner_download(expected_binding=target.binding, key_type=None,
             library=library, release_id=release_id, release_pins=release_pins, action=action)
+
+    def _settle_netrunner_ap_before_unload(self, enrollment):
+        command = (
+            'root=/tmp/ascent-netrunner-ap-v1; '
+            'if [ -e "$root" ] || [ -L "$root" ]; then echo NETRUNNER_AP_PRESENT; '
+            'else echo NETRUNNER_AP_ABSENT; fi'
+        )
+        result = self._transport._run_reviewed_widget_command(enrollment, command, 5)
+        enrollment.check()
+        if result.get('rc') != 0:
+            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
+        state = result.get('stdout')
+        if state == 'NETRUNNER_AP_PRESENT\n':
+            self._stop_enrolled_netrunner_ap(enrollment)
+        elif state != 'NETRUNNER_AP_ABSENT\n':
+            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
+
+    _NETRUNNER_CLEAR_CLIENT_ADDRESS = r"""clear_client_address() {
+    owned=$(ip -o -4 addr show label wlan0:ascent) || return 1
+    [ -n "$owned" ] || return 0
+    current=$(ip -o -4 addr show dev wlan0) || return 1
+    # Linux can remove sibling addresses when deleting a primary address.
+    [ "$owned" = "$current" ] || return 1
+    ip -4 addr flush dev wlan0 label wlan0:ascent || return 1
+    remaining=$(ip -o -4 addr show label wlan0:ascent) || return 1
+    [ -z "$remaining" ]
+}
+"""
+
+    def _clear_netrunner_client_address_before_unload(self, enrollment):
+        command = self._NETRUNNER_CLEAR_CLIENT_ADDRESS + (
+            'clear_client_address && echo NETRUNNER_OWNED_ADDRESS_CLEARED')
+        result = self._transport._run_reviewed_widget_command(enrollment, command, 6)
+        enrollment.check()
+        if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_OWNED_ADDRESS_CLEARED\n':
+            raise AccessDenied('NETRUNNER_ADDRESS_CLEANUP_UNCONFIRMED')
+
+    def _stop_enrolled_netrunner_ap(self, enrollment):
+        enrollment.check()
+        result = self._transport._run_reviewed_widget_command(enrollment, self._NETRUNNER_STOP_AP, 15)
+        enrollment.check()
+        if result.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
+        if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_STOPPED\n':
+            raise AccessDenied('NETRUNNER_AP_STOP_UNCONFIRMED')
+
+    _NETRUNNER_STOP_AP = r"""set -eu
+root=/tmp/ascent-netrunner-ap-v1
+[ -d "$root" ] && [ ! -L "$root" ] || exit 11
+[ -f "$root/started" ] && [ ! -L "$root/started" ] || exit 11
+grep -qx NETRUNNER_AP_STARTED "$root/started" || exit 11
+owned_pid() {
+    file="$root/$1.pid"
+    if [ ! -e "$file" ] && [ ! -L "$file" ]; then return 0; fi
+    [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    read -r pid < "$file" || return 1
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$pid" -gt 1 ] || return 1
+    if [ ! -d "/proc/$pid" ]; then return 0; fi
+    tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$root/$1.conf" || return 1
+    printf '%s\n' "$pid"
+}
+ap=$(owned_pid hostapd) || exit 11
+dhcp=$(owned_pid dhcp) || exit 11
+[ -z "$ap" ] || [ "$ap" != "$dhcp" ] || exit 11
+addresses=$(ip -o -4 addr show dev wlan0)
+ours=$(ip -o -4 addr show dev wlan0 label wlan0:ascent-ap)
+if [ -n "$ours" ]; then
+    [ "$addresses" = "$ours" ] || exit 11
+    printf '%s\n' "$ours" | awk '$3=="inet" && $4=="192.168.0.1/24" {count++} END {exit !(NR==1 && count==1)}' || exit 11
+fi
+stop_daemon() {
+    current=$(owned_pid "$1") || return 1
+    if [ -z "$current" ]; then return 0; fi
+    [ "$current" = "$2" ] && kill "$current"
+}
+stop_daemon dhcp "$dhcp" || exit 12
+stop_daemon hostapd "$ap" || exit 12
+for attempt in 1 2 3 4 5; do
+    ap=$(owned_pid hostapd) || exit 12
+    dhcp=$(owned_pid dhcp) || exit 12
+    if [ -z "$ap$dhcp" ]; then break; fi
+    sleep 1
+done
+[ -z "$ap$dhcp" ] || exit 12
+if [ -n "$ours" ]; then
+    [ "$(ip -o -4 addr show dev wlan0)" = "$ours" ] || exit 12
+    ip -4 addr del 192.168.0.1/24 dev wlan0
+fi
+remaining=$(ip -o -4 addr show dev wlan0 label wlan0:ascent-ap)
+[ -z "$remaining" ]
+rm -f "$root/hostapd.pid" "$root/hostapd.conf" "$root/dhcp.pid" "$root/dhcp.conf" "$root/leases"
+if [ -d "$root/control" ]; then rmdir "$root/control"; fi
+rm -f "$root/started"
+rmdir "$root"
+echo NETRUNNER_AP_STOPPED
+"""
 
     def apply_selected_netrunner_download(self, *, expected_binding, key_type, library,
                                          release_id, release_pins, action):

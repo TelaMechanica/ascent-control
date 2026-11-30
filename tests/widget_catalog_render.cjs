@@ -119,7 +119,7 @@ function mount(request, options={}){
  assert.equal(walk(netrunner.root).filter(node=>node.tagName==='button'&&/scan/i.test(node.textContent)).length,1);
  assert(!netrunner.root.textContent.includes('VRX Classic'));
  assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
-   ['Name','Build','Status','']);
+   ['Name','Version','Status','']);
  assert(walk(netrunner.root).some(node=>node.tagName==='button'&&node.attrs['aria-label']==='Actions for NetRunner'&&node.attrs.popovertarget));
  assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Available in Downloads'));
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
@@ -175,22 +175,142 @@ function mount(request, options={}){
  tracker.page.close();
 
 
- let monitorLoaded=false,monitorNavigation;
+ let monitorLoaded=false,monitorNavigation,openedMonitor;
  const monitorName='ascent-picker-bench-e37f654.zip';
  const monitor=mount(async(path,method,body)=>{
   if(path.endsWith('/packages/load')){assert.equal(body.name,monitorName);monitorLoaded=true;return {ok:true};}
   if(path.endsWith('/packages/unload')){assert.equal(body.name,monitorName);monitorLoaded=false;return {ok:true};}
   return {ok:true,packages:[{name:monitorName,id:'picker',version:'e37f654',kind:'monitor',source:'library'}],
    monitors:monitorLoaded?[{id:'picker',name:monitorName,build:'e37f654',url:'http://127.0.0.1:43211/'}]:[]};
- },{advanced:false,observePackages:true,onLoadedWidgets:value=>{monitorNavigation=value;}});
+ },{advanced:false,observePackages:true,onLoadedWidgets:value=>{monitorNavigation=value;},onOpenMonitor:id=>{openedMonitor=id;}});
  await flush();
  assert(!monitorNavigation.monitors.length);
  await button(monitor.root,'Load desktop view').onclick();
  assert.equal(monitorNavigation.monitors[0].id,'picker');
- assert(walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));
- await button(monitor.root,'Unload').onclick();
+ assert(!walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));
+ await button(monitor.root,'Open desktop view').onclick();
+ assert.equal(openedMonitor,'picker');
+ assert(!button(monitor.root,'Unload'));
+ await button(monitor.root,'Close desktop view').onclick();
  assert(!monitorNavigation.monitors.length);
  monitor.page.close();
+
+ const receiver={device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
+ for(const scenario of ['removed','unconfirmed','wrong receiver']){
+  let action,removed=false;
+  const widgets=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    assert.equal(method,'POST');action=body;removed=scenario==='removed';return {ok:true};
+   }
+   return {ok:true,receiver:scenario==='wrong receiver'?{...receiver,serial_number:'other'}:receiver,
+    installed_version:removed?null:'2.10.2',files_present:!removed,
+    available_releases:removed?[]:[{id:'netrunner-max-2.10.2',version:'2.10.2',action:'unload'}]};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  if(scenario==='wrong receiver'){
+   assert(!button(widgets.root,'Unload'));
+   assert(widgets.root.textContent.includes('Could not verify widgets on the selected receiver.'));
+  }else{
+   assert(walk(widgets.root).some(node=>node.textContent==='Loaded'&&node.className==='good'));
+   await button(widgets.root,'Unload').onclick();
+   assert.equal(action.expected_target.serial_number,receiver.serial_number);
+   assert.equal(action.action,'unload');
+   assert.equal(action.confirm,true);
+   assert.equal(action.release_id,'netrunner-max-2.10.2');
+   assert.equal(action.version,undefined);
+   assert.equal(walk(widgets.root).some(node=>node.textContent==='Unloaded'&&node.className==='bad'),removed);
+   if(!removed)assert(widgets.root.textContent.includes('The receiver did not verify removal.'));
+  }
+  widgets.page.close();
+ }
+
+ for(const state of ['Loaded','Runtime unavailable','Unknown']){
+  const pickerWidgets=mount(async()=>({ok:true,receiver,
+   picker_inventory:{state,version:'1.2.1'}}),{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(walk(pickerWidgets.root).some(node=>node.textContent==='Picker'));
+  assert(walk(pickerWidgets.root).some(node=>node.textContent===state));
+  pickerWidgets.page.close();
+ }
+
+ for(const finalState of ['Absent','Unknown']){
+  let action;
+  const pickerWidgets=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    assert.equal(method,'POST');
+    action=body;
+    return {ok:true};
+   }
+   return {ok:true,receiver,picker_inventory:action?{state:finalState}:{state:'Loaded',version:'1.2.1'}};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  await button(pickerWidgets.root,'Unload').onclick();
+  assert.equal(action.widget_id,'picker');
+  assert.equal(action.release_id,'picker-max-1.2.1');
+  assert.equal(action.expected_target.serial_number,receiver.serial_number);
+  assert.equal(action.confirm,true);
+  assert.equal(walk(pickerWidgets.root).some(node=>node.textContent==='Unloaded'&&node.className==='bad'),finalState==='Absent');
+  if(finalState==='Unknown')assert(pickerWidgets.root.textContent.includes('The receiver did not verify Picker removal.'));
+  pickerWidgets.page.close();
+ }
+
+ for(const finalState of ['Loaded','Runtime unavailable']){
+  let action;
+  const manager=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    action=body;
+    return {ok:true};
+   }
+   return {ok:true,receiver,picker_inventory:action?{state:finalState,version:'1.2.1'}:
+    {state:'Absent',load_available:true}};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(manager.root.textContent.includes('Imported'));
+  await button(manager.root,'Load').onclick();
+  assert.equal(action.widget_id,'picker');
+  assert.equal(action.action,'install');
+  assert.equal(action.expected_target.serial_number,receiver.serial_number);
+  assert.equal(walk(manager.root).some(node=>node.textContent==='Loaded'&&node.className==='good'),finalState==='Loaded');
+  if(finalState!=='Loaded')assert(manager.root.textContent.includes('The receiver did not verify the Picker runtime.'));
+  manager.page.close();
+ }
+
+ let failedAction=false, readsAfterFailure=0;
+ const failed=mount(async(path)=>{
+  if(path.endsWith('/manager/action')){
+   failedAction=true;
+   return {ok:false,error:'PICKER_REMOVAL_UNCONFIRMED'};
+  }
+  if(failedAction&&path.endsWith('/manager'))readsAfterFailure++;
+  return {ok:true,receiver,installed_version:'2.10.2',
+   picker_inventory:{state:'Loaded',version:'1.2.1'}};
+ },{advanced:false,selectedTarget:receiver});
+ await flush();
+ await button(failed.root,'Unload').onclick();
+ assert.equal(readsAfterFailure,1);
+ assert(failed.root.textContent.includes('The receiver did not verify the widget change.'));
+ assert.equal(walk(failed.root).filter(node=>node.textContent==='Loaded'&&node.className==='good').length,2);
+ assert(button(failed.root,'Unload'));
+ failed.page.close();
+
+ const classic={...receiver,device_name:'Ascent_VRX'};
+ const classicWidgets=mount(async()=>({ok:true,receiver:classic,
+  installed_version:null,classic_handoff_verified:true,available_releases:[]}),
+  {advanced:false,selectedTarget:classic});
+ await flush();
+ assert(walk(classicWidgets.root).some(node=>node.textContent==='Loaded'&&node.className==='good'));
+ assert(!button(classicWidgets.root,'Unload'));
+ classicWidgets.page.close();
+
+ const consolidated=mount(async()=>({ok:true,packages:[
+  {id:'picker',name:'ascent-picker.zip',source:'library',kind:'unified',version:'1.2.1'},
+  {id:'picker',name:'ascent-picker-bench-94ba4e3.zip',source:'library',kind:'monitor'},
+  {id:'picker',name:'ascent-picker-1.2.1-bundle.zip',source:'library',kind:'receiver'}
+ ],monitors:[{id:'picker',name:'ascent-picker-bench-94ba4e3.zip',url:'http://127.0.0.1:43211/'}]}),
+ {advanced:false,observePackages:true});
+ await flush();
+ assert.equal(walk(consolidated.root).filter(node=>node.tagName==='td'&&node.textContent==='Picker').length,1);
+ consolidated.page.close();
 
  const {boot}=require('./public_ui_render_check.cjs');const ui=boot().__ui;
  ui.state.connections={candidates:[]};ui.state.capabilities={pages:{widgetmanager:{visible:false}}};

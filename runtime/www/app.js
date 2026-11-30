@@ -291,31 +291,102 @@ function connectionState(){
 }
 
 const loadedWidgetPages=new Map();
-function syncLoadedWidgetMenu({tracker,declarative,monitors}){
+let widgetPackageSnapshot={}, widgetReceiverReport=null, widgetReceiverGeneration=0;
+function selectedWidgetTarget(){
+  const receiver=ident();
+  return state.activeConnection?.connected===true&&state.app?.service_mode_available===true&&
+    state.capabilities?.role==='receiver'&&receiver?.serial_number?receiver:null;
+}
+function widgetReceiverKey(target){
+  return target?JSON.stringify([target.device_name,target.serial_number,target.hardware,target.firmware]):null;
+}
+function acceptWidgetReceiverReport(report){
+  const key=widgetReceiverKey(selectedWidgetTarget());
+  const wasOpen=['loaded-widget:netrunner','loaded-widget:picker'].includes(state.view);
+  widgetReceiverGeneration++;
+  widgetReceiverReport=key&&report?.ok===true&&widgetReceiverKey(report.receiver)===key?report:null;
+  syncLoadedWidgetMenu();
+  if(wasOpen)render();
+}
+async function refreshWidgetReceiverReport(){
+  const key=widgetReceiverKey(selectedWidgetTarget());
+  if(!key||widgetReceiverKey(widgetReceiverReport?.receiver)!==key)acceptWidgetReceiverReport(null);
+  if(!key)return;
+  if(state.view==='widgetmanager'&&widgetCatalogPage)return;
+  const generation=++widgetReceiverGeneration;
+  let report;
+  try{report=await fetchJson('/api/widgets/manager',true,15000,'Receiver widget status timed out.');}catch{}
+  if(generation===widgetReceiverGeneration&&key===widgetReceiverKey(selectedWidgetTarget()))
+    acceptWidgetReceiverReport(report);
+}
+function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
+  widgetPackageSnapshot=snapshot;
+  const {tracker,declarative,monitors,packages}=snapshot;
   const menu=$('#widgetsMenu');
-  if(!menu)return;
+  if(typeof menu?.querySelectorAll!=='function')return;
   const trackerUrl=tracker?.loaded===true&&typeof tracker.url==='string'&&
     /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(tracker.url)?tracker.url:null;
   loadedWidgetPages.clear();
   if(trackerUrl)loadedWidgetPages.set('loaded-widget:tracker',{name:'Tracker',url:trackerUrl});
   const monitorNames={picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
+  const key=widgetReceiverKey(selectedWidgetTarget());
+  const netrunnerInstalled=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
+    (typeof widgetReceiverReport?.installed_version==='string'||
+      (widgetReceiverReport.receiver.device_name==='Ascent_VRX'&&widgetReceiverReport.classic_handoff_verified===true));
+  const netrunnerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
+    item?.id==='netrunner'&&item.kind==='monitor'&&item.source==='library'&&typeof item.name==='string');
+  const netrunnerPackage=netrunnerPackages.find(item=>item.preferred===true);
+  const maxPicker=key&&/^ascent_vrx_max(?:_(?:hf|wf))?$/i.test(selectedWidgetTarget().device_name);
+  const classicPicker=key&&selectedWidgetTarget().device_name==='Ascent_VRX';
+  const receiverPicker=maxPicker||classicPicker;
+  const pickerLoaded=receiverPicker&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
+    widgetReceiverReport.picker_inventory?.state==='Loaded';
+  const pickerPackage=(Array.isArray(packages)?packages:[]).find(item=>
+    item?.id==='picker'&&item.kind==='monitor'&&item.source==='library'&&
+    item.preferred===true&&typeof item.name==='string');
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
-    loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url});
+    if(view.id==='netrunner'&&(!netrunnerInstalled||(netrunnerPackage&&view.name!==netrunnerPackage.name)||
+      widgetReceiverKey(view.receiver)!==key))continue;
+    if(view.id==='picker'&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
+    if(view.id==='picker'&&receiverPicker&&(!pickerLoaded||widgetReceiverKey(view.receiver)!==key||
+      (pickerPackage&&view.name!==pickerPackage.name)))continue;
+    loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true});
+  }
+  if(netrunnerInstalled&&!loadedWidgetPages.has('loaded-widget:netrunner')){
+    loadedWidgetPages.set('loaded-widget:netrunner',{id:'netrunner',name:'NetRunner',scope:key,
+      packageName:netrunnerPackage?.name,packageSource:netrunnerPackage?.source,
+      text:netrunnerPackage?'':'Import the current NetRunner ZIP to open its page.'});
+  }
+  if(pickerLoaded&&!loadedWidgetPages.has('loaded-widget:picker')){
+    loadedWidgetPages.set('loaded-widget:picker',{id:'picker',name:'Picker',scope:key,
+      packageName:pickerPackage?.name,packageSource:pickerPackage?.source,
+      text:pickerPackage?'':'Import the current Picker ZIP to open its page.'});
+  }
+  if(!loadedWidgetPages.has('loaded-widget:mapster')){
+    const sources=['library','application_widgets','application'];
+    const candidates=(Array.isArray(packages)?packages:[]).filter(item=>
+      item?.id==='mapster'&&typeof item.name==='string'&&sources.includes(item.source)&&
+      (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
+    const choose=rows=>sources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
+    const pkg=choose(candidates.filter(item=>item.preferred===true))||choose(candidates);
+    if(pkg)loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',packageName:pkg.name,
+      packageSource:pkg.source,desktopName:pkg.desktop_name});
   }
   for(const view of Array.isArray(declarative)?declarative:[]){
-    if(typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
+    if(view?.id==='netrunner'||(view?.id==='picker'&&receiverPicker)||typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
     const key='loaded-widget:'+view.id;
     if(!loadedWidgetPages.has(key))loadedWidgetPages.set(key,{name:view.display_name,text:view.text});
   }
   menu.querySelectorAll('[data-loaded-widget]').forEach(item=>item.remove());
   for(const [key,view] of loadedWidgetPages){
-    const item=document.createElement(view.url?'a':'button');
+    const opensWindow=view.url&&!view.embedded;
+    const item=document.createElement(opensWindow?'a':'button');
     item.className='nav sub';
     item.dataset.view=key;item.dataset.loadedWidget='';
     item.textContent=view.name;
-    if(view.url){
+    if(opensWindow){
       item.href=view.url;item.target='_blank';item.rel='noopener noreferrer';
     }else{
       item.type='button';item.onclick=()=>setNav(key);
@@ -325,6 +396,49 @@ function syncLoadedWidgetMenu({tracker,declarative,monitors}){
   applyNavVisibility();
 }
 function renderLoadedWidget(view){
+  if(view.embedded&&view.url){
+    const content=$('#content');
+    const existing=content.querySelector('iframe[data-widget-frame]');
+    if(existing?.getAttribute('src')===view.url)return;
+    const frame=document.createElement('iframe');
+    frame.dataset.widgetFrame='';
+    frame.title=view.name;
+    frame.referrerPolicy='origin';
+    frame.src=view.url;
+    frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads allow-modals');
+    frame.className='widget-frame';
+    content.replaceChildren(frame);
+    return;
+  }
+  if(view.packageName){
+    const content=$('#content');
+    const opening=content.querySelector('[data-opening-widget]');
+    if(opening?.dataset.openingWidget===view.packageName)return;
+    const status=document.createElement('div');
+    status.dataset.openingWidget=view.packageName;
+    status.className='panel panel-body';
+    status.setAttribute('role','status');
+    status.textContent='Opening '+view.name+'…';
+    content.replaceChildren(status);
+    void (async()=>{
+      try{
+        const result=await fetchJson('/api/widgets/packages/load',true,15000,'Widget view timed out.',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({name:view.packageName,source:view.packageSource})});
+        if(result?.ok!==true)throw Error('Widget view could not start.');
+        const found=await fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.');
+        if(view.scope&&view.scope!==widgetReceiverKey(selectedWidgetTarget()))return;
+        if(!found?.monitors?.some(item=>item.id===view.id&&item.name===(view.desktopName||view.packageName)&&
+          (!view.scope||widgetReceiverKey(item.receiver)===view.scope)&&
+          /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(item.url)))throw Error('Widget view did not provide a local address.');
+        syncLoadedWidgetMenu(found);
+        if(state.view==='loaded-widget:'+view.id)render();
+      }catch{
+        status.textContent='Could not open '+view.name+'.';
+      }
+    })();
+    return;
+  }
   const heading=document.createElement('h2');
   heading.className='page-head';heading.textContent=view.name;
   const body=document.createElement('div');
@@ -4513,17 +4627,25 @@ function bindRepeater(){
   });
 }
 
-let widgetCatalogPage=null;
+let widgetCatalogPage=null, widgetCatalogTarget=null;
 function closeWidgetCatalogPage(){
   if(widgetCatalogPage){widgetCatalogPage.close();widgetCatalogPage=null;}
+  widgetCatalogTarget=null;
 }
 function renderWidgetManager(){
-  if(widgetCatalogPage)return;
+  const target=selectedWidgetTarget();
+  const targetKey=widgetReceiverKey(target);
+  if(widgetCatalogPage&&widgetCatalogTarget===targetKey)return;
+  closeWidgetCatalogPage();
+  widgetCatalogTarget=targetKey;
   if(!globalThis.AscentWidgetCatalog){$('#content').textContent='Widget catalog interface is unavailable.';return;}
   widgetCatalogPage=globalThis.AscentWidgetCatalog.mount({root:$('#content'),document,
     advanced:advancedOn(),
+    selectedTarget:target,
+    onReceiverReport:acceptWidgetReceiverReport,
     onLoadedWidgets:syncLoadedWidgetMenu,
-    request:(path,method,body)=>fetchJson(path,true,15000,
+    onOpenMonitor:id=>setNav('loaded-widget:'+id),
+    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?(body?.widget_id==='picker'&&body.action==='install'?250000:120000):15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
 }
@@ -5360,7 +5482,7 @@ function render(){
  const views={device:renderDevice,firmware:renderFirmware,rf:renderRf,hub:renderHub,rc:renderRc,fleet:renderFleet,repeater:renderRepeater,widgetmanager:renderWidgetManager,widgetlayout:renderWidgetLayout,settings:renderSettings,recovery:renderRecovery,diagnostics:renderDiagnostics};
  applyNavVisibility();
  const widget=loadedWidgetPages.get(state.view);
- if(widget&&!widget.url){renderLoadedWidget(widget);return;}
+ if(widget&&(!widget.url||widget.embedded)){renderLoadedWidget(widget);return;}
  (views[state.view]||renderDevice)();
 }
 
@@ -5636,6 +5758,7 @@ async function emitConnectionChange(){
  updateHeader();render();for(const fn of connectionListeners){try{await fn();}catch{}}
 }
 
+onConnectionChange(()=>{void refreshWidgetReceiverReport();});
 onConnectionChange(()=>reloadDeviceConfig('hub').catch(()=>{}));
 
 onConnectionChange(()=>reloadDeviceConfig('rc').catch(()=>{}));
@@ -5690,6 +5813,13 @@ async function refresh(){
   // host-local, issues no device command and cannot block on it.
   state.capabilities=await fetchJson('/api/device-capabilities',true);
   applyNavVisibility();
+  void fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.')
+    .then(result=>{
+      if(result?.ok!==true)return;
+      const openWidget=state.view.startsWith('loaded-widget:');
+      syncLoadedWidgetMenu(result);
+      if(openWidget)render();
+    }).catch(()=>{});
   await refreshConnections();
   // Re-read now that discovery has reported. The page set is identical across the
   // three not-connected states, so this changes no visibility -- it is what lets

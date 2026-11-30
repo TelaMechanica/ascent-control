@@ -1,18 +1,24 @@
 """Host-only loopback views admitted by exact public-source archive digests."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
+from hmac import compare_digest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 from queue import Empty, Queue
 import re
+from secrets import token_hex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from zipfile import ZipFile
 
+from .service_access import AccessDenied
+from .service_credentials import CredentialError
 from .widget_catalog_io import open_folder
 
 
@@ -122,13 +128,6 @@ _MAPSTER = Review(
 # Private Mapster admits host-local map work only. Even an explicit request
 # cannot make this process serve on the LAN or communicate with a receiver.
 _MAPSTER_HOST_ONLY = """
-import os
-from pathlib import Path
-import sys
-sys.argv.pop(0)
-sys.path.insert(0, str(Path(sys.argv[0]).parent))
-os.environ['MAPSTER_GROUND_IP'] = ''
-import widget_server
 from map_service import ReceiverRequired
 local_actions = {
     '/api/maps/estimate', '/api/maps/build', '/api/maps/delete',
@@ -146,9 +145,339 @@ for path in widget_server.POST_HANDLERS:
 widget_server.main()
 """
 
+# A reviewed widget may be framed only by this instance of the desktop host.
+_EMBEDDED_WIDGET_BOOTSTRAP = """
+import os
+from pathlib import Path
+import re
+import sys
+sys.argv.pop(0)
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+import widget_server
+parent_origin = os.environ.pop('ASCENT_WIDGET_PARENT_ORIGIN', '')
+if re.fullmatch(r'http://127[.]0[.]0[.]1:[0-9]{1,5}', parent_origin):
+    handler = widget_server.HANDLER_NAME
+    original_send_header = handler.send_header
+    def send_embeddable_header(self, name, value):
+        if name == 'Content-Security-Policy':
+            value = value.replace("frame-ancestors 'none'", 'frame-ancestors ' + parent_origin)
+        return original_send_header(self, name, value)
+    handler.send_header = send_embeddable_header
+"""
+_EMBEDDED_HANDLERS = {'mapster': 'MapsterHandler', 'netrunner': 'NetrunnerHandler', 'picker': 'PickerHandler'}
+
+CURRENT_MAPSTER = replace(
+    _MAPSTER, revision='2671451f8ef26736e7898f9e92f5fc6fce2a132c',
+    digest='ece1aa644ab4e5b2e75e65e02620221c23e0bfb5ae214f1bb62b6a70bbe18139',
+    files=_MAPSTER.files + ('host/caddx_display_profiles.py', 'host/caddx_widget_config.py',
+                            'host/mapster_lifecycle.py'),
+)
+
+CURRENT_PICKER = replace(
+    _PICKER, revision='94ba4e39f68258027a4e6cdb1de0987c6c816ea5',
+    digest='a57a57d6cf6ae718ef6722bfcf66cf1fce3cb1367ac6cdc591ded1a654ba4b69',
+    files=_PICKER.files + ('host/picker_receiver.py',),
+)
+
+CURRENT_NETRUNNER = replace(
+    _NETRUNNER, revision='d6cee1a96da706308dc2eb40963ccf5a70a44337',
+    digest='0971318348ee7e4d983726611bcada1cae6da11a61b03e9012edde221e92e1bc',
+    files=_NETRUNNER.files + ('host/widget_versions.py',),
+)
+
+_PICKER_RUNTIME = """
+import json
+import caddx_picker_runtime
+import picker_app
+from urllib.request import ProxyHandler, Request, build_opener
+
+runtime_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL')
+aliases_url = os.environ.pop('ASCENT_PICKER_ALIASES_URL', '')
+runtime_enabled = os.environ.pop('ASCENT_PICKER_RUNTIME_ENABLED', '') == '1'
+fleet_url = os.environ.pop('ASCENT_PICKER_FLEET_URL', '')
+config_url = os.environ.pop('ASCENT_PICKER_CONFIG_URL', '')
+config_apply_url = os.environ.pop('ASCENT_PICKER_CONFIG_APPLY_URL', '')
+runtime_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN')
+opener = build_opener(ProxyHandler({}))
+
+def read_picker(url):
+    request = Request(url, headers={'X-Ascent-Widget-Read': runtime_token})
+    with opener.open(request, timeout=15) as response:
+        return json.loads(response.read(16385))
+
+class PickerRuntimeView:
+    def read_t2(self):
+        try:
+            return read_picker(fleet_url)
+        except (OSError, ValueError):
+            return {'ok': False, 'reason': 'Could not read the selected receiver fleet.'}
+
+    def picker_status(self):
+        try:
+            report = read_picker(runtime_url)
+            status = caddx_picker_runtime.parse(report['runtime_text'])
+            if status.get('result') != 'status':
+                raise ValueError('Unexpected Picker reply')
+            return status
+        except (OSError, ValueError, KeyError):
+            raise OSError('Could not read Picker runtime on the selected receiver.') from None
+
+    def picker_config_digest(self):
+        if not config_url:
+            raise OSError('Receiver configuration is unavailable in this view.')
+        try:
+            return read_picker(config_url)['digest']
+        except (OSError, ValueError, KeyError):
+            raise OSError('Could not verify the receiver Picker configuration.') from None
+
+    def compare_and_swap(self, text, expected_digest):
+        from types import SimpleNamespace
+        request = Request(config_apply_url, data=json.dumps({
+            'configuration': text, 'expected_digest': expected_digest,
+        }).encode(), headers={'X-Ascent-Widget-Read': runtime_token, 'Content-Type': 'application/json'})
+        try:
+            with opener.open(request, timeout=45) as response:
+                result = json.loads(response.read(8193))
+        except (OSError, ValueError):
+            raise OSError('Receiver configuration was not confirmed.') from None
+        if result.get('ok') is not True:
+            reasons = {
+                'PICKER_CONFIG_CONFLICT': 'Receiver configuration changed. Refresh and apply again.',
+                'PICKER_FLEET_CHANGED': 'Receiver fleet changed. Refresh before applying.',
+                'DEVICE_BUSY': 'Another receiver operation is in progress.',
+            }
+            raise OSError(reasons.get(result.get('error'), 'Receiver configuration was not confirmed.'))
+        return SimpleNamespace(**result)
+
+def fleet_aliases():
+    try:
+        aliases = read_picker(aliases_url)
+        return aliases['entries'] if isinstance(aliases.get('entries'), list) else []
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+
+if aliases_url:
+    picker_app.fleet_entries = fleet_aliases
+
+runtime_view = PickerRuntimeView()
+if config_apply_url:
+    def apply_picker(body, _receiver):
+        if set(body) != {'expected_digest', 'target_powered'} or body['target_powered'] is not True:
+            raise ValueError('Confirm the selected receiver before applying Picker configuration.')
+        try:
+            return picker_app.config_apply(body, runtime_view)
+        except OSError as error:
+            return {'ok': False, 'reason': str(error)}
+
+    widget_server.POST_ROUTES['/api/picker/config/apply'] = apply_picker
+if runtime_enabled:
+    widget_server.GET_ROUTES['/api/picker'] = lambda _rx, host: picker_app.document(runtime_view, host_only=host)
+    widget_server.GET_ROUTES['/api/picker/runtime'] = lambda _rx, _host: picker_app.runtime_status(runtime_view)
+    widget_server.GET_ROUTES['/api/picker/rc'] = lambda _rx, _host: picker_app.rc_status(runtime_view)
+    widget_server.POST_ROUTES['/api/picker/ack'] = lambda body, _rx: picker_app.ack(body, runtime_view)
+    widget_server.POST_ROUTES['/api/picker/save'] = lambda body, _rx: picker_app.save(body, runtime_view)
+if fleet_url:
+    widget_server.GET_ROUTES['/api/picker/discover'] = lambda _rx, _host: picker_app.discover(runtime_view)
+    widget_server.GET_ROUTES['/api/picker/projection'] = lambda _rx, _host: picker_app.projection(runtime_view)
+
+"""
+
+_NETRUNNER_NETWORK = """
+import json
+import netrunner
+from netrunner_host import NetrunnerHost
+from urllib.request import ProxyHandler, Request, build_opener
+network_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL')
+network_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN')
+disconnect_url = os.environ.pop('ASCENT_NETRUNNER_CLIENT_DISCONNECT_URL', '')
+reconnect_url = os.environ.pop('ASCENT_NETRUNNER_CLIENT_RECONNECT_URL', '')
+join_url = os.environ.pop('ASCENT_NETRUNNER_CLIENT_JOIN_URL', '')
+scan_url = os.environ.pop('ASCENT_NETRUNNER_SCAN_URL', '')
+startup_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_READ_URL', '')
+startup_save_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_SAVE_URL', '')
+ap_channels_url = os.environ.pop('ASCENT_NETRUNNER_AP_CHANNELS_URL', '')
+ap_start_url = os.environ.pop('ASCENT_NETRUNNER_AP_START_URL', '')
+ap_stop_url = os.environ.pop('ASCENT_NETRUNNER_AP_STOP_URL', '')
+ap_update_url = os.environ.pop('ASCENT_NETRUNNER_AP_UPDATE_URL', '')
+startup_install_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_INSTALL_URL', '')
+rtsp_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_SETTINGS_URL', '')
+rtsp_save_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_SAVE_URL', '')
+rtsp_restore_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_RESTORE_URL', '')
+network_opener = build_opener(ProxyHandler({}))
+offline_document = NetrunnerHost.document
+
+def network_document(self, body=None):
+    document = offline_document(self, body)
+    request = Request(network_url, headers={'X-Ascent-Widget-Read': network_token})
+    try:
+        with network_opener.open(request, timeout=20) as response:
+            network = json.loads(response.read(16385))
+        observed = netrunner.observe(interfaces_text=network['interfaces_text'])
+    except (OSError, ValueError, KeyError):
+        return dict(document, reason='Could not read the selected receiver network.')
+    return dict(document, reachable=True, reason=None, observed=observed,
+                device_name=network['device_name'], network_read_only=True, mode_change_available=False,
+                client_disconnect_available=bool(disconnect_url and network.get('observed_wifi_mode') == 'CLIENT'
+                                                 and (network.get('observed_wifi') or {}).get('associated') is not False),
+                client_reconnect_available=bool(reconnect_url and network.get('observed_wifi_mode') == 'CLIENT'
+                                                 and (network.get('observed_wifi') or {}).get('associated') is False),
+                client_join_available=bool(join_url and network.get('observed_wifi_mode') == 'CLIENT'
+                                                 and (network.get('observed_wifi') or {}).get('associated') is False),
+                scan_available=bool(scan_url and network.get('observed_wifi_mode') == 'CLIENT'),
+                ap_start_available=bool(ap_start_url and network.get('observed_wifi_mode') != 'AP'
+                                        and (network.get('observed_wifi') or {}).get('ap_cleanup_pending') is not True
+                                        and (network.get('observed_wifi') or {}).get('associated') is not True),
+                ap_update_available=bool(ap_update_url and network.get('observed_wifi_mode') == 'AP'
+                                         and (network.get('observed_wifi') or {}).get('ap_owned') is True),
+                ap_stop_available=bool(ap_stop_url and (network.get('observed_wifi') or {}).get('ap_cleanup_pending') is True),
+                startup_policy_available=bool(startup_url),
+                startup_policy_save_available=bool(startup_save_url),
+                ap_channel_read_available=bool(ap_channels_url),
+                startup_policy_install_available=bool(startup_install_url),
+                rtsp_settings_available=bool(rtsp_url), rtsp_save_available=bool(rtsp_save_url),
+                rtsp_restore_available=bool(rtsp_restore_url),
+                classic_phone_handoff=network.get('classic_phone_handoff'),
+                observed_wifi_mode=network.get('observed_wifi_mode'),
+                observed_wifi=network.get('observed_wifi') or {})
+
+def network_scan(self, body=None):
+    if body not in (None, {}):
+        return {'ok': False, 'message': 'Invalid Wi-Fi scan request.'}
+    request = Request(scan_url, data=b'{}', headers={
+        'X-Ascent-Widget-Read': network_token, 'Content-Type': 'application/json',
+    })
+    try:
+        with network_opener.open(request, timeout=45) as response:
+            result = json.loads(response.read(65537))
+        return {'ok': True, 'networks': netrunner.parse_scan(result['scan_text'])}
+    except (OSError, ValueError, KeyError):
+        return {'ok': False, 'message': 'Could not scan using the selected receiver’s Wi-Fi client.'}
+
+if scan_url:
+    NetrunnerHost.scan = network_scan
+
+def disconnect_client(self, body):
+    if body != {}:
+        return {'ok': False, 'message': 'Invalid Wi-Fi disconnect request.'}
+    return submit_settings(disconnect_url, body, 'Could not confirm Wi-Fi client disconnection.')
+
+if disconnect_url:
+    NetrunnerHost.disconnect_client_session = disconnect_client
+    widget_server.POST_ROUTES['client/disconnect-session'] = 'disconnect_client_session'
+
+def reconnect_client(self, body):
+    if body != {}:
+        return {'ok': False, 'message': 'Invalid Wi-Fi reconnect request.'}
+    return submit_settings(reconnect_url, body, 'Could not confirm Wi-Fi client reconnection.')
+
+if reconnect_url:
+    NetrunnerHost.reconnect_client_session = reconnect_client
+    widget_server.POST_ROUTES['client/reconnect-session'] = 'reconnect_client_session'
+
+def join_client(self, body):
+    return submit_settings(join_url, self.client_join_parameters(body),
+                           'Could not confirm the network joined. Refresh Network to check.', timeout=120)
+
+if join_url:
+    NetrunnerHost.join_wifi_client = join_client
+    widget_server.POST_ROUTES['client/join-session'] = 'join_wifi_client'
+
+def read_settings(url, body, message):
+    if body != {}:
+        return {'ok': False, 'message': 'Invalid settings request.'}
+    request = Request(url, headers={'X-Ascent-Widget-Read': network_token})
+    try:
+        with network_opener.open(request, timeout=25) as response:
+            return json.loads(response.read(4097))
+    except (OSError, ValueError):
+        return {'ok': False, 'message': message}
+
+def submit_settings(url, body, message='Save was not confirmed. Read Settings before trying again.', *, timeout=65):
+    request = Request(url, data=json.dumps(body).encode(), headers={
+        'X-Ascent-Widget-Read': network_token, 'Content-Type': 'application/json',
+    })
+    try:
+        with network_opener.open(request, timeout=timeout) as response:
+            return json.loads(response.read(4097))
+    except (OSError, ValueError):
+        return {'ok': False, 'message': message}
+
+if rtsp_save_url:
+    NetrunnerHost.save_rtsp_settings = lambda self, body: submit_settings(rtsp_save_url, body)
+    widget_server.POST_ROUTES['rtsp-encoding/save'] = 'save_rtsp_settings'
+
+if rtsp_restore_url:
+    NetrunnerHost.restore_rtsp_settings = lambda self, body: submit_settings(rtsp_restore_url, body)
+    widget_server.UNAVAILABLE_ROUTES.discard('rtsp-encoding/default')
+    widget_server.POST_ROUTES['rtsp-encoding/default'] = 'restore_rtsp_settings'
+
+def read_startup_policy(self, body):
+    report = read_settings(startup_url, body, 'Could not read saved Wi-Fi settings.')
+    channel_digest = report.pop('startup_channel_digest', None)
+    report['install_ready'] = bool(startup_install_url) and isinstance(channel_digest, str)
+    return report
+
+def install_startup_policy(self, body):
+    from netrunner_persist import build_boot_script
+    status = read_settings(startup_url, body, 'Could not read saved Wi-Fi settings.')
+    channel_digest = status.get('startup_channel_digest')
+    if body != {} or status.get('state') != 'absent' or not isinstance(channel_digest, str):
+        return {'ok': False, 'message': 'Startup setup is unavailable for this receiver.'}
+    payload = build_boot_script(channel_digest=channel_digest)
+    request = Request(startup_install_url, data=json.dumps({'script': payload}).encode(), headers={
+        'X-Ascent-Widget-Read': network_token, 'Content-Type': 'application/json',
+    })
+    try:
+        with network_opener.open(request, timeout=55) as response:
+            return json.loads(response.read(4097))
+    except (OSError, ValueError):
+        return {'ok': False, 'message': 'Could not confirm startup setup. Read Startup Policy to check.'}
+
+if startup_url:
+    NetrunnerHost.read_startup_policy = read_startup_policy
+    widget_server.POST_ROUTES['startup/read-policy'] = 'read_startup_policy'
+
+if startup_url and startup_install_url:
+    NetrunnerHost.install_startup_policy = install_startup_policy
+    widget_server.POST_ROUTES['startup/install-policy'] = 'install_startup_policy'
+
+if startup_save_url:
+    NetrunnerHost.save_startup_policy = lambda self, body: submit_settings(
+        startup_save_url, self.startup_policy_parameters(body),
+        'Could not confirm startup settings were saved. Read Startup Policy to check.')
+    widget_server.POST_ROUTES['startup/save-policy'] = 'save_startup_policy'
+
+if ap_start_url:
+    NetrunnerHost.start_access_point = lambda self, body: submit_settings(
+        ap_start_url, self.embedded_ap_parameters(body), 'Could not confirm access point startup.')
+    widget_server.POST_ROUTES['ap/configure-session'] = 'start_access_point'
+
+if ap_update_url:
+    NetrunnerHost.update_access_point = lambda self, body: submit_settings(
+        ap_update_url, self.embedded_ap_parameters(body), 'Could not confirm the access point update.')
+    widget_server.POST_ROUTES['ap/update-session'] = 'update_access_point'
+
+if ap_stop_url:
+    NetrunnerHost.stop_access_point = lambda self, body: submit_settings(
+        ap_stop_url, body, 'Could not confirm access point shutdown.')
+    widget_server.POST_ROUTES['ap/stop-session'] = 'stop_access_point'
+
+if ap_channels_url:
+    NetrunnerHost.read_ap_channels = lambda self, body: read_settings(
+        ap_channels_url, body, 'Could not read receiver Wi-Fi channels.')
+    widget_server.POST_ROUTES['ap/read-channels'] = 'read_ap_channels'
+
+if rtsp_url:
+    NetrunnerHost.rtsp_settings = lambda self, body: read_settings(
+        rtsp_url, body, 'Could not read saved encoder settings.')
+    widget_server.POST_ROUTES['rtsp-encoding/read'] = 'rtsp_settings'
+
+NetrunnerHost.document = network_document
+"""
+
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, _NETRUNNER, _MAPSTER)
+    for entry in (_PICKER, CURRENT_PICKER, _NETRUNNER, CURRENT_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -159,9 +488,176 @@ def verify_view(data, review):
         raise ValueError('Reviewed desktop archive digest differs')
 
 
+class _NetRunnerNetwork:
+    """Expose receiver operations to the reviewed loopback child."""
+
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, update_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None):
+        token = token_hex(32)
+        closed = self.closed = Event()
+        guard = Lock()
+
+        def check_view():
+            if closed.is_set():
+                raise AccessDenied('WIDGET_VIEW_CLOSED')
+
+        writes = {}
+        if update_rtsp is not None:
+            writes['/rtsp-save'] = lambda body: update_rtsp(body, check_view, restore=False)
+            writes['/rtsp-restore'] = lambda body: update_rtsp(body, check_view, restore=True)
+        if install_startup is not None:
+            writes['/startup-install'] = lambda body: install_startup(body, check_view)
+
+        if save_startup is not None:
+            writes['/startup-save'] = lambda body: save_startup(body, check_view)
+
+        if scan is not None:
+            writes['/scan'] = lambda body: scan(body, check_view)
+
+        if disconnect is not None:
+            writes['/disconnect'] = lambda body: disconnect(body, check_view)
+        if reconnect is not None:
+            writes['/reconnect'] = lambda body: reconnect(body, check_view)
+        if join is not None:
+            writes['/join'] = lambda body: join(body, check_view)
+
+        if start_ap is not None:
+            writes['/ap-start'] = lambda body: start_ap(body, check_view)
+        if stop_ap is not None:
+            writes['/ap-stop'] = lambda body: stop_ap(body, check_view)
+        if update_ap is not None:
+            writes['/ap-update'] = lambda body: update_ap(body, check_view)
+
+        if picker_config is not None:
+            writes['/picker-config-apply'] = picker_config
+
+        routes = {'/network': read}
+        if picker_config is not None:
+            routes['/picker-config'] = lambda: picker_config(None)
+        if picker_fleet is not None:
+            routes['/picker-fleet'] = picker_fleet
+        if picker_aliases is not None:
+            routes['/picker-aliases'] = picker_aliases
+        if read_channels is not None:
+            routes['/ap-channels'] = lambda: read_channels(check_view)
+        if read_startup is not None:
+            routes['/startup'] = lambda: read_startup(check_view)
+        if read_rtsp is not None:
+            routes['/rtsp'] = lambda: read_rtsp(check_view)
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.serve_widget_request()
+
+            def do_POST(self):
+                self.serve_widget_request()
+
+            def serve_widget_request(self):
+                lengths = self.headers.get_all('Content-Length', [])
+                read_request = self.command == 'GET' and self.path in routes
+                write_request = self.command == 'POST' and self.path in writes
+                limit = {'/startup-install': 16384, '/picker-config-apply': 8192}.get(self.path, 1024)
+                tokens = self.headers.get_all('X-Ascent-Widget-Read', [])
+                if (not (read_request or write_request) or closed.is_set()
+                        or self.headers.get_all('Host') != [self.server.authority]
+                        or self.headers.get('Origin') is not None
+                        or self.headers.get('Transfer-Encoding') is not None
+                        or (read_request and lengths not in ([], ['0']))
+                        or (write_request and (len(lengths) != 1 or not re.fullmatch('[0-9]{1,5}', lengths[0])
+                                               or not 0 < int(lengths[0]) <= limit
+                                               or self.headers.get_all('Content-Type') != ['application/json']))
+                        or len(tokens) != 1 or not compare_digest(tokens[0].encode('latin1'), token.encode('ascii'))):
+                    self.send_error(403)
+                    return
+                if not guard.acquire(blocking=False):
+                    self.send_error(409)
+                    return
+                try:
+                    check_view()
+                    if write_request:
+                        self.connection.settimeout(5)
+                        try:
+                            body = json.loads(self.rfile.read(int(lengths[0])))
+                        except (ValueError, RecursionError):
+                            self.send_error(400)
+                            return
+                        if not isinstance(body, dict):
+                            self.send_error(400)
+                            return
+                        check_view()
+                        result = writes[self.path](body)
+                    else:
+                        result = routes[self.path]()
+                    payload = json.dumps(result).encode('utf-8')
+                    if closed.is_set() or len(payload) > 16384:
+                        self.send_error(409)
+                        return
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Content-Length', str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                    self.send_error(409)
+                finally:
+                    guard.release()
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.server.authority = f'127.0.0.1:{self.server.server_port}'
+        self.thread = Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.env = {'ASCENT_NETRUNNER_NETWORK_URL': f'http://{self.server.authority}/network',
+                    'ASCENT_NETRUNNER_NETWORK_TOKEN': token}
+        if picker_fleet is not None:
+            self.env['ASCENT_PICKER_FLEET_URL'] = f'http://{self.server.authority}/picker-fleet'
+        if picker_aliases is not None:
+            self.env['ASCENT_PICKER_ALIASES_URL'] = f'http://{self.server.authority}/picker-aliases'
+        if picker_config is not None:
+            self.env['ASCENT_PICKER_CONFIG_URL'] = f'http://{self.server.authority}/picker-config'
+            self.env['ASCENT_PICKER_CONFIG_APPLY_URL'] = f'http://{self.server.authority}/picker-config-apply'
+        if read_startup is not None:
+            self.env['ASCENT_NETRUNNER_STARTUP_READ_URL'] = f'http://{self.server.authority}/startup'
+        if install_startup is not None:
+            self.env['ASCENT_NETRUNNER_STARTUP_INSTALL_URL'] = f'http://{self.server.authority}/startup-install'
+        if save_startup is not None:
+            self.env['ASCENT_NETRUNNER_STARTUP_SAVE_URL'] = f'http://{self.server.authority}/startup-save'
+        if read_channels is not None:
+            self.env['ASCENT_NETRUNNER_AP_CHANNELS_URL'] = f'http://{self.server.authority}/ap-channels'
+        if scan is not None:
+            self.env['ASCENT_NETRUNNER_SCAN_URL'] = f'http://{self.server.authority}/scan'
+        if disconnect is not None:
+            self.env['ASCENT_NETRUNNER_CLIENT_DISCONNECT_URL'] = f'http://{self.server.authority}/disconnect'
+        if reconnect is not None:
+            self.env['ASCENT_NETRUNNER_CLIENT_RECONNECT_URL'] = f'http://{self.server.authority}/reconnect'
+        if join is not None:
+            self.env['ASCENT_NETRUNNER_CLIENT_JOIN_URL'] = f'http://{self.server.authority}/join'
+        if start_ap is not None:
+            self.env['ASCENT_NETRUNNER_AP_START_URL'] = f'http://{self.server.authority}/ap-start'
+        if stop_ap is not None:
+            self.env['ASCENT_NETRUNNER_AP_STOP_URL'] = f'http://{self.server.authority}/ap-stop'
+        if update_ap is not None:
+            self.env['ASCENT_NETRUNNER_AP_UPDATE_URL'] = f'http://{self.server.authority}/ap-update'
+        if read_rtsp is not None:
+            self.env['ASCENT_NETRUNNER_RTSP_SETTINGS_URL'] = f'http://{self.server.authority}/rtsp'
+        if update_rtsp is not None:
+            self.env['ASCENT_NETRUNNER_RTSP_SAVE_URL'] = f'http://{self.server.authority}/rtsp-save'
+            self.env['ASCENT_NETRUNNER_RTSP_RESTORE_URL'] = f'http://{self.server.authority}/rtsp-restore'
+
+    def close(self):
+        self.closed.set()
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
 class RunningView:
-    def __init__(self, data, review, config_root):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None):
         self.process = None
+        self.network = None
+        self.binding = binding
         self.directory = TemporaryDirectory(prefix='ascent-reviewed-view-')
         try:
             root = Path(self.directory.name).resolve()
@@ -173,11 +669,37 @@ class RunningView:
             # No receiver, SSH settings or desktop secrets cross this boundary.
             env = {key: value for key, value in os.environ.items() if key.upper() in _INHERITED_ENV}
             env['LOCALAPPDATA'] = str(config_root.absolute())
+            if parent_origin is not None:
+                env['ASCENT_WIDGET_PARENT_ORIGIN'] = parent_origin
+            bootstrap = _EMBEDDED_WIDGET_BOOTSTRAP.replace('HANDLER_NAME', _EMBEDDED_HANDLERS[review.widget])
             launch = [sys.executable, '-I', '-B']
             if review.widget == 'mapster':
                 private_data = str(config_root.absolute() / 'Mapster')
-                env.update(MAPSTER_DATA_DIR=private_data, HOME=private_data, USERPROFILE=private_data)
-                launch += ['-c', _MAPSTER_HOST_ONLY]
+                env.update(MAPSTER_GROUND_IP='', MAPSTER_DATA_DIR=private_data,
+                           HOME=private_data, USERPROFILE=private_data)
+                bootstrap += _MAPSTER_HOST_ONLY
+            else:
+                if review is CURRENT_NETRUNNER and binding is not None and netrunner_network is not None:
+                    self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
+                                                    netrunner_startup, netrunner_startup_install,
+                                                    netrunner_startup_save, netrunner_ap_channels, netrunner_scan,
+                                                    netrunner_disconnect, netrunner_reconnect, netrunner_join,
+                                                    netrunner_ap_start, netrunner_ap_stop, netrunner_ap_update)
+                    env.update(self.network.env)
+                    bootstrap += _NETRUNNER_NETWORK
+                if review is CURRENT_PICKER and (picker_aliases is not None or
+                                                   (binding is not None and picker_runtime is not None)):
+                    runtime_enabled = binding is not None and picker_runtime is not None
+                    self.network = _NetRunnerNetwork(
+                        picker_runtime if runtime_enabled else dict,
+                        picker_fleet=picker_fleet if runtime_enabled else None, picker_aliases=picker_aliases,
+                        picker_config=picker_config if runtime_enabled else None)
+                    env.update(self.network.env)
+                    if runtime_enabled:
+                        env['ASCENT_PICKER_RUNTIME_ENABLED'] = '1'
+                    bootstrap += _PICKER_RUNTIME
+                bootstrap += '\nwidget_server.main()'
+            launch += ['-c', bootstrap]
             self.process = subprocess.Popen(
                 launch + [str(root / _SERVER), '--parent-pipe'],
                 cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -203,6 +725,9 @@ class RunningView:
             raise
 
     def close(self):
+        if self.network is not None:
+            self.network.close()
+            self.network = None
         if self.process is not None:
             self.process.stdin.close()
             try:
@@ -225,10 +750,11 @@ class ReviewedViews:
     def status(self):
         with self._lock:
             return [{'id': REVIEWS[name].widget, 'name': name, 'build': REVIEWS[name].build,
-                     'url': view.url} for name, view in self._running.items()
+                     'url': view.url, **({'receiver': view.binding[1]} if view.binding else {})}
+                    for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -239,11 +765,23 @@ class ReviewedViews:
             if self._closed:
                 raise OSError('Desktop widget host is closed')
             current = self._running.get(name)
-            if current is not None and current.process.poll() is None:
+            if current is not None and current.process.poll() is None and current.binding == binding:
                 return
             if current is not None:
                 self._running.pop(name).close()
-            self._running[name] = RunningView(data, review, config_root)
+            self._running[name] = RunningView(data, review, config_root, parent_origin=parent_origin,
+                                               binding=binding, netrunner_network=netrunner_network,
+                                               netrunner_rtsp=netrunner_rtsp, netrunner_rtsp_update=netrunner_rtsp_update,
+                                               netrunner_startup=netrunner_startup,
+                                               netrunner_startup_install=netrunner_startup_install,
+                                               netrunner_startup_save=netrunner_startup_save,
+                                               netrunner_ap_channels=netrunner_ap_channels, netrunner_scan=netrunner_scan,
+                                               netrunner_disconnect=netrunner_disconnect,
+                                               netrunner_reconnect=netrunner_reconnect,
+                                               netrunner_join=netrunner_join, netrunner_ap_start=netrunner_ap_start,
+                                               netrunner_ap_stop=netrunner_ap_stop, netrunner_ap_update=netrunner_ap_update,
+                                               picker_runtime=picker_runtime, picker_fleet=picker_fleet,
+                                               picker_aliases=picker_aliases, picker_config=picker_config)
 
     def unload(self, name):
         with self._lock:
