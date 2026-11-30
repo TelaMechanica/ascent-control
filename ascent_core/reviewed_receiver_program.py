@@ -12,7 +12,7 @@ import sys
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Thread
 import time
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from .service_access import AccessDenied
 from .widget_catalog_io import open_folder
@@ -93,11 +93,14 @@ def run_receiver_program(archive, program, execute):
         raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
     with TemporaryDirectory(prefix='ascent-widget-operation-') as directory:
         root = Path(directory)
-        with ZipFile(BytesIO(archive)) as bundle:
-            for name in program.files:
-                path = root / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(bundle.read(name))
+        try:
+            with ZipFile(BytesIO(archive)) as bundle:
+                for name in program.files:
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(bundle.read(name))
+        except (BadZipFile, KeyError):
+            raise AccessDenied('WIDGET_PROVIDER_FILES_MISSING') from None
         env = {name: value for name, value in os.environ.items() if name.upper() in _ENV_KEYS}
         with subprocess.Popen(
             [sys.executable, '-I', '-B', '-c', _WORKER, program.module, program.function],

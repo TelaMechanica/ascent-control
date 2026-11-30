@@ -382,6 +382,10 @@
       if(desktopViews)onLoadedWidgets?.({...desktopViews,receiverWidgets:installed});
     }
     const providerErrors={
+      WIDGET_PROVIDER_ARCHIVE_UNVERIFIED:'This widget package does not match the reviewed build.',
+      WIDGET_PROVIDER_FILES_MISSING:'The widget package is missing files required for this action.',
+      WIDGET_PROGRAM_COMMAND_UNAPPROVED:'The widget requested a receiver action outside its reviewed operations.',
+      WIDGET_PROGRAM_UNCONFIRMED:'The widget did not verify the receiver action.',
       PICKER_PROVIDER_REQUIRED:'Import the reviewed Picker desktop package to check this VRX.',
       PICKER_SHARED_RUNTIME:'Picker shares its receiver runtime with other widgets.',
       PICKER_LIBRARIES_IN_USE:'The receiver is still using Picker’s display libraries.',

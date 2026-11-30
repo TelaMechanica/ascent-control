@@ -1080,8 +1080,8 @@
     {
       "source": "ascent_core/reviewed_receiver_program.py",
       "target": "ascent_core/reviewed_receiver_program.py",
-      "sha256": "6fd37ba00432b35248ccdb934da3dbc059bd9aa0f04f7b95c5d5bdb459c8b2d0",
-      "bytes": 6577
+      "sha256": "975708a072631d428ca006d369865a3df764ff33dcbea23519fbbdc8ed9fcee6",
+      "bytes": 6735
     },
     {
       "source": "ascent_core/picker_widget_program.py",
@@ -1116,8 +1116,8 @@
     {
       "source": "runtime/www/domains/widget_catalog.js",
       "target": "runtime/www/domains/widget_catalog.js",
-      "sha256": "4d6558bc9a07ab4d99bf71d996248f893b58355d07e73e1197c2f8b385f545e0",
-      "bytes": 38658
+      "sha256": "402e1ab5afc27d2c5b258eb2f656c57a4dc1ab4c8736ddd0ee8453f33f1b6aa2",
+      "bytes": 39056
     },
     {
       "source": "ascent_core/service_key_policy.py",
@@ -1327,7 +1327,7 @@
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
     "ascent_core/picker_widget_program.py": "0c24455f6680d6e527aed29a231505dc98ecbf65a23611635a95eb0ac5f37ca4",
     "ascent_core/receiver_ssh.py": "bd96d76c76066101fcd32ae4b5ba651307bf07d61df39423354bb7095020d18b",
-    "ascent_core/reviewed_receiver_program.py": "6fd37ba00432b35248ccdb934da3dbc059bd9aa0f04f7b95c5d5bdb459c8b2d0",
+    "ascent_core/reviewed_receiver_program.py": "975708a072631d428ca006d369865a3df764ff33dcbea23519fbbdc8ed9fcee6",
     "ascent_core/reviewed_views.py": "9682de38ace645398613ad7027244fc15a04388fc5b050b4dcb667296ed10559",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
     "ascent_core/service_channel.py": "39762b7eff6d25af06143763d605c25115b64f45168fcce01f9b6ff97bd323ef",
@@ -1555,7 +1555,7 @@
     "runtime/www/assets/rc/svg/tbs_tango_2.svg": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
     "runtime/www/domains/rc_source.js": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
     "runtime/www/domains/rf_diagnostics.js": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-    "runtime/www/domains/widget_catalog.js": "4d6558bc9a07ab4d99bf71d996248f893b58355d07e73e1197c2f8b385f545e0",
+    "runtime/www/domains/widget_catalog.js": "402e1ab5afc27d2c5b258eb2f656c57a4dc1ab4c8736ddd0ee8453f33f1b6aa2",
     "runtime/www/i18n.js": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
     "runtime/www/i18n/en.json": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
     "runtime/www/i18n/ru.json": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",
@@ -1586,7 +1586,7 @@
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "a010d6195cdd092c6ec8e8e9d33ddfb6ed22354d216d5f124a0f01c3d7d07ec3",
+    "tests/locked_ui.py": "221f2b5ac3ac37416e5218fde9077bda83523b9a897008a753e4b4c531babd58",
     "tests/max_ethernet_ui_check.cjs": "d58d83ae3ec16c0a616d6c54786a3b906ceb4aca225eefb51e9d36faea27f316",
     "tests/public_diagnostics_flow.cjs": "b1c40b704ebefe6f73544fd8eb20d8797e5e8418f5094247227fab2e1ff28c0b",
     "tests/public_live_interaction.cjs": "56a71f9bb168ab0af163cde6c0bed1e26e1102dcf9bb2ad95b026630f71b51ae",
@@ -1624,7 +1624,7 @@
     "tests/test_public_runtime_resources.py": "39042ab438151bf9bf0d8c6cefe4b99b8f456834f343dded16e3e6cd9091fca6",
     "tests/test_receiver_service_integration.py": "dfaf07eb5b8212ae4827431172022f9e9354b59e4c10366be51df7ae9db4d686",
     "tests/test_relay_network_control.py": "dd05b014c3eae57cd5891c8eac804e4818e81fffdef58e1677e9fff787a08425",
-    "tests/test_reviewed_receiver_program.py": "7fd13f335cd1799b86cc2942ffbe2b78ac9370bb76adc873f661a2e4e55d98a1",
+    "tests/test_reviewed_receiver_program.py": "33a5a2202d7663713d4c6f5cb8ba9510ac4e91f9bc39e2090244e6926572436d",
     "tests/test_rf_band_plans.py": "7d8675cc25eff9275a14ef8cdd2e2524d9453c9e4719f576edfd3245e60e2af4",
     "tests/test_service_channel.py": "b3147b3fddce9fca34edab8c92acb77ee8d811509ac7993aabeaa771097209c5",
     "tests/test_service_credentials.py": "be03d1b9048009579f407b1dd17ea977a6c602a172c11eb010cfe5e3723a2929",

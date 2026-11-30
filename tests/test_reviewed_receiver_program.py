@@ -50,6 +50,10 @@ def test_reviewed_receiver_program_rejects_modified_archive_and_unapproved_step(
         run_receiver_program(archive + b'changed', program, unexpected)
     with pytest.raises(AccessDenied, match='COMMAND_UNAPPROVED'):
         run_receiver_program(archive, program, unexpected)
+    from dataclasses import replace
+
+    with pytest.raises(AccessDenied, match='FILES_MISSING'):
+        run_receiver_program(archive, replace(program, files=('host/missing.py',)), unexpected)
 
 
 def test_import_retains_the_exact_picker_provider_when_the_library_zip_is_removed(tmp_path, monkeypatch):
