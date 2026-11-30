@@ -3,7 +3,7 @@
   "items": [
     {
       "item_id": "75bdc1473cde96513cf78c6990947d2f7b8ca2ea50ea35aa423ddb63d80f518d",
-      "sha256": "3c8ea614b8393deb1d6e86d8adcf40ab67bca6e33f0e97d25593ef6f70e7ba4f",
+      "sha256": "aefa8092d90e2eee7ec8773b6d21c03a8d4accb1eea3ec576a8acef644692c3e",
       "findings": [
         "private-key-marker"
       ],
@@ -43,11 +43,19 @@
     },
     {
       "item_id": "f22335dd2018db513727b0d808a47b0fd094fcf1a5e3036d00c4c24949d33daf",
-      "sha256": "7627925cff9c10486b6cf977b9c0114eb8c417b5ddee6d30c6fbc72d2ad1ebc6",
+      "sha256": "be03d1b9048009579f407b1dd17ea977a6c602a172c11eb010cfe5e3723a2929",
       "findings": [
         "private-key-marker"
       ],
       "reason": "synthetic-test-fixture"
+    },
+    {
+      "item_id": "88ecb7d5a7a95d123e074a142c547288701bc5f4c0fed7534e3bb854ac828f29",
+      "sha256": "0d7feb70755656c5ae9c77ea4a09e6e66c679160859c0e2baa19791f38644cc5",
+      "findings": [
+        "computer-label"
+      ],
+      "reason": "public-product-prose"
     }
   ]
 }

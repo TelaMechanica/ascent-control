@@ -1,4 +1,4 @@
-"""Build/validate the SDK example or scan a local catalog; no installation."""
+"""Describe the SDK, validate a package or scan a local catalog."""
 import argparse
 import hashlib
 import json
@@ -7,7 +7,7 @@ import sys
 import re
 import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ascent_core.widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid, inspect_package, inspect_package_bytes
+from ascent_core.widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid, inspect_package, inspect_package_bytes, package_contract
 from ascent_core.widget_catalog_io import open_folder
 from ascent_core.widget_catalog import scan_folder
 
@@ -38,12 +38,19 @@ def check_candidate(path, expected_sha256):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('example', 'validate', 'catalog', 'check'))
-    parser.add_argument('package', type=Path)
+    parser.add_argument('action', choices=('contract', 'example', 'validate', 'catalog', 'check'))
+    parser.add_argument('package', nargs='?', type=Path)
     parser.add_argument('--sha256', help='Expected archive SHA-256 for check')
     args = parser.parse_args()
     if args.sha256 is not None and (args.action != 'check' or not re.fullmatch(r'[0-9a-f]{64}', args.sha256)):
         parser.error('--sha256 requires check and 64 lowercase hexadecimal characters')
+    if args.action == 'contract':
+        if args.package is not None:
+            parser.error('contract does not take a package')
+        print(json.dumps(package_contract(), sort_keys=True))
+        raise SystemExit(0)
+    if args.package is None:
+        parser.error(f'{args.action} requires a package or folder')
     try:
         result = (build_example(args.package) if args.action == 'example' else
                   scan_folder(args.package) if args.action == 'catalog' else
