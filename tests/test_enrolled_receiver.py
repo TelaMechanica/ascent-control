@@ -909,3 +909,19 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
         service.apply_picker_max_action(reviewed_target=service._widget_target_document(target),
                                         library=tmp_path, action='install')
     assert calls == [install_lock, _PICKER_MAX_INVENTORY, release_lock]
+
+
+def test_classic_picker_requires_a_live_well_formed_status(monkeypatch):
+    identity = {'device_name': 'Ascent_VRX', 'hardware': 'FPV-Ascent-Gnd-485-V1.1-1.0'}
+    binding = ('classic fixture', identity)
+    service = ReceiverService(selector=None, credentials=None, enrollments=None, transport=None, enabled=lambda: True)
+    monkeypatch.setattr(service, 'picker_view_binding', lambda: binding)
+    valid = 'STATUS result=status enabled=0 busy=0 faulted=0\n'
+    for text, expected in ((valid, {'state': 'Loaded'}), (valid.rstrip(), None),
+                           (valid.replace('faulted=0', 'faulted=1'), None),
+                           (valid.replace('busy=0', 'busy=0 busy=1'), None),
+                           (valid.replace('\n', ' lifecycle=1 loaded=0\n'), None)):
+        monkeypatch.setattr(service, 'picker_view_runtime', lambda **_: {'runtime_text': text})
+        assert service.picker_classic_runtime(reviewed_target=identity) == expected
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        service.picker_classic_runtime(reviewed_target={})

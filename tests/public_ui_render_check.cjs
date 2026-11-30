@@ -197,6 +197,14 @@ ui.syncLoadedWidgetMenu({packages:[pickerPackage]});
 ok(selectedPicker()?.packageName===pickerPackage.name,'Loaded MAX can open the current Picker package from the sidebar');
 vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,picker_inventory:{state:'Runtime unavailable'}});",ctx);
 ok(!selectedPicker(),'Unavailable runtime clears the MAX Picker shortcut');
+ui.state.activeConnection={connected:true,serial_identity:classicTarget};
+ui.syncLoadedWidgetMenu({packages:[pickerPackage],monitors:[{...pickerMonitor,receiver:classicTarget}]});
+ok(!selectedPicker(),'An unverified Classic Picker view is hidden');
+vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:classicTargetFixture,picker_inventory:{state:'Loaded'}});",ctx);
+ok(selectedPicker()?.url===pickerMonitor.url,'Verified Classic opens the same embedded Picker page');
+ui.state.activeConnection={connected:true,serial_identity:widgetTarget};
+vm.runInContext('acceptWidgetReceiverReport(null);',ctx);
+ok(!selectedPicker(),'Switching receivers clears Classic Picker');
 ui.syncLoadedWidgetMenu({});
 
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');

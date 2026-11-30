@@ -439,6 +439,26 @@ class ReceiverService:
             raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
         return target.binding, self._widget_target_document(target)
 
+    def picker_classic_runtime(self, *, reviewed_target):
+        binding = self.picker_view_binding()
+        identity = binding[1]
+        if reviewed_target != identity:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if (identity['device_name'], identity['hardware']) != ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0'):
+            return None
+        raw = self.picker_view_runtime(reviewed_target=binding)['runtime_text']
+        words = raw.rstrip('\n').split()
+        pairs = [word.split('=', 1) for word in words[1:]]
+        if (not raw.endswith('\n') or len(raw.splitlines()) != 1 or words[:1] != ['STATUS']
+                or any(len(pair) != 2 for pair in pairs) or len({pair[0] for pair in pairs}) != len(pairs)):
+            return None
+        fields = dict(pairs)
+        if (fields.get('result') != 'status' or fields.get('enabled') not in ('0', '1')
+                or fields.get('busy') not in ('0', '1') or fields.get('faulted') != '0'
+                or ('lifecycle' in fields and (fields['lifecycle'], fields.get('loaded')) != ('1', '1'))):
+            return None
+        return {'state': 'Loaded'}
+
     def picker_view_runtime(self, *, reviewed_target):
         self._require()
         target = self._selector.capture()

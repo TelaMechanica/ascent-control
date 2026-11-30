@@ -657,7 +657,11 @@ def netrunner_widget_status():
         service = _receiver_service()
         report = service.netrunner_widget_status(library=local_settings.widget_library_root(), release_pins=pins)
         try:
-            picker = service.picker_max_inventory(reviewed_target=report['receiver'])
+            target = report['receiver']
+            if target['device_name'] == 'Ascent_VRX':
+                picker = service.picker_classic_runtime(reviewed_target=target)
+            else:
+                picker = service.picker_max_inventory(reviewed_target=target)
         except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
             picker = None
         if picker and picker.get('state') == 'Absent':
