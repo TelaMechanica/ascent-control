@@ -401,6 +401,66 @@ echo NETRUNNER_STARTUP_INSTALLED
         return self._netrunner_connected_client(
             reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
 
+    def netrunner_view_join_client(self, *, reviewed_target, check_view, release_pins, change):
+        if not isinstance(change, dict) or set(change) != {'ssid_hex', 'psk', 'hidden'}:
+            raise AccessDenied('NETRUNNER_JOIN_INVALID')
+        ssid, psk, hidden = (change[name] for name in ('ssid_hex', 'psk', 'hidden'))
+        if (not isinstance(ssid, str) or not re.fullmatch(r'(?:[a-f0-9]{2}){1,32}', ssid)
+                or psk is not None and (not isinstance(psk, str) or not re.fullmatch('[a-f0-9]{64}', psk))
+                or type(hidden) is not bool):
+            raise AccessDenied('NETRUNNER_JOIN_INVALID')
+        try:
+            label = bytes.fromhex(ssid).decode('utf-8')
+        except UnicodeError:
+            raise AccessDenied('NETRUNNER_JOIN_INVALID') from None
+        if not label.isprintable() or label != label.strip():
+            raise AccessDenied('NETRUNNER_JOIN_INVALID')
+        source = f"{ssid}\n{psk or '-'}\n{int(hidden)}\n".encode('ascii')
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_JOIN_REQUIRES_CLIENT', source=source, timeout=25,
+            operation=r"""
+read -r ssid
+read -r psk
+read -r hidden
+cli() { "$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 "$@"; }
+status=$(cli status)
+printf '%s\n' "$status" | grep -Eq '^wpa_state=(DISCONNECTED|INACTIVE)$' || exit 11
+id=$(cli add_network)
+case "$id" in ''|*[!0-9]*) exit 12;; esac
+cleanup() { cli remove_network "$id" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+trap 'exit 13' HUP INT TERM
+test "$(cli set_network "$id" ssid "$ssid")" = OK
+test "$(cli set_network "$id" scan_ssid "$hidden")" = OK
+if [ "$psk" = - ]; then
+    test "$(cli set_network "$id" key_mgmt NONE)" = OK
+else
+    test "$(cli set_network "$id" key_mgmt WPA-PSK)" = OK
+    test "$(cli set_network "$id" psk "$psk")" = OK
+fi
+unset psk
+test "$(cli enable_network "$id")" = OK
+for attempt in 1 2 3 4 5 6 7 8; do
+    status=$(cli status)
+    if printf '%s\n' "$status" | grep -qx wpa_state=COMPLETED &&
+       printf '%s\n' "$status" | grep -qx "id=$id"; then
+        trap - EXIT
+        echo NETRUNNER_JOIN_VERIFIED
+        exit 0
+    fi
+    sleep 1
+done
+exit 14
+""",
+        )
+        if reply.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_JOIN_REQUIRES_IDLE_CLIENT')
+        if reply.get('rc') != 0 or reply.get('stdout') != 'NETRUNNER_JOIN_VERIFIED\n':
+            raise AccessDenied('NETRUNNER_JOIN_UNCONFIRMED')
+        return self._netrunner_connected_client(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
+
     def _netrunner_connected_client(self, *, reviewed_target, check_view, release_pins):
         options = dict(reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
         try:

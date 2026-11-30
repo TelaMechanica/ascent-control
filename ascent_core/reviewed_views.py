@@ -188,6 +188,7 @@ network_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL')
 network_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN')
 disconnect_url = os.environ.pop('ASCENT_NETRUNNER_CLIENT_DISCONNECT_URL', '')
 reconnect_url = os.environ.pop('ASCENT_NETRUNNER_CLIENT_RECONNECT_URL', '')
+join_url = os.environ.pop('ASCENT_NETRUNNER_CLIENT_JOIN_URL', '')
 scan_url = os.environ.pop('ASCENT_NETRUNNER_SCAN_URL', '')
 startup_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_READ_URL', '')
 startup_save_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_SAVE_URL', '')
@@ -213,6 +214,8 @@ def network_document(self, body=None):
                 client_disconnect_available=bool(disconnect_url and network.get('observed_wifi_mode') == 'CLIENT'
                                                  and (network.get('observed_wifi') or {}).get('associated') is not False),
                 client_reconnect_available=bool(reconnect_url and network.get('observed_wifi_mode') == 'CLIENT'
+                                                 and (network.get('observed_wifi') or {}).get('associated') is False),
+                client_join_available=bool(join_url and network.get('observed_wifi_mode') == 'CLIENT'
                                                  and (network.get('observed_wifi') or {}).get('associated') is False),
                 scan_available=bool(scan_url and network.get('observed_wifi_mode') == 'CLIENT'),
                 startup_policy_available=bool(startup_url),
@@ -258,6 +261,14 @@ if reconnect_url:
     NetrunnerHost.reconnect_client_session = reconnect_client
     widget_server.POST_ROUTES['client/reconnect-session'] = 'reconnect_client_session'
 
+def join_client(self, body):
+    return submit_settings(join_url, self.client_join_parameters(body),
+                           'Could not confirm the network joined. Refresh Network to check.', timeout=120)
+
+if join_url:
+    NetrunnerHost.join_wifi_client = join_client
+    widget_server.POST_ROUTES['client/join-session'] = 'join_wifi_client'
+
 def read_settings(url, body, message):
     if body != {}:
         return {'ok': False, 'message': 'Invalid settings request.'}
@@ -268,12 +279,12 @@ def read_settings(url, body, message):
     except (OSError, ValueError):
         return {'ok': False, 'message': message}
 
-def submit_settings(url, body, message='Save was not confirmed. Read Settings before trying again.'):
+def submit_settings(url, body, message='Save was not confirmed. Read Settings before trying again.', *, timeout=65):
     request = Request(url, data=json.dumps(body).encode(), headers={
         'X-Ascent-Widget-Read': network_token, 'Content-Type': 'application/json',
     })
     try:
-        with network_opener.open(request, timeout=65) as response:
+        with network_opener.open(request, timeout=timeout) as response:
             return json.loads(response.read(4097))
     except (OSError, ValueError):
         return {'ok': False, 'message': message}
@@ -352,7 +363,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose one receiver read to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -378,6 +389,8 @@ class _NetRunnerNetwork:
             writes['/disconnect'] = lambda body: disconnect(body, check_view)
         if reconnect is not None:
             writes['/reconnect'] = lambda body: reconnect(body, check_view)
+        if join is not None:
+            writes['/join'] = lambda body: join(body, check_view)
 
         routes = {'/network': read}
         if read_channels is not None:
@@ -468,6 +481,8 @@ class _NetRunnerNetwork:
             self.env['ASCENT_NETRUNNER_CLIENT_DISCONNECT_URL'] = f'http://{self.server.authority}/disconnect'
         if reconnect is not None:
             self.env['ASCENT_NETRUNNER_CLIENT_RECONNECT_URL'] = f'http://{self.server.authority}/reconnect'
+        if join is not None:
+            self.env['ASCENT_NETRUNNER_CLIENT_JOIN_URL'] = f'http://{self.server.authority}/join'
         if read_rtsp is not None:
             self.env['ASCENT_NETRUNNER_RTSP_SETTINGS_URL'] = f'http://{self.server.authority}/rtsp'
         if update_rtsp is not None:
@@ -482,7 +497,7 @@ class _NetRunnerNetwork:
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -511,7 +526,7 @@ class RunningView:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
                                                     netrunner_startup, netrunner_startup_install,
                                                     netrunner_startup_save, netrunner_ap_channels, netrunner_scan,
-                                                    netrunner_disconnect, netrunner_reconnect)
+                                                    netrunner_disconnect, netrunner_reconnect, netrunner_join)
                     env.update(self.network.env)
                     bootstrap += _NETRUNNER_NETWORK
                 bootstrap += '\nwidget_server.main()'
@@ -570,7 +585,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -593,7 +608,8 @@ class ReviewedViews:
                                                netrunner_startup_save=netrunner_startup_save,
                                                netrunner_ap_channels=netrunner_ap_channels, netrunner_scan=netrunner_scan,
                                                netrunner_disconnect=netrunner_disconnect,
-                                               netrunner_reconnect=netrunner_reconnect)
+                                               netrunner_reconnect=netrunner_reconnect,
+                                               netrunner_join=netrunner_join)
 
     def unload(self, name):
         with self._lock:
