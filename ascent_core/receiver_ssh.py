@@ -117,7 +117,7 @@ class ReadinessSsh:
         raise AccessDenied('SSH_HOST_IDENTITY_UNOBSERVED')
 
     @contextmanager
-    def _authenticated_args(self, target, host_public_key, credential, check, *, stdin=False):
+    def _authenticated_args(self, target, host_public_key, credential, check, *, stdin=False, channel_timeout=None):
         check()
         host_key_fingerprint(host_public_key)
         alias = 'ascent-receiver-' + hashlib.sha256(target.binding.receiver_identity.encode()).hexdigest()
@@ -139,7 +139,9 @@ class ReadinessSsh:
                 'ServerAliveInterval':'1', 'ServerAliveCountMax':'1',
             }
             check()
-            with self._channel.open(target, check) as (host, port):
+            channel = (self._channel.open(target, check) if channel_timeout is None
+                       else self._channel.open(target, check, lifetime=channel_timeout))
+            with channel as (host, port):
                 args = [str(tools/'OpenSSH/ssh.exe'), '-F', str(config), '-T']
                 if not stdin:
                     args.append('-n')

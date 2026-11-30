@@ -41,7 +41,9 @@ class SelectedSshChannel:
         self._connector = connector
 
     @contextmanager
-    def open(self, target, check):
+    def open(self, target, check, *, lifetime=8):
+        if type(lifetime) is not int or not 1 <= lifetime <= 70:
+            raise AccessDenied('RECEIVER_CHANNEL_TIMEOUT_INVALID')
         if self._connector is None and os.name != 'nt':
             raise AccessDenied('WINDOWS_RECEIVER_TRANSPORT_REQUIRED')
         check()
@@ -51,7 +53,7 @@ class SelectedSshChannel:
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         if os.name == 'nt': listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         listener.bind((LOOPBACK, 0)); listener.listen(1); listener.settimeout(.2)
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + lifetime
         def live_check():
             if stop.is_set() or time.monotonic() >= deadline:
                 raise AccessDenied('RECEIVER_CHANNEL_EXPIRED')
