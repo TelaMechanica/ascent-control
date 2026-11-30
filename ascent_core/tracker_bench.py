@@ -89,7 +89,7 @@ def _package(folder, name, pins, budget):
     if monitor:
         reviewed_views.verify_view(data, monitor)
         item = {'id': monitor.widget, 'version': monitor.build, 'kind': 'monitor'}
-        if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER):
+        if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER, reviewed_views.CURRENT_PICKER):
             item['preferred'] = True
     elif receiver:
         widget, version, expected = receiver

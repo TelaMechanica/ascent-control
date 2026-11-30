@@ -336,12 +336,20 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const netrunnerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='netrunner'&&item.kind==='monitor'&&item.source==='library'&&typeof item.name==='string');
   const netrunnerPackage=netrunnerPackages.find(item=>item.preferred===true);
+  const maxPicker=key&&/^ascent_vrx_max(?:_(?:hf|wf))?$/i.test(selectedWidgetTarget().device_name);
+  const pickerLoaded=maxPicker&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
+    widgetReceiverReport.picker_inventory?.state==='Loaded';
+  const pickerPackage=(Array.isArray(packages)?packages:[]).find(item=>
+    item?.id==='picker'&&item.kind==='monitor'&&item.source==='library'&&
+    item.preferred===true&&typeof item.name==='string');
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
     if(view.id==='netrunner'&&(!netrunnerInstalled||(netrunnerPackage&&view.name!==netrunnerPackage.name)||
       widgetReceiverKey(view.receiver)!==key))continue;
     if(view.id==='picker'&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
+    if(view.id==='picker'&&maxPicker&&(!pickerLoaded||widgetReceiverKey(view.receiver)!==key||
+      (pickerPackage&&view.name!==pickerPackage.name)))continue;
     loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true,
       scope:widgetReceiverKey(view.receiver)});
   }
@@ -349,6 +357,11 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     loadedWidgetPages.set('loaded-widget:netrunner',{id:'netrunner',name:'NetRunner',scope:key,
       packageName:netrunnerPackage?.name,packageSource:netrunnerPackage?.source,
       text:netrunnerPackage?'':'Import the current NetRunner desktop ZIP to open its page.'});
+  }
+  if(pickerLoaded&&!loadedWidgetPages.has('loaded-widget:picker')){
+    loadedWidgetPages.set('loaded-widget:picker',{id:'picker',name:'Picker',scope:key,
+      packageName:pickerPackage?.name,packageSource:pickerPackage?.source,
+      text:pickerPackage?'':'Import the current Picker desktop ZIP to open its page.'});
   }
   if(!loadedWidgetPages.has('loaded-widget:mapster')){
     const sources=['library','application_widgets','application'];
@@ -359,7 +372,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     if(pkg)loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',packageName:pkg.name,packageSource:pkg.source});
   }
   for(const view of Array.isArray(declarative)?declarative:[]){
-    if(view?.id==='netrunner'||typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
+    if(view?.id==='netrunner'||(view?.id==='picker'&&maxPicker)||typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
     const key='loaded-widget:'+view.id;
     if(!loadedWidgetPages.has(key))loadedWidgetPages.set(key,{name:view.display_name,text:view.text});
   }
