@@ -6366,9 +6366,19 @@ class Handler(SimpleHTTPRequestHandler):
                             finally:
                                 DEVICE_MUTATION_LOCK.release()
 
+                        def picker_config(change):
+                            try:
+                                return read_picker_receiver(lambda **target: picker_service.picker_view_config(
+                                    **target, change=change))
+                            except AccessDenied as error:
+                                if change is None:
+                                    raise
+                                return {'ok': False, 'error': str(error)}
+
                         options.update({'binding': picker_binding,
                                    'picker_runtime': lambda: read_picker_receiver(picker_service.picker_view_runtime),
-                                   'picker_fleet': lambda: read_picker_receiver(picker_service.picker_view_fleet)})
+                                   'picker_fleet': lambda: read_picker_receiver(picker_service.picker_view_fleet),
+                                   'picker_config': picker_config})
                 if review is reviewed_views.CURRENT_NETRUNNER:
                     from ascent_core.service_access import AccessDenied
                     try:

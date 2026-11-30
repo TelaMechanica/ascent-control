@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 from typing import Callable
 import secrets
+import shlex
 import sqlite3
 from threading import RLock
 import time
@@ -64,6 +65,88 @@ echo END
 """
 
 _NETRUNNER_RTSP_FIELDS = {'rtsp_br': (1024, 51200, 4096), 'venc_gop': (10, 120, 30)}
+
+
+_OWNED_CONFIG_ROOT = (
+    'test "$(readlink -f "$root")" = "$root"; test -d "$root"; '
+    'engine="$root/ascent_picker_rt"; test -f "$engine"; test ! -L "$engine"; '
+    'sum=$(sha256sum "$engine"); test "${sum%% *}" = ' + '34f764af63d5a37e5823b6bd32e8a6ed115d5ec60ad83612f7d135fbb2069f66'
+)
+
+_CONFIG_DIGEST_COMMAND = (
+    "set -e; root=/usrdata/ascent/widgets/picker; "
+    + _OWNED_CONFIG_ROOT + '; '
+    'file="$root/config.txt"; test ! -L "$file"; '
+    'if [ -f "$file" ]; then sha256sum "$file" | cut -d " " -f1; '
+    'elif [ ! -e "$file" ]; then echo absent; else exit 1; fi'
+)
+
+
+def picker_configuration_candidates(text):
+    if not isinstance(text, str) or not text.isascii() or len(text) > 2048 or not text.endswith('\n'):
+        raise AccessDenied('PICKER_CONFIG_INVALID')
+    lines = text[:-1].split('\n')
+    if len(lines) < 9 or lines[0] != 'ascent_picker_rt v1':
+        raise AccessDenied('PICKER_CONFIG_INVALID')
+    ranges = [('hold_ms', 0, 5000), ('rc_channel', 1, 16), ('rc_enabled', 0, 1),
+              ('cooldown_ms', 0, 300000), ('iconscale', 25, 400), ('theme', 0, 1)]
+    for line, (name, lower, upper) in zip(lines[1:7], ranges):
+        field = re.fullmatch(name + r' ([0-9]{1,6})', line)
+        if field is None or not lower <= int(field[1]) <= upper:
+            raise AccessDenied('PICKER_CONFIG_INVALID')
+    if not re.fullmatch(r'iconstyle [a-z][a-z0-9_-]{0,23}', lines[7]) or lines[8] not in (
+        'display_hidden 0', 'display_hidden 1',
+    ):
+        raise AccessDenied('PICKER_CONFIG_INVALID')
+    cells = iter(lines[9:])
+    seen = set()
+    for count, line in enumerate(cells, 1):
+        if count > 8:
+            raise AccessDenied('PICKER_CONFIG_INVALID')
+        if line == 'empty':
+            continue
+        cell = re.fullmatch(r'cell ((?:[0-9A-F]{2}:){3}[0-9A-F]{2}) [ -~]{1,23}', line)
+        if (cell is None or cell[1] in seen or bytes.fromhex(cell[1].replace(':', '')) in (bytes(4), bytes([255]) * 4) or
+                not re.fullmatch(r'glyph ' + cell[1] + r' [a-z-]{1,23}', next(cells, ''))):
+            raise AccessDenied('PICKER_CONFIG_INVALID')
+        seen.add(cell[1])
+    return seen
+
+
+def picker_config_command(text, expected_digest):
+    if expected_digest is not None and (
+        not isinstance(expected_digest, str) or not re.fullmatch(r'[a-f0-9]{64}', expected_digest)
+    ):
+        raise AccessDenied('PICKER_CONFIG_DIGEST_INVALID')
+    expected = expected_digest or 'absent'
+    digest = hashlib.sha256(text.encode('ascii')).hexdigest()
+    return f"""
+set -e
+root=/usrdata/ascent/widgets/picker
+test "$(readlink -f "$root")" = "$root"
+lock="$root/.install-lock"
+mkdir "$lock" || exit 9
+trap 'rm -f "$lock/config.new"; rmdir "$lock"' EXIT
+{_OWNED_CONFIG_ROOT}
+file="$root/config.txt"
+test ! -L "$file"
+old=absent
+if [ -f "$file" ]; then
+    sum=$(sha256sum "$file")
+    old=${{sum%% *}}
+elif [ -e "$file" ]; then
+    exit 1
+fi
+[ "$old" = {expected} ] || {{ echo PICKER_CONFIG_CONFLICT; exit 8; }}
+if [ "$old" != {digest} ]; then
+    printf '%s' {shlex.quote(text)} > "$lock/config.new"
+    mv -f "$lock/config.new" "$file"
+    sync
+fi
+sum=$(sha256sum "$file")
+[ "${{sum%% *}}" = {digest} ] || exit 7
+echo PICKER_CONFIG_OK
+"""
 
 
 @dataclass(frozen=True, repr=False)
@@ -196,6 +279,37 @@ class ReceiverService:
         if reply.get('rc') != 0 or not isinstance(output, str) or not 0 < len(output) <= 4096:
             raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
         return {'runtime_text': output}
+
+    def picker_view_config(self, *, reviewed_target, change=None):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if change is None:
+            command = _CONFIG_DIGEST_COMMAND
+        else:
+            if not isinstance(change, dict) or set(change) != {'configuration', 'expected_digest'}:
+                raise AccessDenied('PICKER_CONFIG_INVALID')
+            text, expected = change['configuration'], change['expected_digest']
+            configured = picker_configuration_candidates(text)
+            selected = self.picker_view_fleet(reviewed_target=reviewed_target)
+            if configured - set(selected['candidates']):
+                raise AccessDenied('PICKER_FLEET_CHANGED')
+            command = picker_config_command(text, expected)
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 15)
+            enrollment.check()
+        receipt = reply.get('stdout', '').strip()
+        if change is None:
+            if reply.get('rc') != 0 or not re.fullmatch(r'absent|[a-f0-9]{64}', receipt):
+                raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
+            return {'digest': None if receipt == 'absent' else receipt}
+        if reply.get('rc') == 8 and receipt == 'PICKER_CONFIG_CONFLICT':
+            raise AccessDenied('PICKER_CONFIG_CONFLICT')
+        if reply.get('rc') != 0 or receipt != 'PICKER_CONFIG_OK':
+            raise AccessDenied('PICKER_CONFIG_UNCONFIRMED')
+        return {'ok': True, 'sha256': hashlib.sha256(text.encode('ascii')).hexdigest()}
 
     def picker_view_fleet(self, *, reviewed_target):
         self._require()
