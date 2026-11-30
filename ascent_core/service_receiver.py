@@ -142,7 +142,7 @@ class ReceiverService:
         self._require()
         target = self._selector.capture()
         if (not target.serial_number or target.device_name.lower()
-                not in ('ascent_vrx_max_hf', 'ascent_vrx_max_wf', 'ascent_vrx_max')):
+                not in ('ascent_vrx', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf', 'ascent_vrx_max')):
             raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
         return target.binding, self._widget_target_document(target)
 
