@@ -6418,7 +6418,7 @@ class Handler(SimpleHTTPRequestHandler):
             return {'ok': True, 'copied': copied}
         if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
             source = body.get('source', 'library')
-            if body['name'] == 'ascent-mapster.zip' and source in ('application', 'application_widgets'):
+            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip') and source in ('application', 'application_widgets'):
                 tracker_bench.import_candidate(roots, library, source, body['name'], pins)
                 body = {**body, 'name': 'ascent-mapster-bench-2671451.zip'}
                 source = 'library'
