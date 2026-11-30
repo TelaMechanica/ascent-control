@@ -6413,8 +6413,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.server.widget_catalog_status(rescan=True)
             return {'ok': True, 'copied': copied}
         if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
-            review = reviewed_views.REVIEWS.get(body['name'])
             source = body.get('source', 'library')
+            if body['name'] == 'ascent-mapster.zip' and source in ('application', 'application_widgets'):
+                tracker_bench.import_candidate(roots, library, source, body['name'], pins)
+                body = {**body, 'name': 'ascent-mapster-bench-2671451.zip'}
+                source = 'library'
+            review = reviewed_views.REVIEWS.get(body['name'])
             if review is not None:
                 allowed = ('library', 'application', 'application_widgets') if review.widget == 'mapster' else ('library',)
                 if source not in allowed:
