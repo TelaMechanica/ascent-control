@@ -186,6 +186,17 @@ vm.runInContext('refreshWidgetReceiverReport();',ctx);
 ok(!activeNetRunner(),'Switching away clears Classic NetRunner before the new receiver replies');
 vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:null,classic_handoff_verified:true});",ctx);
 ok(!activeNetRunner(),'MAX cannot use a Classic verification flag to open NetRunner');
+const pickerPackage={id:'picker',kind:'monitor',source:'library',name:'current-picker.zip',preferred:true};
+const pickerMonitor={id:'picker',name:pickerPackage.name,url:'http://127.0.0.1:43214/',receiver:widgetTarget};
+const selectedPicker=()=>vm.runInContext("loadedWidgetPages.get('loaded-widget:picker')",ctx);
+ui.syncLoadedWidgetMenu({packages:[pickerPackage],monitors:[pickerMonitor]});
+ok(!selectedPicker(),'An unverified MAX Picker view is hidden');
+vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,picker_inventory:{state:'Loaded'}});",ctx);
+ok(selectedPicker()?.url===pickerMonitor.url,'Loaded MAX opens only its bound Picker page');
+ui.syncLoadedWidgetMenu({packages:[pickerPackage]});
+ok(selectedPicker()?.packageName===pickerPackage.name,'Loaded MAX can open the current Picker package from the sidebar');
+vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,picker_inventory:{state:'Runtime unavailable'}});",ctx);
+ok(!selectedPicker(),'Unavailable runtime clears the MAX Picker shortcut');
 ui.syncLoadedWidgetMenu({});
 
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
