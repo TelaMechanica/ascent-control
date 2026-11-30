@@ -145,10 +145,19 @@ ok(widgetContent.children[1].textContent.includes('Loaded version 2.10.2'),'Head
 ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_max_WF',serial_number:'9999'}};
 ok(!ui.pageVisible('loaded-widget:netrunner'),'Headless tab is scoped to the verified receiver');
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[],declarative:[],receiverWidgets:[]});
+ui.state.app={edition:'acplus',service_mode_available:true};
+ui.syncLoadedWidgetMenu({monitors:[{id:'netrunner',url:'http://127.0.0.1:43211/'}],receiverWidgets:[]});
+ok(items.length===0,'An open NetRunner PC view does not claim a receiver tab in AC+');
+ui.syncLoadedWidgetMenu({receiverWidgets:[{id:'netrunner',name:'NetRunner',version:'2.10.2',serial:'9999'}]});
+ok(items.length===1&&items[0].href==='http://127.0.0.1:43211/','Receiver status can restore the loaded standalone page');
+ui.syncLoadedWidgetMenu({receiverWidgets:[]});
+ok(items.length===0,'Unloading the receiver removes its tab even if the separate PC view is still open');
+ui.state.app={edition:'acplus'};
+
 
 
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
-const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
+const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/load','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
 const restrictedRequests=code.match(/\/api\/(?:service-mode|widgets|picker|netrunner|cot|relay\/press)[A-Za-z0-9_/-]*/g)||[];
 ok(restrictedRequests.every(path=>reviewedLocalPaths.has(path)),'Only reviewed desktop host preparation and Widget Manager requests');
 const hdpro={target:'hdpro',plan:{target:'hdpro',buildable:true,stage1:{mode:'bundled_support',complete:true}},job:null};

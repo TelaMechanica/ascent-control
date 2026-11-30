@@ -118,13 +118,13 @@ reviewed public-source bench builds.
 
 | Package filename | Source revision | Host scope |
 | --- | --- | --- |
-| `ascent-picker-bench-ec05d4e.zip` | [Picker ec05d4e](https://github.com/TelaMechanica/ascent-picker/commit/ec05d4eb16fdaf70c0ddfaf6112f2543722cc268) | Host configuration, read-only offline discovery and projection |
+| `ascent-picker-bench-b2019b0.zip` | [Picker b2019b0](https://github.com/TelaMechanica/ascent-picker/commit/b2019b04bb9485cfec271e1320e5c001a2ec6896) | Host configuration, read-only offline discovery and projection |
 | `ascent-netrunner-bench-5bf2b88.zip` | [NetRunner 5bf2b88](https://github.com/TelaMechanica/ascent-netrunner/commit/5bf2b882fc01fa413747da717e6fc04a20758669) | Host USB handoff draft and updated network status page |
 | `ascent-picker-bench-e37f654.zip` | [Picker e37f654](https://github.com/TelaMechanica/ascent-picker/commit/e37f654dbacb2ad2076068d9a7492f241e762cb6) | Host configuration and projection |
 | `ascent-netrunner-bench-ebd26a0.zip` | [NetRunner ebd26a0](https://github.com/TelaMechanica/ascent-netrunner/commit/ebd26a00890a6528a4f153f839ddd63594395a4a) | Local USB handoff draft and unavailable receiver status |
 
 Place the exact bytes in the Widgets library, or import them through Widget
-Manager. Use **Load desktop view**, then open the view from Widgets. The app
+Manager. On AC+, the Widgets menu follows the selected VRX and shows its verified loaded widgets. A widget page can open its matching standalone desktop view when the reviewed ZIP is in the library. The app
 verifies the whole ZIP against its trusted inventory and stages only the
 reviewed host and view files. Each process serves its own loopback origin,
 keeps its local settings under the app's `WidgetViewData` directory and exits

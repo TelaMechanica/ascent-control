@@ -18,6 +18,30 @@
     PACKAGE_LIMIT:'Folder has too many ZIP packages. No complete catalog is available.',
     BYTE_LIMIT:'Package bytes exceed the scan limit. No complete catalog is available.'
   });
+  const receiverNames=Object.freeze({netrunner:'NetRunner',picker:'Picker',mapster:'Mapster'});
+  const receiverStatusTimeoutMs=90000;
+  const receiverActionTimeoutMs=250000;
+  function matchesSelectedReceiver(info,selectedTarget){
+    const target=info?.receiver;
+    return info?.ok===true&&!!target&&(!selectedTarget||
+      (target.device_name===selectedTarget.model&&target.serial_number===selectedTarget.serial_number));
+  }
+  function receiverNavigation(info,selectedTarget){
+    if(!matchesSelectedReceiver(info,selectedTarget))return [];
+    const installed=[];
+    const add=(id,version,receiver)=>{
+      if(typeof version!=='string'||!version||installed.some(item=>item.id===id))return;
+      installed.push({id,name:receiverNames[id],version,serial:receiver.serial_number});
+    };
+    if(Array.isArray(info.release_archives)&&info.release_archives.some(archive=>archive.version===info.installed_version))
+      add('netrunner',info.installed_version,info.receiver);
+    for(const provider of Array.isArray(info.widget_providers)?info.widget_providers:[]){
+      if(!Object.hasOwn(receiverNames,provider?.id)||provider.id==='netrunner'||provider.runtime_active===false||
+        !matchesSelectedReceiver(provider,selectedTarget))continue;
+      add(provider.id,provider.installed_version,provider.receiver);
+    }
+    return installed;
+  }
   function mount({root, document, request, advanced=false, selectedReceiver=()=>null, selectedTarget=null, receiverActions=false, onLoadedWidgets, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
@@ -225,7 +249,9 @@
         imports.data.length=0;if(library)library.data.length=0;
         const declarative=Array.isArray(result.declarative)?result.declarative:[];
         const monitors=Array.isArray(result.monitors)?result.monitors:[];
-        desktopViews={tracker:result.tracker,declarative,monitors};
+        const viewPackages=result.packages.filter(item=>item?.source==='library'&&item.kind==='monitor'&&
+          Object.hasOwn(receiverNames,item.id));
+        desktopViews={tracker:result.tracker,declarative,monitors,viewPackages};
         onLoadedWidgets?.(desktopViews);
         packageStatus.textContent=action==='import'?'Package is in the Widgets library.':
           action==='load'?'Desktop view opened.':
@@ -335,15 +361,10 @@
       if(!ids.size&&item.name?.startsWith('netrunner-'))ids.add(item.name.slice(0,-4));
       return ids;
     }
-    function matchesReceiver(info){
-      const target=info?.receiver;
-      return info?.ok===true&&!!target&&(!selectedTarget||
-        (target.device_name===selectedTarget.model&&target.serial_number===selectedTarget.serial_number));
-    }
+    const matchesReceiver=info=>matchesSelectedReceiver(info,selectedTarget);
     function publishReceiverStatus(info){
       const verified=matchesReceiver(info);
       const archives=verified&&Array.isArray(info.release_archives)?info.release_archives:[];
-      const installed=[];
       const rows=library?.data||[];
       for(let i=rows.length-1;i>=0;i--){
         if(rows[i].item.source==='receiver')rows.splice(i,1);
@@ -374,12 +395,10 @@
           .map(release=>({label:['install','unload'].includes(release.action)?receiverActionLabels[release.action]:
             receiverActionLabels[release.action]+' to '+release.version,
           run:()=>inspectReceiver(row.item,null,release)})));
-        if(loaded&&!installed.length)installed.push({id:'netrunner',name:'NetRunner',
-          version:info.installed_version,serial:info.receiver.serial_number});
       }
-      publishProviderStatus(info?.widget_providers,rows,installed);
+      publishProviderStatus(info?.widget_providers,rows);
       library?.drawRows();
-      if(desktopViews)onLoadedWidgets?.({...desktopViews,receiverWidgets:installed});
+      if(desktopViews)onLoadedWidgets?.({...desktopViews,receiverWidgets:receiverNavigation(info,selectedTarget)});
     }
     const providerErrors={
       WIDGET_PROVIDER_ARCHIVE_UNVERIFIED:'This widget package does not match the reviewed build.',
@@ -407,7 +426,7 @@
         (action==='install'?provider.can_load===true&&provider.load_version===version:
           provider.can_unload===true&&provider.installed_version===version);
     }
-    function publishProviderStatus(providers,rows,installed){
+    function publishProviderStatus(providers,rows){
       if(!library||!Array.isArray(providers))return;
       for(const provider of providers){
         if(!provider||!Object.hasOwn(titles,provider.id)||provider.id==='netrunner')continue;
@@ -422,8 +441,6 @@
           if(version&&version===row.item.version){
             const active=provider.runtime_active!==false;
             row.setState(active?'Loaded':'Runtime unavailable');
-            if(active&&!installed.some(item=>item.id===provider.id))
-              installed.push({id:provider.id,name,version,serial:provider.receiver.serial_number});
             row.setActions(providerCanAct(provider,'unload',version)?
               [{label:'Unload',run:()=>performProviderAction(provider.id,name,version,'unload')}]:[],
               providerErrors[provider.reason]||name+' removal is unavailable.');
@@ -639,5 +656,5 @@
     refreshPackages();
     return {close(){closed=true;epoch++;clearTimer();}};
   }
-  global.AscentWidgetCatalog=Object.freeze({mount});
+  global.AscentWidgetCatalog=Object.freeze({mount,receiverNavigation,receiverStatusTimeoutMs,receiverActionTimeoutMs});
 })(globalThis);

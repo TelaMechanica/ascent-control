@@ -281,6 +281,16 @@ function mount(request, options={}){
  assert(pickerManager.root.textContent.includes('Picker loaded on receiver 0123.'));
  pickerManager.page.close();
 
+ const receiverNav=ctx.AscentWidgetCatalog.receiverNavigation;
+ const selected={model:pickerTarget.device_name,serial_number:'0123'};
+ const inventory={ok:true,receiver:pickerTarget,release_archives:[],widget_providers:[
+   {id:'picker',ok:true,installed_version:'1.2.1',receiver:pickerTarget,runtime_active:false},
+   {id:'mapster',ok:true,installed_version:'1.2.2',receiver:{...pickerTarget,serial_number:'other'}}]};
+ assert.deepEqual(Array.from(receiverNav(inventory,selected)),[]);
+ inventory.widget_providers[0].runtime_active=true;
+ assert.equal(receiverNav(inventory,selected)[0].id,'picker');
+ assert.deepEqual(Array.from(receiverNav(inventory,{...selected,serial_number:'other'})),[]);
+
  const disconnected=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
    {id:'netrunner',kind:'receiver',source:'library',name:'bundle.zip',version:'2.10.2'},
    {id:'tracker',kind:'host',source:'downloads',name:'tracker.zip',version:'0.1.3'}
