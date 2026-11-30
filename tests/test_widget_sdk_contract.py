@@ -1,8 +1,10 @@
 """Offline checks of the package contract and its CLI."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
+from zipfile import ZipFile
 
 import pytest
 
@@ -38,3 +40,52 @@ def test_cli_rejects_wrong_path_cardinality(arguments):
 
 def test_cli_rejects_digest_for_contract():
     assert run_sdk("contract", "--sha256", "a" * 64).returncode == 2
+
+
+def test_discovered_contract_matches_package_validation(tmp_path):
+    discovery = run_sdk("contract")
+    assert discovery.returncode == 0, discovery.stderr
+    contract = json.loads(discovery.stdout)
+    manifest = {
+        "schema": contract["manifest_schema"],
+        "sdk": contract["manifest_sdk"],
+        "id": "contract-fixture",
+        "version": "0.1.0",
+        "display_name": "Contract fixture",
+        "capabilities": contract["allowed_capabilities"],
+        "view": "view.json",
+    }
+    view = {"type": contract["view_types"][0], "text": "Synthetic status"}
+    archive = tmp_path / "contract.zip"
+
+    def validate(manifest_fields, definition):
+        payload = json.dumps(definition).encode()
+        pinned = {**manifest_fields, "files": {"view.json": hashlib.sha256(payload).hexdigest()}}
+        with ZipFile(archive, "w") as output:
+            output.writestr("widget.json", json.dumps(pinned))
+            output.writestr("view.json", payload)
+        return run_sdk("validate", archive)
+
+    valid = validate(manifest, view)
+    assert valid.returncode == 0, valid.stderr
+    assert json.loads(valid.stdout)["executable"] == contract["executable"]
+
+    mutations = (
+        ({**manifest, "schema": "unsupported"}, view, "Unsupported SDK/schema"),
+        ({**manifest, "sdk": "99.0"}, view, "Unsupported SDK/schema"),
+        ({**manifest, "capabilities": ["example.unsupported"]}, view, "Unsupported capabilities"),
+        (manifest, {**view, "type": "html"}, "Unsupported declarative view"),
+    )
+    for manifest_fields, definition, reason in mutations:
+        rejected = validate(manifest_fields, definition)
+        assert rejected.returncode == 1
+        assert reason in rejected.stderr
+
+
+def test_example_round_trips_through_validator(tmp_path):
+    archive = tmp_path / "hello.zip"
+    example = run_sdk("example", archive)
+    assert example.returncode == 0, example.stderr
+    validated = run_sdk("validate", archive)
+    assert validated.returncode == 0, validated.stderr
+    assert json.loads(example.stdout) == json.loads(validated.stdout)
