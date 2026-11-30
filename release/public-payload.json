@@ -1092,8 +1092,8 @@
     {
       "source": "ascent_core/widget_sdk.py",
       "target": "ascent_core/widget_sdk.py",
-      "sha256": "bf2f1200837b27181a2b1ee3319aaadc5ac1469e568f7eb1ff407910ab684fae",
-      "bytes": 11542
+      "sha256": "e3b518433227f66108ca18f699fce5165d05c343d96de561772938027defbea7",
+      "bytes": 11987
     },
     {
       "source": "ascent_core/widget_catalog.py",
@@ -1344,7 +1344,7 @@
     "ascent_core/widget_catalog.py": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
     "ascent_core/widget_catalog_host.py": "b6bf44287722aba066dd19316cf254b30bdfc78f4f4c921c78644701556cc1ce",
     "ascent_core/widget_catalog_io.py": "a24c29c7d98150e39786b86bc10c96781eb814fe750efe87b5e89959c2fcf4f9",
-    "ascent_core/widget_sdk.py": "bf2f1200837b27181a2b1ee3319aaadc5ac1469e568f7eb1ff407910ab684fae",
+    "ascent_core/widget_sdk.py": "e3b518433227f66108ca18f699fce5165d05c343d96de561772938027defbea7",
     "ascent_core/windows_key_material.py": "b6e828d7bfa7bb02eef7df4216ecaa10f1b8f9bc7d9a3cfec5c6f2f12859399d",
     "ascent_core/windows_tools.py": "ad398d48e036aac7cff2fdd49d95cbeecde9d69a490245b858a38480be45d969",
     "docs/ACPLUS_SERVICE_MODE_REVIEW.md": "171b67a7afc4b706a21629e38bd86a91e11090dbb2729836d29fb0690885c938",
@@ -1374,11 +1374,11 @@
     "docs/SHARED_SOURCE_IMPORT.json": "76206d3ceab3302c76e17a3afd2531f6e06b41655c5c932dc7f1236793b993ee",
     "docs/SOURCE_REVIEW.md": "6f08de97f00d27fc1a8094d516cee51032bc696b671de1b930b6822c5fe9a731",
     "docs/STANDALONE_WIDGET_INVENTORY.md": "aacfd6823d1741077fa54a17a71c797ca9e6d7da3dfc8d1668aaf98fca8aba87",
-    "docs/STATUS.md": "3d4f2e303340d2b04af6a9e1be28f21d6383c65a9df4047790622ec2258a927e",
+    "docs/STATUS.md": "e5516798df041c1a60a31256120412e90698f94d933acbe58235789e73834dd9",
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "c30da8d0c84f442858a09bef03012bf1c091da10a1a4700b764c5fcd8aad9f95",
     "docs/sdk/PUBLISHER_TRUST.md": "681143d4ebf1c41280d7698a89ab21e8b710efbf87d404d70cd1f13343ca70fe",
-    "docs/sdk/README.md": "0d7a41dfc56f4a5b794264061ac00f7c9bdfcb718184bb60339d35816c38f8fa",
+    "docs/sdk/README.md": "f1482f471e3ccbf9c31c694b126883d45586728d30c304dd293c3279ca6c875e",
     "firmware/hdpro/README.md": "2137ae7da86a6f723765d08549495585f3a93ac4bbdd16dca7a8b13b806f0b0c",
     "firmware/hdpro/assets.json": "02125930eb46334d11619d0f51d75505fa6c6560438ca8b790add20307a10645",
     "firmware/hdpro/hdpro_build.py": "4b56721cff332920774dfad4db1031626d64b01da7dc3da2b09d33bb86aeb071",
@@ -1444,7 +1444,7 @@
     "release/gstreamer-metadata/licenses/LGPL-2.1.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
     "release/gstreamer-metadata/licenses/NOTICE-GStreamer.txt": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
     "release/gstreamer-metadata/licenses/plugin-licenses.json": "ad6a3c526ab3481ecee5499a2d6fc576a3533b68d0a6a8b70c6516c29136aa13",
-    "release/privacy-findings.json": "4ae43e582fd8959cabded12516103db0e44ec333368fdc10f86ede01354bf043",
+    "release/privacy-findings.json": "56748de0656e6ec66282019bcb16f0911ec16887f9e625a6593a0f943f0c5a08",
     "release/product-bases.json": "387c7079da8c8a93a19cafaad859d791a161375e2deea3997cbfd81ef38d3816",
     "requirements-dev.txt": "93c4ab5f175d24229e46ec70a8ecaeb6db8b36e3f54d8005808044c060acbc92",
     "runtime/Configure-AscentRNDIS.ps1": "7d966358e078213ed1ea4c6f964f78f24ecca59620af98c505c31584affc905e",
@@ -2178,7 +2178,7 @@
     "tools/testing/widget_catalog_windows_worker.py": "a17f978e59a2a7779ce734f4999db4235e43fc0115d39f85971c5370062e23de",
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
     "tools/verify_public_build.py": "c7c84c40617427e5ab81406101a530b1d6b65e72f57f393f7cde88ea4d5de9ad",
-    "tools/widget_sdk.py": "a2cb2e2943e40ecf78c8e2ca509652b93284b049bfddb28738f93c93e31e9ef4"
+    "tools/widget_sdk.py": "cb84a11d6d5f84aeef0d34792ea2322a5de63aabcc88e8cb074367ec67bf7a30"
   },
   "release_channel": "public"
 }

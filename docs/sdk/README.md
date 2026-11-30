@@ -191,3 +191,12 @@ backend tests exercise this lease contract. The application's separately tested
 readiness controller does not make the lease or a package manifest a widget
 execution authority. The proposed open publisher-trust contract is in
 PUBLISHER_TRUST.md.
+
+
+## Read the local package contract
+
+Run `python tools/widget_sdk.py contract` to get the manifest version,
+accepted capability names, and view types as JSON. Use the command from
+the AC source revision your widget targets. It reads no package and has
+no receiver or application dependency. Its capability list describes
+package validation. It confers no runtime access.
