@@ -350,11 +350,25 @@ class ReadinessSsh:
         test ! -L {retired}
         test ! -e {retired_startup}
         test ! -L {retired_startup}
+        approved_startup_file() {{
+            [ -f "$1" ] && [ ! -L "$1" ] || return 1
+            digest=$(sha256sum "$1") || return 1
+            case "${{digest%% *}}" in {startup_cases}) return 0;; *) return 1;; esac
+        }}
         verify_startup() {{
             if [ ! -e {_NETRUNNER_STARTUP} ] && [ ! -L {_NETRUNNER_STARTUP} ]; then return 0; fi
-            [ -f {_NETRUNNER_STARTUP} ] && [ ! -L {_NETRUNNER_STARTUP} ] || return 1
-            digest=$(sha256sum {_NETRUNNER_STARTUP}) || return 1
-            case "${{digest%% *}}" in {startup_cases}) return 0;; *) return 1;; esac
+            approved_startup_file {_NETRUNNER_STARTUP}
+        }}
+        verify_startup_backups() {{
+            directory={root}/startup-backups
+            [ ! -L "$directory" ] || return 1
+            if [ ! -e "$directory" ]; then return 0; fi
+            [ -d "$directory" ] || return 1
+            for backup in "$directory"/* "$directory"/.[!.]* "$directory"/..?*; do
+                if [ ! -e "$backup" ] && [ ! -L "$backup" ]; then continue; fi
+                printf '%s\n' "${{backup##*/}}" | grep -Eq '^startup\.before-[0-9]+\.[0-9]+\.[0-9]+\.backup$' || return 1
+                approved_startup_file "$backup" || return 1
+            done
         }}
         if ! verify_startup; then
             echo NETRUNNER_OWNERSHIP_UNVERIFIED
@@ -436,6 +450,11 @@ class ReadinessSsh:
                         echo NETRUNNER_OWNERSHIP_UNVERIFIED
                         exit 0
                     fi;;
+                startup-backups)
+                    if ! verify_startup_backups; then
+                        echo NETRUNNER_OWNERSHIP_UNVERIFIED
+                        exit 0
+                    fi;;
                 .previous-*)
                     if [ ! -d "$entry" ] || [ -L "$entry" ] ||
                        ! printf '%s\n' "$name" | grep -Eq '^\.previous-[0-9a-f]{{16}}$' ||
@@ -514,6 +533,13 @@ class ReadinessSsh:
                 rmdir "$previous"
             fi
         done
+        verify_startup_backups
+        if [ -d {root}/startup-backups ]; then
+            for backup in {root}/startup-backups/startup.before-*.backup; do
+                if [ -f "$backup" ]; then rm -f "$backup"; fi
+            done
+            rmdir {root}/startup-backups
+        fi
         verify_transient
         rm -f {transient_files}
         if [ -d {control} ]; then rm -f {socket}; rmdir {control}; fi

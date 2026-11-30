@@ -326,6 +326,7 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
 
 @pytest.mark.parametrize('condition', [
     'clear', 'approved-backup', 'unknown-backup', 'known-hook', 'hook', 'linked-config',
+    'known-hook-backup', 'unknown-hook-backup',
     'transient', 'unowned-control', 'unexpected', 'stale', 'network', 'bad-pid',
     'vendor-process', 'owned-process', 'owned-ap', 'owned-process-stuck', 'legacy-dhcp',
     'interrupted', 'interrupted-hook',
@@ -357,6 +358,10 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     if condition in ('approved-backup', 'unknown-backup'):
         for name in names:
             (backup / name).write_text(name if condition == 'approved-backup' else 'unknown')
+    if condition in ('known-hook-backup', 'unknown-hook-backup'):
+        startup_backup = root / 'startup-backups' / 'startup.before-1.3.1.backup'
+        startup_backup.parent.mkdir()
+        startup_backup.write_text('reviewed startup hook' if condition == 'known-hook-backup' else 'unknown hook')
     if condition == 'owned-ap':
         ap_config.write_text('widget AP fixture')
     if condition == 'legacy-dhcp':
@@ -423,7 +428,7 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     request = {'transaction': '0123456789abcdef', 'expected_files': digests,
                'approved_backups': [digests],
                'startup_hashes': [hashlib.sha256(b'reviewed startup hook').hexdigest()]}
-    if condition in ('clear', 'approved-backup', 'known-hook', 'transient', 'vendor-process', 'owned-process', 'owned-ap'):
+    if condition in ('clear', 'approved-backup', 'known-hook', 'known-hook-backup', 'transient', 'vendor-process', 'owned-process', 'owned-ap'):
         ssh.remove_netrunner(enrollment, **request)
         assert not root.exists()
         assert not hook.exists()
@@ -441,6 +446,8 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
         assert (root / 'wpa.conf').read_text() == 'widget client fixture'
     if condition == 'owned-ap':
         assert not ap_config.exists()
+    if condition == 'unknown-hook-backup':
+        assert startup_backup.read_text() == 'unknown hook'
     if condition == 'unowned-control':
         assert (control / 'foreign').read_text() == 'retain'
         assert logs.read_text() == 'widget fixture log'
