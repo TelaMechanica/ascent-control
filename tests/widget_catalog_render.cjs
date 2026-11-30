@@ -343,6 +343,17 @@ function mount(request, options={}){
  assert(!button(classicWidgets.root,'Unload'));
  classicWidgets.page.close();
 
+ for(const runtimeVerified of [true,false]){
+  const classicMap=mount(async()=>({ok:true,receiver:classic,mapster_inventory:{
+   ok:true,files_present:true,installed_version:'1.2.5',runtime_verified:runtimeVerified
+  }}),{advanced:false,selectedTarget:classic});
+  await flush();
+  assert(classicMap.root.textContent.includes('Mapster'));
+  assert(classicMap.root.textContent.includes(runtimeVerified?'Loaded':'Runtime unavailable'));
+  assert(!button(classicMap.root,'Unload'));
+  classicMap.page.close();
+ }
+
  const {boot}=require('./public_ui_render_check.cjs');const ui=boot().__ui;
  ui.state.connections={candidates:[]};ui.state.capabilities={pages:{widgetmanager:{visible:false}}};
  assert.equal(ui.pageVisible('widgetmanager'),true);

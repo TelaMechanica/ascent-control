@@ -644,11 +644,12 @@ def receiver_readiness_request(action, body):
         DEVICE_MUTATION_LOCK.release()
 
 
-def _mapster_widget_package_root(library):
-    from ascent_core.mapster_status import MAPSTER_DESKTOP_ARCHIVE
+def _mapster_widget_package_root(library, *, classic=False):
+    from ascent_core.mapster_status import CLASSIC_STATUS_ARCHIVE, MAPSTER_DESKTOP_ARCHIVE
 
+    name = CLASSIC_STATUS_ARCHIVE if classic else MAPSTER_DESKTOP_ARCHIVE
     for folder in (library, ROOT.parent / 'Widgets', ROOT.parent):
-        if (folder / MAPSTER_DESKTOP_ARCHIVE).is_file():
+        if (folder / name).is_file():
             return folder
     return library
 
@@ -688,6 +689,20 @@ def netrunner_widget_status():
                             mapster['runtime_verified'] = service.mapster_max_runtime_verified(reviewed_target=binding)
                     except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                         pass
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                pass
+        elif target['device_name'] == 'Ascent_VRX':
+            library = _mapster_widget_package_root(local_settings.widget_library_root(), classic=True)
+            try:
+                binding = service.capture_mapster_view()
+                if binding[1] == target:
+                    inventory = service.mapster_classic_inventory(reviewed_target=binding, library=library)
+                    if inventory.get('ok') is True and inventory.get('installed_version') == '1.2.5':
+                        mapster = {'ok': True, 'files_present': True, 'installed_version': '1.2.5',
+                                   'runtime_verified': False}
+                        if inventory.get('runtime_active') is True:
+                            service.mapster_renderer_status(reviewed_target=binding)
+                            mapster['runtime_verified'] = True
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 pass
         return {'ok': True, **report, 'picker_inventory': picker, 'mapster_inventory': mapster}
