@@ -589,7 +589,7 @@ class ReadinessSsh:
         ) as (args, env):
             code, output = self._capture([*args, command], env, timeout=timeout)
         try:
-            return {'exit': code, 'stdout': output.decode('utf-8')}
+            return {'exit': code, 'rc': code, 'stdout': output.decode('utf-8')}
         except UnicodeDecodeError:
             raise AccessDenied('WIDGET_PROGRAM_RESPONSE_UNVERIFIED') from None
 

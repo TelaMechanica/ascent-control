@@ -1,13 +1,10 @@
 """Exact Picker receiver provider approved for Widget Manager removal."""
 
-from hashlib import sha256
-import os
-from tempfile import NamedTemporaryFile
-
-from .reviewed_receiver_program import ReceiverProgram, run_receiver_program
+from .reviewed_receiver_program import (
+    ReceiverProgram, provider_archive_root, read_provider_archive,
+    remember_provider_archive, run_receiver_program,
+)
 from .service_access import AccessDenied
-from .widget_catalog_io import open_folder
-from .widget_sdk import MAX_ARCHIVE_BYTES
 
 
 ARCHIVE_NAME = 'ascent-picker-bench-ec05d4e.zip'
@@ -34,27 +31,11 @@ _PROGRAMS = {
 
 
 def remember_picker_provider(library, store):
-    """Retain an independently verified adapter outside the package catalog."""
-    with open_folder(library) as folder:
-        archive = folder.read(ARCHIVE_NAME, folder.stat(ARCHIVE_NAME), MAX_ARCHIVE_BYTES)
-    if sha256(archive).hexdigest() != _RELEASE_ARCHIVE_DIGEST:
-        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
-    store.mkdir(parents=True, exist_ok=True)
-    target = store / ARCHIVE_NAME
-    with NamedTemporaryFile(dir=store, prefix='.picker-provider-', delete=False) as temporary:
-        try:
-            temporary.write(archive)
-            temporary.close()
-            os.replace(temporary.name, target)
-        finally:
-            if os.path.exists(temporary.name):
-                os.unlink(temporary.name)
+    remember_provider_archive(library, store, ARCHIVE_NAME, _RELEASE_ARCHIVE_DIGEST)
 
 
 def picker_provider_root(library, store):
-    if (library / ARCHIVE_NAME).is_file() or not (store / ARCHIVE_NAME).is_file():
-        return library
-    return store
+    return provider_archive_root(library, store, ARCHIVE_NAME)
 
 
 def run_picker_program(library, action, execute):
@@ -62,8 +43,7 @@ def run_picker_program(library, action, execute):
     if program is None:
         raise AccessDenied('PICKER_ACTION_INVALID')
     try:
-        with open_folder(library) as folder:
-            archive = folder.read(ARCHIVE_NAME, folder.stat(ARCHIVE_NAME), MAX_ARCHIVE_BYTES)
+        archive = read_provider_archive(library, ARCHIVE_NAME)
     except FileNotFoundError:
         raise AccessDenied('PICKER_PROVIDER_REQUIRED') from None
     return run_receiver_program(archive, program, execute)

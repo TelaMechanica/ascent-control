@@ -9,12 +9,13 @@ from pathlib import Path
 from queue import Empty, Queue
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Thread
 import time
 from zipfile import ZipFile
 
 from .service_access import AccessDenied
+from .widget_catalog_io import open_folder
 from .widget_sdk import MAX_ARCHIVE_BYTES
 
 
@@ -56,6 +57,33 @@ class ReceiverProgram:
     module: str
     function: str
     command_timeouts: dict[str, int]
+
+
+def read_provider_archive(library, filename):
+    with open_folder(library) as folder:
+        return folder.read(filename, folder.stat(filename), MAX_ARCHIVE_BYTES)
+
+
+def remember_provider_archive(library, store, filename, digest):
+    archive = read_provider_archive(library, filename)
+    if sha256(archive).hexdigest() != digest:
+        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    store.mkdir(parents=True, exist_ok=True)
+    target = store / filename
+    with NamedTemporaryFile(dir=store, prefix='.widget-provider-', delete=False) as temporary:
+        try:
+            temporary.write(archive)
+            temporary.close()
+            os.replace(temporary.name, target)
+        finally:
+            if os.path.exists(temporary.name):
+                os.unlink(temporary.name)
+
+
+def provider_archive_root(library, store, filename):
+    if (library / filename).is_file() or not (store / filename).is_file():
+        return library
+    return store
 
 
 def run_receiver_program(archive, program, execute):
