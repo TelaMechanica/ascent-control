@@ -469,6 +469,7 @@ startup_save_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_SAVE_URL', '')
 ap_channels_url = os.environ.pop('ASCENT_NETRUNNER_AP_CHANNELS_URL', '')
 ap_start_url = os.environ.pop('ASCENT_NETRUNNER_AP_START_URL', '')
 ap_stop_url = os.environ.pop('ASCENT_NETRUNNER_AP_STOP_URL', '')
+ap_update_url = os.environ.pop('ASCENT_NETRUNNER_AP_UPDATE_URL', '')
 startup_install_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_INSTALL_URL', '')
 rtsp_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_SETTINGS_URL', '')
 rtsp_save_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_SAVE_URL', '')
@@ -497,6 +498,8 @@ def network_document(self, body=None):
                 ap_start_available=bool(ap_start_url and network.get('observed_wifi_mode') != 'AP'
                                         and (network.get('observed_wifi') or {}).get('ap_cleanup_pending') is not True
                                         and (network.get('observed_wifi') or {}).get('associated') is not True),
+                ap_update_available=bool(ap_update_url and network.get('observed_wifi_mode') == 'AP'
+                                         and (network.get('observed_wifi') or {}).get('ap_owned') is True),
                 ap_stop_available=bool(ap_stop_url and (network.get('observed_wifi') or {}).get('ap_cleanup_pending') is True),
                 startup_policy_available=bool(startup_url),
                 startup_policy_save_available=bool(startup_save_url),
@@ -620,6 +623,11 @@ if ap_start_url:
         ap_start_url, self.embedded_ap_parameters(body), 'Could not confirm access point startup.')
     widget_server.POST_ROUTES['ap/configure-session'] = 'start_access_point'
 
+if ap_update_url:
+    NetrunnerHost.update_access_point = lambda self, body: submit_settings(
+        ap_update_url, self.embedded_ap_parameters(body), 'Could not confirm the access point update.')
+    widget_server.POST_ROUTES['ap/update-session'] = 'update_access_point'
+
 if ap_stop_url:
     NetrunnerHost.stop_access_point = lambda self, body: submit_settings(
         ap_stop_url, body, 'Could not confirm access point shutdown.')
@@ -654,7 +662,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose receiver operations to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, update_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -687,6 +695,8 @@ class _NetRunnerNetwork:
             writes['/ap-start'] = lambda body: start_ap(body, check_view)
         if stop_ap is not None:
             writes['/ap-stop'] = lambda body: stop_ap(body, check_view)
+        if update_ap is not None:
+            writes['/ap-update'] = lambda body: update_ap(body, check_view)
 
         if picker_config is not None:
             writes['/picker-config-apply'] = picker_config
@@ -824,6 +834,8 @@ class _NetRunnerNetwork:
             self.env['ASCENT_NETRUNNER_AP_START_URL'] = f'http://{self.server.authority}/ap-start'
         if stop_ap is not None:
             self.env['ASCENT_NETRUNNER_AP_STOP_URL'] = f'http://{self.server.authority}/ap-stop'
+        if update_ap is not None:
+            self.env['ASCENT_NETRUNNER_AP_UPDATE_URL'] = f'http://{self.server.authority}/ap-update'
         if read_rtsp is not None:
             self.env['ASCENT_NETRUNNER_RTSP_SETTINGS_URL'] = f'http://{self.server.authority}/rtsp'
         if update_rtsp is not None:
@@ -838,7 +850,7 @@ class _NetRunnerNetwork:
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -872,7 +884,7 @@ class RunningView:
                                                     netrunner_startup, netrunner_startup_install,
                                                     netrunner_startup_save, netrunner_ap_channels, netrunner_scan,
                                                     netrunner_disconnect, netrunner_reconnect, netrunner_join,
-                                                    netrunner_ap_start, netrunner_ap_stop)
+                                                    netrunner_ap_start, netrunner_ap_stop, netrunner_ap_update)
                     env.update(self.network.env)
                     bootstrap += _NETRUNNER_NETWORK
                 if review is CURRENT_PICKER and (picker_aliases is not None or
@@ -942,7 +954,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -967,7 +979,8 @@ class ReviewedViews:
                                                netrunner_disconnect=netrunner_disconnect,
                                                netrunner_reconnect=netrunner_reconnect,
                                                netrunner_join=netrunner_join, netrunner_ap_start=netrunner_ap_start,
-                                               netrunner_ap_stop=netrunner_ap_stop, picker_runtime=picker_runtime, picker_fleet=picker_fleet,
+                                               netrunner_ap_stop=netrunner_ap_stop, netrunner_ap_update=netrunner_ap_update,
+                                               picker_runtime=picker_runtime, picker_fleet=picker_fleet,
                                                picker_aliases=picker_aliases, picker_config=picker_config, mapster_status=mapster_status,
                                                mapster_binding=mapster_binding, mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility, mapster_deploy=mapster_deploy)
 

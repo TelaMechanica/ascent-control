@@ -6563,6 +6563,11 @@ class Handler(SimpleHTTPRequestHandler):
                             reviewed_target=binding, release_pins=pins,
                             check_view=check_view, change=change))
 
+                    def update_ap(change, check_view):
+                        return read_receiver(lambda: service.netrunner_view_update_ap(
+                            reviewed_target=binding, release_pins=pins,
+                            check_view=check_view, change=change))
+
                     def stop_ap(change, check_view):
                         if change != {}:
                             raise AccessDenied('NETRUNNER_AP_INVALID')
@@ -6579,7 +6584,7 @@ class Handler(SimpleHTTPRequestHandler):
                                        netrunner_startup_save=save_startup, netrunner_ap_channels=read_channels,
                                        netrunner_scan=scan_wifi, netrunner_disconnect=disconnect_wifi,
                                        netrunner_reconnect=reconnect_wifi, netrunner_join=join_wifi,
-                                       netrunner_ap_start=start_ap, netrunner_ap_stop=stop_ap)
+                                       netrunner_ap_start=start_ap, netrunner_ap_stop=stop_ap, netrunner_ap_update=update_ap)
                 self.server.reviewed_widget_views.load(
                     roots[source], config_root, body['name'],
                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)
