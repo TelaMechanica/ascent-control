@@ -254,6 +254,27 @@ function mount(request, options={}){
   pickerWidgets.page.close();
  }
 
+ for(const finalState of ['Loaded','Runtime unavailable']){
+  let action;
+  const manager=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    action=body;
+    return {ok:true};
+   }
+   return {ok:true,receiver,picker_inventory:action?{state:finalState,version:'1.2.1'}:
+    {state:'Absent',load_available:true}};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(manager.root.textContent.includes('Imported'));
+  await button(manager.root,'Load').onclick();
+  assert.equal(action.widget_id,'picker');
+  assert.equal(action.action,'install');
+  assert.equal(action.expected_target.serial_number,receiver.serial_number);
+  assert.equal(walk(manager.root).some(node=>node.textContent==='Loaded'&&node.className==='good'),finalState==='Loaded');
+  if(finalState!=='Loaded')assert(manager.root.textContent.includes('The receiver did not verify the Picker runtime.'));
+  manager.page.close();
+ }
+
  const classic={...receiver,device_name:'Ascent_VRX'};
  const classicWidgets=mount(async()=>({ok:true,receiver:classic,
   installed_version:null,classic_handoff_verified:true,available_releases:[]}),

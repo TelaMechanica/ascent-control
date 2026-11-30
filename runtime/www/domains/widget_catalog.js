@@ -127,7 +127,9 @@
           if(closed)return;
           if(reply?.ok!==true){
             if(reply?.error==='PICKER_REVIEWED_PACKAGE_REQUIRED'||reply?.error==='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
-              throw Error('Import the reviewed Picker ZIP into the Widgets library before unloading.');
+              throw Error('Import the reviewed Picker desktop ZIP into the Widgets library.');
+            if(reply?.error==='PICKER_PAYLOAD_REQUIRED'||reply?.error==='PICKER_PAYLOAD_UNVERIFIED')
+              throw Error('Import the reviewed Picker receiver bundle before loading.');
             throw Error('The receiver did not verify the widget change.');
           }
         }
@@ -137,8 +139,15 @@
         onReceiverReport?.(report);
         const installed=typeof report.installed_version==='string'?report.installed_version:null;
         if(operation?.widget_id==='picker'){
-          if(report.picker_inventory?.state!=='Absent')throw Error('The receiver did not verify Picker removal.');
-          lastPickerUnload=operation.version;
+          if(operation.action==='unload'){
+            if(report.picker_inventory?.state!=='Absent')throw Error('The receiver did not verify Picker removal.');
+            lastPickerUnload=operation.version;
+          }else{
+            const observed=report.picker_inventory;
+            if(observed?.state!=='Loaded'||observed.version!==operation.version)
+              throw Error('The receiver did not verify the Picker runtime.');
+            lastPickerUnload=null;
+          }
         }else if(operation?.action==='unload'){
           if(installed||report.files_present!==false)throw Error('The receiver did not verify removal.');
           lastUnload=operation.version;
@@ -169,8 +178,12 @@
               expected_target:report.receiver,release_id:'picker-max-1.2.1',version:picker.version})
           }]:[];
           packageRow('Picker',picker.version??'—',picker.state,pickerActions,null,receiverRows);
-        }else if(picker?.state==='Absent'&&lastPickerUnload){
-          packageRow('Picker',lastPickerUnload,'Unloaded',[],null,receiverRows);
+        }else if(picker?.state==='Absent'&&(lastPickerUnload||picker.load_available===true)){
+          const load=picker.load_available===true?[{label:'Load',run:()=>refreshReceiver({
+            widget_id:'picker',action:'install',confirm:true,expected_target:report.receiver,
+            release_id:'picker-max-1.2.1',version:'1.2.1'
+          })}]:[];
+          packageRow('Picker','1.2.1',lastPickerUnload?'Unloaded':'Imported',load,null,receiverRows);
         }
         receiverNotice.textContent=operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.';
       }catch(problem){
