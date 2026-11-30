@@ -110,6 +110,87 @@ def _receiver_transfer(files):
     return output.getvalue()
 
 
+CLASSIC_STATUS_ARCHIVE = 'classic-status.zip'
+
+_CLASSIC_STATUS_PROGRAM = ReceiverProgram(
+    'fbc385afea51c0d60f6492109f7c2b84f75291499463af42a185e5b864a51662',
+    ('host/mapster_classic_inventory.py',), 'mapster_classic_inventory', 'status',
+    {'10c66fe649f3b5732f2cc9c108c8fa3a363aec308f0e2a6f43fce5c32f9336c1': 20},
+)
+
+_CLASSIC_SHARED_FILES = {
+    'native-start.sh': 'b81b9ae3432516a930c87d6aea66508d922861cc1c2530f2b7c454034e49d268',
+    'ui-launch.sh': '9ab8d5f8fad620ee87eae2438872b08ca78b42886a8962cd52136192c079adb7',
+    'gui_run.native.sh': 'fa6968282c7e80835f079beceed6f5b793ea0bd2754ed5a10bd8408ad02d9eef',
+    'uart-launch.sh': '1ac2f1dd52f7be9313896195ee8105c2686ae45ffefe9ff34cb5a01944ec23b7',
+    'libascent_native_qt_overlay.so': '98937757b2017602be22f140f3df3b6baf54ec37812436505d7ed4ea4f483373',
+    'libascent_native_uart_tap.so': '00b050f4e5d3b71423ddc8cb2cb3ef4cd76ce1c039d5eccfed6e7fa6e3ec9381',
+}
+
+_CLASSIC_COMPONENTS = {
+    'ascent_map_engine': '914fec10502d3eeb99cee9b99f5b7fd31535ef59b07038d15cbb471316881ebe',
+    'ascent_runtime_bridge': '894f2c9a55eb0d56f37363778bd8ca488628a8a5f71cda84a5deda649c9eb47c',
+}
+
+CLASSIC_STOCK_FILES = {
+    'ascent_map_engine': '914fec10502d3eeb99cee9b99f5b7fd31535ef59b07038d15cbb471316881ebe',
+    'ascent_runtime_bridge': '894f2c9a55eb0d56f37363778bd8ca488628a8a5f71cda84a5deda649c9eb47c',
+    'gui_run.native.sh': 'fa6968282c7e80835f079beceed6f5b793ea0bd2754ed5a10bd8408ad02d9eef',
+    'libascent_native_qt_overlay.so': '98937757b2017602be22f140f3df3b6baf54ec37812436505d7ed4ea4f483373',
+    'libascent_native_uart_tap.so': '00b050f4e5d3b71423ddc8cb2cb3ef4cd76ce1c039d5eccfed6e7fa6e3ec9381',
+    'manifest.json': '8608ebf7d13ac49e58a33700e256104b9a4a6d6fb99a71da986d1a03d5e675b2',
+    'native-start.sh': '08c9ee3306af76acedd9529779b0176f6d91e29f30b0cbe16d8f026e3d446473',
+    'payload.sha256': 'f62a78c2a5b32cc18910a0e78bf4653bfb0108c569fbba90f311a506ac23b508',
+    'uart-launch.sh': '1ac2f1dd52f7be9313896195ee8105c2686ae45ffefe9ff34cb5a01944ec23b7',
+    'ui-launch.sh': '9ab8d5f8fad620ee87eae2438872b08ca78b42886a8962cd52136192c079adb7',
+}
+
+def classify_classic_inventory(report):
+    if report.get('ok') is not True:
+        return report
+    files = report.get('files')
+    marker = report.get('unload_marker')
+    running = report.get('engine_running')
+    if (not isinstance(files, dict) or set(files) != set(_CLASSIC_SHARED_FILES) | set(_CLASSIC_COMPONENTS)
+            or type(marker) is not bool or type(running) is not bool
+            or any(files[name] != digest for name, digest in _CLASSIC_SHARED_FILES.items()
+                   if name != 'native-start.sh')
+            or any(files[name] not in (None, digest) for name, digest in _CLASSIC_COMPONENTS.items())):
+        return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED'}
+    supervisor = files['native-start.sh']
+    complete = all(files[name] == digest for name, digest in _CLASSIC_COMPONENTS.items())
+    if supervisor == CLASSIC_STOCK_FILES['native-start.sh']:
+        if marker and not running and files['ascent_map_engine'] is None:
+            return {**report, 'state': 'stock_unloaded', 'files_present': False, 'runtime_active': False}
+        if complete and not marker:
+            if running:
+                return {**report, 'state': 'stock_loaded', 'installed_version': '1.2.5',
+                        'files_present': True, 'runtime_active': True}
+            return {**report, 'state': 'stock_staged', 'runtime_active': False}
+        return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_STATE_UNVERIFIED'}
+    if supervisor == 'd8be723e98867b1bfbdde09817ca44de7b2fa577add6070634d5059cc3a2fde8':
+        if complete and not marker and not running:
+            return {**report, 'state': 'legacy_stopped', 'runtime_active': False}
+        return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_LEGACY_RUNTIME_ACTIVE_OR_UNVERIFIED'}
+    if supervisor != _CLASSIC_SHARED_FILES['native-start.sh']:
+        return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED'}
+    if complete and not marker and not running:
+        return {**report, 'state': 'migrated_stopped', 'runtime_active': False}
+    present = files['ascent_map_engine'] is not None
+    if not marker and present and running and files['ascent_runtime_bridge'] is not None:
+        return {**report, 'state': 'loaded', 'installed_version': '1.2.5',
+                'files_present': True, 'runtime_active': True}
+    if not present and not running:
+        return {**report, 'state': 'unloaded' if marker else 'absent',
+                'installed_version': None, 'files_present': False, 'runtime_active': False}
+    return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_STATE_UNVERIFIED'}
+
+
+def run_mapster_classic_inventory(archive, execute):
+    """Identify which reviewed Classic runtime layout is present."""
+    return classify_classic_inventory(run_receiver_program(archive, _CLASSIC_STATUS_PROGRAM, execute))
+
+
 _RUNTIME_PROBE = """
 mapster_running() {
     test ! -e /usrdata/ascent/widget_state/mapster.unloaded &&
