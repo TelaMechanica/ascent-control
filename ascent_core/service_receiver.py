@@ -345,6 +345,52 @@ committed=yes
 echo NETRUNNER_STARTUP_INSTALLED
 """
 
+    def netrunner_view_scan(self, *, reviewed_target, check_view, release_pins):
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_SCAN_REQUIRES_CLIENT',
+            operation=(
+                'reply=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 scan); '
+                'test "$reply" = OK; sleep 4; "$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 scan_results'
+            ),
+        )
+        output = reply.get('stdout')
+        if (reply.get('rc') != 0 or not isinstance(output, str) or len(output.encode('utf-8')) > 16384
+                or not output.lower().startswith('bssid / frequency / signal level / flags / ssid')):
+            raise AccessDenied('NETRUNNER_SCAN_UNAVAILABLE')
+        return {'scan_text': output}
+
+    def _netrunner_client_operation(self, *, reviewed_target, check_view, release_pins,
+                                    client_required, operation, source=None, timeout=15):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        _, profiles = self._netrunner_releases(target, release_pins)
+        check_view()
+        network = self.netrunner_view_network(reviewed_target, release_pins)
+        if network['observed_wifi_mode'] != 'CLIENT':
+            raise AccessDenied(client_required)
+        with self.enrolled(target, key_type=None) as enrollment:
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            digest = observed.get('wpa_cli')
+            if (not isinstance(digest, str) or not re.fullmatch(r'[a-f0-9]{64}', digest)
+                    or not any(observed == pin['files'] for pin in profiles.values())):
+                raise AccessDenied('NETRUNNER_TOOLS_UNVERIFIED')
+            command = (
+                'set -e; tool=/usrdata/ascent/netrunner/wpa_cli; '
+                'test ! -L "$tool"; test -x "$tool"; '
+                'sum=$(sha256sum "$tool"); test "${sum%% *}" = ' + digest + '; '
+                + operation
+            )
+            check_view()
+            enrollment.check()
+            options = {} if source is None else {'source_data': source}
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, timeout, **options)
+            enrollment.check()
+            check_view()
+        return reply
+
     def netrunner_view_ap_channels(self, *, reviewed_target, check_view, release_pins):
         self._require()
         target = self._selector.capture()
