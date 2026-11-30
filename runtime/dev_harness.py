@@ -6349,18 +6349,19 @@ class Handler(SimpleHTTPRequestHandler):
                     except (AccessDenied, CredentialError):
                         pass
                     else:
-                        def picker_runtime():
+                        def read_picker_receiver(operation):
                             if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
                                 raise AccessDenied('DEVICE_BUSY')
                             try:
                                 if DEVICE_OPERATION_STATE.get('active'):
                                     raise AccessDenied('DEVICE_BUSY')
-                                return picker_service.picker_view_runtime(
-                                    reviewed_target=picker_binding)
+                                return operation(reviewed_target=picker_binding)
                             finally:
                                 DEVICE_MUTATION_LOCK.release()
 
-                        options = {'binding': picker_binding, 'picker_runtime': picker_runtime}
+                        options = {'binding': picker_binding,
+                                   'picker_runtime': lambda: read_picker_receiver(picker_service.picker_view_runtime),
+                                   'picker_fleet': lambda: read_picker_receiver(picker_service.picker_view_fleet)}
                 if review is reviewed_views.CURRENT_NETRUNNER:
                     from ascent_core.service_access import AccessDenied
                     try:

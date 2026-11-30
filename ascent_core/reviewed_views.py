@@ -192,15 +192,25 @@ import picker_app
 from urllib.request import ProxyHandler, Request, build_opener
 
 runtime_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL')
+fleet_url = os.environ.pop('ASCENT_PICKER_FLEET_URL', '')
 runtime_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN')
 opener = build_opener(ProxyHandler({}))
 
+def read_picker(url):
+    request = Request(url, headers={'X-Ascent-Widget-Read': runtime_token})
+    with opener.open(request, timeout=15) as response:
+        return json.loads(response.read(8193))
+
 class PickerRuntimeView:
-    def picker_status(self):
-        request = Request(runtime_url, headers={'X-Ascent-Widget-Read': runtime_token})
+    def read_t2(self):
         try:
-            with opener.open(request, timeout=12) as response:
-                report = json.loads(response.read(8193))
+            return read_picker(fleet_url)
+        except (OSError, ValueError):
+            return {'ok': False, 'reason': 'Could not read the selected receiver fleet.'}
+
+    def picker_status(self):
+        try:
+            report = read_picker(runtime_url)
             status = caddx_picker_runtime.parse(report['runtime_text'])
             if status.get('result') != 'status':
                 raise ValueError('Unexpected Picker reply')
@@ -215,6 +225,10 @@ runtime_view = PickerRuntimeView()
 widget_server.GET_ROUTES['/api/picker'] = lambda _rx, host: picker_app.document(runtime_view, host_only=host)
 widget_server.GET_ROUTES['/api/picker/runtime'] = lambda _rx, _host: picker_app.runtime_status(runtime_view)
 widget_server.GET_ROUTES['/api/picker/rc'] = lambda _rx, _host: picker_app.rc_status(runtime_view)
+if fleet_url:
+    widget_server.GET_ROUTES['/api/picker/discover'] = lambda _rx, _host: picker_app.discover(runtime_view)
+    widget_server.GET_ROUTES['/api/picker/projection'] = lambda _rx, _host: picker_app.projection(runtime_view)
+
 """
 
 _NETRUNNER_NETWORK = """
@@ -418,7 +432,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose receiver operations to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, picker_fleet=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -453,6 +467,8 @@ class _NetRunnerNetwork:
             writes['/ap-stop'] = lambda body: stop_ap(body, check_view)
 
         routes = {'/network': read}
+        if picker_fleet is not None:
+            routes['/picker-fleet'] = picker_fleet
         if read_channels is not None:
             routes['/ap-channels'] = lambda: read_channels(check_view)
         if read_startup is not None:
@@ -527,6 +543,8 @@ class _NetRunnerNetwork:
         self.thread.start()
         self.env = {'ASCENT_NETRUNNER_NETWORK_URL': f'http://{self.server.authority}/network',
                     'ASCENT_NETRUNNER_NETWORK_TOKEN': token}
+        if picker_fleet is not None:
+            self.env['ASCENT_PICKER_FLEET_URL'] = f'http://{self.server.authority}/picker-fleet'
         if read_startup is not None:
             self.env['ASCENT_NETRUNNER_STARTUP_READ_URL'] = f'http://{self.server.authority}/startup'
         if install_startup is not None:
@@ -561,7 +579,7 @@ class _NetRunnerNetwork:
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -595,7 +613,7 @@ class RunningView:
                     env.update(self.network.env)
                     bootstrap += _NETRUNNER_NETWORK
                 if review is CURRENT_PICKER and binding is not None and picker_runtime is not None:
-                    self.network = _NetRunnerNetwork(picker_runtime)
+                    self.network = _NetRunnerNetwork(picker_runtime, picker_fleet=picker_fleet)
                     env.update(self.network.env)
                     bootstrap += _PICKER_RUNTIME
                 bootstrap += '\nwidget_server.main()'
@@ -654,7 +672,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -679,7 +697,7 @@ class ReviewedViews:
                                                netrunner_disconnect=netrunner_disconnect,
                                                netrunner_reconnect=netrunner_reconnect,
                                                netrunner_join=netrunner_join, netrunner_ap_start=netrunner_ap_start,
-                                               netrunner_ap_stop=netrunner_ap_stop, picker_runtime=picker_runtime)
+                                               netrunner_ap_stop=netrunner_ap_stop, picker_runtime=picker_runtime, picker_fleet=picker_fleet)
 
     def unload(self, name):
         with self._lock:

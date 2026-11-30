@@ -765,9 +765,17 @@ def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
     monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
     classic = service.picker_view_binding()
     assert service.picker_view_runtime(reviewed_target=classic) == {'runtime_text': 'STATUS fixture\n'}
+    transport._run_reviewed_widget_command = lambda *_: {
+        'rc': 0, 'stdout': '{"bb_mac_addr":["0x0","0x1","0x2","0x3"],"unrelated":"fixture"}',
+    }
+    assert service.picker_view_fleet(reviewed_target=classic) == {
+        'ok': True, 'candidates': [bytes(range(4)).hex(':').upper()],
+    }
     target.device_name = 'Ascent_VRX_pro'
     with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
         service.picker_view_runtime(reviewed_target=classic)
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        service.picker_view_fleet(reviewed_target=classic)
     with pytest.raises(AccessDenied, match='PICKER_PROFILE_UNSUPPORTED'):
         service.picker_view_binding()
     assert len(calls) == 1
