@@ -1,6 +1,6 @@
 """Host-only loopback views admitted by exact public-source archive digests."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from io import BytesIO
 import os
@@ -160,9 +160,16 @@ if re.fullmatch(r'http://127[.]0[.]0[.]1:[0-9]{1,5}', parent_origin):
 """
 _EMBEDDED_HANDLERS = {'mapster': 'MapsterHandler', 'netrunner': 'NetrunnerHandler', 'picker': 'PickerHandler'}
 
+CURRENT_MAPSTER = replace(
+    _MAPSTER, revision='2671451f8ef26736e7898f9e92f5fc6fce2a132c',
+    digest='ece1aa644ab4e5b2e75e65e02620221c23e0bfb5ae214f1bb62b6a70bbe18139',
+    files=_MAPSTER.files + ('host/caddx_display_profiles.py', 'host/caddx_widget_config.py',
+                            'host/mapster_lifecycle.py'),
+)
+
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, _NETRUNNER, _MAPSTER)
+    for entry in (_PICKER, _NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})

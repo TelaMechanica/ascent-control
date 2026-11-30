@@ -175,7 +175,7 @@ screen.document.querySelector('#advanced').checked=true;
 vm.runInContext('renderRf()',screen);
 ok(screenHtml().includes('band-grid')&&screenHtml().includes('GROUND CONFIGURATION UDP'),'Advanced RF includes raw traffic alongside the band columns');
 const mapsterName='fixture-mapster.zip';
-const mapsterPackage={id:'mapster',kind:'monitor',name:mapsterName,source:'application_widgets'};
+const mapsterPackage={id:'mapster',kind:'monitor',name:mapsterName,source:'application_widgets',preferred:true};
 const mapsterRequests=[];
 const mapster=boot({fetch:async(path,args)=>{
  if(!path.startsWith('/api/widgets/packages/'))return new Promise(()=>{});
@@ -191,12 +191,13 @@ mapsterMenu.appendChild=item=>mapsterItems.push(item);
 const mapsterContent=mapster.document.querySelector('#content');
 mapsterContent.querySelector=()=>null;
 mapsterContent.replaceChildren=(...children)=>{mapsterContent.children=children;};
-mapster.__ui.syncLoadedWidgetMenu({packages:[mapsterPackage]});
+mapster.__ui.syncLoadedWidgetMenu({packages:[
+ {...mapsterPackage,name:'fixture-older.zip',source:'library',preferred:false},mapsterPackage]});
 ok(mapsterItems.length===1&&mapsterRequests.length===0,'Application-folder Mapster is offered without launching it');
 mapsterItems[0].onclick();
 setImmediate(()=>{
  const [open]=mapsterRequests;
- ok(open?.[0]==='/api/widgets/packages/load'&&JSON.parse(open[1].body).source==='application_widgets'&&
+ ok(open?.[0]==='/api/widgets/packages/load'&&JSON.parse(open[1].body).name===mapsterName&&JSON.parse(open[1].body).source==='application_widgets'&&
     mapsterContent.children[0]?.src==='http://127.0.0.1:43210/','Selecting Mapster starts the reviewed package and embeds its pane');
  process.exitCode=failed?1:0;
 });

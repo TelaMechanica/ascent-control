@@ -308,7 +308,8 @@ function syncLoadedWidgetMenu({tracker,declarative,monitors,packages}){
     const sources=['library','application_widgets','application'];
     const candidates=(Array.isArray(packages)?packages:[]).filter(item=>
       item?.id==='mapster'&&item.kind==='monitor'&&typeof item.name==='string'&&sources.includes(item.source));
-    const pkg=sources.map(source=>candidates.find(item=>item.source===source)).find(Boolean);
+    const choose=rows=>sources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
+    const pkg=choose(candidates.filter(item=>item.preferred===true))||choose(candidates);
     if(pkg)loadedWidgetPages.set('loaded-widget:mapster',{name:'Mapster',packageName:pkg.name,packageSource:pkg.source});
   }
   for(const view of Array.isArray(declarative)?declarative:[]){
