@@ -1,6 +1,6 @@
 """Host-only loopback views admitted by exact public-source archive digests."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from io import BytesIO
 import os
@@ -48,6 +48,16 @@ _NETRUNNER = Review(
     tuple('host/' + name + '.py' for name in (
         'netrunner', 'netrunner_channels', 'netrunner_handoff', 'netrunner_host',
         'netrunner_observation', 'netrunner_persist', 'netrunner_pro')),
+)
+_PICKER_CURRENT = replace(
+    _PICKER, revision='09a99a56729f4c19042db6b622e51eba6b8a2735',
+    digest='9c2fb9c2d1ddc91e5a0805d557e84e4788cfccf697457dccbd5f9ceb7a18c410',
+    files=_PICKER.files + ('host/picker_receiver.py',),
+)
+_NETRUNNER_CURRENT = replace(
+    _NETRUNNER, revision='5bf2b882fc01fa413747da717e6fc04a20758669',
+    digest='fd5f8de73a2da1e08e8585e5371c20fa9f71fb4684edd0814dfca2ffac8b25f8',
+    files=_NETRUNNER.files + ('host/widget_versions.py',),
 )
 _MAPSTER = Review(
     'mapster', '16e669e0b15c971cca68a38e9de5709dc6dd82de',
@@ -148,7 +158,7 @@ widget_server.main()
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, _NETRUNNER, _MAPSTER)
+    for entry in (_PICKER, _PICKER_CURRENT, _NETRUNNER, _NETRUNNER_CURRENT, _MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -243,7 +253,15 @@ class ReviewedViews:
                 return
             if current is not None:
                 self._running.pop(name).close()
-            self._running[name] = RunningView(data, review, config_root)
+            next_view = RunningView(data, review, config_root)
+            try:
+                for other in tuple(self._running):
+                    if REVIEWS[other].widget == review.widget:
+                        self._running.pop(other).close()
+            except OSError:
+                next_view.close()
+                raise
+            self._running[name] = next_view
 
     def unload(self, name):
         with self._lock:

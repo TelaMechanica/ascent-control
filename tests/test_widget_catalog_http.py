@@ -349,5 +349,13 @@ with ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler) as server:
     [running] = discover()['monitors']
     with urlopen(running['url'], timeout=3) as response:
         assert response.read() == b'Reviewed test GUI'
-    assert request(server, 'POST', paths + 'unload', token=TOKEN, body={'name': name})[0] == 200
+    alternate = 'ascent-picker-bench-123abcd.zip'
+    (library / alternate).write_bytes(approved)
+    monkeypatch.setitem(reviewed_views.REVIEWS, alternate,
+                       reviewed_views.Review('picker', '123abcd-test', review.digest, review.files))
+    assert request(server, 'POST', paths + 'load', token=TOKEN, body={'name': alternate})[0] == 200
+    [replacement] = discover()['monitors']
+    assert replacement['name'] == alternate
+    assert replacement['url'] != running['url']
+    assert request(server, 'POST', paths + 'unload', token=TOKEN, body={'name': alternate})[0] == 200
     assert discover()['monitors'] == []

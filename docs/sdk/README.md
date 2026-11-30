@@ -108,11 +108,13 @@ lifecycle adapters.
 
 ## Reviewed first-party desktop views
 
-Widget Manager can explicitly load two independently distributed, exact
-public-source bench builds.
+Widget Manager can explicitly open the following independently distributed,
+reviewed public-source bench builds.
 
 | Package filename | Source revision | Host scope |
 | --- | --- | --- |
+| `ascent-picker-bench-09a99a5.zip` | [Picker 09a99a5](https://github.com/TelaMechanica/ascent-picker/commit/09a99a56729f4c19042db6b622e51eba6b8a2735) | Host configuration, read-only offline discovery and projection |
+| `ascent-netrunner-bench-5bf2b88.zip` | [NetRunner 5bf2b88](https://github.com/TelaMechanica/ascent-netrunner/commit/5bf2b882fc01fa413747da717e6fc04a20758669) | Host USB handoff draft and updated network status page |
 | `ascent-picker-bench-e37f654.zip` | [Picker e37f654](https://github.com/TelaMechanica/ascent-picker/commit/e37f654dbacb2ad2076068d9a7492f241e762cb6) | Host configuration and projection |
 | `ascent-netrunner-bench-ebd26a0.zip` | [NetRunner ebd26a0](https://github.com/TelaMechanica/ascent-netrunner/commit/ebd26a00890a6528a4f153f839ddd63594395a4a) | Local USB handoff draft and unavailable receiver status |
 
@@ -121,7 +123,8 @@ Manager. Use **Load desktop view**, then open the view from Widgets. The app
 verifies the whole ZIP against its trusted inventory and stages only the
 reviewed host and view files. Each process serves its own loopback origin,
 keeps its local settings under the app's `WidgetViewData` directory and exits
-on unload or app shutdown. The launch supplies neither receiver parameters nor
+on unload or app shutdown. Opening another reviewed build for the same widget
+closes its previous view. The launch supplies neither receiver parameters nor
 session tokens. Receiver selection, commands and deployment require their
 existing supported workflows.
 
