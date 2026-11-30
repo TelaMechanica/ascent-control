@@ -963,3 +963,33 @@ def test_classic_picker_requires_a_live_well_formed_status(monkeypatch):
         assert service.picker_classic_runtime(reviewed_target=identity) == expected
     with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
         service.picker_classic_runtime(reviewed_target={})
+
+
+def test_reviewed_widget_command_uses_the_real_authenticated_channel_path(tmp_path):
+    from contextlib import contextmanager
+    from ascent_core.receiver_ssh import ReadinessSsh
+    from ascent_core.service_receiver import EnrolledReceiver
+
+    credential = synthetic()
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'))
+    lifetimes = []
+
+    @contextmanager
+    def materialize(_credential):
+        yield tmp_path / 'fixture-key', {}, tmp_path
+
+    @contextmanager
+    def open_channel(_target, check, *, lifetime=8):
+        check()
+        lifetimes.append(lifetime)
+        yield '127.0.0.1', 1234
+
+    def capture(args, _env, *, timeout):
+        assert 'StrictHostKeyChecking=yes' in args
+        assert args[-1] == 'fixture' and timeout == 20
+        return 0, b'fixture receipt\n'
+
+    transport = ReadinessSsh(channel=SimpleNamespace(open=open_channel), materializer=materialize, capture=capture)
+    enrollment = EnrolledReceiver(target, credential.public_key, credential, lambda: None)
+    assert transport._run_reviewed_widget_command(enrollment, 'fixture', 20)['stdout'] == 'fixture receipt\n'
+    assert lifetimes == [25]
