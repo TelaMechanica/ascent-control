@@ -614,6 +614,32 @@ def test_netrunner_startup_read_matches_the_installed_release(monkeypatch):
     ):
         replies.append({'rc': 0, 'stdout': output})
         assert service.netrunner_view_startup_policy(**options) == expected
+    import hashlib
+
+    script = b'#!/bin/sh\nexit 0\n'
+    channel_digest = 'd' * 64
+    installed['ascent_wifi_channels'] = channel_digest
+    pins['fixture']['files'] = dict(installed)
+    pins['fixture']['startup_sha256'] = hashlib.sha256(script).hexdigest()
+    replies.append({'rc': 0, 'stdout': 'ABSENT\n'})
+    assert service.netrunner_view_startup_policy(**options) == {
+        'state': 'absent', 'mode': None, 'startup_channel_digest': channel_digest,
+    }
+    with pytest.raises(AccessDenied, match='NETRUNNER_STARTUP_UNVERIFIED'):
+        service.netrunner_view_install_startup_policy(**options, payload=b'unreviewed')
+    writes = []
+    def write_startup(enrollment, command, timeout, *, source_data):
+        writes.append(source_data)
+        return replies.pop(0)
+    transport._run_reviewed_widget_command = write_startup
+    replies.append({'rc': 11})
+    with pytest.raises(AccessDenied, match='NETRUNNER_STARTUP_ALREADY_PRESENT'):
+        service.netrunner_view_install_startup_policy(**options, payload=script)
+    replies.append({'rc': 0, 'stdout': 'NETRUNNER_STARTUP_INSTALLED\n'})
+    assert service.netrunner_view_install_startup_policy(**options, payload=script) == {
+        'state': 'saved', 'mode': 'OFF',
+    }
+    assert writes == [script, script]
     installed.clear()
     with pytest.raises(AccessDenied, match='NETRUNNER_INSTALLED_RELEASE_UNKNOWN'):
         service.netrunner_view_startup_policy(**options)
