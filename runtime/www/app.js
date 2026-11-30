@@ -342,7 +342,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     if(view.id==='netrunner'&&(!netrunnerInstalled||(netrunnerPackage&&view.name!==netrunnerPackage.name)||
       widgetReceiverKey(view.receiver)!==key))continue;
     if(view.id==='picker'&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
-    loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true});
+    loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true,
+      scope:widgetReceiverKey(view.receiver)});
   }
   if(netrunnerInstalled&&!loadedWidgetPages.has('loaded-widget:netrunner')){
     loadedWidgetPages.set('loaded-widget:netrunner',{id:'netrunner',name:'NetRunner',scope:key,
@@ -428,6 +429,19 @@ function renderLoadedWidget(view){
   body.className='panel panel-body';body.textContent=view.text;
   $('#content').replaceChildren(heading,body);
 }
+function openMapsterLayout(event){
+  if(event.data!=='ascent:mapster:open-layout'||state.view!=='loaded-widget:mapster'||
+    !pageVisible('widgetlayout'))return;
+  const view=loadedWidgetPages.get(state.view);
+  if(!view?.url||!view.scope||view.scope!==widgetReceiverKey(selectedWidgetTarget()))return;
+  const frame=$('#content').querySelector('iframe[data-widget-frame]');
+  if(!frame||event.source!==frame.contentWindow||event.origin!==view.url.slice(0,-1))return;
+  setNav('widgetlayout');
+  layoutState().sel='map-main';
+  render();
+}
+window.addEventListener?.('message',openMapsterLayout);
+
 function applyWidgetMenu(){
   const menu=$('#widgetsMenu');
   const subs=menu&&menu.querySelectorAll?Array.from(menu.querySelectorAll('.nav.sub')):[];
