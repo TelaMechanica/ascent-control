@@ -137,6 +137,8 @@ status_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL', '')
 binding_url = os.environ.pop('ASCENT_MAPSTER_BINDING_URL', '')
 catalog_url = os.environ.pop('ASCENT_MAPSTER_CATALOG_URL', '')
 select_url = os.environ.pop('ASCENT_MAPSTER_SELECT_URL', '')
+show_url = os.environ.pop('ASCENT_MAPSTER_SHOW_URL', '')
+hide_url = os.environ.pop('ASCENT_MAPSTER_HIDE_URL', '')
 status_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN', '')
 
 cached_status = None
@@ -244,6 +246,27 @@ if status_url:
 if select_url:
     map_service.MAP_DEPLOY._deploy = deploy_stored
     widget_server.POST_HANDLERS['/api/maps/select-stored'] = select_stored
+def overlay_visibility(body, visible):
+    global cached_status
+    cached_status = None
+    url = show_url if visible else hide_url
+    if body != {} or not receiver_bound():
+        raise ReceiverRequired('Select the receiver before changing map visibility.', code='RECEIVER_REQUIRED')
+    request = Request(url, data=b'{}',
+                      headers={'X-Ascent-Widget-Read': status_token, 'Content-Type': 'application/json'})
+    try:
+        with status_client.open(request, timeout=75 if visible else 20) as response:
+            result = json.loads(response.read(8193))
+        if result.get('ok') is True and receiver_bound():
+            return result
+    except (OSError, ValueError, TypeError):
+        result = {}
+    raise map_service.maptiles.MapTileError(
+        result.get('error', 'MAPSTER_VISIBILITY_UNCONFIRMED'), 'The receiver did not confirm the map visibility change.')
+
+if show_url and hide_url:
+    widget_server.POST_HANDLERS['/api/maps/show-overlay'] = lambda body: overlay_visibility(body, True)
+    widget_server.POST_HANDLERS['/api/maps/hide-overlay'] = lambda body: overlay_visibility(body, False)
 widget_server.main()
 """
 
@@ -585,7 +608,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose receiver operations to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -624,6 +647,10 @@ class _NetRunnerNetwork:
 
         if mapster_select is not None:
             writes['/mapster-select'] = lambda body: mapster_select(body, check_view)
+
+        if mapster_visibility is not None:
+            writes['/mapster-show'] = lambda body: mapster_visibility(body, check_view, visible=True)
+            writes['/mapster-hide'] = lambda body: mapster_visibility(body, check_view, visible=False)
 
         routes = {'/network': read}
         if mapster_binding is not None:
@@ -718,6 +745,9 @@ class _NetRunnerNetwork:
             self.env['ASCENT_MAPSTER_CATALOG_URL'] = f'http://{self.server.authority}/mapster-catalog'
         if mapster_select is not None:
             self.env['ASCENT_MAPSTER_SELECT_URL'] = f'http://{self.server.authority}/mapster-select'
+        if mapster_visibility is not None:
+            self.env['ASCENT_MAPSTER_SHOW_URL'] = f'http://{self.server.authority}/mapster-show'
+            self.env['ASCENT_MAPSTER_HIDE_URL'] = f'http://{self.server.authority}/mapster-hide'
         if picker_aliases is not None:
             self.env['ASCENT_PICKER_ALIASES_URL'] = f'http://{self.server.authority}/picker-aliases'
         if picker_config is not None:
@@ -757,7 +787,7 @@ class _NetRunnerNetwork:
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -782,7 +812,7 @@ class RunningView:
                            HOME=private_data, USERPROFILE=private_data)
                 if review is CURRENT_MAPSTER and binding is not None and mapster_status is not None:
                     self.network = _NetRunnerNetwork(mapster_status, mapster_binding=mapster_binding,
-                                                     mapster_catalog=mapster_catalog, mapster_select=mapster_select)
+                                                     mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility)
                     env.update(self.network.env)
                 bootstrap += _MAPSTER_HOST_ONLY
             else:
@@ -861,7 +891,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -888,7 +918,7 @@ class ReviewedViews:
                                                netrunner_join=netrunner_join, netrunner_ap_start=netrunner_ap_start,
                                                netrunner_ap_stop=netrunner_ap_stop, picker_runtime=picker_runtime, picker_fleet=picker_fleet,
                                                picker_aliases=picker_aliases, picker_config=picker_config, mapster_status=mapster_status,
-                                               mapster_binding=mapster_binding, mapster_catalog=mapster_catalog, mapster_select=mapster_select)
+                                               mapster_binding=mapster_binding, mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility)
 
     def unload(self, name):
         with self._lock:

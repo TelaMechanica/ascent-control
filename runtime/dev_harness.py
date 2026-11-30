@@ -6378,10 +6378,19 @@ class Handler(SimpleHTTPRequestHandler):
                             except AccessDenied as error:
                                 return {'ok': False, 'error': str(error)}
 
+                        def mapster_visibility(body, check_view, *, visible):
+                            if body != {}:
+                                return {'ok': False, 'error': 'MAPSTER_REQUEST_INVALID'}
+                            try:
+                                return read_mapster_receiver(lambda **target: mapster_service.mapster_set_visibility(
+                                    **target, visible=visible, check_view=check_view))
+                            except AccessDenied as error:
+                                return {'ok': False, 'error': str(error)}
+
                         options = {'binding': mapster_binding, 'mapster_binding': current_mapster_binding,
                                    'mapster_status': lambda: read_mapster_receiver(mapster_service.mapster_renderer_status),
                                    'mapster_catalog': lambda: read_mapster_receiver(mapster_service.mapster_catalog),
-                                   'mapster_select': select_mapster}
+                                   'mapster_select': select_mapster, 'mapster_visibility': mapster_visibility}
                 if review is reviewed_views.CURRENT_PICKER:
                     def picker_aliases():
                         aliases = vtx_nicknames.deployment_projection()['aliases']
