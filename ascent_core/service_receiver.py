@@ -258,6 +258,31 @@ class ReceiverService:
         with self.enrolled(target, key_type=key_type) as enrollment:
             return self._transport.read_network_inventory(enrollment)
 
+    def capture_mapster_view(self):
+        self._require()
+        target = self._selector.capture()
+        classic = (target.device_name, target.hardware) == ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0')
+        if not target.serial_number or not (classic or target.device_name.lower() in (
+                'ascent_vrx_max_hf', 'ascent_vrx_max_wf', 'ascent_vrx_max')):
+            raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
+        return target.binding, self._widget_target_document(target)
+
+    def mapster_renderer_status(self, *, reviewed_target):
+        from .mapster_status import read_mapster_renderer
+
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            report = read_mapster_renderer(target, enrollment.check)
+        return {'connected': True, 'widget_active': False,
+                'overlay_attached': report.get('overlay_attached') is True,
+                'engine_publishing': report['renderer'] == 'ACTIVE', 'renderer': report['renderer'],
+                'map': report.get('active_map_name') or None, 'zoom_min': report.get('min_zoom'),
+                'zoom_max': report.get('max_zoom'), 'map_file_missing': report.get('map_file_missing') is True}
+
     def picker_view_binding(self):
         self._require()
         target = self._selector.capture()

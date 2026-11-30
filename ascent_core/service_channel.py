@@ -17,7 +17,7 @@ IP_UNICAST_IF = 31  # Winsock; interface index is supplied in network byte order
 LOOPBACK = str(ipaddress.IPv4Address(0x7f000001))
 
 
-def windows_source_socket(target, check, *, socket_factory=socket.socket):
+def windows_source_socket(target, check, *, socket_factory=socket.socket, port=22):
     """Caller invokes only on Windows. Tests use an injected socket, not hardware."""
     if type(target.interface_index) is not int or not 0 < target.interface_index < 2**24:
         raise AccessDenied('RECEIVER_INTERFACE_REQUIRED')
@@ -28,7 +28,7 @@ def windows_source_socket(target, check, *, socket_factory=socket.socket):
         stream.bind((target.source_ip, 0))
         stream.settimeout(2)
         check()
-        stream.connect((target.host, 22))
+        stream.connect((target.host, port))
         check()
         return stream
     except Exception:

@@ -125,10 +125,56 @@ _MAPSTER = Review(
         'host/map_sources/usgs/usgs_usgsshadedrelief.xml',
     ),
 )
-# Private Mapster admits host-local map work only. Even an explicit request
-# cannot make this process serve on the LAN or communicate with a receiver.
+# The private Mapster view uses a host-owned read-only status binding.
 _MAPSTER_HOST_ONLY = """
+import json
+import map_service
 from map_service import ReceiverRequired
+from time import monotonic
+from urllib.request import ProxyHandler, Request, build_opener
+
+status_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL', '')
+binding_url = os.environ.pop('ASCENT_MAPSTER_BINDING_URL', '')
+status_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN', '')
+
+cached_status = None
+status_client = build_opener(ProxyHandler({}))
+
+def status_snapshot():
+    if cached_status is not None and monotonic() < cached_status[0]:
+        return cached_status[1]
+    return {'connected': False, 'widget_active': False, 'map': None,
+            'reason': 'Press Check VRX to read the selected receiver.'}
+
+def check_vrx(body):
+    global cached_status
+    cached_status = None
+    if body or not status_url:
+        raise ReceiverRequired('Open Mapster with a selected MAX receiver.', code='RECEIVER_REQUIRED')
+    request = Request(status_url, headers={'X-Ascent-Widget-Read': status_token})
+    try:
+        with status_client.open(request, timeout=8) as response:
+            status = json.loads(response.read(8193))
+    except (OSError, ValueError):
+        raise ReceiverRequired('Could not read the selected receiver.', code='MAPSTER_BRIDGE_UNAVAILABLE') from None
+    cached_status = (monotonic() + 5, status)
+    return {'ok': True, 'vrx': status}
+
+def map_document(query):
+    bound = False
+    if binding_url:
+        request = Request(binding_url, headers={'X-Ascent-Widget-Read': status_token})
+        try:
+            with status_client.open(request, timeout=1) as response:
+                bound = response.status == 200
+        except OSError:
+            pass
+    report = map_service.maps_document(host_only=not bound or query.get('host_only') == ['1'])
+    report['receiver_bound'] = bound
+    return report
+
+widget_server.GET_HANDLERS['/api/maps'] = map_document
+
 local_actions = {
     '/api/maps/estimate', '/api/maps/build', '/api/maps/delete',
     '/api/maps/resolve-point', '/api/maps/verify', '/api/maps/import',
@@ -142,6 +188,9 @@ def unavailable(body):
 for path in widget_server.POST_HANDLERS:
     if path not in local_actions:
         widget_server.POST_HANDLERS[path] = unavailable
+if status_url:
+    map_service.maps_vrx_status = status_snapshot
+    widget_server.POST_HANDLERS['/api/maps/vrx-status'] = check_vrx
 widget_server.main()
 """
 
@@ -481,7 +530,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose receiver operations to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -519,6 +568,8 @@ class _NetRunnerNetwork:
             writes['/picker-config-apply'] = picker_config
 
         routes = {'/network': read}
+        if mapster_binding is not None:
+            routes['/mapster-binding'] = mapster_binding
         if picker_config is not None:
             routes['/picker-config'] = lambda: picker_config(None)
         if picker_fleet is not None:
@@ -601,6 +652,8 @@ class _NetRunnerNetwork:
                     'ASCENT_NETRUNNER_NETWORK_TOKEN': token}
         if picker_fleet is not None:
             self.env['ASCENT_PICKER_FLEET_URL'] = f'http://{self.server.authority}/picker-fleet'
+        if mapster_binding is not None:
+            self.env['ASCENT_MAPSTER_BINDING_URL'] = f'http://{self.server.authority}/mapster-binding'
         if picker_aliases is not None:
             self.env['ASCENT_PICKER_ALIASES_URL'] = f'http://{self.server.authority}/picker-aliases'
         if picker_config is not None:
@@ -640,7 +693,7 @@ class _NetRunnerNetwork:
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -663,6 +716,9 @@ class RunningView:
                 private_data = str(config_root.absolute() / 'Mapster')
                 env.update(MAPSTER_GROUND_IP='', MAPSTER_DATA_DIR=private_data,
                            HOME=private_data, USERPROFILE=private_data)
+                if review is CURRENT_MAPSTER and binding is not None and mapster_status is not None:
+                    self.network = _NetRunnerNetwork(mapster_status, mapster_binding=mapster_binding)
+                    env.update(self.network.env)
                 bootstrap += _MAPSTER_HOST_ONLY
             else:
                 if review is CURRENT_NETRUNNER and binding is not None and netrunner_network is not None:
@@ -740,7 +796,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, mapster_status=None, mapster_binding=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -766,7 +822,8 @@ class ReviewedViews:
                                                netrunner_reconnect=netrunner_reconnect,
                                                netrunner_join=netrunner_join, netrunner_ap_start=netrunner_ap_start,
                                                netrunner_ap_stop=netrunner_ap_stop, picker_runtime=picker_runtime, picker_fleet=picker_fleet,
-                                               picker_aliases=picker_aliases, picker_config=picker_config)
+                                               picker_aliases=picker_aliases, picker_config=picker_config, mapster_status=mapster_status,
+                                               mapster_binding=mapster_binding)
 
     def unload(self, name):
         with self._lock:

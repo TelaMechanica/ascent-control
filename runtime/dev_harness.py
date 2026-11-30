@@ -6341,6 +6341,31 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('Invalid reviewed widget source')
                 config_root = local_settings.config_root() / 'WidgetViewData'
                 options = {}
+                if review is reviewed_views.CURRENT_MAPSTER and SERVICE_MODE_AVAILABLE:
+                    from ascent_core.service_access import AccessDenied
+                    try:
+                        mapster_service = _receiver_service()
+                        mapster_binding = mapster_service.capture_mapster_view()
+                    except (AccessDenied, CredentialError):
+                        pass
+                    else:
+                        def current_mapster_binding():
+                            if mapster_binding != mapster_service.capture_mapster_view():
+                                raise AccessDenied('RECEIVER_BINDING_CHANGED')
+                            return {}
+
+                        def read_mapster_status():
+                            if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                                raise AccessDenied('DEVICE_BUSY')
+                            try:
+                                if DEVICE_OPERATION_STATE.get('active'):
+                                    raise AccessDenied('DEVICE_BUSY')
+                                return mapster_service.mapster_renderer_status(reviewed_target=mapster_binding)
+                            finally:
+                                DEVICE_MUTATION_LOCK.release()
+
+                        options = {'binding': mapster_binding, 'mapster_status': read_mapster_status,
+                                   'mapster_binding': current_mapster_binding}
                 if review is reviewed_views.CURRENT_PICKER:
                     def picker_aliases():
                         aliases = vtx_nicknames.deployment_projection()['aliases']
