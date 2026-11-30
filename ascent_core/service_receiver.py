@@ -360,6 +360,27 @@ echo NETRUNNER_STARTUP_INSTALLED
             raise AccessDenied('NETRUNNER_SCAN_UNAVAILABLE')
         return {'scan_text': output}
 
+    def netrunner_view_disconnect_client(self, *, reviewed_target, check_view, release_pins):
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_DISCONNECT_REQUIRES_CLIENT',
+            operation=self._NETRUNNER_CLEAR_CLIENT_ADDRESS + (
+                'reply=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 disconnect); '
+                'test "$reply" = OK; status=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status); '
+                'printf "%s\\n" "$status"; '
+                'if printf "%s\\n" "$status" | grep -qx wpa_state=DISCONNECTED; then '
+                'if clear_client_address; '
+                'then echo NETRUNNER_OWNED_ADDRESS_CLEARED; fi; fi'
+            ),
+        )
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
+            raise AccessDenied('NETRUNNER_DISCONNECT_UNCONFIRMED')
+        if re.findall(r'^wpa_state=([A-Z_]+)$', output, re.MULTILINE) != ['DISCONNECTED']:
+            raise AccessDenied('NETRUNNER_DISCONNECT_UNCONFIRMED')
+        return {'ok': True, 'state': 'DISCONNECTED',
+                'address_cleanup_confirmed': 'NETRUNNER_OWNED_ADDRESS_CLEARED' in output.splitlines()}
+
     def _netrunner_client_operation(self, *, reviewed_target, check_view, release_pins,
                                     client_required, operation, source=None, timeout=15):
         self._require()

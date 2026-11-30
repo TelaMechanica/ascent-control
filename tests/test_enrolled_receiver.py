@@ -513,6 +513,22 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
         reviewed_target=selected, release_pins=pins, check_view=lambda: None
     ) == {'scan_text': 'bssid / frequency / signal level / flags / ssid\n'}
 
+    def disconnect_reply(_enrollment, command, timeout):
+        assert 'clear_client_address' in command
+        return {'rc': 0, 'stdout': disconnect_status}
+
+    transport._run_reviewed_widget_command = disconnect_reply
+    options = {'reviewed_target': selected, 'release_pins': pins, 'check_view': lambda: None}
+    disconnect_status = 'wpa_state=COMPLETED\n'
+    with pytest.raises(AccessDenied, match='NETRUNNER_DISCONNECT_UNCONFIRMED'):
+        service.netrunner_view_disconnect_client(**options)
+    disconnect_status = 'wpa_state=DISCONNECTED\n'
+    assert service.netrunner_view_disconnect_client(**options)['address_cleanup_confirmed'] is False
+    disconnect_status += 'NETRUNNER_OWNED_ADDRESS_CLEARED\n'
+    assert service.netrunner_view_disconnect_client(**options) == {
+        'ok': True, 'state': 'DISCONNECTED', 'address_cleanup_confirmed': True,
+    }
+
 
 @pytest.mark.parametrize('info, link, stations, expected', [
     ('\ttype AP\n\tssid Fixture AP\n\tchannel 6 (2437 MHz), width: 20 MHz\n', '', '3\n',

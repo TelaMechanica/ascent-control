@@ -6438,6 +6438,12 @@ class Handler(SimpleHTTPRequestHandler):
                         return read_receiver(lambda: service.netrunner_view_scan(
                             reviewed_target=binding, release_pins=pins, check_view=check_view))
 
+                    def disconnect_wifi(change, check_view):
+                        if change != {}:
+                            raise AccessDenied('NETRUNNER_DISCONNECT_INVALID')
+                        return read_receiver(lambda: service.netrunner_view_disconnect_client(
+                            reviewed_target=binding, release_pins=pins, check_view=check_view))
+
                     options = {'binding': binding,
                                'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins)),
                                'netrunner_rtsp': receiver_rtsp, 'netrunner_rtsp_update': update_rtsp,
@@ -6445,7 +6451,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if binding[1]['device_name'] in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max'):
                         options.update(netrunner_startup_install=install_startup,
                                        netrunner_startup_save=save_startup, netrunner_ap_channels=read_channels,
-                                       netrunner_scan=scan_wifi)
+                                       netrunner_scan=scan_wifi, netrunner_disconnect=disconnect_wifi)
                 self.server.reviewed_widget_views.load(
                     roots[source], config_root, body['name'],
                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)

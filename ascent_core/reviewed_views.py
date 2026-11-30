@@ -186,6 +186,7 @@ from netrunner_host import NetrunnerHost
 from urllib.request import ProxyHandler, Request, build_opener
 network_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL')
 network_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN')
+disconnect_url = os.environ.pop('ASCENT_NETRUNNER_CLIENT_DISCONNECT_URL', '')
 scan_url = os.environ.pop('ASCENT_NETRUNNER_SCAN_URL', '')
 startup_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_READ_URL', '')
 startup_save_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_SAVE_URL', '')
@@ -208,6 +209,8 @@ def network_document(self, body=None):
         return dict(document, reason='Could not read the selected receiver network.')
     return dict(document, reachable=True, reason=None, observed=observed,
                 device_name=network['device_name'], network_read_only=True, mode_change_available=False,
+                client_disconnect_available=bool(disconnect_url and network.get('observed_wifi_mode') == 'CLIENT'
+                                                 and (network.get('observed_wifi') or {}).get('associated') is not False),
                 scan_available=bool(scan_url and network.get('observed_wifi_mode') == 'CLIENT'),
                 startup_policy_available=bool(startup_url),
                 startup_policy_save_available=bool(startup_save_url),
@@ -233,6 +236,15 @@ def network_scan(self, body=None):
 
 if scan_url:
     NetrunnerHost.scan = network_scan
+
+def disconnect_client(self, body):
+    if body != {}:
+        return {'ok': False, 'message': 'Invalid Wi-Fi disconnect request.'}
+    return submit_settings(disconnect_url, body, 'Could not confirm Wi-Fi client disconnection.')
+
+if disconnect_url:
+    NetrunnerHost.disconnect_client_session = disconnect_client
+    widget_server.POST_ROUTES['client/disconnect-session'] = 'disconnect_client_session'
 
 def read_settings(url, body, message):
     if body != {}:
@@ -328,7 +340,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose one receiver read to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -349,6 +361,9 @@ class _NetRunnerNetwork:
 
         if scan is not None:
             writes['/scan'] = lambda body: scan(body, check_view)
+
+        if disconnect is not None:
+            writes['/disconnect'] = lambda body: disconnect(body, check_view)
 
         routes = {'/network': read}
         if read_channels is not None:
@@ -435,6 +450,8 @@ class _NetRunnerNetwork:
             self.env['ASCENT_NETRUNNER_AP_CHANNELS_URL'] = f'http://{self.server.authority}/ap-channels'
         if scan is not None:
             self.env['ASCENT_NETRUNNER_SCAN_URL'] = f'http://{self.server.authority}/scan'
+        if disconnect is not None:
+            self.env['ASCENT_NETRUNNER_CLIENT_DISCONNECT_URL'] = f'http://{self.server.authority}/disconnect'
         if read_rtsp is not None:
             self.env['ASCENT_NETRUNNER_RTSP_SETTINGS_URL'] = f'http://{self.server.authority}/rtsp'
         if update_rtsp is not None:
@@ -449,7 +466,7 @@ class _NetRunnerNetwork:
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -477,7 +494,8 @@ class RunningView:
                 if review is CURRENT_NETRUNNER and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
                                                     netrunner_startup, netrunner_startup_install,
-                                                    netrunner_startup_save, netrunner_ap_channels, netrunner_scan)
+                                                    netrunner_startup_save, netrunner_ap_channels, netrunner_scan,
+                                                    netrunner_disconnect)
                     env.update(self.network.env)
                     bootstrap += _NETRUNNER_NETWORK
                 bootstrap += '\nwidget_server.main()'
@@ -536,7 +554,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -557,7 +575,8 @@ class ReviewedViews:
                                                netrunner_startup=netrunner_startup,
                                                netrunner_startup_install=netrunner_startup_install,
                                                netrunner_startup_save=netrunner_startup_save,
-                                               netrunner_ap_channels=netrunner_ap_channels, netrunner_scan=netrunner_scan)
+                                               netrunner_ap_channels=netrunner_ap_channels, netrunner_scan=netrunner_scan,
+                                               netrunner_disconnect=netrunner_disconnect)
 
     def unload(self, name):
         with self._lock:
