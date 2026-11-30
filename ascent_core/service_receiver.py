@@ -339,7 +339,9 @@ class ReceiverService:
                     return None
                 files[name] = value
             if files != _PICKER_MAX_FILES:
-                return {'state': 'Unknown'} if any(value != 'absent' for value in files.values()) else None
+                absent = (all(value == 'absent' for value in files.values())
+                          and lines[-4:-1] == ['running no', 'mapped no', 'startup no'])
+                return {'state': 'Absent' if absent else 'Unknown'}
             if lines[-4] != 'running yes':
                 return {'version': '1.2.1', 'state': 'Runtime unavailable'}
 
@@ -359,6 +361,39 @@ class ReceiverService:
                 if all(fields.get(name) == value for name, value in expected.items()):
                     state = 'Loaded'
         return {'version': '1.2.1', 'state': state}
+
+    def unload_picker_max(self, *, reviewed_target, library):
+        from .picker_unload import PICKER_MAX_UNLOAD
+        from .reviewed_receiver_program import run_receiver_program
+        from .widget_catalog_io import open_folder
+        from .widget_sdk import MAX_ARCHIVE_BYTES
+
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if (not target.serial_number or
+                target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
+            raise AccessDenied('PICKER_RECEIVER_UNSUPPORTED')
+
+        try:
+            name = 'ascent-picker-bench-94ba4e3.zip'
+            with open_folder(library) as folder:
+                archive = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+        except OSError:
+            raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
+
+        with self.enrolled(target, key_type=None) as enrollment:
+            def execute(command, timeout):
+                enrollment.check()
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, timeout)
+                enrollment.check()
+                return reply
+
+            outcome = run_receiver_program(archive, PICKER_MAX_UNLOAD, execute)
+            enrollment.check()
+        if outcome.get('ok') is not True or outcome.get('effects') != 'REMOVED':
+            raise AccessDenied('PICKER_REMOVAL_UNCONFIRMED')
 
     def picker_view_binding(self):
         self._require()
