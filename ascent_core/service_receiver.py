@@ -211,6 +211,67 @@ echo __WIFI_END__
         return {'interfaces_text': interfaces, 'device_name': target.device_name,
                 'observed_wifi_mode': mode, 'observed_wifi': observed}
 
+    def netrunner_view_startup_policy(self, *, reviewed_target, check_view, release_pins):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        _, releases = self._netrunner_releases(target, release_pins)
+        command = r"""set -eu
+script=/etc/init.d/S99znetrunner
+root=/usrdata/ascent/netrunner
+config=$root/boot.conf
+if [ -L "$root" ] || [ -L "$script" ] || [ -L "$config" ]; then
+    echo UNVERIFIED
+    exit 0
+fi
+if [ ! -e "$script" ] && [ ! -e "$config" ]; then
+    echo ABSENT
+    exit 0
+fi
+if [ ! -e "$script" ] || [ ! -e "$config" ]; then
+    echo INCOMPLETE
+    exit 0
+fi
+if [ ! -f "$script" ] || [ ! -x "$script" ] || [ ! -f "$config" ] ||
+   [ "$(wc -c < "$config")" -gt 4096 ]; then
+    echo UNVERIFIED
+    exit 0
+fi
+sum=$(sha256sum "$script")
+printf 'SCRIPT %s\n' "${sum%% *}"
+awk '/^MODE=/{count++; mode=$0} END {
+    if (count==1 && mode ~ /^MODE=(AP|CLIENT|OFF)$/) print mode
+    else print "MODE=UNKNOWN"
+}' "$config"
+"""
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            installed = next((pin for pin in releases.values() if observed == pin['files']), None)
+            if installed is None:
+                raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 10)
+            enrollment.check()
+            check_view()
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 128:
+            raise AccessDenied('NETRUNNER_STARTUP_UNAVAILABLE')
+        state = {'ABSENT\n': 'absent', 'INCOMPLETE\n': 'incomplete',
+                 'UNVERIFIED\n': 'unverified'}.get(output)
+        if state:
+            return {'state': state, 'mode': None}
+        match = re.fullmatch(r'SCRIPT ([0-9a-f]{64})\nMODE=(AP|CLIENT|OFF|UNKNOWN)\n', output)
+        if match is None:
+            raise AccessDenied('NETRUNNER_STARTUP_UNAVAILABLE')
+        digest, mode = match.groups()
+        if digest != installed.get('startup_sha256') or mode == 'UNKNOWN':
+            return {'state': 'unverified', 'mode': None}
+        return {'state': 'saved', 'mode': mode}
+
     def netrunner_view_rtsp_settings(self, reviewed_target, release_pins, check_view):
         config, digest = self._read_netrunner_rtsp(reviewed_target, release_pins, check_view)
         return {**self._netrunner_rtsp_settings(config, digest),
