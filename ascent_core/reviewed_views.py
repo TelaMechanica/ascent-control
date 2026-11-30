@@ -187,6 +187,8 @@ from urllib.request import ProxyHandler, Request, build_opener
 network_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL')
 network_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN')
 rtsp_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_SETTINGS_URL', '')
+rtsp_save_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_SAVE_URL', '')
+rtsp_restore_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_RESTORE_URL', '')
 network_opener = build_opener(ProxyHandler({}))
 offline_document = NetrunnerHost.document
 
@@ -201,7 +203,8 @@ def network_document(self, body=None):
         return dict(document, reason='Could not read the selected receiver network.')
     return dict(document, reachable=True, reason=None, observed=observed,
                 device_name=network['device_name'], network_read_only=True, mode_change_available=False,
-                rtsp_settings_available=bool(rtsp_url),
+                rtsp_settings_available=bool(rtsp_url), rtsp_save_available=bool(rtsp_save_url),
+                rtsp_restore_available=bool(rtsp_restore_url),
                 observed_wifi_mode=network.get('observed_wifi_mode'),
                 observed_wifi=network.get('observed_wifi') or {})
 
@@ -214,6 +217,25 @@ def rtsp_settings(self, body):
             return json.loads(response.read(4097))
     except (OSError, ValueError):
         return {'ok': False, 'message': 'Could not read saved encoder settings.'}
+
+def submit_rtsp_settings(url, body):
+    request = Request(url, data=json.dumps(body).encode(), headers={
+        'X-Ascent-Widget-Read': network_token, 'Content-Type': 'application/json',
+    })
+    try:
+        with network_opener.open(request, timeout=65) as response:
+            return json.loads(response.read(4097))
+    except (OSError, ValueError):
+        return {'ok': False, 'message': 'Save was not confirmed. Read Settings before trying again.'}
+
+if rtsp_save_url:
+    NetrunnerHost.save_rtsp_settings = lambda self, body: submit_rtsp_settings(rtsp_save_url, body)
+    widget_server.POST_ROUTES['rtsp-encoding/save'] = 'save_rtsp_settings'
+
+if rtsp_restore_url:
+    NetrunnerHost.restore_rtsp_settings = lambda self, body: submit_rtsp_settings(rtsp_restore_url, body)
+    widget_server.UNAVAILABLE_ROUTES.discard('rtsp-encoding/default')
+    widget_server.POST_ROUTES['rtsp-encoding/default'] = 'restore_rtsp_settings'
 
 if rtsp_url:
     NetrunnerHost.rtsp_settings = rtsp_settings
@@ -238,7 +260,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose one receiver read to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -253,12 +275,25 @@ class _NetRunnerNetwork:
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
+                self.serve_widget_request()
+
+            def do_POST(self):
+                self.serve_widget_request()
+
+            def serve_widget_request(self):
+                lengths = self.headers.get_all('Content-Length', [])
+                read_request = self.command == 'GET' and self.path in routes
+                write_request = (self.command == 'POST' and update_rtsp is not None
+                                 and self.path in ('/rtsp-save', '/rtsp-restore'))
                 tokens = self.headers.get_all('X-Ascent-Widget-Read', [])
-                if (self.path not in routes or closed.is_set()
+                if (not (read_request or write_request) or closed.is_set()
                         or self.headers.get_all('Host') != [self.server.authority]
                         or self.headers.get('Origin') is not None
                         or self.headers.get('Transfer-Encoding') is not None
-                        or self.headers.get('Content-Length') not in (None, '0')
+                        or (read_request and lengths not in ([], ['0']))
+                        or (write_request and (len(lengths) != 1 or not re.fullmatch('[0-9]{1,4}', lengths[0])
+                                               or not 0 < int(lengths[0]) <= 1024
+                                               or self.headers.get_all('Content-Type') != ['application/json']))
                         or len(tokens) != 1 or not compare_digest(tokens[0].encode('latin1'), token.encode('ascii'))):
                     self.send_error(403)
                     return
@@ -267,7 +302,21 @@ class _NetRunnerNetwork:
                     return
                 try:
                     check_view()
-                    payload = json.dumps(routes[self.path]()).encode('utf-8')
+                    if write_request:
+                        self.connection.settimeout(5)
+                        try:
+                            body = json.loads(self.rfile.read(int(lengths[0])))
+                        except (ValueError, RecursionError):
+                            self.send_error(400)
+                            return
+                        if not isinstance(body, dict):
+                            self.send_error(400)
+                            return
+                        check_view()
+                        result = update_rtsp(body, check_view, restore=self.path == '/rtsp-restore')
+                    else:
+                        result = routes[self.path]()
+                    payload = json.dumps(result).encode('utf-8')
                     if closed.is_set() or len(payload) > 16384:
                         self.send_error(409)
                         return
@@ -293,6 +342,9 @@ class _NetRunnerNetwork:
                     'ASCENT_NETRUNNER_NETWORK_TOKEN': token}
         if read_rtsp is not None:
             self.env['ASCENT_NETRUNNER_RTSP_SETTINGS_URL'] = f'http://{self.server.authority}/rtsp'
+        if update_rtsp is not None:
+            self.env['ASCENT_NETRUNNER_RTSP_SAVE_URL'] = f'http://{self.server.authority}/rtsp-save'
+            self.env['ASCENT_NETRUNNER_RTSP_RESTORE_URL'] = f'http://{self.server.authority}/rtsp-restore'
 
     def close(self):
         self.closed.set()
@@ -302,7 +354,7 @@ class _NetRunnerNetwork:
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -328,7 +380,7 @@ class RunningView:
                 bootstrap += _MAPSTER_HOST_ONLY
             else:
                 if review is CURRENT_NETRUNNER and binding is not None and netrunner_network is not None:
-                    self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp)
+                    self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update)
                     env.update(self.network.env)
                     bootstrap += _NETRUNNER_NETWORK
                 bootstrap += '\nwidget_server.main()'
@@ -387,7 +439,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -404,7 +456,7 @@ class ReviewedViews:
                 self._running.pop(name).close()
             self._running[name] = RunningView(data, review, config_root, parent_origin=parent_origin,
                                                binding=binding, netrunner_network=netrunner_network,
-                                               netrunner_rtsp=netrunner_rtsp)
+                                               netrunner_rtsp=netrunner_rtsp, netrunner_rtsp_update=netrunner_rtsp_update)
 
     def unload(self, name):
         with self._lock:

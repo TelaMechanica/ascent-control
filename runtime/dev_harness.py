@@ -531,7 +531,8 @@ def _receiver_service():
             credentials=_selected_service_credential,
             enrollments=ProtectedEnrollments(local_settings.config_root() / 'receiver-trust-v1'),
             transport=ReadinessSsh(channel=SelectedSshChannel()),
-            enabled=lambda: os.name == 'nt' and bool(_HOST_SESSION_TOKEN) and not HOST_STATE['shutting_down'])
+            enabled=lambda: os.name == 'nt' and bool(_HOST_SESSION_TOKEN) and not HOST_STATE['shutting_down'],
+            rtsp_baseline_db=local_settings.config_root() / 'netrunner-rtsp-baselines.sqlite3')
     return _RECEIVER_SERVICE
 
 
@@ -6367,9 +6368,32 @@ class Handler(SimpleHTTPRequestHandler):
                             return {'ok': False, 'message': 'Encoder settings are unavailable for this receiver profile.'}
                         return {'ok': True, **report}
 
+                    def update_rtsp(change, check_view, *, restore):
+                        def operation():
+                            if restore:
+                                if set(change) != {'digest'}:
+                                    raise AccessDenied('NETRUNNER_RTSP_SETTINGS_INVALID')
+                                return service.netrunner_view_restore_rtsp(
+                                    reviewed_target=binding, release_pins=pins, check_view=check_view,
+                                    digest=change['digest'])
+                            return service.netrunner_view_save_rtsp(
+                                reviewed_target=binding, release_pins=pins, check_view=check_view, change=change)
+
+                        try:
+                            report = read_receiver(operation)
+                        except AccessDenied as error:
+                            message = {
+                                'DEVICE_BUSY': 'Another receiver operation is in progress.',
+                                'NETRUNNER_RTSP_SETTINGS_CHANGED': 'Receiver settings changed. Read Settings before trying again.',
+                                'NETRUNNER_RTSP_SETTINGS_INVALID': 'Enter a valid bitrate and keyframe interval.',
+                                'NETRUNNER_RTSP_BASELINE_UNAVAILABLE': 'Original settings are unavailable for this receiver.',
+                            }.get(str(error), 'Save was not confirmed. Read Settings before trying again.')
+                            return {'ok': False, 'message': message}
+                        return {'ok': True, **report}
+
                     options = {'binding': binding,
                                'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins)),
-                               'netrunner_rtsp': receiver_rtsp}
+                               'netrunner_rtsp': receiver_rtsp, 'netrunner_rtsp_update': update_rtsp}
                 self.server.reviewed_widget_views.load(
                     roots[source], config_root, body['name'],
                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)

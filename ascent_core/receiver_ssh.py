@@ -579,6 +579,51 @@ class ReadinessSsh:
         if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
             raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
 
+    def save_netrunner_rtsp_settings(self, enrollment, encoder_digest, expected_digest, payload):
+        if (not all(isinstance(item, str) and re.fullmatch('[a-f0-9]{64}', item)
+                    for item in (encoder_digest, expected_digest))
+                or not isinstance(payload, bytes) or not 0 < len(payload) <= 65536):
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_INVALID')
+        wanted = hashlib.sha256(payload).hexdigest()
+        command = f"""set -eu
+config=/factory/config.json
+lock=/tmp/ascent_rtsp_encoder.lock
+umask 077
+mkdir "$lock" || exit 10
+tmp=
+cleanup() {{
+    if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+    rmdir "$lock"
+}}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+test -f "$config" && test ! -L "$config" || exit 7
+encoder=$(sha256sum /ar8030soc/ar_ldy_gnd)
+test "${{encoder%% *}}" = {encoder_digest} || exit 8
+before=$(sha256sum "$config")
+test "${{before%% *}}" = {expected_digest} || exit 9
+tmp=$(mktemp /factory/.ascent_rtsp_encoder.XXXXXX)
+cp -p "$config" "$tmp"
+head -c 65537 > "$tmp"
+written=$(sha256sum "$tmp")
+test "${{written%% *}}" = {wanted}
+test -f "$config" && test ! -L "$config" || exit 7
+before=$(sha256sum "$config")
+test "${{before%% *}}" = {expected_digest} || exit 9
+mv -f "$tmp" "$config"
+sync
+printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
+"""
+        with TemporaryFile() as source:
+            source.write(payload)
+            source.seek(0)
+            with self._authenticated_args(
+                enrollment.target, enrollment.host_public_key, enrollment.credential,
+                enrollment.check, stdin=True, channel_timeout=25
+            ) as (args, env):
+                code, reply = self._capture([*args, command], env, source=source, timeout=20)
+        return {'rc': code, 'stdout': reply.decode('utf-8', errors='replace')}
+
     def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
         """Execute one step already verified by the host-owned program registry."""
         with self._authenticated_args(
