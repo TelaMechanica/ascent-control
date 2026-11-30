@@ -197,6 +197,39 @@ class ReceiverService:
             raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
         return {'runtime_text': output}
 
+    def picker_view_fleet(self, *, reviewed_target):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = self._transport._run_reviewed_widget_command(
+                enrollment, 'head -c 1048577 /factory/user_cfg.json', 10)
+            enrollment.check()
+        raw = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(raw, str) or len(raw.encode('utf-8')) > 1048576:
+            raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
+        try:
+            document = json.loads(raw)
+        except ValueError:
+            raise AccessDenied('PICKER_FLEET_UNAVAILABLE') from None
+        if not isinstance(document, dict):
+            raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
+        candidates = {}
+        for key, value in sorted(document.items()):
+            if not re.fullmatch(r'bb_mac_addr(?:_[0-9]+)?', key):
+                continue
+            if (not isinstance(value, list) or len(value) != 4 or
+                    any(not isinstance(byte, str) or not re.fullmatch(r'0[xX][0-9a-fA-F]{1,2}', byte)
+                        for byte in value)):
+                raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
+            identity = bytes(int(byte, 16) for byte in value)
+            if identity not in (bytes(4), bytes([255]) * 4):
+                candidates[identity.hex(':').upper()] = None
+            if len(candidates) > 256:
+                raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
+        return {'ok': True, 'candidates': list(candidates)}
+
     def netrunner_view_binding(self, release_pins):
         self._require()
         target = self._selector.capture()
