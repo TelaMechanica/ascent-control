@@ -947,3 +947,19 @@ def test_max_mapster_runtime_requires_the_right_processes_and_a_bridge_reply(mon
     assert service.mapster_max_runtime_verified(reviewed_target=binding) is True
     with pytest.raises(AccessDenied, match='MAPSTER_BRIDGE_REPLY_INVALID'):
         service.mapster_max_runtime_verified(reviewed_target=binding)
+
+
+def test_classic_picker_requires_a_live_well_formed_status(monkeypatch):
+    identity = {'device_name': 'Ascent_VRX', 'hardware': 'FPV-Ascent-Gnd-485-V1.1-1.0'}
+    binding = ('classic fixture', identity)
+    service = ReceiverService(selector=None, credentials=None, enrollments=None, transport=None, enabled=lambda: True)
+    monkeypatch.setattr(service, 'picker_view_binding', lambda: binding)
+    valid = 'STATUS result=status enabled=0 busy=0 faulted=0\n'
+    for text, expected in ((valid, {'state': 'Loaded'}), (valid.rstrip(), None),
+                           (valid.replace('faulted=0', 'faulted=1'), None),
+                           (valid.replace('busy=0', 'busy=0 busy=1'), None),
+                           (valid.replace('\n', ' lifecycle=1 loaded=0\n'), None)):
+        monkeypatch.setattr(service, 'picker_view_runtime', lambda **_: {'runtime_text': text})
+        assert service.picker_classic_runtime(reviewed_target=identity) == expected
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        service.picker_classic_runtime(reviewed_target={})

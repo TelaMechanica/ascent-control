@@ -337,7 +337,9 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     item?.id==='netrunner'&&item.kind==='monitor'&&item.source==='library'&&typeof item.name==='string');
   const netrunnerPackage=netrunnerPackages.find(item=>item.preferred===true);
   const maxPicker=key&&/^ascent_vrx_max(?:_(?:hf|wf))?$/i.test(selectedWidgetTarget().device_name);
-  const pickerLoaded=maxPicker&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
+  const classicPicker=key&&selectedWidgetTarget().device_name==='Ascent_VRX';
+  const receiverPicker=maxPicker||classicPicker;
+  const pickerLoaded=receiverPicker&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
     widgetReceiverReport.picker_inventory?.state==='Loaded';
   const pickerPackage=(Array.isArray(packages)?packages:[]).find(item=>
     item?.id==='picker'&&item.kind==='monitor'&&item.source==='library'&&
@@ -348,7 +350,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     if(view.id==='netrunner'&&(!netrunnerInstalled||(netrunnerPackage&&view.name!==netrunnerPackage.name)||
       widgetReceiverKey(view.receiver)!==key))continue;
     if(['picker','mapster'].includes(view.id)&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
-    if(view.id==='picker'&&maxPicker&&(!pickerLoaded||widgetReceiverKey(view.receiver)!==key||
+    if(view.id==='picker'&&receiverPicker&&(!pickerLoaded||widgetReceiverKey(view.receiver)!==key||
       (pickerPackage&&view.name!==pickerPackage.name)))continue;
     loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true,
       scope:widgetReceiverKey(view.receiver)});
@@ -374,7 +376,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       packageSource:pkg.source,desktopName:pkg.desktop_name});
   }
   for(const view of Array.isArray(declarative)?declarative:[]){
-    if(view?.id==='netrunner'||(view?.id==='picker'&&maxPicker)||typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
+    if(view?.id==='netrunner'||(view?.id==='picker'&&receiverPicker)||typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
     const key='loaded-widget:'+view.id;
     if(!loadedWidgetPages.has(key))loadedWidgetPages.set(key,{name:view.display_name,text:view.text});
   }
