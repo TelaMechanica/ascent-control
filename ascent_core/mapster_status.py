@@ -145,6 +145,64 @@ CLASSIC_STOCK_FILES = {
     'ui-launch.sh': '9ab8d5f8fad620ee87eae2438872b08ca78b42886a8962cd52136192c079adb7',
 }
 
+CLASSIC_UNLOAD_ARCHIVE = 'classic-unload.zip'
+
+_CLASSIC_UNLOAD_PROGRAM = ReceiverProgram(
+    '7c216b9dd30af4f6171413c7ea5d9d61e2771843adcf816b40311626dffde338',
+    ('host/mapster_classic_inventory.py', 'host/mapster_classic_unload.py'),
+    'mapster_classic_unload', 'unload',
+    {'c7889635142b07db8705db663c035a165776731f2db1e5372ad97d4c0195af92': 35},
+)
+
+CLASSIC_LOAD_ARCHIVE = 'classic-load.zip'
+
+_CLASSIC_LOAD_PROGRAM = ReceiverProgram(
+    'fad8354b29713895658e97c1164f8c90f9f316c2af3d5801bbbd4520d95a5a6e',
+    (*_CLASSIC_UNLOAD_PROGRAM.files, 'host/mapster_classic_load.py'),
+    'mapster_classic_load', 'load',
+    {'7f79123e289286af9ce477eceb343814be0710cdb2c4730f3a840495e1412974': 35},
+)
+
+CLASSIC_RESTORE_ARCHIVE = 'classic-restore.zip'
+
+CLASSIC_RESTORE_TRANSFER_DIGEST = '275d316c9c761e384266e9258d7f2648e2f00f913487daa5cb2abefa44bcb2bf'
+
+_CLASSIC_RESTORE_DIGEST = '8693d1bcdd573526c8e12d327e9bb8fe129bfb3d3dfb1f108c17260c4e4a2e62'
+
+_CLASSIC_RESTORE_FILES = {
+    'ascent_map_engine': _CLASSIC_COMPONENTS['ascent_map_engine'],
+    'manifest.json': '8b80d27be572bbb425e6f822d31ee76e24c7c46ba560ee4f7adb2fae337e1545',
+    'payload.sha256': '4dde77b14f9da7b6c84ed61dd70bd63f38546964b7664bb9e176bf617fcd0c82',
+}
+
+
+def build_mapster_classic_restore(archive):
+    files = verify_release_payload(archive, archive_digest=_CLASSIC_RESTORE_DIGEST,
+                                   file_digests=_CLASSIC_RESTORE_FILES)
+    transfer = _receiver_transfer(files)
+    if sha256(transfer).hexdigest() != CLASSIC_RESTORE_TRANSFER_DIGEST:
+        raise AccessDenied('MAPSTER_CLASSIC_RESTORE_UNVERIFIED')
+    return transfer
+
+
+def run_mapster_classic_industrial_unload(status, unload, load, restore, execute):
+    """Keep the independent Mapster engine recoverable before removal."""
+    if (sha256(unload).hexdigest() != _CLASSIC_UNLOAD_PROGRAM.archive_digest
+            or sha256(load).hexdigest() != _CLASSIC_LOAD_PROGRAM.archive_digest):
+        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    build_mapster_classic_restore(restore)
+    before = run_mapster_classic_inventory(status, execute)
+    if before.get('ok') is not True or before.get('state') != 'loaded':
+        raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+    result = run_receiver_program(unload, _CLASSIC_UNLOAD_PROGRAM, execute)
+    if result.get('ok') is not True or result.get('effects') != 'REMOVED':
+        raise AccessDenied('MAPSTER_CLASSIC_REMOVAL_UNCONFIRMED')
+    after = run_mapster_classic_inventory(status, execute)
+    if after.get('ok') is not True or after.get('state') != 'unloaded':
+        raise AccessDenied('MAPSTER_CLASSIC_REMOVAL_UNCONFIRMED')
+    return after
+
+
 def classify_classic_inventory(report):
     if report.get('ok') is not True:
         return report
