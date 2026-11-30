@@ -110,7 +110,7 @@
       if(!profiles.length)return ['Unknown','muted','This package has no reviewed receiver-family declaration.'];
       const supported=profiles.includes(receiver);
       const detail='Declared receiver families: '+profiles.map(profile=>profileLabels[profile]).join(', ')+'.';
-      return [supported?'Compatible':'Incompatible',supported?'muted':'bad',detail];
+      return [supported?'Compatible':'Incompatible',supported?'good':'bad',detail];
     }
     function packageRow(name, build, state, item, entries, filename){
       const onReceiver=item.kind==='receiver'&&(item.source==='library'||item.source==='receiver');

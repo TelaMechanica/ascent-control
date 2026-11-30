@@ -123,6 +123,7 @@ function mount(request, options={}){
    ['Name','Version','Status','Compatibility','','Name','Version','Status','']);
  assert(!walk(netrunner.root).some(node=>node.attrs['aria-label']==='Actions for NetRunner'));
  assert(netrunner.root.textContent.includes('NetRunner Receiver bundle 2.10.2 Available in Downloads Compatible'));
+ assert(walk(netrunner.root).some(el=>el.textContent==='Compatible'&&el.className==='good'));
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
  netrunner.page.close();
 
