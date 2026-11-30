@@ -268,6 +268,7 @@ def network_document(self, body=None):
                 startup_policy_install_available=bool(startup_install_url),
                 rtsp_settings_available=bool(rtsp_url), rtsp_save_available=bool(rtsp_save_url),
                 rtsp_restore_available=bool(rtsp_restore_url),
+                classic_phone_handoff=network.get('classic_phone_handoff'),
                 observed_wifi_mode=network.get('observed_wifi_mode'),
                 observed_wifi=network.get('observed_wifi') or {})
 

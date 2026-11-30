@@ -6492,9 +6492,10 @@ class Handler(SimpleHTTPRequestHandler):
                             reviewed_target=binding, release_pins=pins, check_view=check_view))
 
                     options = {'binding': binding,
-                               'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins)),
-                               'netrunner_rtsp': receiver_rtsp, 'netrunner_rtsp_update': update_rtsp,
-                               'netrunner_startup': read_startup}
+                               'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins))}
+                    if binding[1]['device_name'] != 'Ascent_VRX':
+                        options.update(netrunner_rtsp=receiver_rtsp, netrunner_rtsp_update=update_rtsp,
+                                       netrunner_startup=read_startup)
                     if binding[1]['device_name'] in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max'):
                         options.update(netrunner_startup_install=install_startup,
                                        netrunner_startup_save=save_startup, netrunner_ap_channels=read_channels,
