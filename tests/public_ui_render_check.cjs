@@ -173,6 +173,19 @@ vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixtur
 ui.state.activeConnection={connected:false};
 vm.runInContext('refreshWidgetReceiverReport();',ctx);
 ok(!items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Disconnect clears the NetRunner entry');
+const classicTarget={...widgetTarget,device_name:'Ascent_VRX',serial_number:'classic-fixture'};
+ctx.classicTargetFixture=classicTarget;
+ui.state.activeConnection={connected:true,serial_identity:classicTarget};
+ui.syncLoadedWidgetMenu({monitors:[{...netrunnerMonitor,name:currentNetRunnerPackage.name,receiver:classicTarget}],packages:[currentNetRunnerPackage]});
+vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:classicTargetFixture,installed_version:null,classic_handoff_verified:false});",ctx);
+ok(!activeNetRunner(),'Unverified Classic handoff does not expose NetRunner');
+vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:classicTargetFixture,installed_version:null,classic_handoff_verified:true});",ctx);
+ok(activeNetRunner()?.url===netrunnerMonitor.url,'Verified Classic handoff opens the receiver-bound NetRunner page');
+ui.state.activeConnection={connected:true,serial_identity:widgetTarget};
+vm.runInContext('refreshWidgetReceiverReport();',ctx);
+ok(!activeNetRunner(),'Switching away clears Classic NetRunner before the new receiver replies');
+vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:null,classic_handoff_verified:true});",ctx);
+ok(!activeNetRunner(),'MAX cannot use a Classic verification flag to open NetRunner');
 ui.syncLoadedWidgetMenu({});
 
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');

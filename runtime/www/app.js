@@ -302,7 +302,7 @@ function widgetReceiverKey(target){
 }
 function acceptWidgetReceiverReport(report){
   const key=widgetReceiverKey(selectedWidgetTarget());
-  const wasOpen=state.view==='loaded-widget:netrunner';
+  const wasOpen=['loaded-widget:netrunner','loaded-widget:picker'].includes(state.view);
   widgetReceiverGeneration++;
   widgetReceiverReport=key&&report?.ok===true&&widgetReceiverKey(report.receiver)===key?report:null;
   syncLoadedWidgetMenu();
@@ -310,7 +310,8 @@ function acceptWidgetReceiverReport(report){
 }
 async function refreshWidgetReceiverReport(){
   const key=widgetReceiverKey(selectedWidgetTarget());
-  if(!key){if(widgetReceiverReport)acceptWidgetReceiverReport(null);return;}
+  if(!key||widgetReceiverKey(widgetReceiverReport?.receiver)!==key)acceptWidgetReceiverReport(null);
+  if(!key)return;
   if(state.view==='widgetmanager'&&widgetCatalogPage)return;
   const generation=++widgetReceiverGeneration;
   let report;
@@ -330,7 +331,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const monitorNames={picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
   const key=widgetReceiverKey(selectedWidgetTarget());
   const netrunnerInstalled=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
-    (typeof widgetReceiverReport?.installed_version==='string'||widgetReceiverReport?.classic_handoff_verified===true);
+    (typeof widgetReceiverReport?.installed_version==='string'||
+      (widgetReceiverReport.receiver.device_name==='Ascent_VRX'&&widgetReceiverReport.classic_handoff_verified===true));
   const netrunnerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='netrunner'&&item.kind==='monitor'&&item.source==='library'&&typeof item.name==='string');
   const netrunnerPackage=netrunnerPackages.find(item=>item.preferred===true);
