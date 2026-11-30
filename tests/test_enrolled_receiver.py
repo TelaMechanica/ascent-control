@@ -500,6 +500,19 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
         'observed_wifi_mode': None, 'observed_wifi': {}}
     assert reads == [True]
 
+    def scan_reply(_enrollment, command, timeout):
+        assert 'scan_results' in command
+        return {'rc': 0, 'stdout': 'bssid / frequency / signal level / flags / ssid\n'}
+
+    transport._run_reviewed_widget_command = scan_reply
+    monkeypatch.setattr(service, 'netrunner_view_network', lambda *_: {'observed_wifi_mode': 'AP'})
+    with pytest.raises(AccessDenied, match='NETRUNNER_SCAN_REQUIRES_CLIENT'):
+        service.netrunner_view_scan(reviewed_target=selected, release_pins=pins, check_view=lambda: None)
+    monkeypatch.setattr(service, 'netrunner_view_network', lambda *_: {'observed_wifi_mode': 'CLIENT'})
+    assert service.netrunner_view_scan(
+        reviewed_target=selected, release_pins=pins, check_view=lambda: None
+    ) == {'scan_text': 'bssid / frequency / signal level / flags / ssid\n'}
+
 
 @pytest.mark.parametrize('info, link, stations, expected', [
     ('\ttype AP\n\tssid Fixture AP\n\tchannel 6 (2437 MHz), width: 20 MHz\n', '', '3\n',
