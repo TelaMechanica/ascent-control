@@ -254,8 +254,9 @@ function mount(request, options={}){
    if(path.endsWith('/packages/discover'))return {ok:true,packages:[{id:'picker',kind:'receiver',
      name:'picker-bundle.zip',version:'1.2.1',source:'library',profiles:[{profile:'max'}]}]};
    if(path==='/api/widgets/manager')return {ok:true,receiver:pickerTarget,release_archives:[],
-     picker:{ok:true,receiver:pickerTarget,installed_version:pickerRemoved?null:'1.2.1',
-       unloaded_version:pickerRemoved?'1.2.1':null,files_present:!pickerRemoved}};
+     widget_providers:[{ok:true,id:'picker',receiver:pickerTarget,installed_version:pickerRemoved?null:'1.2.1',
+       release_id:'picker-max-1.2.1',can_unload:!pickerRemoved,
+       unloaded_version:pickerRemoved?'1.2.1':null,files_present:!pickerRemoved}]};
    if(path==='/api/widgets/manager/action'){
      pickerMutation=body;
      pickerRemoved=true;

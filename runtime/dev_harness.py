@@ -669,7 +669,11 @@ def netrunner_widget_status():
                 receipt = local_settings.receiver_widget_unload_receipt(picker['receiver']['device_id'], 'picker')
                 if receipt == RELEASE_ID:
                     picker['unloaded_version'] = '1.2.1'
-            result['picker'] = picker
+            result['widget_providers'] = [{
+                **picker, 'id': 'picker', 'name': 'Picker', 'release_id': RELEASE_ID,
+                'can_unload': (picker.get('ok') is True and picker.get('installed_version') == '1.2.1'
+                               and picker.get('reason') in (None, 'PICKER_OWNER_NOT_QUIESCED')),
+            }]
         device_id = result['receiver'].get('device_id')
         if device_id and result.get('files_present') is False:
             receipt = local_settings.receiver_widget_unload_receipt(device_id, 'netrunner')

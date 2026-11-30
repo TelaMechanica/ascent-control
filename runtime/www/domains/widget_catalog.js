@@ -145,7 +145,7 @@
       }
       if(filename)nameCell.title=filename;
       const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
-      let receiverLoadActions, unloadNotice, closeMenu;
+      let receiverLoadActions, unloadNotice, closeMenu, defaultHint;
       if(table===imports){
         for(const entry of entries)appendAction(actions,entry);
       }else{
@@ -168,14 +168,12 @@
         if(!entries.length){
           const message=label==='Incompatible'?'This package does not support the selected VRX.':
             label==='Unknown'?reason:'Compatible with the selected VRX. This build cannot load this receiver package.';
-          menu.appendChild(node('p',message,'muted'));
+          defaultHint=node('p',message,'muted');menu.appendChild(defaultHint);
         }
-        if(entries.length){
-          receiverLoadActions=node('div');
-          closeMenu=()=>menu.hidePopover?.();
-          unloadNotice=node('p','Unload is unavailable in this build.','muted');
-          menu.appendChild(receiverLoadActions);menu.appendChild(unloadNotice);
-        }
+        receiverLoadActions=node('div');
+        closeMenu=()=>menu.hidePopover?.();
+        unloadNotice=node('p','Unload is unavailable in this build.','muted');
+        menu.appendChild(receiverLoadActions);menu.appendChild(unloadNotice);
 
         actions.appendChild(gear);actions.appendChild(menu);
       }
@@ -194,6 +192,7 @@
         receiverLoadActions.replaceChildren();
         for(const entry of entries)appendAction(receiverLoadActions,entry,closeMenu);
         if(message)receiverLoadActions.appendChild(node('p',message,'muted'));
+        if(defaultHint)defaultHint.hidden=!!message||entries.length>0||record.values[2]==='Loaded';
         unloadNotice.hidden=!!message||record.values[2]!=='Loaded'||entries.some(entry=>entry.label==='Unload');
       }
       function appendAction(container,entry,before=()=>{}){
@@ -279,7 +278,7 @@
             actions.push({label:'Open desktop view',action:'load',body:{name:item.name}});
           }else if(item.kind==='receiver'){
             state='Imported';
-            if(['netrunner','picker'].includes(item.id)&&receiverActions&&compatibility(item)[0]==='Compatible'){
+            if(item.id==='netrunner'&&receiverActions&&compatibility(item)[0]==='Compatible'){
               actions.push({label:'Receiver actions'});
             }
           }else if(preview){
@@ -378,11 +377,11 @@
         if(loaded&&!installed.length)installed.push({id:'netrunner',name:'NetRunner',
           version:info.installed_version,serial:info.receiver.serial_number});
       }
-      publishPickerStatus(info?.picker,rows,installed);
+      publishProviderStatus(info?.widget_providers,rows,installed);
       library?.drawRows();
       if(desktopViews)onLoadedWidgets?.({...desktopViews,receiverWidgets:installed});
     }
-    const pickerErrors={
+    const providerErrors={
       PICKER_PROVIDER_REQUIRED:'Import the reviewed Picker desktop package to check this VRX.',
       PICKER_SHARED_RUNTIME:'Picker shares its receiver runtime with other widgets.',
       PICKER_LIBRARIES_IN_USE:'The receiver is still using Picker’s display libraries.',
@@ -393,64 +392,70 @@
       PICKER_RECEIVER_LOCK_HELD:'Picker’s receiver operation lock is still present.',
       RECEIVER_BINDING_CHANGED:receiverErrors.RECEIVER_BINDING_CHANGED,
     };
-    function pickerCanUnload(picker){
-      return matchesReceiver(picker)&&picker.installed_version==='1.2.1'&&
-        (!picker.reason||picker.reason==='PICKER_OWNER_NOT_QUIESCED');
+    function providerCanUnload(provider){
+      return matchesReceiver(provider)&&provider.can_unload===true&&
+        typeof provider.release_id==='string'&&provider.release_id.length>0;
     }
-    function publishPickerStatus(picker,rows,installed){
-      const verified=matchesReceiver(picker);
-      const version=verified?picker.installed_version:null;
-      if(library&&version&&!rows.some(row=>row.item.id==='picker'&&row.item.version===version)){
-        packageRow('Picker',version,'Loaded',{id:'picker',kind:'receiver',source:'receiver',version},
-          [{label:'Receiver actions'}]);
-      }
-      for(const row of rows){
-        if(row.item.id!=='picker')continue;
-        if(version&&version===row.item.version){
-          row.setState('Loaded');
-          if(!installed.some(item=>item.id==='picker'))
-            installed.push({id:'picker',name:'Picker',version,serial:picker.receiver.serial_number});
-          if(pickerCanUnload(picker))row.setActions([{label:'Unload',run:unloadPicker}]);
-          else row.setActions([],pickerErrors[picker.reason]||'Picker removal is unavailable.');
-        }else if(verified&&picker.files_present===false&&picker.unloaded_version===row.item.version){
-          row.setState('Unloaded');
-          row.setActions([], 'Picker is unloaded from this receiver.');
-        }else{
-          row.setState(picker&&!verified?'Status unavailable':'Imported');
-          row.setActions([],picker?pickerErrors[picker.reason]||'No verified Picker action is available.':
-            pickerErrors.PICKER_PROVIDER_REQUIRED);
+    function publishProviderStatus(providers,rows,installed){
+      if(!library||!Array.isArray(providers))return;
+      for(const provider of providers){
+        if(!provider||!Object.hasOwn(titles,provider.id)||provider.id==='netrunner')continue;
+        const verified=matchesReceiver(provider);
+        const version=verified?provider.installed_version:null;
+        const name=titles[provider.id];
+        if(version&&!rows.some(row=>row.item.id===provider.id&&row.item.version===version)){
+          packageRow(name,version,'Loaded',{id:provider.id,kind:'receiver',source:'receiver',version},[]);
+        }
+        for(const row of rows){
+          if(row.item.id!==provider.id)continue;
+          if(version&&version===row.item.version){
+            row.setState('Loaded');
+            if(!installed.some(item=>item.id===provider.id))
+              installed.push({id:provider.id,name,version,serial:provider.receiver.serial_number});
+            if(providerCanUnload(provider))
+              row.setActions([{label:'Unload',run:()=>unloadProvider(provider.id,name,version)}]);
+            else row.setActions([],providerErrors[provider.reason]||name+' removal is unavailable.');
+          }else if(verified&&provider.files_present===false&&provider.unloaded_version===row.item.version){
+            row.setState('Unloaded');
+            row.setActions([],name+' is unloaded from this receiver.');
+          }else{
+            row.setState(verified?'Imported':'Status unavailable');
+            row.setActions([],providerErrors[provider.reason]||'No verified '+name+' action is available.');
+          }
         }
       }
     }
-    async function unloadPicker(){
+    async function unloadProvider(id,name,version){
       if(closed||receiverBusy||packageBusy)return;
       receiverBusy=true;
       review.hidden=false;
       const status=node('p','Checking selected receiver…');status.setAttribute('role','status');
-      review.replaceChildren(node('strong','Picker 1.2.1'),status);
+      review.replaceChildren(node('strong',name+' '+version),status);
       try{
         const info=await request('/api/widgets/manager','GET');
         if(closed)return;
-        const picker=info?.picker;
-        if(!pickerCanUnload(picker)){
-          status.textContent=pickerErrors[picker?.reason]||'Picker removal is no longer available.';
+        const provider=info?.widget_providers?.find(item=>item.id===id);
+        if(!providerCanUnload(provider)||provider.installed_version!==version){
+          status.textContent=providerErrors[provider?.reason]||name+' removal is no longer available.';
           return;
         }
-        status.textContent='Unloading Picker from receiver '+picker.receiver.serial_number+'…';
-        const result=await request('/api/widgets/manager/action','POST',{widget_id:'picker',action:'unload',
-          release_id:'picker-max-1.2.1',confirm:true,expected_target:picker.receiver});
+        const serial=provider.receiver.serial_number;
+        status.textContent='Unloading '+name+' from receiver '+serial+'…';
+        const result=await request('/api/widgets/manager/action','POST',{widget_id:id,action:'unload',
+          release_id:provider.release_id,confirm:true,expected_target:provider.receiver});
         if(closed)return;
         if(result?.ok!==true){
-          status.textContent=pickerErrors[result?.error]||'The receiver did not verify Picker removal.';
+          status.textContent=providerErrors[result?.error]||'The receiver did not verify '+name+' removal.';
           return;
         }
         const after=await request('/api/widgets/manager','GET');
         if(closed)return;
         publishReceiverStatus(after);
-        status.textContent=matchesReceiver(after?.picker)&&after.picker.files_present===false?
-          'Picker unloaded from receiver '+picker.receiver.serial_number+'.':'Picker removal could not be read back.';
+        const observed=after?.widget_providers?.find(item=>item.id===id);
+        status.textContent=matchesReceiver(observed)&&observed.files_present===false?
+          name+' unloaded from receiver '+serial+'.':name+' removal could not be read back.';
       }catch{
-        if(!closed)status.textContent='Picker removal could not be verified. Check receiver status before retrying.';
+        if(!closed)status.textContent=name+' removal could not be verified. Check receiver status before retrying.';
       }finally{receiverBusy=false;}
     }
     const receiverActionLabels={install:'Load',update:'Update',rollback:'Roll Back',unload:'Unload'};
