@@ -6334,7 +6334,9 @@ class Handler(SimpleHTTPRequestHandler):
         if action == 'load' and set(body) == {'name'} and isinstance(body['name'], str):
             if body['name'] in reviewed_views.REVIEWS:
                 config_root = local_settings.config_root() / 'WidgetViewData'
-                self.server.reviewed_widget_views.load(library, config_root, body['name'])
+                self.server.reviewed_widget_views.load(
+                    library, config_root, body['name'],
+                    parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}')
                 return {'ok': True}
             tracker_bench.view.open(library, local_settings.save_root() / 'tracker-status.json', body['name'])
             return {'ok': True, 'tracker': tracker_bench.view.status()}

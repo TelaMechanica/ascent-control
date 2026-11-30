@@ -302,7 +302,7 @@ function syncLoadedWidgetMenu({tracker,declarative,monitors}){
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
-    loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url});
+    loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true});
   }
   for(const view of Array.isArray(declarative)?declarative:[]){
     if(typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
@@ -311,11 +311,12 @@ function syncLoadedWidgetMenu({tracker,declarative,monitors}){
   }
   menu.querySelectorAll('[data-loaded-widget]').forEach(item=>item.remove());
   for(const [key,view] of loadedWidgetPages){
-    const item=document.createElement(view.url?'a':'button');
+    const opensWindow=view.url&&!view.embedded;
+    const item=document.createElement(opensWindow?'a':'button');
     item.className='nav sub';
     item.dataset.view=key;item.dataset.loadedWidget='';
     item.textContent=view.name;
-    if(view.url){
+    if(opensWindow){
       item.href=view.url;item.target='_blank';item.rel='noopener noreferrer';
     }else{
       item.type='button';item.onclick=()=>setNav(key);
@@ -325,6 +326,20 @@ function syncLoadedWidgetMenu({tracker,declarative,monitors}){
   applyNavVisibility();
 }
 function renderLoadedWidget(view){
+  if(view.embedded&&view.url){
+    const content=$('#content');
+    const existing=content.querySelector('iframe[data-widget-frame]');
+    if(existing?.getAttribute('src')===view.url)return;
+    const frame=document.createElement('iframe');
+    frame.dataset.widgetFrame='';
+    frame.title=view.name;
+    frame.referrerPolicy='origin';
+    frame.src=view.url;
+    frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads allow-modals');
+    frame.className='widget-frame';
+    content.replaceChildren(frame);
+    return;
+  }
   const heading=document.createElement('h2');
   heading.className='page-head';heading.textContent=view.name;
   const body=document.createElement('div');
@@ -4523,6 +4538,7 @@ function renderWidgetManager(){
   widgetCatalogPage=globalThis.AscentWidgetCatalog.mount({root:$('#content'),document,
     advanced:advancedOn(),
     onLoadedWidgets:syncLoadedWidgetMenu,
+    onOpenMonitor:id=>setNav('loaded-widget:'+id),
     request:(path,method,body)=>fetchJson(path,true,15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
@@ -5360,7 +5376,7 @@ function render(){
  const views={device:renderDevice,firmware:renderFirmware,rf:renderRf,hub:renderHub,rc:renderRc,fleet:renderFleet,repeater:renderRepeater,widgetmanager:renderWidgetManager,widgetlayout:renderWidgetLayout,settings:renderSettings,recovery:renderRecovery,diagnostics:renderDiagnostics};
  applyNavVisibility();
  const widget=loadedWidgetPages.get(state.view);
- if(widget&&!widget.url){renderLoadedWidget(widget);return;}
+ if(widget&&(!widget.url||widget.embedded)){renderLoadedWidget(widget);return;}
  (views[state.view]||renderDevice)();
 }
 

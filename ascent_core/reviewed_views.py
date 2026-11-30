@@ -122,13 +122,6 @@ _MAPSTER = Review(
 # Private Mapster admits host-local map work only. Even an explicit request
 # cannot make this process serve on the LAN or communicate with a receiver.
 _MAPSTER_HOST_ONLY = """
-import os
-from pathlib import Path
-import sys
-sys.argv.pop(0)
-sys.path.insert(0, str(Path(sys.argv[0]).parent))
-os.environ['MAPSTER_GROUND_IP'] = ''
-import widget_server
 from map_service import ReceiverRequired
 local_actions = {
     '/api/maps/estimate', '/api/maps/build', '/api/maps/delete',
@@ -146,6 +139,27 @@ for path in widget_server.POST_HANDLERS:
 widget_server.main()
 """
 
+# A reviewed widget may be framed only by this instance of the desktop host.
+_EMBEDDED_WIDGET_BOOTSTRAP = """
+import os
+from pathlib import Path
+import re
+import sys
+sys.argv.pop(0)
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+import widget_server
+parent_origin = os.environ.pop('ASCENT_WIDGET_PARENT_ORIGIN', '')
+if re.fullmatch(r'http://127[.]0[.]0[.]1:[0-9]{1,5}', parent_origin):
+    handler = widget_server.HANDLER_NAME
+    original_send_header = handler.send_header
+    def send_embeddable_header(self, name, value):
+        if name == 'Content-Security-Policy':
+            value = value.replace("frame-ancestors 'none'", 'frame-ancestors ' + parent_origin)
+        return original_send_header(self, name, value)
+    handler.send_header = send_embeddable_header
+"""
+_EMBEDDED_HANDLERS = {'mapster': 'MapsterHandler', 'netrunner': 'NetrunnerHandler', 'picker': 'PickerHandler'}
+
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
     for entry in (_PICKER, _NETRUNNER, _MAPSTER)
@@ -160,7 +174,7 @@ def verify_view(data, review):
 
 
 class RunningView:
-    def __init__(self, data, review, config_root):
+    def __init__(self, data, review, config_root, *, parent_origin=None):
         self.process = None
         self.directory = TemporaryDirectory(prefix='ascent-reviewed-view-')
         try:
@@ -173,11 +187,18 @@ class RunningView:
             # No receiver, SSH settings or desktop secrets cross this boundary.
             env = {key: value for key, value in os.environ.items() if key.upper() in _INHERITED_ENV}
             env['LOCALAPPDATA'] = str(config_root.absolute())
+            if parent_origin is not None:
+                env['ASCENT_WIDGET_PARENT_ORIGIN'] = parent_origin
+            bootstrap = _EMBEDDED_WIDGET_BOOTSTRAP.replace('HANDLER_NAME', _EMBEDDED_HANDLERS[review.widget])
             launch = [sys.executable, '-I', '-B']
             if review.widget == 'mapster':
                 private_data = str(config_root.absolute() / 'Mapster')
-                env.update(MAPSTER_DATA_DIR=private_data, HOME=private_data, USERPROFILE=private_data)
-                launch += ['-c', _MAPSTER_HOST_ONLY]
+                env.update(MAPSTER_GROUND_IP='', MAPSTER_DATA_DIR=private_data,
+                           HOME=private_data, USERPROFILE=private_data)
+                bootstrap += _MAPSTER_HOST_ONLY
+            else:
+                bootstrap += '\nwidget_server.main()'
+            launch += ['-c', bootstrap]
             self.process = subprocess.Popen(
                 launch + [str(root / _SERVER), '--parent-pipe'],
                 cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -228,7 +249,7 @@ class ReviewedViews:
                      'url': view.url} for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name):
+    def load(self, library, config_root, name, *, parent_origin=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -243,7 +264,7 @@ class ReviewedViews:
                 return
             if current is not None:
                 self._running.pop(name).close()
-            self._running[name] = RunningView(data, review, config_root)
+            self._running[name] = RunningView(data, review, config_root, parent_origin=parent_origin)
 
     def unload(self, name):
         with self._lock:

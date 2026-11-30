@@ -18,7 +18,7 @@
     PACKAGE_LIMIT:'Folder has too many ZIP packages. No complete catalog is available.',
     BYTE_LIMIT:'Package bytes exceed the scan limit. No complete catalog is available.'
   });
-  function mount({root, document, request, advanced=false, onLoadedWidgets, schedule=global.setTimeout, cancel=global.clearTimeout}) {
+  function mount({root, document, request, advanced=false, onLoadedWidgets, onOpenMonitor, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
     root.replaceChildren();
@@ -77,7 +77,7 @@
             link.rel='noopener noreferrer';menu.appendChild(link);
           }else{
             const button=node('button',entry.label,'secondary');button.type='button';
-            button.onclick=()=>refreshPackages(entry.action,entry.body);menu.appendChild(button);
+            button.onclick=()=>entry.run?entry.run():refreshPackages(entry.action,entry.body);menu.appendChild(button);
           }
         }
         actions.appendChild(gear);actions.appendChild(menu);
@@ -122,7 +122,7 @@
         function monitorActions(view){
           const actions=[{label:'Unload',action:'unload',body:{name:view.name}}];
           if(typeof view.url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))
-            actions.unshift({label:'Open desktop view',url:view.url});
+            actions.unshift({label:'Open desktop view',run:()=>onOpenMonitor?.(view.id)});
           return actions;
         }
         for(const item of packages.values()){

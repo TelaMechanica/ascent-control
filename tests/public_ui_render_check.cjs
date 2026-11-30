@@ -46,7 +46,7 @@ function boot(options={}) {
   const nodes = new Map();
   const ctx = {
     document: { querySelector(s) { if (!nodes.has(s)) nodes.set(s, mk()); return nodes.get(s); },
-                querySelectorAll() { return []; }, createElement() { return mk(); },
+                querySelectorAll() { return []; }, createElement() { return Object.assign(mk(), {setAttribute(name, value) { this[name]=value; }}); },
                 body: { classList: classList() }, addEventListener() {},
                 documentElement: mk() },
     window: options.window || {}, console,
@@ -133,8 +133,14 @@ ok(items.length===0&&ui.state.view==='device','Unload removes the navigation ent
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[
  {id:'picker',url:'http://127.0.0.1:43212/'},{id:'netrunner',url:'https://example.invalid/'}],
  declarative:[{id:'picker',display_name:'Picker SDK preview',text:'Fixture'}]});
-ok(items.length===1&&items[0].textContent==='Picker'&&items[0].href==='http://127.0.0.1:43212/',
- 'reviewed loopback desktop views get one widget link and foreign URLs are refused');
+ok(items.length===1&&items[0].textContent==='Picker'&&typeof items[0].onclick==='function'&&!items[0].href,
+ 'reviewed loopback desktop views get one navigation button and foreign URLs are refused');
+widgetContent.querySelector=()=>null;
+items[0].onclick();
+const [widgetFrame]=widgetContent.children;
+ok(ui.state.view==='loaded-widget:picker'&&widgetFrame.src==='http://127.0.0.1:43212/'&&
+   widgetFrame.dataset.widgetFrame===''&&widgetFrame.sandbox?.includes('allow-scripts')&&
+   !widgetFrame.sandbox.includes('allow-popups'),'reviewed view opens in a sandboxed pane without pop-ups');
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[],declarative:[]});
 
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
