@@ -327,7 +327,7 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
 @pytest.mark.parametrize('condition', [
     'clear', 'approved-backup', 'unknown-backup', 'known-hook', 'hook', 'linked-config',
     'known-hook-backup', 'unknown-hook-backup',
-    'transient', 'unowned-control', 'unexpected', 'stale', 'network', 'bad-pid',
+    'transient', 'unowned-control', 'unexpected', 'stale', 'network', 'bad-pid', 'lock',
     'vendor-process', 'owned-process', 'owned-ap', 'owned-process-stuck', 'legacy-dhcp',
     'interrupted', 'interrupted-hook',
 ])
@@ -362,6 +362,8 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
         startup_backup = root / 'startup-backups' / 'startup.before-1.3.1.backup'
         startup_backup.parent.mkdir()
         startup_backup.write_text('reviewed startup hook' if condition == 'known-hook-backup' else 'unknown hook')
+    if condition == 'lock':
+        (root / '.install-lock').mkdir()
     if condition == 'owned-ap':
         ap_config.write_text('widget AP fixture')
     if condition == 'legacy-dhcp':
@@ -435,10 +437,10 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
         assert not logs.exists()
         assert not control.exists()
     else:
-        with pytest.raises(AccessDenied, match='OWNERSHIP_UNVERIFIED|NETWORK_STATE_UNVERIFIED|LEGACY_DHCP_ACTIVE|REMOVAL_UNCONFIRMED'):
+        with pytest.raises(AccessDenied, match='OWNERSHIP_UNVERIFIED|NETWORK_STATE_UNVERIFIED|LEGACY_DHCP_ACTIVE|RECEIVER_LOCK_HELD|REMOVAL_UNCONFIRMED'):
             ssh.remove_netrunner(enrollment, **request)
         assert all((root / name).is_file() for name in names)
-        assert not (root / '.install-lock').exists()
+        assert (root / '.install-lock').exists() == (condition == 'lock')
     assert not (tmp_path / 'netrunner.unload-0123456789abcdef').exists()
     if condition in ('vendor-process', 'owned-process', 'owned-ap', 'owned-process-stuck', 'legacy-dhcp'):
         assert (tmp_path / 'stopped').exists() == (condition in ('owned-process', 'owned-ap'))

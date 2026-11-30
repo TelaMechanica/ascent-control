@@ -344,7 +344,13 @@ class ReadinessSsh:
         umask 077
         test ! -L {root}
         test "$(readlink -f {root})" = {root}
-        mkdir {lock}
+        if ! mkdir {lock} 2>/dev/null; then
+            if [ -d {lock} ] && [ ! -L {lock} ]; then
+                echo NETRUNNER_RECEIVER_LOCK_HELD
+                exit 0
+            fi
+            exit 7
+        fi
         trap 'rmdir {lock}' 0
         test ! -e {retired}
         test ! -L {retired}
@@ -562,7 +568,7 @@ class ReadinessSsh:
             code, output = self._capture([*args, command], env)
         receipt = output.strip()
         if code == 0 and receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_STATE_UNVERIFIED',
-                                     b'NETRUNNER_LEGACY_DHCP_ACTIVE'):
+                                     b'NETRUNNER_LEGACY_DHCP_ACTIVE', b'NETRUNNER_RECEIVER_LOCK_HELD'):
             raise AccessDenied(receipt.decode('ascii'))
         if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
             raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
