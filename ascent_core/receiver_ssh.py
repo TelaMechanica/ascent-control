@@ -21,6 +21,10 @@ from .windows_tools import _windows_run
 
 _NETRUNNER_TOOLS = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
 _NETRUNNER_ROOT = '/usrdata/ascent/netrunner'
+_NETRUNNER_STARTUP = '/etc/init.d/S99znetrunner'
+_NETRUNNER_AP_CONFIG_FILES = ('/tmp/ascent_hostapd.conf', '/tmp/ascent_udhcpd.conf')
+_NETRUNNER_TEMP_FILES = (*_NETRUNNER_AP_CONFIG_FILES, '/tmp/ascent_wpa.log')
+_NETRUNNER_CONTROL_DIR = '/tmp/ascent_wpa_ctrl'
 
 
 def _netrunner_stage_path(filename, transaction):
@@ -299,6 +303,301 @@ class ReadinessSsh:
             code, output = self._capture([*args, command], env)
         if code != 0 or output.strip() != b'NETRUNNER_BUNDLE_ACTIVATED':
             raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
+
+    def remove_netrunner(self, enrollment, *, transaction, expected_files, approved_backups=(), startup_hashes=()):
+        """Remove verified NetRunner files once its network processes are idle."""
+        if set(expected_files) != set(_NETRUNNER_TOOLS):
+            raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
+        _netrunner_stage_path(_NETRUNNER_TOOLS[0], transaction)
+        root = _NETRUNNER_ROOT
+        lock = f'{root}/.install-lock'
+        retired = f'{root}.unload-{transaction}'
+        startup_dir = _NETRUNNER_STARTUP.rsplit('/', 1)[0]
+        retired_startup = f'{startup_dir}/.netrunner-unload-{transaction}'
+        tests = []
+        for name in _NETRUNNER_TOOLS:
+            digest = expected_files[name]
+            if not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
+                raise AccessDenied('NETRUNNER_TOOL_DIGEST_MISMATCH')
+            path = f'{root}/{name}'
+            tests.extend((f'test -f {path}', f'test ! -L {path}',
+                          f"""test "$(sha256sum {path} | cut -d ' ' -f1)" = {digest}"""))
+        names = '|'.join(_NETRUNNER_TOOLS)
+        signatures = set()
+        for inventory in approved_backups:
+            if set(inventory) != set(_NETRUNNER_TOOLS) or any(
+                not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest)
+                for digest in inventory.values()
+            ):
+                raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
+            signatures.add(':'.join(inventory[name] for name in _NETRUNNER_TOOLS))
+        backup_cases = '|'.join(sorted(signatures)) or 'no-approved-backup'
+        tool_names = ' '.join(_NETRUNNER_TOOLS)
+        if any(not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest) for digest in startup_hashes):
+            raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
+        startup_cases = '|'.join(sorted(set(startup_hashes))) or 'no-approved-startup'
+        transient_files = ' '.join(_NETRUNNER_TEMP_FILES)
+        config_args = ' '.join(f'-e {path}' for path in (*_NETRUNNER_AP_CONFIG_FILES, f'{root}/wpa.conf'))
+        control = _NETRUNNER_CONTROL_DIR
+        socket = f'{control}/wlan0'
+        command = rf"""set -e
+        umask 077
+        test ! -L {root}
+        test "$(readlink -f {root})" = {root}
+        if ! mkdir {lock} 2>/dev/null; then
+            if [ -d {lock} ] && [ ! -L {lock} ]; then
+                echo NETRUNNER_RECEIVER_LOCK_HELD
+                exit 0
+            fi
+            exit 7
+        fi
+        trap 'rmdir {lock}' 0
+        test ! -e {retired}
+        test ! -L {retired}
+        test ! -e {retired_startup}
+        test ! -L {retired_startup}
+        approved_startup_file() {{
+            [ -f "$1" ] && [ ! -L "$1" ] || return 1
+            digest=$(sha256sum "$1") || return 1
+            case "${{digest%% *}}" in {startup_cases}) return 0;; *) return 1;; esac
+        }}
+        verify_startup() {{
+            if [ ! -e {_NETRUNNER_STARTUP} ] && [ ! -L {_NETRUNNER_STARTUP} ]; then return 0; fi
+            approved_startup_file {_NETRUNNER_STARTUP}
+        }}
+        verify_startup_backups() {{
+            directory={root}/startup-backups
+            [ ! -L "$directory" ] || return 1
+            if [ ! -e "$directory" ]; then return 0; fi
+            [ -d "$directory" ] || return 1
+            for backup in "$directory"/* "$directory"/.[!.]* "$directory"/..?*; do
+                if [ ! -e "$backup" ] && [ ! -L "$backup" ]; then continue; fi
+                printf '%s\n' "${{backup##*/}}" | grep -Eq '^startup\.before-[0-9]+\.[0-9]+\.[0-9]+\.backup$' || return 1
+                approved_startup_file "$backup" || return 1
+            done
+        }}
+        if ! verify_startup; then
+            echo NETRUNNER_OWNERSHIP_UNVERIFIED
+            exit 0
+        fi
+        process_identity() {{
+            pid=$1
+            start=$(awk '{{sub(/^.*\) /,""); print $20}}' "/proc/$pid/stat") || return 2
+            case "$start" in ''|*[!0-9]*) return 2;; esac
+            exe=$(readlink "/proc/$pid/exe") || return 2
+            argv=$(tr '\000' '\n' < "/proc/$pid/cmdline") || return 2
+            case "$exe" in {root}/wpa_supplicant|'{root}/wpa_supplicant (deleted)') return 0;; esac
+            if printf '%s\n' "$argv" | grep -Fxq {config_args}; then return 0; fi
+            return 1
+        }}
+        network_inventory() {{
+            owned=
+            command -v pidof >/dev/null || return 2
+            if [ -f {root}/wpa.conf ]; then
+                # Historic client launches did not record a DHCP owner.
+                if dhcp_pids=$(pidof udhcpc); then
+                    [ -n "$dhcp_pids" ] || return 2
+                    for dhcp in $dhcp_pids; do
+                        case "$dhcp" in *[!0-9]*) return 2;; esac
+                        [ "$dhcp" -gt 1 ] || return 2
+                        args=$(tr '\000' '\n' < "/proc/$dhcp/cmdline") ||
+                            {{ [ ! -d "/proc/$dhcp" ] && continue; return 2; }}
+                        if printf '%s\n' "$args" | awk '$0=="-iwlan0" || (prev=="-i" && $0=="wlan0") {{active=1}} {{prev=$0}} END {{exit !active}}'; then
+                            return 3
+                        fi
+                    done
+                elif [ "$?" -ne 1 ]; then return 2
+                fi
+            fi
+            pids=$(pidof wpa_supplicant hostapd udhcpd) || {{ [ "$?" -eq 1 ] && return 0; return 2; }}
+            [ -n "$pids" ] || return 2
+            for current_pid in $pids; do
+                case "$current_pid" in *[!0-9]*) return 2;; esac
+                [ "$current_pid" -gt 1 ] || return 2
+                if process_identity "$current_pid"; then
+                    owned="$owned $current_pid:$start"
+                elif [ "$?" -eq 2 ] && [ -d "/proc/$current_pid" ]; then return 2
+                fi
+            done
+            return 0
+        }}
+        if network_inventory; then
+            :
+        elif [ "$?" -eq 3 ]; then
+            echo NETRUNNER_LEGACY_DHCP_ACTIVE
+            exit 0
+        else
+            echo NETRUNNER_NETWORK_STATE_UNVERIFIED
+            exit 0
+        fi
+        {'; '.join(tests)}
+        verified_backup() {{
+            [ -z "$(ls -A "$1")" ] && return 0
+            signature=
+            for tool in {tool_names}; do
+                file="$1/$tool"
+                if [ ! -f "$file" ] || [ -L "$file" ]; then return 1; fi
+                digest=$(sha256sum "$file") || return 1
+                signature="${{signature:+$signature:}}${{digest%% *}}"
+            done
+            for file in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+                if [ ! -e "$file" ] && [ ! -L "$file" ]; then continue; fi
+                case "${{file##*/}}" in {names}) ;; *) return 1;; esac
+            done
+            case "$signature" in {backup_cases}) return 0;; *) return 1;; esac
+        }}
+        for entry in {root}/* {root}/.[!.]* {root}/..?*; do
+            if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then continue; fi
+            name=${{entry##*/}}
+            case "$name" in
+                {names}|.install-lock) ;;
+                boot.conf|wpa.conf)
+                    if [ ! -f "$entry" ] || [ -L "$entry" ]; then
+                        echo NETRUNNER_OWNERSHIP_UNVERIFIED
+                        exit 0
+                    fi;;
+                startup-backups)
+                    if ! verify_startup_backups; then
+                        echo NETRUNNER_OWNERSHIP_UNVERIFIED
+                        exit 0
+                    fi;;
+                .previous-*)
+                    if [ ! -d "$entry" ] || [ -L "$entry" ] ||
+                       ! printf '%s\n' "$name" | grep -Eq '^\.previous-[0-9a-f]{{16}}$' ||
+                       ! verified_backup "$entry"; then
+                        echo NETRUNNER_OWNERSHIP_UNVERIFIED
+                        exit 0
+                    fi;;
+                *) echo NETRUNNER_OWNERSHIP_UNVERIFIED; exit 0;;
+            esac
+        done
+        verify_transient() {{
+            for file in {transient_files}; do
+                [ ! -L "$file" ] && {{ [ ! -e "$file" ] || [ -f "$file" ]; }} || return 1
+            done
+            [ ! -L {control} ] || return 1
+            if [ ! -e {control} ]; then return 0; fi
+            [ -d {control} ] && [ ! -L {socket} ] || return 1
+            if [ -e {socket} ] && [ ! -S {socket} ]; then return 1; fi
+            for entry in {control}/* {control}/.[!.]* {control}/..?*; do
+                if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then continue; fi
+                [ "$entry" = {socket} ] || return 1
+            done
+        }}
+        if ! verify_transient; then
+            echo NETRUNNER_OWNERSHIP_UNVERIFIED
+            exit 0
+        fi
+        mkdir {retired}
+        restore() {{
+            failure=$?
+            set +e
+            for file in {retired}/*; do
+                live="{root}/${{file##*/}}"
+                if [ -f "$file" ] && [ ! -e "$live" ] && [ ! -L "$live" ]; then mv "$file" "$live"; fi
+            done
+            if [ -f {retired_startup} ] && [ ! -e {_NETRUNNER_STARTUP} ] && [ ! -L {_NETRUNNER_STARTUP} ] &&
+               ({' && '.join(tests)}); then
+                mv {retired_startup} {_NETRUNNER_STARTUP}
+            fi
+            rmdir {retired}
+            rmdir {lock}
+            exit "$failure"
+        }}
+        trap restore 0
+        trap 'exit 73' HUP INT TERM
+        network_inventory
+        verify_startup
+        if [ -f {_NETRUNNER_STARTUP} ]; then mv {_NETRUNNER_STARTUP} {retired_startup}; fi
+        for process in $owned; do
+            pid_to_stop=${{process%%:*}}
+            if process_identity "$pid_to_stop"; then
+                if [ "$start" = "${{process#*:}}" ]; then kill "$pid_to_stop"; fi
+            elif [ "$?" -eq 2 ] && [ -d "/proc/$pid_to_stop" ]; then exit 1
+            fi
+        done
+        for attempt in 1 2 3 4 5; do
+            network_inventory
+            if [ -z "$owned" ]; then break; fi
+            sleep 1
+        done
+        test -z "$owned"
+        for name in {tool_names}; do mv "{root}/$name" {retired}/; done
+        for name in boot.conf wpa.conf; do
+            if [ -e "{root}/$name" ] || [ -L "{root}/$name" ]; then
+                test -f "{root}/$name"
+                test ! -L "{root}/$name"
+                mv "{root}/$name" {retired}/
+            fi
+        done
+        network_inventory
+        test -z "$owned"
+        for previous in {root}/.previous-*; do
+            if [ -d "$previous" ]; then
+                verified_backup "$previous"
+                for name in {tool_names}; do rm -f "$previous/$name"; done
+                rmdir "$previous"
+            fi
+        done
+        verify_startup_backups
+        if [ -d {root}/startup-backups ]; then
+            for backup in {root}/startup-backups/startup.before-*.backup; do
+                if [ -f "$backup" ]; then rm -f "$backup"; fi
+            done
+            rmdir {root}/startup-backups
+        fi
+        verify_transient
+        rm -f {transient_files}
+        if [ -d {control} ]; then rm -f {socket}; rmdir {control}; fi
+        for file in {transient_files} {control}; do test ! -e "$file"; test ! -L "$file"; done
+        rm -f {' '.join(f'{retired}/{name}' for name in (*_NETRUNNER_TOOLS, 'boot.conf', 'wpa.conf'))}
+        rm -f {retired_startup}
+        rmdir {retired}
+        rmdir {lock}
+        trap - 0
+        rmdir {root}
+        test ! -e {root}
+        test ! -L {root}
+        test ! -e {_NETRUNNER_STARTUP}
+        test ! -L {_NETRUNNER_STARTUP}
+        sync
+        echo NETRUNNER_TOOLS_REMOVED
+        """
+        with self._authenticated_args(enrollment.target, enrollment.host_public_key,
+                                      enrollment.credential, enrollment.check,
+                                      channel_timeout=30) as (args, env):
+            try:
+                code, output = self._capture([*args, command], env, timeout=25)
+            except AccessDenied as error:
+                if str(error) == 'SSH_OBSERVATION_TIMEOUT':
+                    raise AccessDenied('NETRUNNER_REMOVAL_TIMEOUT') from None
+                raise
+        receipt = output.strip()
+        if code == 0 and receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_STATE_UNVERIFIED',
+                                     b'NETRUNNER_LEGACY_DHCP_ACTIVE', b'NETRUNNER_RECEIVER_LOCK_HELD'):
+            raise AccessDenied(receipt.decode('ascii'))
+        if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
+            raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
+
+    def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
+        """Execute one step already verified by the host-owned program registry."""
+        with self._authenticated_args(
+            enrollment.target, enrollment.host_public_key, enrollment.credential,
+            enrollment.check, stdin=source_data is not None, channel_timeout=timeout + 5
+        ) as (args, env):
+            if source_data is None:
+                code, output = self._capture([*args, command], env, timeout=timeout)
+            else:
+                if not isinstance(source_data, bytes) or not 0 < len(source_data) <= 8192:
+                    raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
+                with TemporaryFile() as source:
+                    source.write(source_data)
+                    source.seek(0)
+                    code, output = self._capture([*args, command], env, source=source, timeout=timeout)
+        try:
+            return {'exit': code, 'rc': code, 'stdout': output.decode('utf-8')}
+        except UnicodeDecodeError:
+            raise AccessDenied('WIDGET_PROGRAM_RESPONSE_UNVERIFIED') from None
 
     def authenticate(self, target, host_public_key, credential, check):
         host_fingerprint = host_key_fingerprint(host_public_key)

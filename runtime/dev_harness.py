@@ -669,7 +669,7 @@ def netrunner_widget_action(body):
     fields = {'widget_id', 'action', 'confirm', 'expected_target'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
             or body['widget_id'] != 'netrunner' or body['confirm'] is not True
-            or body['action'] not in ('install', 'update', 'rollback')
+            or body['action'] not in ('install', 'update', 'rollback', 'unload')
             or not isinstance(body['expected_target'], dict)
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
@@ -6331,11 +6331,40 @@ class Handler(SimpleHTTPRequestHandler):
             copied = tracker_bench.import_candidate(roots, library, body['source'], body['name'], pins)
             self.server.widget_catalog_status(rescan=True)
             return {'ok': True, 'copied': copied}
-        if action == 'load' and set(body) == {'name'} and isinstance(body['name'], str):
-            if body['name'] in reviewed_views.REVIEWS:
+        if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
+            review = reviewed_views.REVIEWS.get(body['name'])
+            source = body.get('source', 'library')
+            if review is not None:
+                allowed = ('library', 'application', 'application_widgets') if review.widget == 'mapster' else ('library',)
+                if source not in allowed:
+                    raise ValueError('Invalid reviewed widget source')
                 config_root = local_settings.config_root() / 'WidgetViewData'
-                self.server.reviewed_widget_views.load(library, config_root, body['name'])
+                options = {}
+                if review is reviewed_views.CURRENT_NETRUNNER:
+                    from ascent_core.service_access import AccessDenied
+                    try:
+                        service = _receiver_service()
+                        binding = service.netrunner_view_binding(pins)
+                    except (AccessDenied, CredentialError):
+                        raise ValueError('Selected receiver cannot open NetRunner') from None
+
+                    def receiver_network():
+                        if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                            raise AccessDenied('DEVICE_BUSY')
+                        try:
+                            if DEVICE_OPERATION_STATE.get('active'):
+                                raise AccessDenied('DEVICE_BUSY')
+                            return service.netrunner_view_network(binding, pins)
+                        finally:
+                            DEVICE_MUTATION_LOCK.release()
+
+                    options = {'binding': binding, 'netrunner_network': receiver_network}
+                self.server.reviewed_widget_views.load(
+                    roots[source], config_root, body['name'],
+                    parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)
                 return {'ok': True}
+            if set(body) != {'name'}:
+                raise ValueError('Invalid widget package request')
             tracker_bench.view.open(library, local_settings.save_root() / 'tracker-status.json', body['name'])
             return {'ok': True, 'tracker': tracker_bench.view.status()}
         if action == 'load' and set(body) == {'name', 'sha256'}:
