@@ -119,7 +119,7 @@ function mount(request, options={}){
  assert.equal(walk(netrunner.root).filter(node=>node.tagName==='button'&&/scan/i.test(node.textContent)).length,1);
  assert(!netrunner.root.textContent.includes('VRX Classic'));
  assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
-   ['Name','Build','Status','']);
+   ['Name','Version','Status','']);
  assert(walk(netrunner.root).some(node=>node.tagName==='button'&&node.attrs['aria-label']==='Actions for NetRunner'&&node.attrs.popovertarget));
  assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Available in Downloads'));
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
@@ -175,22 +175,53 @@ function mount(request, options={}){
  tracker.page.close();
 
 
- let monitorLoaded=false,monitorNavigation;
+ let monitorLoaded=false,monitorNavigation,openedMonitor;
  const monitorName='ascent-picker-bench-e37f654.zip';
  const monitor=mount(async(path,method,body)=>{
   if(path.endsWith('/packages/load')){assert.equal(body.name,monitorName);monitorLoaded=true;return {ok:true};}
   if(path.endsWith('/packages/unload')){assert.equal(body.name,monitorName);monitorLoaded=false;return {ok:true};}
   return {ok:true,packages:[{name:monitorName,id:'picker',version:'e37f654',kind:'monitor',source:'library'}],
    monitors:monitorLoaded?[{id:'picker',name:monitorName,build:'e37f654',url:'http://127.0.0.1:43211/'}]:[]};
- },{advanced:false,observePackages:true,onLoadedWidgets:value=>{monitorNavigation=value;}});
+ },{advanced:false,observePackages:true,onLoadedWidgets:value=>{monitorNavigation=value;},onOpenMonitor:id=>{openedMonitor=id;}});
  await flush();
  assert(!monitorNavigation.monitors.length);
  await button(monitor.root,'Load desktop view').onclick();
  assert.equal(monitorNavigation.monitors[0].id,'picker');
- assert(walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));
+ assert(!walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));
+ await button(monitor.root,'Open desktop view').onclick();
+ assert.equal(openedMonitor,'picker');
  await button(monitor.root,'Unload').onclick();
  assert(!monitorNavigation.monitors.length);
  monitor.page.close();
+
+ const receiver={device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
+ for(const scenario of ['removed','unconfirmed','wrong receiver']){
+  let action,removed=false;
+  const widgets=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    assert.equal(method,'POST');action=body;removed=scenario==='removed';return {ok:true};
+   }
+   return {ok:true,receiver:scenario==='wrong receiver'?{...receiver,serial_number:'other'}:receiver,
+    installed_version:removed?null:'2.10.2',files_present:!removed,
+    available_releases:removed?[]:[{id:'netrunner-max-2.10.2',version:'2.10.2',action:'unload'}]};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  if(scenario==='wrong receiver'){
+   assert(!button(widgets.root,'Unload'));
+   assert(widgets.root.textContent.includes('Could not verify widgets on the selected receiver.'));
+  }else{
+   assert(walk(widgets.root).some(node=>node.textContent==='Loaded'&&node.className==='good'));
+   await button(widgets.root,'Unload').onclick();
+   assert.equal(action.expected_target.serial_number,receiver.serial_number);
+   assert.equal(action.action,'unload');
+   assert.equal(action.confirm,true);
+   assert.equal(action.release_id,'netrunner-max-2.10.2');
+   assert.equal(action.version,undefined);
+   assert.equal(walk(widgets.root).some(node=>node.textContent==='Unloaded'&&node.className==='bad'),removed);
+   if(!removed)assert(widgets.root.textContent.includes('The receiver did not verify removal.'));
+  }
+  widgets.page.close();
+ }
 
  const {boot}=require('./public_ui_render_check.cjs');const ui=boot().__ui;
  ui.state.connections={candidates:[]};ui.state.capabilities={pages:{widgetmanager:{visible:false}}};

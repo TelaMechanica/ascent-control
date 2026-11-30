@@ -1,18 +1,24 @@
 """Host-only loopback views admitted by exact public-source archive digests."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
+from hmac import compare_digest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 from queue import Empty, Queue
 import re
+from secrets import token_hex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from zipfile import ZipFile
 
+from .service_access import AccessDenied
+from .service_credentials import CredentialError
 from .widget_catalog_io import open_folder
 
 
@@ -122,13 +128,6 @@ _MAPSTER = Review(
 # Private Mapster admits host-local map work only. Even an explicit request
 # cannot make this process serve on the LAN or communicate with a receiver.
 _MAPSTER_HOST_ONLY = """
-import os
-from pathlib import Path
-import sys
-sys.argv.pop(0)
-sys.path.insert(0, str(Path(sys.argv[0]).parent))
-os.environ['MAPSTER_GROUND_IP'] = ''
-import widget_server
 from map_service import ReceiverRequired
 local_actions = {
     '/api/maps/estimate', '/api/maps/build', '/api/maps/delete',
@@ -146,9 +145,70 @@ for path in widget_server.POST_HANDLERS:
 widget_server.main()
 """
 
+# A reviewed widget may be framed only by this instance of the desktop host.
+_EMBEDDED_WIDGET_BOOTSTRAP = """
+import os
+from pathlib import Path
+import re
+import sys
+sys.argv.pop(0)
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+import widget_server
+parent_origin = os.environ.pop('ASCENT_WIDGET_PARENT_ORIGIN', '')
+if re.fullmatch(r'http://127[.]0[.]0[.]1:[0-9]{1,5}', parent_origin):
+    handler = widget_server.HANDLER_NAME
+    original_send_header = handler.send_header
+    def send_embeddable_header(self, name, value):
+        if name == 'Content-Security-Policy':
+            value = value.replace("frame-ancestors 'none'", 'frame-ancestors ' + parent_origin)
+        return original_send_header(self, name, value)
+    handler.send_header = send_embeddable_header
+"""
+_EMBEDDED_HANDLERS = {'mapster': 'MapsterHandler', 'netrunner': 'NetrunnerHandler', 'picker': 'PickerHandler'}
+
+CURRENT_MAPSTER = replace(
+    _MAPSTER, revision='2671451f8ef26736e7898f9e92f5fc6fce2a132c',
+    digest='ece1aa644ab4e5b2e75e65e02620221c23e0bfb5ae214f1bb62b6a70bbe18139',
+    files=_MAPSTER.files + ('host/caddx_display_profiles.py', 'host/caddx_widget_config.py',
+                            'host/mapster_lifecycle.py'),
+)
+
+CURRENT_NETRUNNER = replace(
+    _NETRUNNER, revision='d6cee1a96da706308dc2eb40963ccf5a70a44337',
+    digest='0971318348ee7e4d983726611bcada1cae6da11a61b03e9012edde221e92e1bc',
+    files=_NETRUNNER.files + ('host/widget_versions.py',),
+)
+
+_NETRUNNER_NETWORK = """
+import json
+import netrunner
+from netrunner_host import NetrunnerHost
+from urllib.request import ProxyHandler, Request, build_opener
+network_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL')
+network_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN')
+network_opener = build_opener(ProxyHandler({}))
+offline_document = NetrunnerHost.document
+
+def network_document(self, body=None):
+    document = offline_document(self, body)
+    request = Request(network_url, headers={'X-Ascent-Widget-Read': network_token})
+    try:
+        with network_opener.open(request, timeout=20) as response:
+            network = json.loads(response.read(16385))
+        observed = netrunner.observe(interfaces_text=network['interfaces_text'])
+    except (OSError, ValueError, KeyError):
+        return dict(document, reason='Could not read the selected receiver network.')
+    return dict(document, reachable=True, reason=None, observed=observed,
+                device_name=network['device_name'], network_read_only=True, mode_change_available=False,
+                observed_wifi_mode=network.get('observed_wifi_mode'),
+                observed_wifi=network.get('observed_wifi') or {})
+
+NetrunnerHost.document = network_document
+"""
+
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, _NETRUNNER, _MAPSTER)
+    for entry in (_PICKER, _NETRUNNER, CURRENT_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -159,9 +219,66 @@ def verify_view(data, review):
         raise ValueError('Reviewed desktop archive digest differs')
 
 
+class _NetRunnerNetwork:
+    """Expose one receiver read to the reviewed loopback child."""
+
+    def __init__(self, read):
+        token = token_hex(32)
+        closed = self.closed = Event()
+        guard = Lock()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                tokens = self.headers.get_all('X-Ascent-Widget-Read', [])
+                if (self.path != '/network' or closed.is_set()
+                        or self.headers.get_all('Host') != [self.server.authority]
+                        or self.headers.get('Origin') is not None
+                        or self.headers.get('Transfer-Encoding') is not None
+                        or self.headers.get('Content-Length') not in (None, '0')
+                        or len(tokens) != 1 or not compare_digest(tokens[0].encode('latin1'), token.encode('ascii'))):
+                    self.send_error(403)
+                    return
+                if not guard.acquire(blocking=False):
+                    self.send_error(409)
+                    return
+                try:
+                    payload = json.dumps(read()).encode('utf-8')
+                    if closed.is_set() or len(payload) > 16384:
+                        self.send_error(409)
+                        return
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Content-Length', str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                    self.send_error(409)
+                finally:
+                    guard.release()
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.server.authority = f'127.0.0.1:{self.server.server_port}'
+        self.thread = Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.env = {'ASCENT_NETRUNNER_NETWORK_URL': f'http://{self.server.authority}/network',
+                    'ASCENT_NETRUNNER_NETWORK_TOKEN': token}
+
+    def close(self):
+        self.closed.set()
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
 class RunningView:
-    def __init__(self, data, review, config_root):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None):
         self.process = None
+        self.network = None
+        self.binding = binding
         self.directory = TemporaryDirectory(prefix='ascent-reviewed-view-')
         try:
             root = Path(self.directory.name).resolve()
@@ -173,11 +290,22 @@ class RunningView:
             # No receiver, SSH settings or desktop secrets cross this boundary.
             env = {key: value for key, value in os.environ.items() if key.upper() in _INHERITED_ENV}
             env['LOCALAPPDATA'] = str(config_root.absolute())
+            if parent_origin is not None:
+                env['ASCENT_WIDGET_PARENT_ORIGIN'] = parent_origin
+            bootstrap = _EMBEDDED_WIDGET_BOOTSTRAP.replace('HANDLER_NAME', _EMBEDDED_HANDLERS[review.widget])
             launch = [sys.executable, '-I', '-B']
             if review.widget == 'mapster':
                 private_data = str(config_root.absolute() / 'Mapster')
-                env.update(MAPSTER_DATA_DIR=private_data, HOME=private_data, USERPROFILE=private_data)
-                launch += ['-c', _MAPSTER_HOST_ONLY]
+                env.update(MAPSTER_GROUND_IP='', MAPSTER_DATA_DIR=private_data,
+                           HOME=private_data, USERPROFILE=private_data)
+                bootstrap += _MAPSTER_HOST_ONLY
+            else:
+                if review is CURRENT_NETRUNNER and binding is not None and netrunner_network is not None:
+                    self.network = _NetRunnerNetwork(netrunner_network)
+                    env.update(self.network.env)
+                    bootstrap += _NETRUNNER_NETWORK
+                bootstrap += '\nwidget_server.main()'
+            launch += ['-c', bootstrap]
             self.process = subprocess.Popen(
                 launch + [str(root / _SERVER), '--parent-pipe'],
                 cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -203,6 +331,9 @@ class RunningView:
             raise
 
     def close(self):
+        if self.network is not None:
+            self.network.close()
+            self.network = None
         if self.process is not None:
             self.process.stdin.close()
             try:
@@ -225,10 +356,11 @@ class ReviewedViews:
     def status(self):
         with self._lock:
             return [{'id': REVIEWS[name].widget, 'name': name, 'build': REVIEWS[name].build,
-                     'url': view.url} for name, view in self._running.items()
+                     'url': view.url, **({'receiver': view.binding[1]} if view.binding else {})}
+                    for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -239,11 +371,12 @@ class ReviewedViews:
             if self._closed:
                 raise OSError('Desktop widget host is closed')
             current = self._running.get(name)
-            if current is not None and current.process.poll() is None:
+            if current is not None and current.process.poll() is None and current.binding == binding:
                 return
             if current is not None:
                 self._running.pop(name).close()
-            self._running[name] = RunningView(data, review, config_root)
+            self._running[name] = RunningView(data, review, config_root, parent_origin=parent_origin,
+                                               binding=binding, netrunner_network=netrunner_network)
 
     def unload(self, name):
         with self._lock:

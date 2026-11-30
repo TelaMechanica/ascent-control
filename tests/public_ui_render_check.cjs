@@ -46,7 +46,7 @@ function boot(options={}) {
   const nodes = new Map();
   const ctx = {
     document: { querySelector(s) { if (!nodes.has(s)) nodes.set(s, mk()); return nodes.get(s); },
-                querySelectorAll() { return []; }, createElement() { return mk(); },
+                querySelectorAll() { return []; }, createElement() { return Object.assign(mk(), {setAttribute(name, value) { this[name]=value; }}); },
                 body: { classList: classList() }, addEventListener() {},
                 documentElement: mk() },
     window: options.window || {}, console,
@@ -133,12 +133,38 @@ ok(items.length===0&&ui.state.view==='device','Unload removes the navigation ent
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[
  {id:'picker',url:'http://127.0.0.1:43212/'},{id:'netrunner',url:'https://example.invalid/'}],
  declarative:[{id:'picker',display_name:'Picker SDK preview',text:'Fixture'}]});
-ok(items.length===1&&items[0].textContent==='Picker'&&items[0].href==='http://127.0.0.1:43212/',
- 'reviewed loopback desktop views get one widget link and foreign URLs are refused');
+ok(items.length===1&&items[0].textContent==='Picker'&&typeof items[0].onclick==='function'&&!items[0].href,
+ 'reviewed loopback desktop views get one navigation button and foreign URLs are refused');
+widgetContent.querySelector=()=>null;
+items[0].onclick();
+const [widgetFrame]=widgetContent.children;
+ok(ui.state.view==='loaded-widget:picker'&&widgetFrame.src==='http://127.0.0.1:43212/'&&
+   widgetFrame.dataset.widgetFrame===''&&widgetFrame.sandbox?.includes('allow-scripts')&&
+   !widgetFrame.sandbox.includes('allow-popups'),'reviewed view opens in a sandboxed pane without pop-ups');
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[],declarative:[]});
 
+const netrunnerMonitor={id:'netrunner',url:'http://127.0.0.1:43213/'};
+ui.syncLoadedWidgetMenu({monitors:[netrunnerMonitor]});
+ok(!items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Running desktop view alone does not expose NetRunner');
+const widgetTarget={device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
+ui.state.activeConnection={connected:true,serial_identity:widgetTarget};
+ui.state.app={service_mode_available:true};
+ui.state.capabilities={role:'receiver'};
+ctx.widgetTargetFixture=widgetTarget;
+vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:{...widgetTargetFixture,serial_number:'other'},installed_version:'2.10.2'});",ctx);
+ok(!items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'A report for another receiver does not expose NetRunner');
+vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:'2.10.2'});",ctx);
+ok(items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Verified receiver installation exposes NetRunner');
+vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:null});",ctx);
+ok(!items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Verified removal hides NetRunner');
+vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:'2.10.2'});",ctx);
+ui.state.activeConnection={connected:false};
+vm.runInContext('refreshWidgetReceiverReport();',ctx);
+ok(!items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Disconnect clears the NetRunner entry');
+ui.syncLoadedWidgetMenu({});
+
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
-const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
+const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/load','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
 const restrictedRequests=code.match(/\/api\/(?:service-mode|widgets|picker|netrunner|cot|relay\/press)[A-Za-z0-9_/-]*/g)||[];
 ok(restrictedRequests.every(path=>reviewedLocalPaths.has(path)),'Only reviewed desktop host preparation and Widget Manager requests');
 const hdpro={target:'hdpro',plan:{target:'hdpro',buildable:true,stage1:{mode:'bundled_support',complete:true}},job:null};
@@ -168,6 +194,32 @@ ok(screenHtml().includes('band-grid')&&!screenHtml().includes('GROUND CONFIGURAT
 screen.document.querySelector('#advanced').checked=true;
 vm.runInContext('renderRf()',screen);
 ok(screenHtml().includes('band-grid')&&screenHtml().includes('GROUND CONFIGURATION UDP'),'Advanced RF includes raw traffic alongside the band columns');
-process.exitCode=failed?1:0;
+const mapsterName='fixture-mapster.zip';
+const mapsterPackage={id:'mapster',kind:'monitor',name:mapsterName,source:'application_widgets',preferred:true};
+const mapsterRequests=[];
+const mapster=boot({fetch:async(path,args)=>{
+ if(!path.startsWith('/api/widgets/packages/'))return new Promise(()=>{});
+ mapsterRequests.push([path,args]);
+ const reply=path.endsWith('/discover')?{ok:true,packages:[mapsterPackage],
+   monitors:[{id:'mapster',name:mapsterName,url:'http://127.0.0.1:43210/'}]}:{ok:true};
+ return {ok:true,json:async()=>reply};
+}});
+const mapsterMenu=mapster.document.querySelector('#widgetsMenu');
+const mapsterItems=[];
+mapsterMenu.querySelectorAll=()=>[];
+mapsterMenu.appendChild=item=>mapsterItems.push(item);
+const mapsterContent=mapster.document.querySelector('#content');
+mapsterContent.querySelector=()=>null;
+mapsterContent.replaceChildren=(...children)=>{mapsterContent.children=children;};
+mapster.__ui.syncLoadedWidgetMenu({packages:[
+ {...mapsterPackage,name:'fixture-older.zip',source:'library',preferred:false},mapsterPackage]});
+ok(mapsterItems.length===1&&mapsterRequests.length===0,'Application-folder Mapster is offered without launching it');
+mapsterItems[0].onclick();
+setImmediate(()=>{
+ const [open]=mapsterRequests;
+ ok(open?.[0]==='/api/widgets/packages/load'&&JSON.parse(open[1].body).name===mapsterName&&JSON.parse(open[1].body).source==='application_widgets'&&
+    mapsterContent.children[0]?.src==='http://127.0.0.1:43210/','Selecting Mapster starts the reviewed package and embeds its pane');
+ process.exitCode=failed?1:0;
+});
 
 }

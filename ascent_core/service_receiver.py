@@ -127,6 +127,82 @@ class ReceiverService:
         with self.enrolled(target, key_type=key_type) as enrollment:
             return self._transport.read_network_inventory(enrollment)
 
+    def netrunner_view_binding(self, release_pins):
+        self._require()
+        target = self._selector.capture()
+        self._netrunner_releases(target, release_pins)
+        return target.binding, self._widget_target_document(target)
+
+    _NETRUNNER_READ_WIFI = r"""echo __WIFI__
+iw dev wlan0 info 2>/dev/null || /sbin/iw dev wlan0 info 2>/dev/null
+echo __WIFI_LINK__
+iw dev wlan0 link 2>/dev/null || /sbin/iw dev wlan0 link 2>/dev/null
+echo __WIFI_STATIONS__
+if stations=$(iw dev wlan0 station dump 2>/dev/null || /sbin/iw dev wlan0 station dump 2>/dev/null); then
+    printf '%s\n' "$stations" | awk '$1=="Station" && $3=="(on" && $4=="wlan0)" {count++} END {printf "%d\n", count}'
+fi
+echo __WIFI_END__
+"""
+
+    @staticmethod
+    def _netrunner_wifi_observation(reply):
+        output = reply.get('stdout')
+        if (reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096
+                or not output.startswith('__WIFI__\n') or not output.endswith('__WIFI_END__\n')):
+            return None, {}
+        info, link_marker, link = output.removeprefix('__WIFI__\n').partition('__WIFI_LINK__\n')
+        link, stations_marker, stations = link.partition('__WIFI_STATIONS__\n')
+        if not link_marker or not stations_marker:
+            return None, {}
+        modes = re.findall(r'^\s*type (AP|managed)\s*$', info, re.MULTILINE)
+        if len(modes) != 1:
+            return None, {}
+        mode = 'AP' if modes[0] == 'AP' else 'CLIENT'
+        observed = {}
+        channel = re.findall(r'^[ \t]+channel ([0-9]{1,3}) \([0-9]{4,5} MHz\), width: ([0-9]{1,3}) MHz',
+                             info, re.MULTILINE)
+        if len(channel) == 1:
+            number, width = map(int, channel[0])
+            if 1 <= number <= 233 and width in (5, 10, 20, 40, 80, 160, 320):
+                observed.update(channel=number, width_mhz=width)
+        if mode == 'CLIENT':
+            lines = link.strip().splitlines()
+            if lines == ['Not connected.']:
+                return mode, {'associated': False}
+            if lines and re.fullmatch(r'Connected to (?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2} \(on wlan0\)', lines[0]):
+                observed['associated'] = True
+            else:
+                return mode, {}
+        source = info if mode == 'AP' else link
+        ssids = re.findall(r'^[ \t]+(?:ssid |SSID: )([^\r\n]+)$', source, re.MULTILINE)
+        if len(ssids) == 1 and ssids[0].isprintable() and len(ssids[0].encode('utf-8')) <= 32:
+            observed['ssid'] = ssids[0]
+        clients = stations.removesuffix('__WIFI_END__\n').strip()
+        if mode == 'AP' and re.fullmatch(r'[0-9]{1,4}', clients):
+            observed['associated_clients'] = int(clients)
+        return mode, observed
+
+    def netrunner_view_network(self, reviewed_target, release_pins):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        _, releases = self._netrunner_releases(target, release_pins)
+        with self.enrolled(target, key_type=None) as enrollment:
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            if not any(pin['files'] == observed for pin in releases.values()):
+                raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+            enrollment.check()
+            interfaces = self._transport.read_network_inventory(enrollment)
+            enrollment.check()
+            wifi = self._transport._run_reviewed_widget_command(enrollment, self._NETRUNNER_READ_WIFI, 6)
+            enrollment.check()
+        if not isinstance(interfaces, str) or not 0 < len(interfaces) <= 8192:
+            raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
+        mode, observed = self._netrunner_wifi_observation(wifi)
+        return {'interfaces_text': interfaces, 'device_name': target.device_name,
+                'observed_wifi_mode': mode, 'observed_wifi': observed}
+
     @staticmethod
     def _netrunner_releases(target, release_pins):
         if not target.serial_number:
@@ -175,7 +251,10 @@ class ReceiverService:
             except (OSError, PackageInvalid):
                 archive_state = 'invalid'
             archives.append({'id': release_id, 'version': pin['version'], 'state': archive_state})
-            if archive_state != 'verified' or pin['version'] == installed:
+            if pin['version'] == installed:
+                available.append({'id': release_id, 'version': installed, 'action': 'unload'})
+                continue
+            if archive_state != 'verified':
                 continue
             if not present:
                 action = 'install'
@@ -194,8 +273,127 @@ class ReceiverService:
         target = self._selector.capture()
         if reviewed_target != self._widget_target_document(target):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if action == 'unload':
+            _, supported = self._netrunner_releases(target, release_pins)
+            pin = supported.get(release_id) if isinstance(release_id, str) else None
+            if pin is None:
+                raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
+            transaction = secrets.token_hex(8)
+            with self.enrolled(target, key_type=None) as enrollment:
+                observed = self._transport.inspect_netrunner_tools(enrollment)
+                enrollment.check()
+                if observed != pin['files']:
+                    raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+                self._settle_netrunner_ap_before_unload(enrollment)
+                self._clear_netrunner_client_address_before_unload(enrollment)
+                self._transport.remove_netrunner(
+                    enrollment, transaction=transaction, expected_files=observed,
+                    approved_backups=[entry['files'] for entry in supported.values()],
+                    startup_hashes=[entry['startup_sha256'] for entry in supported.values() if 'startup_sha256' in entry])
+                enrollment.check()
+                if any(digest is not None for digest in self._transport.inspect_netrunner_tools(enrollment).values()):
+                    raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
+                enrollment.check()
+            return transaction
         return self.apply_selected_netrunner_download(expected_binding=target.binding, key_type=None,
             library=library, release_id=release_id, release_pins=release_pins, action=action)
+
+    def _settle_netrunner_ap_before_unload(self, enrollment):
+        command = (
+            'root=/tmp/ascent-netrunner-ap-v1; '
+            'if [ -e "$root" ] || [ -L "$root" ]; then echo NETRUNNER_AP_PRESENT; '
+            'else echo NETRUNNER_AP_ABSENT; fi'
+        )
+        result = self._transport._run_reviewed_widget_command(enrollment, command, 5)
+        enrollment.check()
+        if result.get('rc') != 0:
+            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
+        state = result.get('stdout')
+        if state == 'NETRUNNER_AP_PRESENT\n':
+            self._stop_enrolled_netrunner_ap(enrollment)
+        elif state != 'NETRUNNER_AP_ABSENT\n':
+            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
+
+    _NETRUNNER_CLEAR_CLIENT_ADDRESS = r"""clear_client_address() {
+    owned=$(ip -o -4 addr show label wlan0:ascent) || return 1
+    [ -n "$owned" ] || return 0
+    current=$(ip -o -4 addr show dev wlan0) || return 1
+    # Linux can remove sibling addresses when deleting a primary address.
+    [ "$owned" = "$current" ] || return 1
+    ip -4 addr flush dev wlan0 label wlan0:ascent || return 1
+    remaining=$(ip -o -4 addr show label wlan0:ascent) || return 1
+    [ -z "$remaining" ]
+}
+"""
+
+    def _clear_netrunner_client_address_before_unload(self, enrollment):
+        command = self._NETRUNNER_CLEAR_CLIENT_ADDRESS + (
+            'clear_client_address && echo NETRUNNER_OWNED_ADDRESS_CLEARED')
+        result = self._transport._run_reviewed_widget_command(enrollment, command, 6)
+        enrollment.check()
+        if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_OWNED_ADDRESS_CLEARED\n':
+            raise AccessDenied('NETRUNNER_ADDRESS_CLEANUP_UNCONFIRMED')
+
+    def _stop_enrolled_netrunner_ap(self, enrollment):
+        enrollment.check()
+        result = self._transport._run_reviewed_widget_command(enrollment, self._NETRUNNER_STOP_AP, 15)
+        enrollment.check()
+        if result.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
+        if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_STOPPED\n':
+            raise AccessDenied('NETRUNNER_AP_STOP_UNCONFIRMED')
+
+    _NETRUNNER_STOP_AP = r"""set -eu
+root=/tmp/ascent-netrunner-ap-v1
+[ -d "$root" ] && [ ! -L "$root" ] || exit 11
+[ -f "$root/started" ] && [ ! -L "$root/started" ] || exit 11
+grep -qx NETRUNNER_AP_STARTED "$root/started" || exit 11
+owned_pid() {
+    file="$root/$1.pid"
+    if [ ! -e "$file" ] && [ ! -L "$file" ]; then return 0; fi
+    [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    read -r pid < "$file" || return 1
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$pid" -gt 1 ] || return 1
+    if [ ! -d "/proc/$pid" ]; then return 0; fi
+    tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$root/$1.conf" || return 1
+    printf '%s\n' "$pid"
+}
+ap=$(owned_pid hostapd) || exit 11
+dhcp=$(owned_pid dhcp) || exit 11
+[ -z "$ap" ] || [ "$ap" != "$dhcp" ] || exit 11
+addresses=$(ip -o -4 addr show dev wlan0)
+ours=$(ip -o -4 addr show dev wlan0 label wlan0:ascent-ap)
+if [ -n "$ours" ]; then
+    [ "$addresses" = "$ours" ] || exit 11
+    printf '%s\n' "$ours" | awk '$3=="inet" && $4=="192.168.0.1/24" {count++} END {exit !(NR==1 && count==1)}' || exit 11
+fi
+stop_daemon() {
+    current=$(owned_pid "$1") || return 1
+    if [ -z "$current" ]; then return 0; fi
+    [ "$current" = "$2" ] && kill "$current"
+}
+stop_daemon dhcp "$dhcp" || exit 12
+stop_daemon hostapd "$ap" || exit 12
+for attempt in 1 2 3 4 5; do
+    ap=$(owned_pid hostapd) || exit 12
+    dhcp=$(owned_pid dhcp) || exit 12
+    if [ -z "$ap$dhcp" ]; then break; fi
+    sleep 1
+done
+[ -z "$ap$dhcp" ] || exit 12
+if [ -n "$ours" ]; then
+    [ "$(ip -o -4 addr show dev wlan0)" = "$ours" ] || exit 12
+    ip -4 addr del 192.168.0.1/24 dev wlan0
+fi
+remaining=$(ip -o -4 addr show dev wlan0 label wlan0:ascent-ap)
+[ -z "$remaining" ]
+rm -f "$root/hostapd.pid" "$root/hostapd.conf" "$root/dhcp.pid" "$root/dhcp.conf" "$root/leases"
+if [ -d "$root/control" ]; then rmdir "$root/control"; fi
+rm -f "$root/started"
+rmdir "$root"
+echo NETRUNNER_AP_STOPPED
+"""
 
     def apply_selected_netrunner_download(self, *, expected_binding, key_type, library,
                                          release_id, release_pins, action):
