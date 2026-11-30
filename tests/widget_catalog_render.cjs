@@ -223,6 +223,15 @@ function mount(request, options={}){
   widgets.page.close();
  }
 
+ for(const state of ['Loaded','Runtime unavailable','Unknown']){
+  const pickerWidgets=mount(async()=>({ok:true,receiver,
+   picker_inventory:{state,version:'1.2.1'}}),{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(walk(pickerWidgets.root).some(node=>node.textContent==='Picker'));
+  assert(walk(pickerWidgets.root).some(node=>node.textContent===state));
+  pickerWidgets.page.close();
+ }
+
  const classic={...receiver,device_name:'Ascent_VRX'};
  const classicWidgets=mount(async()=>({ok:true,receiver:classic,
   installed_version:null,classic_handoff_verified:true,available_releases:[]}),

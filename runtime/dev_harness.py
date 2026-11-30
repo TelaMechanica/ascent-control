@@ -653,8 +653,13 @@ def netrunner_widget_status():
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
-        return {'ok': True, **_receiver_service().netrunner_widget_status(
-            library=local_settings.widget_library_root(), release_pins=pins)}
+        service = _receiver_service()
+        report = service.netrunner_widget_status(library=local_settings.widget_library_root(), release_pins=pins)
+        try:
+            picker = service.picker_max_inventory(reviewed_target=report['receiver'])
+        except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+            picker = None
+        return {'ok': True, **report, 'picker_inventory': picker}
     except (AccessDenied, CredentialError) as error:
         return {'ok': False, 'error': str(error)}
     except (OSError, subprocess.TimeoutExpired):

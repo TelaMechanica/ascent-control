@@ -24,6 +24,62 @@ from .service_records import host_key_fingerprint
 from .service_key_policy import CLIENT_KEY_TYPES, compatible_key_types, require_compatible_key_type
 
 
+_PICKER_MAX_FILES = {
+    'ascent_picker_rt': '34f764af63d5a37e5823b6bd32e8a6ed115d5ec60ad83612f7d135fbb2069f66',
+    'ascent_picker_overlay': '3ecb3a1ed94d5c510afb879be495f4c8e649fe59a80259521d0197c07d8ad6b1',
+    'libascent_uart_mirror_tap.so': '35b27ea25dc1189bedacfcf15b4193103092bec0cb66421b2e0b3c62e9b5b4b7',
+    'libascent_frame_overlay.so': 'f9cfa97a38d3a141eff20a7c8d90b5a12140bd2f8dc2d756e14a94f10241fe1b',
+    'picker-start.sh': 'fbf70405e99adfd19f5d56aa8a49ddac481de443afc8099b0b9b2636eceb646a',
+}
+
+_PICKER_MAX_INVENTORY = r"""set -e
+    if [ -f /tmp/fpvdata/bin/GlassesUI ] ||
+       [ -f /usrdata/ascent/native-widgets-v1/native-start.sh ]; then
+        echo PICKER_SHARED_NATIVE
+        exit 0
+    fi
+    test ! -L /usrdata/ascent/widgets/picker
+    if [ -e /usrdata/ascent/widgets/picker ]; then test "$(readlink -f /usrdata/ascent/widgets/picker)" = /usrdata/ascent/widgets/picker; fi
+    for name in ascent_picker_rt ascent_picker_overlay libascent_uart_mirror_tap.so libascent_frame_overlay.so picker-start.sh; do
+        path=/usrdata/ascent/widgets/picker/$name
+        test ! -L "$path"
+        if [ -f "$path" ]; then
+            digest=$(sha256sum "$path")
+            printf '%s %s\n' "$name" "${digest%% *}"
+        elif [ ! -e "$path" ]; then printf '%s absent\n' "$name"
+        else exit 7
+        fi
+    done
+    startup=no
+    if [ -f /etc/init.d/S99zascentpicker ]; then startup=yes
+    elif [ -e /etc/init.d/S99zascentpicker ] || [ -L /etc/init.d/S99zascentpicker ]; then exit 7
+    fi
+    if [ -f /etc/init.d/S99ar8030 ]; then
+        if grep -Fq 'LD_PRELOAD=/usrdata/ascent/widgets/picker/libascent_uart_mirror_tap.so' /etc/init.d/S99ar8030; then startup=yes
+        else test "$?" -eq 1
+        fi
+    fi
+    command -v pidof >/dev/null
+    running=no
+    if pidof ascent_picker_rt ascent_picker_overlay >/dev/null; then running=yes
+    else test "$?" -eq 1
+    fi
+    mapped=no
+    pids=$(pidof GlassesUI ar_ldy_gnd) || test "$?" -eq 1
+    for pid in $pids; do
+        case "$pid" in *[!0-9]*) exit 7;; esac
+        if [ ! -r "/proc/$pid/maps" ]; then
+            if [ ! -d "/proc/$pid" ]; then continue; fi
+            exit 7
+        fi
+        if grep -Fq -e /usrdata/ascent/widgets/picker/libascent_uart_mirror_tap.so \
+                    -e /usrdata/ascent/widgets/picker/libascent_frame_overlay.so "/proc/$pid/maps"; then mapped=yes
+        else test "$?" -eq 1
+        fi
+    done
+    printf 'running %s\nmapped %s\nstartup %s\nPICKER_INVENTORY_COMPLETE\n' "$running" "$mapped" "$startup"
+"""
+
 _PICKER_RUNTIME_STATUS = 'if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then (cd /usrdata/ascent/native-widgets-v1 && sha256sum -c payload.sha256 >/dev/null 2>&1) || exit 8; printf \'%s\\n\' STATUS | /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client; else for tool in timeout bash; do command -v "$tool" >/dev/null 2>&1 || { printf \'PICKER_IPC_UNAVAILABLE missing=%s\\n\' "$tool"; exit 0; }; done; timeout 3 bash -c \'exec 3<>/dev/tcp/127.0.0.1/50126 || exit 7; printf \'"\'"\'%s\\n\'"\'"\' STATUS >&3; cat <&3\'; fi'
 
 _NETRUNNER_RTSP_ENCODER_SHA256 = '313102f1bfdf3be77a90e2b6bb17eacd94431aeb40ccf54cdcf8c349038e0bef'
@@ -257,6 +313,52 @@ class ReceiverService:
         """Read NetRunner's interface inputs through the selected trust binding."""
         with self.enrolled(target, key_type=key_type) as enrollment:
             return self._transport.read_network_inventory(enrollment)
+
+    def picker_max_inventory(self, *, reviewed_target):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            return None
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = self._transport._run_reviewed_widget_command(enrollment, _PICKER_MAX_INVENTORY, 8)
+            enrollment.check()
+            output = reply.get('stdout')
+            if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
+                return None
+            lines = output.splitlines()
+            if (len(lines) != len(_PICKER_MAX_FILES) + 4 or lines[-1] != 'PICKER_INVENTORY_COMPLETE'
+                    or any(line not in (field + ' yes', field + ' no')
+                           for field, line in zip(('running', 'mapped', 'startup'), lines[-4:-1]))):
+                return None
+            files = {}
+            for expected, receipt in zip(_PICKER_MAX_FILES, lines):
+                name, _, value = receipt.partition(' ')
+                if name != expected or not re.fullmatch('absent|[0-9a-f]{64}', value):
+                    return None
+                files[name] = value
+            if files != _PICKER_MAX_FILES:
+                return {'state': 'Unknown'} if any(value != 'absent' for value in files.values()) else None
+            if lines[-4] != 'running yes':
+                return {'version': '1.2.1', 'state': 'Runtime unavailable'}
+
+            current = self._transport._run_reviewed_widget_command(enrollment, _PICKER_RUNTIME_STATUS, 5)
+            enrollment.check()
+
+        raw = current.get('stdout')
+        state = 'Runtime unavailable'
+        if current.get('rc') == 0 and isinstance(raw, str) and 0 < len(raw) <= 4096:
+            words = raw.rstrip('\n').split()
+            pairs = [word.split('=', 1) for word in words[1:]]
+            if (raw.endswith('\n') and len(raw.splitlines()) == 1 and words[:1] == ['STATUS']
+                    and all(len(pair) == 2 for pair in pairs)
+                    and len({pair[0] for pair in pairs}) == len(pairs)):
+                fields = dict(pairs)
+                expected = {'result': 'status', 'lifecycle': '1', 'loaded': '1', 'faulted': '0'}
+                if all(fields.get(name) == value for name, value in expected.items()):
+                    state = 'Loaded'
+        return {'version': '1.2.1', 'state': state}
 
     def picker_view_binding(self):
         self._require()

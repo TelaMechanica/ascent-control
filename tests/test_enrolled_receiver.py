@@ -802,3 +802,28 @@ def test_classic_netrunner_handoff_does_not_infer_assets_from_the_sd_card():
     }
     report = report.replace('ABSENT', 'unrecognized assets')
     assert ReceiverService._netrunner_classic_handoff({'rc': 0, 'stdout': report})['wifi_assets'] == 'unverified'
+
+
+def test_picker_manager_distinguishes_exact_payload_from_live_owner(monkeypatch):
+    from contextlib import nullcontext
+    from ascent_core.service_receiver import _PICKER_MAX_FILES
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    replies = []
+    transport = SimpleNamespace(_run_reviewed_widget_command=lambda *_: replies.pop(0))
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=transport, enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    binding = service._widget_target_document(target)
+    inventory = ''.join(f'{name} {digest}\n' for name, digest in _PICKER_MAX_FILES.items())
+    trailer = 'running yes\nmapped no\nstartup yes\nPICKER_INVENTORY_COMPLETE\n'
+    exact = {'rc': 0, 'stdout': inventory + trailer}
+    owner = 'STATUS result=status lifecycle=1 loaded=1 faulted=0'
+    for status, expected in ((owner, 'Loaded'), (owner + ' loaded=0', 'Runtime unavailable')):
+        replies.extend([exact, {'rc': 0, 'stdout': status + '\n'}])
+        assert service.picker_max_inventory(reviewed_target=binding) == {'version': '1.2.1', 'state': expected}
+    unknown = inventory.replace(next(iter(_PICKER_MAX_FILES.values())), '0' * 64, 1)
+    replies.append({'rc': 0, 'stdout': unknown + trailer})
+    assert service.picker_max_inventory(reviewed_target=binding) == {'state': 'Unknown'}
