@@ -1188,7 +1188,7 @@
     {
       "source": "ascent_core/reviewed_views.py",
       "target": "ascent_core/reviewed_views.py",
-      "sha256": "f485706017d74c86279b339efeaf0a620edf1d01e61aa1152bb76d787eeb22fb",
+      "sha256": "82bce2f984a9e34fa99b8f6d77f9fd201bf42d67b061f34bd26516d3977d1031",
       "bytes": 11582
     },
     {
@@ -1314,7 +1314,7 @@
     "ascent_core/first_access_session.py": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
     "ascent_core/receiver_ssh.py": "e51a7e8da64d4950fda9e7324f860293be258284d8751ecfca379c370ef58874",
-    "ascent_core/reviewed_views.py": "f485706017d74c86279b339efeaf0a620edf1d01e61aa1152bb76d787eeb22fb",
+    "ascent_core/reviewed_views.py": "82bce2f984a9e34fa99b8f6d77f9fd201bf42d67b061f34bd26516d3977d1031",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
     "ascent_core/service_channel.py": "daa66ffebb4c749b030604c5a2e77ab32960eea0a2511ac0f85a75af7aa11191",
     "ascent_core/service_credentials.py": "aefa8092d90e2eee7ec8773b6d21c03a8d4accb1eea3ec576a8acef644692c3e",
@@ -1364,7 +1364,7 @@
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "c30da8d0c84f442858a09bef03012bf1c091da10a1a4700b764c5fcd8aad9f95",
     "docs/sdk/PUBLISHER_TRUST.md": "681143d4ebf1c41280d7698a89ab21e8b710efbf87d404d70cd1f13343ca70fe",
-    "docs/sdk/README.md": "ed3a3380a1122b2559f070d8bd145b3d950e15b8798386fc05dec614d012a1f9",
+    "docs/sdk/README.md": "fc358e63d7db7fa84edce27160f32c21c675ed64dedbee6ecca290b9133e7c7e",
     "firmware/hdpro/README.md": "2137ae7da86a6f723765d08549495585f3a93ac4bbdd16dca7a8b13b806f0b0c",
     "firmware/hdpro/assets.json": "02125930eb46334d11619d0f51d75505fa6c6560438ca8b790add20307a10645",
     "firmware/hdpro/hdpro_build.py": "4b56721cff332920774dfad4db1031626d64b01da7dc3da2b09d33bb86aeb071",

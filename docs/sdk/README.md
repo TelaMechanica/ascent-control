@@ -113,7 +113,7 @@ reviewed public-source bench builds.
 
 | Package filename | Source revision | Host scope |
 | --- | --- | --- |
-| `ascent-picker-bench-09a99a5.zip` | [Picker 09a99a5](https://github.com/TelaMechanica/ascent-picker/commit/09a99a56729f4c19042db6b622e51eba6b8a2735) | Host configuration, read-only offline discovery and projection |
+| `ascent-picker-bench-8c5f154.zip` | [Picker 8c5f154](https://github.com/TelaMechanica/ascent-picker/commit/8c5f154b8e0cb4341faee644edbcb9cf3d49880d) | Host configuration, read-only offline discovery and projection |
 | `ascent-netrunner-bench-5bf2b88.zip` | [NetRunner 5bf2b88](https://github.com/TelaMechanica/ascent-netrunner/commit/5bf2b882fc01fa413747da717e6fc04a20758669) | Host USB handoff draft and updated network status page |
 | `ascent-picker-bench-e37f654.zip` | [Picker e37f654](https://github.com/TelaMechanica/ascent-picker/commit/e37f654dbacb2ad2076068d9a7492f241e762cb6) | Host configuration and projection |
 | `ascent-netrunner-bench-ebd26a0.zip` | [NetRunner ebd26a0](https://github.com/TelaMechanica/ascent-netrunner/commit/ebd26a00890a6528a4f153f839ddd63594395a4a) | Local USB handoff draft and unavailable receiver status |
