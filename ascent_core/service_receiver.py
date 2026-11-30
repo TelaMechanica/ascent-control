@@ -397,6 +397,36 @@ class ReceiverService:
                     'message': 'The receiver confirmed the Mapster overlay is attached to GlassesUI.'}
         return {'ok': True, 'requested_visibility': 'hide'}
 
+    def mapster_max_widget(self, *, reviewed_target, library, action):
+        from .mapster_status import MAPSTER_DESKTOP_ARCHIVE, run_mapster_max_inventory, run_mapster_max_unload
+        from .widget_catalog_io import open_folder
+        from .widget_sdk import MAX_ARCHIVE_BYTES
+
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if (not target.serial_number or
+                target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
+            raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
+        program = {'status': run_mapster_max_inventory, 'unload': run_mapster_max_unload}.get(action)
+        if program is None:
+            raise AccessDenied('MAPSTER_ACTION_INVALID')
+        try:
+            name = MAPSTER_DESKTOP_ARCHIVE
+            with open_folder(library) as folder:
+                archive = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+        except OSError:
+            raise AccessDenied('MAPSTER_PROVIDER_REQUIRED') from None
+        with self.enrolled(target, key_type=None) as enrollment:
+            def execute(command, timeout):
+                enrollment.check()
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, timeout)
+                enrollment.check()
+                return reply
+
+            return program(archive, execute)
+
     def mapster_max_runtime_verified(self, *, reviewed_target):
         from .mapster_status import RUNTIME_STATUS_COMMAND, read_mapster_renderer
 
