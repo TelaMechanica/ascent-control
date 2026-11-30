@@ -275,6 +275,24 @@ function mount(request, options={}){
   manager.page.close();
  }
 
+ let failedAction=false, readsAfterFailure=0;
+ const failed=mount(async(path)=>{
+  if(path.endsWith('/manager/action')){
+   failedAction=true;
+   return {ok:false,error:'PICKER_REMOVAL_UNCONFIRMED'};
+  }
+  if(failedAction&&path.endsWith('/manager'))readsAfterFailure++;
+  return {ok:true,receiver,installed_version:'2.10.2',
+   picker_inventory:{state:'Loaded',version:'1.2.1'}};
+ },{advanced:false,selectedTarget:receiver});
+ await flush();
+ await button(failed.root,'Unload').onclick();
+ assert.equal(readsAfterFailure,1);
+ assert(failed.root.textContent.includes('The receiver did not verify the widget change.'));
+ assert.equal(walk(failed.root).filter(node=>node.textContent==='Loaded'&&node.className==='good').length,2);
+ assert(button(failed.root,'Unload'));
+ failed.page.close();
+
  const classic={...receiver,device_name:'Ascent_VRX'};
  const classicWidgets=mount(async()=>({ok:true,receiver:classic,
   installed_version:null,classic_handoff_verified:true,available_releases:[]}),
