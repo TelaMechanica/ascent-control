@@ -4,7 +4,7 @@ Caller must already have an authorized client key on the receiver. First-access
 installation remains a separate private adapter, not implied by this controller.
 """
 from base64 import b64decode
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 from typing import Callable
 import secrets
+import sqlite3
 from threading import RLock
 import time
 from .service_access import AccessDenied
@@ -42,12 +43,13 @@ class EnrolledReceiver:
 
 
 class ReceiverService:
-    def __init__(self, *, selector, credentials, enrollments, transport, enabled):
+    def __init__(self, *, selector, credentials, enrollments, transport, enabled, rtsp_baseline_db=None):
         self._selector = selector
         self._credentials = credentials
         self._enrollments = enrollments
         self._transport = transport
         self._enabled = enabled
+        self._rtsp_baseline_db = rtsp_baseline_db
         self._observations = {}
         self._lock = RLock()
 
@@ -210,6 +212,35 @@ echo __WIFI_END__
                 'observed_wifi_mode': mode, 'observed_wifi': observed}
 
     def netrunner_view_rtsp_settings(self, reviewed_target, release_pins, check_view):
+        config, digest = self._read_netrunner_rtsp(reviewed_target, release_pins, check_view)
+        return {**self._netrunner_rtsp_settings(config, digest),
+                'baseline_available': self._rtsp_baseline_db is not None
+                and self._netrunner_rtsp_baseline(reviewed_target, allow_missing=True) is not None}
+
+    def _netrunner_rtsp_baseline(self, reviewed_target, *, original=None, allow_missing=False):
+        receiver = reviewed_target[1]
+        identity = (receiver.get('device_id'), receiver.get('firmware'), _NETRUNNER_RTSP_ENCODER_SHA256)
+        if self._rtsp_baseline_db is None or not all(isinstance(item, str) and item for item in identity):
+            raise AccessDenied('NETRUNNER_RTSP_BASELINE_UNAVAILABLE')
+        key = hashlib.sha256(json.dumps(identity).encode('utf-8')).hexdigest()
+        try:
+            with closing(sqlite3.connect(self._rtsp_baseline_db)) as db, db:
+                db.execute('CREATE TABLE IF NOT EXISTS encoder_baselines (id TEXT PRIMARY KEY, fields TEXT NOT NULL)')
+                if original is not None:
+                    fields = {name: original[name] for name in _NETRUNNER_RTSP_FIELDS if name in original}
+                    doc = json.dumps(fields, allow_nan=False)
+                    db.execute('INSERT OR IGNORE INTO encoder_baselines VALUES (?, ?)', (key, doc))
+                row = db.execute('SELECT fields FROM encoder_baselines WHERE id = ?', (key,)).fetchone()
+            if row is None and allow_missing:
+                return None
+            baseline = json.loads(row[0]) if row else None
+            if not isinstance(baseline, dict) or set(baseline) - _NETRUNNER_RTSP_FIELDS.keys():
+                raise ValueError('Missing or invalid RTSP baseline')
+        except (OSError, sqlite3.Error, ValueError, RecursionError):
+            raise AccessDenied('NETRUNNER_RTSP_BASELINE_UNAVAILABLE') from None
+        return baseline
+
+    def _read_netrunner_rtsp(self, reviewed_target, release_pins, check_view):
         self._require()
         target = self._selector.capture()
         if reviewed_target != (target.binding, self._widget_target_document(target)):
@@ -262,7 +293,7 @@ echo __WIFI_END__
                 raise ValueError('Invalid encoder settings')
         except (ValueError, RecursionError):
             raise AccessDenied('NETRUNNER_RTSP_SETTINGS_UNAVAILABLE') from None
-        return self._netrunner_rtsp_settings(config, lines[0])
+        return config, lines[0]
 
     @staticmethod
     def _netrunner_rtsp_settings(config, digest):
@@ -273,6 +304,81 @@ echo __WIFI_END__
             fields[name] = {'present': name in config, 'valid': valid,
                             'startup_value': value if valid else default}
         return {'fields': fields, 'digest': digest, 'runtime_state': 'unknown'}
+
+    def netrunner_view_save_rtsp(self, *, reviewed_target, release_pins, check_view, change):
+        digest = change.get('digest')
+        values = {name: change.get(name) for name in _NETRUNNER_RTSP_FIELDS}
+        if (set(change) != {'digest', *_NETRUNNER_RTSP_FIELDS}
+                or not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest)
+                or any(type(values[name]) is not int or not lower <= values[name] <= upper
+                       for name, (lower, upper, _) in _NETRUNNER_RTSP_FIELDS.items())):
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_INVALID')
+        config, current = self._read_netrunner_rtsp(
+            reviewed_target=reviewed_target, release_pins=release_pins, check_view=check_view)
+        if current != digest:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_CHANGED')
+        if self._rtsp_baseline_db is not None:
+            self._netrunner_rtsp_baseline(reviewed_target, original=config)
+        updated = {**config, **values}
+        return self._commit_netrunner_rtsp(
+            reviewed_target=reviewed_target, release_pins=release_pins, check_view=check_view, digest=digest,
+            config=config, updated=updated)
+
+    def netrunner_view_restore_rtsp(self, *, reviewed_target, release_pins, check_view, digest):
+        if not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest):
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_INVALID')
+        config, current = self._read_netrunner_rtsp(
+            reviewed_target=reviewed_target, release_pins=release_pins, check_view=check_view)
+        if current != digest:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_CHANGED')
+        baseline = self._netrunner_rtsp_baseline(reviewed_target)
+        updated = {name: value for name, value in config.items() if name not in _NETRUNNER_RTSP_FIELDS}
+        updated.update(baseline)
+        return self._commit_netrunner_rtsp(
+            reviewed_target=reviewed_target, release_pins=release_pins, check_view=check_view, digest=digest,
+            config=config, updated=updated)
+
+    def _commit_netrunner_rtsp(self, *, reviewed_target, release_pins, check_view, digest, config, updated):
+        # JSON equality preserves the distinction between true and 1.
+        if json.dumps(config, sort_keys=True) == json.dumps(updated, sort_keys=True):
+            return {**self._netrunner_rtsp_settings(config, digest), 'changed': False,
+                    'baseline_available': self._rtsp_baseline_db is not None}
+        try:
+            payload = (json.dumps(updated, allow_nan=False, indent=2) + '\n').encode('ascii')
+        except (ValueError, RecursionError):
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_INVALID') from None
+        if len(payload) > 65536:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_INVALID')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        _, releases = self._netrunner_releases(target, release_pins)
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            installed = self._transport.inspect_netrunner_tools(enrollment)
+            if not any(pin['files'] == installed for pin in releases.values()):
+                raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+            check_view()
+            enrollment.check()
+            reply = self._transport.save_netrunner_rtsp_settings(
+                enrollment, _NETRUNNER_RTSP_ENCODER_SHA256, digest, payload)
+            enrollment.check()
+            check_view()
+        if reply.get('rc') == 8:
+            raise AccessDenied('NETRUNNER_RTSP_PROFILE_UNSUPPORTED')
+        if reply.get('rc') == 9:
+            raise AccessDenied('NETRUNNER_RTSP_SETTINGS_CHANGED')
+        if reply.get('rc') == 10:
+            raise AccessDenied('DEVICE_BUSY')
+        wanted = hashlib.sha256(payload).hexdigest()
+        if reply.get('rc') != 0 or reply.get('stdout', '').strip() != 'RTSP_ENCODER_SAVED:' + wanted:
+            raise AccessDenied('NETRUNNER_RTSP_SAVE_UNCONFIRMED')
+        saved_config, saved_digest = self._read_netrunner_rtsp(
+            reviewed_target=reviewed_target, release_pins=release_pins, check_view=check_view)
+        if saved_digest != wanted:
+            raise AccessDenied('NETRUNNER_RTSP_SAVE_UNCONFIRMED')
+        return {**self._netrunner_rtsp_settings(saved_config, saved_digest), 'changed': True,
+                'baseline_available': self._rtsp_baseline_db is not None}
 
     @staticmethod
     def _netrunner_releases(target, release_pins):
