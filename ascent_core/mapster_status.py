@@ -281,6 +281,24 @@ def classify_classic_inventory(report):
     return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_STATE_UNVERIFIED'}
 
 
+CLASSIC_STOCK_PAYLOAD = 'classic-mapster-stock.zip'
+_CLASSIC_STOCK_PAYLOAD_DIGEST = '657dffe9809c7f65b92a4a4f053cbf142627a6641c286bb86cefb4352b04399c'
+_CLASSIC_STOCK_TRANSFER_DIGEST = 'ff0e0a21bb5388860d3f56da3a2354a7f98bbaeecbf7d32129734354fb4e67d9'
+_CLASSIC_STOCK_RELOAD_TRANSFER_DIGEST = '46499d8034ed7a459a7c4d796c200c7d3016e793430b5be7db56c6776b1a2c87'
+
+
+def build_mapster_classic_stock_transfer(archive, *, reload=False):
+    files = verify_release_payload(archive, archive_digest=_CLASSIC_STOCK_PAYLOAD_DIGEST,
+                                   file_digests=CLASSIC_STOCK_FILES)
+    if reload:
+        files = {name: files[name] for name in _CLASSIC_RESTORE_FILES}
+    transfer = _receiver_transfer(files)
+    expected = _CLASSIC_STOCK_RELOAD_TRANSFER_DIGEST if reload else _CLASSIC_STOCK_TRANSFER_DIGEST
+    if sha256(transfer).hexdigest() != expected:
+        raise AccessDenied('MAPSTER_CLASSIC_STOCK_TRANSFER_UNVERIFIED')
+    return transfer
+
+
 def run_mapster_classic_inventory(archive, execute):
     """Identify which reviewed Classic runtime layout is present."""
     return classify_classic_inventory(run_receiver_program(archive, _CLASSIC_STATUS_PROGRAM, execute))
