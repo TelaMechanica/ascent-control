@@ -190,7 +190,8 @@ function mount(request, options={}){
  assert(!walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));
  await button(monitor.root,'Open desktop view').onclick();
  assert.equal(openedMonitor,'picker');
- await button(monitor.root,'Unload').onclick();
+ assert(!button(monitor.root,'Unload'));
+ await button(monitor.root,'Close desktop view').onclick();
  assert(!monitorNavigation.monitors.length);
  monitor.page.close();
 

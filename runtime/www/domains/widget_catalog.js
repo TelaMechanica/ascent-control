@@ -217,7 +217,7 @@
         const listedPreviews=new Set();
         const listedMonitors=new Set();
         function monitorActions(view){
-          const actions=[{label:view.id==='netrunner'?'Close desktop view':'Unload',action:'unload',body:{name:view.name}}];
+          const actions=[{label:'Close desktop view',action:'unload',body:{name:view.name}}];
           if(view.id!=='netrunner'&&typeof view.url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))
             actions.unshift({label:'Open desktop view',run:()=>onOpenMonitor?.(view.id)});
           return actions;
