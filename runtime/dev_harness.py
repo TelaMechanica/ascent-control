@@ -669,7 +669,7 @@ def netrunner_widget_action(body):
     fields = {'widget_id', 'action', 'confirm', 'expected_target'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
             or body['widget_id'] != 'netrunner' or body['confirm'] is not True
-            or body['action'] not in ('install', 'update', 'rollback')
+            or body['action'] not in ('install', 'update', 'rollback', 'unload')
             or not isinstance(body['expected_target'], dict)
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}

@@ -175,7 +175,10 @@ class ReceiverService:
             except (OSError, PackageInvalid):
                 archive_state = 'invalid'
             archives.append({'id': release_id, 'version': pin['version'], 'state': archive_state})
-            if archive_state != 'verified' or pin['version'] == installed:
+            if pin['version'] == installed:
+                available.append({'id': release_id, 'version': installed, 'action': 'unload'})
+                continue
+            if archive_state != 'verified':
                 continue
             if not present:
                 action = 'install'
@@ -194,8 +197,127 @@ class ReceiverService:
         target = self._selector.capture()
         if reviewed_target != self._widget_target_document(target):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if action == 'unload':
+            _, supported = self._netrunner_releases(target, release_pins)
+            pin = supported.get(release_id) if isinstance(release_id, str) else None
+            if pin is None:
+                raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
+            transaction = secrets.token_hex(8)
+            with self.enrolled(target, key_type=None) as enrollment:
+                observed = self._transport.inspect_netrunner_tools(enrollment)
+                enrollment.check()
+                if observed != pin['files']:
+                    raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+                self._settle_netrunner_ap_before_unload(enrollment)
+                self._clear_netrunner_client_address_before_unload(enrollment)
+                self._transport.remove_netrunner(
+                    enrollment, transaction=transaction, expected_files=observed,
+                    approved_backups=[entry['files'] for entry in supported.values()],
+                    startup_hashes=[entry['startup_sha256'] for entry in supported.values() if 'startup_sha256' in entry])
+                enrollment.check()
+                if any(digest is not None for digest in self._transport.inspect_netrunner_tools(enrollment).values()):
+                    raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
+                enrollment.check()
+            return transaction
         return self.apply_selected_netrunner_download(expected_binding=target.binding, key_type=None,
             library=library, release_id=release_id, release_pins=release_pins, action=action)
+
+    def _settle_netrunner_ap_before_unload(self, enrollment):
+        command = (
+            'root=/tmp/ascent-netrunner-ap-v1; '
+            'if [ -e "$root" ] || [ -L "$root" ]; then echo NETRUNNER_AP_PRESENT; '
+            'else echo NETRUNNER_AP_ABSENT; fi'
+        )
+        result = self._transport._run_reviewed_widget_command(enrollment, command, 5)
+        enrollment.check()
+        if result.get('rc') != 0:
+            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
+        state = result.get('stdout')
+        if state == 'NETRUNNER_AP_PRESENT\n':
+            self._stop_enrolled_netrunner_ap(enrollment)
+        elif state != 'NETRUNNER_AP_ABSENT\n':
+            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
+
+    _NETRUNNER_CLEAR_CLIENT_ADDRESS = r"""clear_client_address() {
+    owned=$(ip -o -4 addr show label wlan0:ascent) || return 1
+    [ -n "$owned" ] || return 0
+    current=$(ip -o -4 addr show dev wlan0) || return 1
+    # Linux can remove sibling addresses when deleting a primary address.
+    [ "$owned" = "$current" ] || return 1
+    ip -4 addr flush dev wlan0 label wlan0:ascent || return 1
+    remaining=$(ip -o -4 addr show label wlan0:ascent) || return 1
+    [ -z "$remaining" ]
+}
+"""
+
+    def _clear_netrunner_client_address_before_unload(self, enrollment):
+        command = self._NETRUNNER_CLEAR_CLIENT_ADDRESS + (
+            'clear_client_address && echo NETRUNNER_OWNED_ADDRESS_CLEARED')
+        result = self._transport._run_reviewed_widget_command(enrollment, command, 6)
+        enrollment.check()
+        if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_OWNED_ADDRESS_CLEARED\n':
+            raise AccessDenied('NETRUNNER_ADDRESS_CLEANUP_UNCONFIRMED')
+
+    def _stop_enrolled_netrunner_ap(self, enrollment):
+        enrollment.check()
+        result = self._transport._run_reviewed_widget_command(enrollment, self._NETRUNNER_STOP_AP, 15)
+        enrollment.check()
+        if result.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
+        if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_STOPPED\n':
+            raise AccessDenied('NETRUNNER_AP_STOP_UNCONFIRMED')
+
+    _NETRUNNER_STOP_AP = r"""set -eu
+root=/tmp/ascent-netrunner-ap-v1
+[ -d "$root" ] && [ ! -L "$root" ] || exit 11
+[ -f "$root/started" ] && [ ! -L "$root/started" ] || exit 11
+grep -qx NETRUNNER_AP_STARTED "$root/started" || exit 11
+owned_pid() {
+    file="$root/$1.pid"
+    if [ ! -e "$file" ] && [ ! -L "$file" ]; then return 0; fi
+    [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    read -r pid < "$file" || return 1
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$pid" -gt 1 ] || return 1
+    if [ ! -d "/proc/$pid" ]; then return 0; fi
+    tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$root/$1.conf" || return 1
+    printf '%s\n' "$pid"
+}
+ap=$(owned_pid hostapd) || exit 11
+dhcp=$(owned_pid dhcp) || exit 11
+[ -z "$ap" ] || [ "$ap" != "$dhcp" ] || exit 11
+addresses=$(ip -o -4 addr show dev wlan0)
+ours=$(ip -o -4 addr show dev wlan0 label wlan0:ascent-ap)
+if [ -n "$ours" ]; then
+    [ "$addresses" = "$ours" ] || exit 11
+    printf '%s\n' "$ours" | awk '$3=="inet" && $4=="192.168.0.1/24" {count++} END {exit !(NR==1 && count==1)}' || exit 11
+fi
+stop_daemon() {
+    current=$(owned_pid "$1") || return 1
+    if [ -z "$current" ]; then return 0; fi
+    [ "$current" = "$2" ] && kill "$current"
+}
+stop_daemon dhcp "$dhcp" || exit 12
+stop_daemon hostapd "$ap" || exit 12
+for attempt in 1 2 3 4 5; do
+    ap=$(owned_pid hostapd) || exit 12
+    dhcp=$(owned_pid dhcp) || exit 12
+    if [ -z "$ap$dhcp" ]; then break; fi
+    sleep 1
+done
+[ -z "$ap$dhcp" ] || exit 12
+if [ -n "$ours" ]; then
+    [ "$(ip -o -4 addr show dev wlan0)" = "$ours" ] || exit 12
+    ip -4 addr del 192.168.0.1/24 dev wlan0
+fi
+remaining=$(ip -o -4 addr show dev wlan0 label wlan0:ascent-ap)
+[ -z "$remaining" ]
+rm -f "$root/hostapd.pid" "$root/hostapd.conf" "$root/dhcp.pid" "$root/dhcp.conf" "$root/leases"
+if [ -d "$root/control" ]; then rmdir "$root/control"; fi
+rm -f "$root/started"
+rmdir "$root"
+echo NETRUNNER_AP_STOPPED
+"""
 
     def apply_selected_netrunner_download(self, *, expected_binding, key_type, library,
                                          release_id, release_pins, action):

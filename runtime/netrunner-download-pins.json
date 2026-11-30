@@ -7,7 +7,8 @@
     },
     "sha256": "57949df25e1d77cf1b162b17f255f009e734eb2afe23764903349a9a5ca659c0",
     "version": "2.10.1",
-    "widget_id": "netrunner"
+    "widget_id": "netrunner",
+    "startup_sha256": "c0c09b069a01b5c19ec4a8a042969525de744cb80e957c0f57e765c50581dc30"
   },
   "netrunner-max-2.10.2": {
     "files": {
@@ -17,7 +18,8 @@
     },
     "sha256": "f55e7298de2474214e333045049d7bee7ad9a7a87d6124a082ed4b965845ddbe",
     "version": "2.10.2",
-    "widget_id": "netrunner"
+    "widget_id": "netrunner",
+    "startup_sha256": "edc58923c45f11175435a42f48e5fe380c0ad63d48a8f26108a754ee2d16d726"
   },
   "netrunner-pro-2.10.1": {
     "files": {
@@ -28,6 +30,7 @@
     "profile": "pro-18.21.10",
     "sha256": "57949df25e1d77cf1b162b17f255f009e734eb2afe23764903349a9a5ca659c0",
     "version": "2.10.1",
-    "widget_id": "netrunner"
+    "widget_id": "netrunner",
+    "startup_sha256": "3bd626bbd92f6732e6fa88791b27c3b56d468ca4e11caf3de22262820f066fc1"
   }
 }
