@@ -32,6 +32,8 @@ BUNDLES = {
         '0.1.3', 'fd7ed6a35f804c0515fa0f17fa9e4f9a854b53aa70088f717cf1b17b1c6b44c9'),
 }
 RECEIVER_BUNDLES = {
+    'ascent-mapster-max-1.2.2.zip': ('mapster', '1.2.2',
+        '1467b46004c83e306ef12845b36a836eced35eb32eea35cb3a7933b95613f1d4'),
     'ascent-picker-1.2.1-bundle.zip': ('picker', '1.2.1',
         '5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a'),
     'ascent-netrunner-2.10.2-bundle.zip': ('netrunner', '2.10.2',
@@ -75,6 +77,44 @@ def _store(library, filename, data):
             temporary.unlink(missing_ok=True)
 
 
+UNIFIED_WIDGETS = frozenset(('ascent-mapster.zip', 'ascent-picker.zip', 'ascent-netrunner.zip'))
+
+
+def _unified_widget(data, name, pins):
+    versions = {'ascent-mapster.zip': ('mapster', '1.2.2', reviewed_views.CURRENT_MAPSTER,
+                                     'ascent-mapster-bench-2671451.zip', 'ascent-mapster-max-1.2.2.zip'),
+                'ascent-picker.zip': ('picker', '1.2.1', reviewed_views.CURRENT_PICKER,
+                                     'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip'),
+                'ascent-netrunner.zip': ('netrunner', '2.10.2', reviewed_views.CURRENT_NETRUNNER,
+                                        'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE)}
+    identity = versions.get(name)
+    if identity is None:
+        return None
+    widget, version, review, desktop, receiver = identity
+    expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
+    if widget == 'mapster':
+        expected.update({
+            'classic-status.zip': 'fbc385afea51c0d60f6492109f7c2b84f75291499463af42a185e5b864a51662',
+            'classic-load.zip': 'fad8354b29713895658e97c1164f8c90f9f316c2af3d5801bbbd4520d95a5a6e',
+            'classic-unload.zip': '7c216b9dd30af4f6171413c7ea5d9d61e2771843adcf816b40311626dffde338',
+            'classic-restore.zip': '8693d1bcdd573526c8e12d327e9bb8fe129bfb3d3dfb1f108c17260c4e4a2e62',
+        })
+    try:
+        with ZipFile(BytesIO(data)) as archive:
+            entries = archive.infolist()
+            if (len(entries) != len(expected) or {entry.filename for entry in entries} != set(expected)
+                    or sum(entry.file_size for entry in entries) > MAX_CONSOLIDATED_BYTES):
+                raise ValueError('Widget package inventory differs')
+            files = {entry.filename: archive.read(entry) for entry in entries}
+    except (BadZipFile, RuntimeError, NotImplementedError) as error:
+        raise ValueError('Invalid widget package archive') from error
+    if any(sha256(files[filename]).hexdigest() != digest for filename, digest in expected.items()):
+        raise ValueError('Widget package component digest differs')
+    if widget == 'netrunner':
+        files.update(_netrunner_flat_archives(files[receiver], pins))
+    return {'id': widget, 'version': version, 'kind': 'unified', 'desktop_name': desktop}, files
+
+
 def _package(folder, name, pins, budget):
     if not isinstance(name, str) or not _safe_name(name) or not name.lower().endswith('.zip'):
         raise ValueError('Invalid widget ZIP name')
@@ -82,6 +122,10 @@ def _package(folder, name, pins, budget):
     monitor = reviewed_views.REVIEWS.get(name)
     pin = BUNDLES.get(name)
     limit = MAX_CONSOLIDATED_BYTES if name == MAX_BUNDLE else MAX_ARCHIVE_BYTES
+    if name in UNIFIED_WIDGETS:
+        data = folder.read(name, folder.stat(name), min(MAX_CONSOLIDATED_BYTES, budget))
+        item, _ = _unified_widget(data, name, pins)
+        return data, item
     receiver = RECEIVER_BUNDLES.get(name)
     if release or receiver:
         limit = MAX_CONSOLIDATED_BYTES
@@ -114,7 +158,7 @@ def _package(folder, name, pins, budget):
 
 def discover(roots, pins):
     rows = []
-    reviewed = set(BUNDLES) | set(RECEIVER_BUNDLES) | set(reviewed_views.REVIEWS) | {key + '.zip' for key in pins}
+    reviewed = set(BUNDLES) | set(RECEIVER_BUNDLES) | UNIFIED_WIDGETS | set(reviewed_views.REVIEWS) | {key + '.zip' for key in pins}
     for source, path in roots.items():
         try:
             with open_folder(path) as folder, folder.entries() as entries:
@@ -190,7 +234,8 @@ def import_candidate(roots, library, source, name, pins):
         raise ValueError('Unknown widget source')
     with open_folder(roots[source]) as folder:
         data, _ = _package(folder, name, pins, MAX_CONSOLIDATED_BYTES)
-    derived = _netrunner_flat_archives(data, pins) if name == NETRUNNER_BUNDLE else {}
+    unified = _unified_widget(data, name, pins)
+    derived = unified[1] if unified else _netrunner_flat_archives(data, pins) if name == NETRUNNER_BUNDLE else {}
     if not derived:
         return _store(library, name, data)
     library.mkdir(parents=True, exist_ok=True)

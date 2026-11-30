@@ -302,6 +302,16 @@ function mount(request, options={}){
  assert(!button(classicWidgets.root,'Unload'));
  classicWidgets.page.close();
 
+ const consolidated=mount(async()=>({ok:true,packages:[
+  {id:'picker',name:'ascent-picker.zip',source:'library',kind:'unified',version:'1.2.1'},
+  {id:'picker',name:'ascent-picker-bench-94ba4e3.zip',source:'library',kind:'monitor'},
+  {id:'picker',name:'ascent-picker-1.2.1-bundle.zip',source:'library',kind:'receiver'}
+ ],monitors:[{id:'picker',name:'ascent-picker-bench-94ba4e3.zip',url:'http://127.0.0.1:43211/'}]}),
+ {advanced:false,observePackages:true});
+ await flush();
+ assert.equal(walk(consolidated.root).filter(node=>node.tagName==='td'&&node.textContent==='Picker').length,1);
+ consolidated.page.close();
+
  const {boot}=require('./public_ui_render_check.cjs');const ui=boot().__ui;
  ui.state.connections={candidates:[]};ui.state.capabilities={pages:{widgetmanager:{visible:false}}};
  assert.equal(ui.pageVisible('widgetmanager'),true);
