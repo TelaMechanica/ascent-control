@@ -674,16 +674,22 @@ def netrunner_widget_action(body):
 
     fields = {'widget_id', 'action', 'confirm', 'expected_target'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
-            or body['widget_id'] != 'netrunner' or body['confirm'] is not True
+            or body['widget_id'] not in ('netrunner', 'picker') or body['confirm'] is not True
             or body['action'] not in ('install', 'update', 'rollback', 'unload')
             or not isinstance(body['expected_target'], dict)
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
+        return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+    if body['widget_id'] == 'picker' and (body['action'], body.get('release_id')) != ('unload', 'picker-max-1.2.1'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
     try:
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
+        if body['widget_id'] == 'picker':
+            _receiver_service().unload_picker_max(
+                reviewed_target=body['expected_target'], library=local_settings.widget_library_root())
+            return {'ok': True, 'widget_id': 'picker', 'action': 'unload'}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         transaction = _receiver_service().apply_netrunner_widget_action(
             reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),

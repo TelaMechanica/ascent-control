@@ -1051,6 +1051,16 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\picker_unload.py">
+      <Link>ascent_core\picker_unload.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\ascent_core\reviewed_receiver_program.py">
+      <Link>ascent_core\reviewed_receiver_program.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\windows_tools.py">
       <Link>ascent_core\windows_tools.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
