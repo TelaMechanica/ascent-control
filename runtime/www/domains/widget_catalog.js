@@ -94,7 +94,7 @@
     }
     const receiverRows=node('tbody');
     const receiverNotice=node('p');
-    let receiverBusy=false, lastUnload=null, lastPickerUnload=null;
+    let receiverBusy=false, lastUnload=null, lastPickerUnload=null, lastMapsterUnload=null;
     if(selectedTarget){
       const receiverPanel=node('div',undefined,'panel');
       const receiverBody=node('div',undefined,'panel-body');
@@ -148,6 +148,10 @@
             }else if(observed?.state==='Loaded'&&observed.version===operation.version){
               lastPickerUnload=null;
             }else actionProblem='The receiver did not verify the Picker runtime.';
+          }else if(operation.widget_id==='mapster'){
+            const observed=report.mapster_inventory;
+            if(observed?.ok===true&&observed.files_present===false)lastMapsterUnload=operation.version;
+            else actionProblem='The receiver did not verify Mapster removal.';
           }else if(operation.action==='unload'){
             if(!installed&&report.files_present===false)lastUnload=operation.version;
             else actionProblem='The receiver did not verify removal.';
@@ -184,6 +188,15 @@
             release_id:'picker-max-1.2.1',version:'1.2.1'
           })}]:[];
           packageRow('Picker','1.2.1',lastPickerUnload?'Unloaded':'Imported',load,null,receiverRows);
+        }
+        const mapster=report.mapster_inventory;
+        if(mapster?.ok===true&&mapster.files_present===true&&mapster.installed_version==='1.2.2'){
+          packageRow('Mapster',mapster.installed_version,mapster.runtime_verified===true?'Loaded':'Runtime unavailable',[
+            {label:'Unload',run:()=>refreshReceiver({widget_id:'mapster',action:'unload',confirm:true,
+              expected_target:report.receiver,release_id:'mapster-max-1.2.2',version:mapster.installed_version})}
+          ],null,receiverRows);
+        }else if(mapster?.ok===true&&mapster.files_present===false&&lastMapsterUnload){
+          packageRow('Mapster',lastMapsterUnload,'Unloaded',[],null,receiverRows);
         }
         receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){
