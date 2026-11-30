@@ -6396,10 +6396,26 @@ class Handler(SimpleHTTPRequestHandler):
                             reviewed_target=binding, release_pins=pins, check_view=check_view))
                         return {'ok': True, **report}
 
+                    def install_startup(change, check_view):
+                        script = change.get('script')
+                        if set(change) != {'script'} or not isinstance(script, str):
+                            return {'ok': False, 'message': 'Startup setup is unavailable for this receiver.'}
+                        try:
+                            report = read_receiver(lambda: service.netrunner_view_install_startup_policy(
+                                reviewed_target=binding, release_pins=pins,
+                                check_view=check_view, payload=script.encode('utf-8')))
+                        except (AccessDenied, UnicodeError) as error:
+                            message = {
+                                'DEVICE_BUSY': 'Another receiver operation is in progress.',
+                                'NETRUNNER_STARTUP_ALREADY_PRESENT': 'Startup files are already present. Read Startup Policy to check.',
+                            }.get(str(error), 'Could not confirm startup setup. Read Startup Policy to check.')
+                            return {'ok': False, 'message': message}
+                        return {'ok': True, **report}
+
                     options = {'binding': binding,
                                'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins)),
                                'netrunner_rtsp': receiver_rtsp, 'netrunner_rtsp_update': update_rtsp,
-                               'netrunner_startup': read_startup}
+                               'netrunner_startup': read_startup, 'netrunner_startup_install': install_startup}
                 self.server.reviewed_widget_views.load(
                     roots[source], config_root, body['name'],
                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)

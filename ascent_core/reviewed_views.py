@@ -187,6 +187,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 network_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL')
 network_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN')
 startup_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_READ_URL', '')
+startup_install_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_INSTALL_URL', '')
 rtsp_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_SETTINGS_URL', '')
 rtsp_save_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_SAVE_URL', '')
 rtsp_restore_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_RESTORE_URL', '')
@@ -205,6 +206,7 @@ def network_document(self, body=None):
     return dict(document, reachable=True, reason=None, observed=observed,
                 device_name=network['device_name'], network_read_only=True, mode_change_available=False,
                 startup_policy_available=bool(startup_url),
+                startup_policy_install_available=bool(startup_install_url),
                 rtsp_settings_available=bool(rtsp_url), rtsp_save_available=bool(rtsp_save_url),
                 rtsp_restore_available=bool(rtsp_restore_url),
                 observed_wifi_mode=network.get('observed_wifi_mode'),
@@ -239,10 +241,35 @@ if rtsp_restore_url:
     widget_server.UNAVAILABLE_ROUTES.discard('rtsp-encoding/default')
     widget_server.POST_ROUTES['rtsp-encoding/default'] = 'restore_rtsp_settings'
 
+def read_startup_policy(self, body):
+    report = read_settings(startup_url, body, 'Could not read saved Wi-Fi settings.')
+    channel_digest = report.pop('startup_channel_digest', None)
+    report['install_ready'] = bool(startup_install_url) and isinstance(channel_digest, str)
+    return report
+
+def install_startup_policy(self, body):
+    from netrunner_persist import build_boot_script
+    status = read_settings(startup_url, body, 'Could not read saved Wi-Fi settings.')
+    channel_digest = status.get('startup_channel_digest')
+    if body != {} or status.get('state') != 'absent' or not isinstance(channel_digest, str):
+        return {'ok': False, 'message': 'Startup setup is unavailable for this receiver.'}
+    payload = build_boot_script(channel_digest=channel_digest)
+    request = Request(startup_install_url, data=json.dumps({'script': payload}).encode(), headers={
+        'X-Ascent-Widget-Read': network_token, 'Content-Type': 'application/json',
+    })
+    try:
+        with network_opener.open(request, timeout=55) as response:
+            return json.loads(response.read(4097))
+    except (OSError, ValueError):
+        return {'ok': False, 'message': 'Could not confirm startup setup. Read Startup Policy to check.'}
+
 if startup_url:
-    NetrunnerHost.read_startup_policy = lambda self, body: read_settings(
-        startup_url, body, 'Could not read saved Wi-Fi settings.')
+    NetrunnerHost.read_startup_policy = read_startup_policy
     widget_server.POST_ROUTES['startup/read-policy'] = 'read_startup_policy'
+
+if startup_url and startup_install_url:
+    NetrunnerHost.install_startup_policy = install_startup_policy
+    widget_server.POST_ROUTES['startup/install-policy'] = 'install_startup_policy'
 
 if rtsp_url:
     NetrunnerHost.rtsp_settings = lambda self, body: read_settings(
@@ -268,7 +295,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose one receiver read to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -276,6 +303,13 @@ class _NetRunnerNetwork:
         def check_view():
             if closed.is_set():
                 raise AccessDenied('WIDGET_VIEW_CLOSED')
+
+        writes = {}
+        if update_rtsp is not None:
+            writes['/rtsp-save'] = lambda body: update_rtsp(body, check_view, restore=False)
+            writes['/rtsp-restore'] = lambda body: update_rtsp(body, check_view, restore=True)
+        if install_startup is not None:
+            writes['/startup-install'] = lambda body: install_startup(body, check_view)
 
         routes = {'/network': read}
         if read_startup is not None:
@@ -293,16 +327,16 @@ class _NetRunnerNetwork:
             def serve_widget_request(self):
                 lengths = self.headers.get_all('Content-Length', [])
                 read_request = self.command == 'GET' and self.path in routes
-                write_request = (self.command == 'POST' and update_rtsp is not None
-                                 and self.path in ('/rtsp-save', '/rtsp-restore'))
+                write_request = self.command == 'POST' and self.path in writes
+                limit = 16384 if self.path == '/startup-install' else 1024
                 tokens = self.headers.get_all('X-Ascent-Widget-Read', [])
                 if (not (read_request or write_request) or closed.is_set()
                         or self.headers.get_all('Host') != [self.server.authority]
                         or self.headers.get('Origin') is not None
                         or self.headers.get('Transfer-Encoding') is not None
                         or (read_request and lengths not in ([], ['0']))
-                        or (write_request and (len(lengths) != 1 or not re.fullmatch('[0-9]{1,4}', lengths[0])
-                                               or not 0 < int(lengths[0]) <= 1024
+                        or (write_request and (len(lengths) != 1 or not re.fullmatch('[0-9]{1,5}', lengths[0])
+                                               or not 0 < int(lengths[0]) <= limit
                                                or self.headers.get_all('Content-Type') != ['application/json']))
                         or len(tokens) != 1 or not compare_digest(tokens[0].encode('latin1'), token.encode('ascii'))):
                     self.send_error(403)
@@ -323,7 +357,7 @@ class _NetRunnerNetwork:
                             self.send_error(400)
                             return
                         check_view()
-                        result = update_rtsp(body, check_view, restore=self.path == '/rtsp-restore')
+                        result = writes[self.path](body)
                     else:
                         result = routes[self.path]()
                     payload = json.dumps(result).encode('utf-8')
@@ -352,6 +386,8 @@ class _NetRunnerNetwork:
                     'ASCENT_NETRUNNER_NETWORK_TOKEN': token}
         if read_startup is not None:
             self.env['ASCENT_NETRUNNER_STARTUP_READ_URL'] = f'http://{self.server.authority}/startup'
+        if install_startup is not None:
+            self.env['ASCENT_NETRUNNER_STARTUP_INSTALL_URL'] = f'http://{self.server.authority}/startup-install'
         if read_rtsp is not None:
             self.env['ASCENT_NETRUNNER_RTSP_SETTINGS_URL'] = f'http://{self.server.authority}/rtsp'
         if update_rtsp is not None:
@@ -366,7 +402,7 @@ class _NetRunnerNetwork:
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -393,7 +429,7 @@ class RunningView:
             else:
                 if review is CURRENT_NETRUNNER and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
-                                                    netrunner_startup)
+                                                    netrunner_startup, netrunner_startup_install)
                     env.update(self.network.env)
                     bootstrap += _NETRUNNER_NETWORK
                 bootstrap += '\nwidget_server.main()'
@@ -452,7 +488,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -470,7 +506,8 @@ class ReviewedViews:
             self._running[name] = RunningView(data, review, config_root, parent_origin=parent_origin,
                                                binding=binding, netrunner_network=netrunner_network,
                                                netrunner_rtsp=netrunner_rtsp, netrunner_rtsp_update=netrunner_rtsp_update,
-                                               netrunner_startup=netrunner_startup)
+                                               netrunner_startup=netrunner_startup,
+                                               netrunner_startup_install=netrunner_startup_install)
 
     def unload(self, name):
         with self._lock:

@@ -216,7 +216,7 @@ echo __WIFI_END__
         target = self._selector.capture()
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        _, releases = self._netrunner_releases(target, release_pins)
+        profile, releases = self._netrunner_releases(target, release_pins)
         command = r"""set -eu
 script=/etc/init.d/S99znetrunner
 root=/usrdata/ascent/netrunner
@@ -263,7 +263,11 @@ awk '/^MODE=/{count++; mode=$0} END {
         state = {'ABSENT\n': 'absent', 'INCOMPLETE\n': 'incomplete',
                  'UNVERIFIED\n': 'unverified'}.get(output)
         if state:
-            return {'state': state, 'mode': None}
+            report = {'state': state, 'mode': None}
+            channel_digest = installed['files'].get('ascent_wifi_channels')
+            if state == 'absent' and profile == 'max' and channel_digest and installed.get('startup_sha256'):
+                report['startup_channel_digest'] = channel_digest
+            return report
         match = re.fullmatch(r'SCRIPT ([0-9a-f]{64})\nMODE=(AP|CLIENT|OFF|UNKNOWN)\n', output)
         if match is None:
             raise AccessDenied('NETRUNNER_STARTUP_UNAVAILABLE')
@@ -271,6 +275,74 @@ awk '/^MODE=/{count++; mode=$0} END {
         if digest != installed.get('startup_sha256') or mode == 'UNKNOWN':
             return {'state': 'unverified', 'mode': None}
         return {'state': 'saved', 'mode': mode}
+
+    def netrunner_view_install_startup_policy(self, *, reviewed_target, check_view, release_pins, payload):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if not isinstance(payload, bytes) or not 0 < len(payload) <= 8192:
+            raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+        digest = hashlib.sha256(payload).hexdigest()
+        profile, releases = self._netrunner_releases(target, release_pins)
+        if profile != 'max':
+            raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            if not any(pin['files'] == observed and pin.get('startup_sha256') == digest
+                       for pin in releases.values()):
+                raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(
+                enrollment, f'wanted={digest}\n' + self._NETRUNNER_INSTALL_STARTUP,
+                20, source_data=payload)
+            enrollment.check()
+            check_view()
+        if reply.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_STARTUP_ALREADY_PRESENT')
+        if reply.get('rc') != 0 or reply.get('stdout') != 'NETRUNNER_STARTUP_INSTALLED\n':
+            raise AccessDenied('NETRUNNER_STARTUP_INSTALL_UNCONFIRMED')
+        return {'state': 'saved', 'mode': 'OFF'}
+
+    _NETRUNNER_INSTALL_STARTUP = r"""set -eu
+root=/usrdata/ascent/netrunner
+script=/etc/init.d/S99znetrunner
+config=$root/boot.conf
+[ -d "$root" ] && [ ! -L "$root" ] || exit 11
+[ ! -e "$script" ] && [ ! -L "$script" ] && [ ! -e "$config" ] && [ ! -L "$config" ] || exit 11
+umask 077
+script_stage=
+config_stage=
+committed=no
+cleanup() {
+    if [ "$committed" = no ]; then
+        if [ -n "$script_stage" ] && [ "$script_stage" -ef "$script" ]; then rm -f "$script"; fi
+        if [ -n "$config_stage" ] && [ "$config_stage" -ef "$config" ]; then rm -f "$config"; fi
+    fi
+    if [ -n "$script_stage" ]; then rm -f "$script_stage"; fi
+    if [ -n "$config_stage" ]; then rm -f "$config_stage"; fi
+}
+trap cleanup EXIT
+trap 'exit 13' HUP INT TERM
+script_stage=$(mktemp /etc/init.d/.netrunner-startup.XXXXXX)
+config_stage=$(mktemp "$root/.boot.conf.XXXXXX")
+head -c 8193 > "$script_stage"
+sum=$(sha256sum "$script_stage")
+[ "${sum%% *}" = "$wanted" ]
+sh -n "$script_stage"
+chmod 755 "$script_stage"
+printf '%s\n' MODE=OFF > "$config_stage"
+ln -T "$config_stage" "$config"
+ln -T "$script_stage" "$script"
+sum=$(sha256sum "$script")
+[ "${sum%% *}" = "$wanted" ] && grep -qx MODE=OFF "$config"
+sync
+committed=yes
+echo NETRUNNER_STARTUP_INSTALLED
+"""
 
     def netrunner_view_rtsp_settings(self, reviewed_target, release_pins, check_view):
         config, digest = self._read_netrunner_rtsp(reviewed_target, release_pins, check_view)
