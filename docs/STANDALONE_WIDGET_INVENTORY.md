@@ -66,3 +66,10 @@ controls, shared-renderer boundary, license/asset provenance, package ownership
 and lifecycle/data-preservation checks before repository publication. Mapster
 and Mapster-TAK extraction are deferred. Their private source and operational
 fixtures are not inputs to this tooling change.
+
+## Widget release versions
+
+Every change to a widget advances its published package version. This includes
+desktop UI, receiver code, dependencies, metadata, and packaging. A published
+version identifies immutable ZIP contents. If the package reuses a receiver
+payload, keep reporting that payload's actual version in the VRX widgets table.

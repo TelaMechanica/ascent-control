@@ -1104,8 +1104,8 @@
     {
       "source": "runtime/www/domains/widget_catalog.js",
       "target": "runtime/www/domains/widget_catalog.js",
-      "sha256": "b4e7c0fc18308bc60ba66f3af651e82e3491fb7444a63fa8489faa07585ff680",
-      "bytes": 27354
+      "sha256": "7796d1b0942917d230c155a7fd5c3a8b77f5b32189d13992bb42cd09a3269e90",
+      "bytes": 27404
     },
     {
       "source": "ascent_core/service_key_policy.py",
@@ -1559,7 +1559,7 @@
     "runtime/www/assets/rc/svg/tbs_tango_2.svg": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
     "runtime/www/domains/rc_source.js": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
     "runtime/www/domains/rf_diagnostics.js": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-    "runtime/www/domains/widget_catalog.js": "b4e7c0fc18308bc60ba66f3af651e82e3491fb7444a63fa8489faa07585ff680",
+    "runtime/www/domains/widget_catalog.js": "7796d1b0942917d230c155a7fd5c3a8b77f5b32189d13992bb42cd09a3269e90",
     "runtime/www/i18n.js": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
     "runtime/www/i18n/en.json": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
     "runtime/www/i18n/ru.json": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",

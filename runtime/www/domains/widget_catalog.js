@@ -32,9 +32,9 @@
     const packageStatus=node('p');packageStatus.setAttribute('role','status');packagesBody.appendChild(packageStatus);
     const packageTable=node('table');
     packageTable.style.tableLayout='fixed';
-    function packageHeader(){
+    function packageHeader(versionLabel){
       const header=node('thead'),row=node('tr');
-      for(const label of ['Name','Version','Status','']){
+      for(const label of ['Name',versionLabel,'Status','']){
         const cell=node('th',label);cell.setAttribute('scope','col');
         if(!label)cell.setAttribute('aria-label','Widget actions');
         row.appendChild(cell);
@@ -42,7 +42,7 @@
       header.appendChild(row);
       return header;
     }
-    packageTable.appendChild(packageHeader());
+    packageTable.appendChild(packageHeader('Package version'));
     const packageRows=node('tbody');packageTable.appendChild(packageRows);packagesBody.appendChild(packageTable);
     const result=node('p');result.setAttribute('role','status');packagesBody.appendChild(result);
     const details=node('details',undefined,'panel');
@@ -104,7 +104,7 @@
       receiverBody.appendChild(receiverNotice);
       const receiverTable=node('table');
       receiverTable.style.tableLayout='fixed';
-      receiverTable.appendChild(packageHeader());
+      receiverTable.appendChild(packageHeader('Receiver version'));
       receiverTable.appendChild(receiverRows);
       receiverBody.appendChild(receiverTable);
       receiverPanel.appendChild(receiverBody);

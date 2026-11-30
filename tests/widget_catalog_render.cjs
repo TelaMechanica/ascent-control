@@ -119,7 +119,7 @@ function mount(request, options={}){
  assert.equal(walk(netrunner.root).filter(node=>node.tagName==='button'&&/scan/i.test(node.textContent)).length,1);
  assert(!netrunner.root.textContent.includes('VRX Classic'));
  assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
-   ['Name','Version','Status','']);
+   ['Name','Package version','Status','']);
  assert(walk(netrunner.root).some(node=>node.tagName==='button'&&node.attrs['aria-label']==='Actions for NetRunner'&&node.attrs.popovertarget));
  assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Available in Downloads'));
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
