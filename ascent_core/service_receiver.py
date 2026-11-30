@@ -1088,6 +1088,82 @@ printf '%s\n' "$status" | sed -n 's/^bssid=//p'
             raise AccessDenied('NETRUNNER_AP_START_UNCONFIRMED')
         return {'ok': True, 'state': 'AP'}
 
+    def netrunner_view_update_ap(self, *, reviewed_target, check_view, release_pins, change):
+        settings = self._prepare_netrunner_access_point(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins, change=change)
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        channel = settings['channel']
+        frequency = (2407 if channel <= 13 else 5000) + channel * 5
+        ssid_digest = hashlib.sha256((settings['ssid'] + '\n').encode('utf-8')).hexdigest()
+        command = f'expected_frequency={frequency}\nexpected_ssid={ssid_digest}\n' + self._NETRUNNER_UPDATE_AP
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            result = self._transport._run_reviewed_widget_command(
+                enrollment, command, 30, source_data=settings['hostapd'])
+            enrollment.check()
+            check_view()
+        if result.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
+        if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_UPDATED\n':
+            raise AccessDenied('NETRUNNER_AP_UPDATE_UNCONFIRMED')
+        return {'ok': True, 'state': 'AP'}
+
+    _NETRUNNER_UPDATE_AP = r"""set -eu
+root=/tmp/ascent-netrunner-ap-v1
+[ -d "$root" ] && [ ! -L "$root" ] || exit 11
+[ -f "$root/started" ] && [ ! -L "$root/started" ] || exit 11
+grep -qx NETRUNNER_AP_STARTED "$root/started" || exit 11
+owned_daemon() {
+    file="$root/$1.pid"
+    [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    read -r pid < "$file" || return 1
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$pid" -gt 1 ] && tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$root/$1.conf"
+}
+owned_daemon hostapd && owned_daemon dhcp || exit 11
+cli() { hostapd_cli -p "$root/control" -i wlan0 "$@"; }
+config="$root/hostapd.conf"
+[ -f "$config" ] && [ ! -L "$config" ] || exit 11
+umask 077
+stage=$(mktemp -d "$root/update.XXXXXX")
+changed=no
+cleanup() {
+    if [ "$changed" = yes ]; then
+        if ! mv -f "$stage/old.conf" "$config"; then return; fi
+        cli reload >/dev/null 2>&1 || true
+    fi
+    rm -f "$stage/new.conf" "$stage/old.conf"
+    rmdir "$stage"
+}
+trap cleanup EXIT
+trap 'exit 13' HUP INT TERM
+head -c 1025 > "$stage/new.conf"
+[ "$(wc -c < "$stage/new.conf")" -le 1024 ]
+cp -p "$config" "$stage/old.conf"
+cmp -s "$stage/old.conf" "$config"
+owned_daemon hostapd && owned_daemon dhcp || exit 11
+changed=yes
+mv -f "$stage/new.conf" "$config"
+[ "$(cli reload)" = OK ]
+for attempt in 1 2 3 4 5 6 7 8; do
+    status=$(cli status)
+    if printf '%s\n' "$status" | grep -qx state=ENABLED &&
+       printf '%s\n' "$status" | grep -Fxq "freq=$expected_frequency"; then
+        ssid_sum=$(printf '%s\n' "$status" | sed -n 's/^ssid\[0\]=//p' | sha256sum)
+        if [ "${ssid_sum%% *}" = "$expected_ssid" ] && owned_daemon dhcp; then
+            changed=no
+            echo NETRUNNER_AP_UPDATED
+            exit 0
+        fi
+    fi
+    sleep 1
+done
+exit 12
+"""
+
     def netrunner_view_stop_ap(self, *, reviewed_target, check_view, release_pins):
         self._require()
         target = self._selector.capture()
