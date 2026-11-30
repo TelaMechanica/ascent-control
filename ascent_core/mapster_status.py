@@ -1,7 +1,8 @@
 """Read-only renderer status for private AC+ Mapster."""
 import json
 import os
-from time import monotonic
+import re
+from time import monotonic, sleep
 
 from .service_access import AccessDenied
 from .service_channel import windows_source_socket
@@ -66,5 +67,68 @@ def read_mapster_catalog(target, check, *, connect=None):
             or any(not isinstance(row, dict) for row in (*catalog['maps'], *catalog['stores']))):
         raise AccessDenied('MAP_CATALOG_UNAVAILABLE')
     return catalog
+
+
+def _wait_for_dataset(target, check, *, name, projection, generation, failures, timeout, connect=None):
+    deadline = monotonic() + timeout
+    observed = False
+    while monotonic() < deadline:
+        check()
+        try:
+            status = read_mapster_renderer(target, check, connect=connect)
+        except AccessDenied as error:
+            if str(error) not in ('MAPSTER_BRIDGE_REPLY_INVALID', 'MAP_STATUS_UNAVAILABLE'):
+                raise
+            sleep(1)
+            continue
+        except OSError:
+            sleep(1)
+            continue
+        observed = True
+        if type(status.get('dataset_failures')) is int and status['dataset_failures'] > failures:
+            raise AccessDenied('MAPSTER_DATASET_REJECTED')
+        current = status.get('dataset_generation')
+        if (type(current) is int and current > generation
+                and status.get('active_map_name') == name and status.get('active_projection') == projection
+                and status.get('renderer') == 'ACTIVE' and not status.get('last_dataset_error')):
+            return status
+        sleep(1)
+    raise AccessDenied('MAPSTER_DATASET_ACTIVATION_TIMEOUT' if observed else 'MAPSTER_DATASET_ACTIVATION_UNOBSERVED')
+
+
+def select_mapster_dataset(target, check, *, slot_id, token, connect=None):
+    if (slot_id not in ('0', '1', '2', '3') or not isinstance(token, str)
+            or not re.fullmatch(r'[0-9-]{1,191}', token)):
+        raise AccessDenied('MAP_SELECTION_INVALID')
+    before = read_mapster_renderer(target, check, connect=connect)
+    generation, failures = before.get('dataset_generation'), before.get('dataset_failures')
+    if type(generation) is not int or type(failures) is not int:
+        raise AccessDenied('MAPSTER_DATASET_STATUS_UNKNOWN')
+    catalog = read_mapster_catalog(target, check, connect=connect)
+    matches = [row for row in catalog['maps'] if row.get('id') == slot_id and row.get('token') == token]
+    if len(matches) != 1 or matches[0].get('selectable') is not True:
+        raise AccessDenied('MAP_CHANGED_OR_UNREADABLE')
+    row = matches[0]
+    path, projection = row.get('path'), row.get('projection')
+    if not isinstance(path, str) or not path or projection not in ('EPSG:3857', 'EPSG:4326'):
+        raise AccessDenied('MAP_CATALOG_UNAVAILABLE')
+    current = (before.get('active_map_path') == path and before.get('renderer') == 'ACTIVE'
+               and before.get('active_projection') == projection and not before.get('map_file_missing')
+               and not before.get('last_dataset_error'))
+    if current:
+        return {'ok': True, 'source': 'stored', 'name': before.get('active_map_name'),
+                'renderer': 'ACTIVE', 'already_active': True, 'dataset_generation': generation}
+    selected = _bridge_request(target, check, {'cmd': 'select_map', 'id': slot_id, 'token': token},
+                               timeout=10, connect=connect)
+    name = selected.get('name')
+    if (selected.get('selected_path') != path or selected.get('projection') != projection
+            or not isinstance(name, str) or not name):
+        raise AccessDenied('MAP_ACTIVATION_MISMATCH')
+    status = _wait_for_dataset(target, check, name=name, projection=projection,
+                               generation=generation, failures=failures, timeout=60, connect=connect)
+    if status.get('active_map_path') != path or status.get('map_file_missing'):
+        raise AccessDenied('MAP_ACTIVATION_MISMATCH')
+    return {'ok': True, 'source': 'stored', 'name': name, 'renderer': 'ACTIVE',
+            'projection': projection, 'dataset_generation': status['dataset_generation']}
 
 
