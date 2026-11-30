@@ -6364,9 +6364,24 @@ class Handler(SimpleHTTPRequestHandler):
                             finally:
                                 DEVICE_MUTATION_LOCK.release()
 
+                        def select_mapster(body, check_view):
+                            if set(body) != {'slot_id', 'token'}:
+                                return {'ok': False, 'error': 'MAP_SELECTION_INVALID'}
+
+                            def check():
+                                check_view()
+                                current_mapster_binding()
+
+                            try:
+                                return read_mapster_receiver(lambda **target: mapster_service.mapster_select_stored(
+                                    **target, slot_id=body['slot_id'], token=body['token'], check_view=check))
+                            except AccessDenied as error:
+                                return {'ok': False, 'error': str(error)}
+
                         options = {'binding': mapster_binding, 'mapster_binding': current_mapster_binding,
                                    'mapster_status': lambda: read_mapster_receiver(mapster_service.mapster_renderer_status),
-                                   'mapster_catalog': lambda: read_mapster_receiver(mapster_service.mapster_catalog)}
+                                   'mapster_catalog': lambda: read_mapster_receiver(mapster_service.mapster_catalog),
+                                   'mapster_select': select_mapster}
                 if review is reviewed_views.CURRENT_PICKER:
                     def picker_aliases():
                         aliases = vtx_nicknames.deployment_projection()['aliases']
