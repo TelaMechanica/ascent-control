@@ -158,6 +158,33 @@ def test_widget_manager_reports_unload_history_only_for_same_empty_receiver(serv
     assert status() is None
 
 
+def test_picker_unload_uses_the_existing_authenticated_widget_route(server, monkeypatch, tmp_path):
+    token = 'a' * 64
+    headers = {'X-Ascent-Host-Token': token}
+    monkeypatch.setattr(app, '_HOST_SESSION_TOKEN', token)
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    calls = []
+
+    class Receiver:
+        def unload_picker_widget(self, **kwargs):
+            calls.append(kwargs)
+            return {'ok': True, 'effects': 'REMOVED'}
+
+    monkeypatch.setattr(app, '_receiver_service', lambda: Receiver())
+    target = {'device_id': 'fixture-picker'}
+    body = {'widget_id': 'picker', 'action': 'unload', 'confirm': True,
+            'expected_target': target, 'release_id': 'picker-max-1.2.1'}
+    endpoint = '/api/widgets/manager/action'
+    assert request(server, 'POST', endpoint, body)[0] == 403
+    assert request(server, 'POST', endpoint, {**body, 'action': 'install'}, headers)[0] == 409
+    assert request(server, 'POST', endpoint, {**body, 'release_id': 'unknown'}, headers)[0] == 409
+    assert calls == []
+    code, result = request(server, 'POST', endpoint, body, headers)
+    assert code == 200 and result['widget_id'] == 'picker'
+    assert calls[0]['reviewed_target'] == target
+    assert app.local_settings.receiver_widget_unload_receipt('fixture-picker', 'picker') == 'picker-max-1.2.1'
+
+
 def test_msi_uses_shared_lineage_and_migrates_separate_plus():
     from xml.etree import ElementTree
 

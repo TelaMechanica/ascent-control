@@ -50,8 +50,8 @@ _NETRUNNER = Review(
         'netrunner_observation', 'netrunner_persist', 'netrunner_pro')),
 )
 _PICKER_CURRENT = replace(
-    _PICKER, revision='8c5f154b8e0cb4341faee644edbcb9cf3d49880d',
-    digest='ec7e382776070980231de61ab0ae34d2df90ff89f5016710cb3ed29ab4e676b0',
+    _PICKER, revision='ec05d4eb16fdaf70c0ddfaf6112f2543722cc268',
+    digest='6da62d79b51fd791f01bc2ac3c38ee86dcb81a5773dff21487a8d76f5576b8c0',
     files=_PICKER.files + ('host/picker_receiver.py',),
 )
 _NETRUNNER_CURRENT = replace(

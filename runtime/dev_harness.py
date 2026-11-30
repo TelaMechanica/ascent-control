@@ -652,8 +652,24 @@ def netrunner_widget_status():
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
-        result = _receiver_service().netrunner_widget_status(
-            library=local_settings.widget_library_root(), release_pins=pins)
+        from ascent_core.picker_widget_program import ARCHIVE_NAME, RELEASE_ID, picker_provider_root
+
+        receiver = _receiver_service()
+        library = local_settings.widget_library_root()
+        result = receiver.netrunner_widget_status(library=library, release_pins=pins)
+        picker_root = picker_provider_root(library, local_settings.config_root() / 'WidgetProviders')
+        if (picker_root / ARCHIVE_NAME).is_file():
+            try:
+                picker = receiver.picker_widget_status(library=picker_root)
+            except (AccessDenied, CredentialError) as error:
+                picker = {'ok': False, 'reason': str(error)}
+            except (OSError, subprocess.TimeoutExpired):
+                picker = {'ok': False, 'reason': 'PICKER_INVENTORY_UNVERIFIED'}
+            if picker.get('ok') is True and picker.get('files_present') is False:
+                receipt = local_settings.receiver_widget_unload_receipt(picker['receiver']['device_id'], 'picker')
+                if receipt == RELEASE_ID:
+                    picker['unloaded_version'] = '1.2.1'
+            result['picker'] = picker
         device_id = result['receiver'].get('device_id')
         if device_id and result.get('files_present') is False:
             receipt = local_settings.receiver_widget_unload_receipt(device_id, 'netrunner')
@@ -672,12 +688,15 @@ def netrunner_widget_action(body):
     from ascent_core.service_access import AccessDenied
     from ascent_core.widget_sdk import PackageInvalid
 
+    from ascent_core.picker_widget_program import RELEASE_ID, picker_provider_root
+
     fields = {'widget_id', 'action', 'confirm', 'expected_target'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
-            or body['widget_id'] != 'netrunner' or body['confirm'] is not True
+            or body['widget_id'] not in ('netrunner', 'picker') or body['confirm'] is not True
             or body['action'] not in ('install', 'update', 'rollback', 'unload')
             or not isinstance(body['expected_target'], dict)
-            or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
+            or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))
+            or (body['widget_id'] == 'picker' and (body['action'], body.get('release_id')) != ('unload', RELEASE_ID))):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
@@ -685,17 +704,28 @@ def netrunner_widget_action(body):
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
-        transaction = _receiver_service().apply_netrunner_widget_action(
-            reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
-            release_id=body.get('release_id'), release_pins=pins, action=body['action'])
+        widget_id = body['widget_id']
+        receiver = _receiver_service()
+        library = local_settings.widget_library_root()
+        action = body['action']
+        if widget_id == 'picker':
+            picker_root = picker_provider_root(library, local_settings.config_root() / 'WidgetProviders')
+            result = receiver.unload_picker_widget(reviewed_target=body['expected_target'], library=picker_root)
+            if result.get('ok') is not True or result.get('effects') != 'REMOVED':
+                return {'ok': False, 'error': result.get('reason') or 'PICKER_REMOVAL_UNCONFIRMED'}
+            transaction = secrets.token_hex(8)
+        else:
+            transaction = receiver.apply_netrunner_widget_action(
+                reviewed_target=body['expected_target'], library=library,
+                release_id=body.get('release_id'), release_pins=pins, action=action)
+        result = {'ok': True, 'widget_id': widget_id, 'action': action, 'transaction_id': transaction}
         try:
             local_settings.record_receiver_widget_unload(
-                body['expected_target'].get('device_id'), 'netrunner',
-                body['release_id'] if body['action'] == 'unload' else None)
+                body['expected_target'].get('device_id'), widget_id,
+                body['release_id'] if action == 'unload' else None)
         except OSError:
-            return {'ok': True, 'widget_id': 'netrunner', 'action': body['action'],
-                    'transaction_id': transaction, 'local_receipt_saved': False}
-        return {'ok': True, 'widget_id': 'netrunner', 'action': body['action'], 'transaction_id': transaction}
+            result['local_receipt_saved'] = False
+        return result
     except PackageInvalid:
         return {'ok': False, 'error': 'WIDGET_ARCHIVE_INVALID'}
     except (AccessDenied, CredentialError) as error:
@@ -6342,6 +6372,13 @@ class Handler(SimpleHTTPRequestHandler):
         body = self._read_json_body()
         if action == 'import' and set(body) == {'source', 'name'}:
             copied = tracker_bench.import_candidate(roots, library, body['source'], body['name'], pins)
+            from ascent_core.picker_widget_program import ARCHIVE_NAME, remember_picker_provider
+            from ascent_core.service_access import AccessDenied
+            if body['name'] == ARCHIVE_NAME:
+                try:
+                    remember_picker_provider(library, local_settings.config_root() / 'WidgetProviders')
+                except (OSError, AccessDenied):
+                    pass
             self.server.widget_catalog_status(rescan=True)
             return {'ok': True, 'copied': copied}
         if action == 'load' and set(body) == {'name'} and isinstance(body['name'], str):

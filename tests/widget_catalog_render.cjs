@@ -248,6 +248,33 @@ function mount(request, options={}){
  await button(managed.root,'Scan for widgets').onclick();
  assert(walk(widgetTable('VRX widgets')).some(el=>el.textContent==='Status unavailable'));
  assert(!button(widgetTable('VRX widgets'),'Load'));
+ let pickerRemoved=false,pickerRows=[],pickerMutation=null;
+ const pickerTarget={device_name:'Ascent_VRX_max_WF',serial_number:'0123'};
+ const pickerManager=mount(async(path,method,body)=>{
+   if(path.endsWith('/packages/discover'))return {ok:true,packages:[{id:'picker',kind:'receiver',
+     name:'picker-bundle.zip',version:'1.2.1',source:'library',profiles:[{profile:'max'}]}]};
+   if(path==='/api/widgets/manager')return {ok:true,receiver:pickerTarget,release_archives:[],
+     picker:{ok:true,receiver:pickerTarget,installed_version:pickerRemoved?null:'1.2.1',
+       unloaded_version:pickerRemoved?'1.2.1':null,files_present:!pickerRemoved}};
+   if(path==='/api/widgets/manager/action'){
+     pickerMutation=body;
+     pickerRemoved=true;
+     return {ok:true};
+   }
+   return doc();
+ },{observePackages:true,receiverActions:true,selectedReceiver:()=>pickerTarget.device_name,
+   selectedTarget:{model:pickerTarget.device_name,serial_number:pickerTarget.serial_number},
+   onLoadedWidgets:value=>{if(value.receiverWidgets)pickerRows=value.receiverWidgets;}});
+ await flush();
+ assert.equal(pickerRows[0].id,'picker');
+ await button(pickerManager.root,'Unload').onclick();
+ assert.equal(pickerMutation.widget_id,'picker');
+ assert.equal(pickerMutation.release_id,'picker-max-1.2.1');
+ assert.equal(pickerMutation.expected_target.serial_number,'0123');
+ assert.deepEqual(pickerRows,[]);
+ assert(walk(pickerManager.root).some(el=>el.textContent==='Unloaded'&&el.className==='bad'));
+ pickerManager.page.close();
+
  const disconnected=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
    {id:'netrunner',kind:'receiver',source:'library',name:'bundle.zip',version:'2.10.2'},
    {id:'tracker',kind:'host',source:'downloads',name:'tracker.zip',version:'0.1.3'}

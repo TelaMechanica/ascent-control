@@ -320,6 +320,34 @@ class ReceiverService:
         enrollment.check()
         return transaction
 
+    def picker_widget_status(self, *, library):
+        self._require()
+        target = self._selector.capture()
+        return self._run_picker_widget(target, library=library, action='status')
+
+    def unload_picker_widget(self, *, reviewed_target, library):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return self._run_picker_widget(target, library=library, action='unload')
+
+    def _run_picker_widget(self, target, *, library, action):
+        from .picker_widget_program import run_picker_program
+
+        if not target.serial_number:
+            raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
+        if target.device_name.lower() not in ('ascent_vrx_max_hf', 'ascent_vrx_max_wf', 'ascent_vrx_max'):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def execute(command, timeout):
+                enrollment.check()
+                return self._transport._run_reviewed_widget_command(enrollment, command, timeout)
+
+            report = run_picker_program(library, action, execute)
+            enrollment.check()
+        return {**report, 'receiver': self._widget_target_document(target)}
+
     def verify(self, observation_id, confirmed_fingerprint, *, confirmed, key_type='ed25519'):
         self._require()
         if confirmed is not True: raise AccessDenied('RECEIVER_TRUST_CONFIRMATION_REQUIRED')

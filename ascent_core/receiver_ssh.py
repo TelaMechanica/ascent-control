@@ -581,6 +581,18 @@ class ReadinessSsh:
         if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
             raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
 
+    def _run_reviewed_widget_command(self, enrollment, command, timeout):
+        """Execute one step already verified by the host-owned program registry."""
+        with self._authenticated_args(
+            enrollment.target, enrollment.host_public_key, enrollment.credential,
+            enrollment.check, channel_timeout=timeout + 5
+        ) as (args, env):
+            code, output = self._capture([*args, command], env, timeout=timeout)
+        try:
+            return {'exit': code, 'stdout': output.decode('utf-8')}
+        except UnicodeDecodeError:
+            raise AccessDenied('WIDGET_PROGRAM_RESPONSE_UNVERIFIED') from None
+
     def authenticate(self, target, host_public_key, credential, check):
         host_fingerprint = host_key_fingerprint(host_public_key)
         client_fingerprint = host_key_fingerprint(credential.public_key)

@@ -986,6 +986,16 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\reviewed_receiver_program.py">
+      <Link>ascent_core\reviewed_receiver_program.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\ascent_core\picker_widget_program.py">
+      <Link>ascent_core\picker_widget_program.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\widget_sdk.py">
       <Link>ascent_core\widget_sdk.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
