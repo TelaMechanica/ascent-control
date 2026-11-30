@@ -6431,19 +6431,27 @@ class Handler(SimpleHTTPRequestHandler):
                         mapster_service = _receiver_service()
                         mapster_binding = mapster_service.capture_mapster_view()
                         target = mapster_binding[1]
-                        if target['device_name'].lower() in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
-                            if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                        if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                            raise AccessDenied('DEVICE_BUSY')
+                        try:
+                            if DEVICE_OPERATION_STATE.get('active'):
                                 raise AccessDenied('DEVICE_BUSY')
-                            try:
-                                if DEVICE_OPERATION_STATE.get('active'):
-                                    raise AccessDenied('DEVICE_BUSY')
+                            if target['device_name'] == 'Ascent_VRX':
+                                inventory = mapster_service.mapster_classic_inventory(
+                                    reviewed_target=mapster_binding,
+                                    library=_mapster_widget_package_root(library, classic=True))
+                                if (inventory.get('ok') is not True or inventory.get('installed_version') != '1.2.5'
+                                        or inventory.get('runtime_active') is not True):
+                                    raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
+                                mapster_service.mapster_renderer_status(reviewed_target=mapster_binding)
+                            else:
                                 inventory = mapster_service.mapster_max_widget(
                                     reviewed_target=target, library=roots[source], action='status')
                                 if (inventory.get('ok') is not True or inventory.get('installed_version') != '1.2.2'
                                         or not mapster_service.mapster_max_runtime_verified(reviewed_target=mapster_binding)):
                                     raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
-                            finally:
-                                DEVICE_MUTATION_LOCK.release()
+                        finally:
+                            DEVICE_MUTATION_LOCK.release()
                     except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                         pass
                     else:

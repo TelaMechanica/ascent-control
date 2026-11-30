@@ -187,12 +187,13 @@ def test_saved_enrollment_is_scoped_to_desktop_and_selected_receiver(server, mon
     assert request(server, 'GET', path, token=TOKEN) == (200, {'ok': True, 'enrolled': enrolled})
 
 
+@pytest.mark.parametrize('device_name', ['Ascent_VRX_max_WF', 'Ascent_VRX'])
 @pytest.mark.parametrize('installed,runtime,bound', [(False, True, False), (True, False, False), (True, True, True)])
-def test_max_mapster_desktop_keeps_receiver_tabs_behind_verified_runtime(monkeypatch, installed, runtime, bound):
+def test_mapster_desktop_keeps_receiver_tabs_behind_verified_runtime(monkeypatch, device_name, installed, runtime, bound):
     from types import SimpleNamespace
     from ascent_core.mapster_status import MAPSTER_DESKTOP_ARCHIVE
 
-    target = {'device_name': 'Ascent_VRX_max_WF', 'serial_number': 'fixture'}
+    target = {'device_name': device_name, 'serial_number': 'fixture'}
     captured = ('binding fixture', target)
     calls = []
     monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', True)
@@ -200,6 +201,9 @@ def test_max_mapster_desktop_keeps_receiver_tabs_behind_verified_runtime(monkeyp
         capture_mapster_view=lambda: captured,
         mapster_max_widget=lambda **_: {'ok': True, 'installed_version': '1.2.2' if installed else None},
         mapster_max_runtime_verified=lambda **_: runtime,
+        mapster_classic_inventory=lambda **_: {'ok': True, 'installed_version': '1.2.5' if installed else None,
+                                              'runtime_active': runtime},
+        mapster_renderer_status=lambda **_: {'renderer': 'IDLE'},
     ))
     handler = SimpleNamespace(
         path='/api/widgets/packages/load',
