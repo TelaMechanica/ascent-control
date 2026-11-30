@@ -266,12 +266,17 @@ def test_receiver_lifecycle_cli_requires_unload_on_every_profile(tmp_path):
     path = tmp_path / 'lifecycle.json'
     operations = {name: 'fixture-' + name for name in ('load', 'update', 'unload', 'status')}
     descriptor = {'schema': 'ascent.widget.receiver-lifecycle.v1', 'id': 'fixture-widget',
+                  'version': '1.2.3-preview.1',
                   'profiles': {'max': dict(operations), 'pro': dict(operations)}}
     command = [sys.executable, str(ROOT / 'tools/widget_sdk.py'), 'receiver-lifecycle', str(path)]
     path.write_text(json.dumps(descriptor))
     run = subprocess.run(command, capture_output=True, text=True)
     assert run.returncode == 0
     assert json.loads(run.stdout) == descriptor
+    path.write_text(json.dumps({**descriptor, 'version': 'latest'}))
+    run = subprocess.run(command, capture_output=True, text=True)
+    assert run.returncode == 1
+    assert 'Invalid receiver widget version' in run.stderr
     del descriptor['profiles']['pro']['unload']
     path.write_text(json.dumps(descriptor))
     run = subprocess.run(command, capture_output=True, text=True)

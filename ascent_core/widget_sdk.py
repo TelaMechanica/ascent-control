@@ -52,13 +52,19 @@ def inspect_receiver_lifecycle(data):
     if not isinstance(data, bytes) or len(data) > 8192:
         raise PackageInvalid('Invalid receiver lifecycle descriptor size')
     descriptor = _json(data)
-    if not isinstance(descriptor, dict) or set(descriptor) != {'schema', 'id', 'profiles'}:
+    if not isinstance(descriptor, dict) or set(descriptor) != {'schema', 'id', 'version', 'profiles'}:
         raise PackageInvalid('Invalid receiver lifecycle descriptor fields')
     if descriptor['schema'] != 'ascent.widget.receiver-lifecycle.v1':
         raise PackageInvalid('Unsupported receiver lifecycle schema')
     identifier = re.compile(r'[a-z][a-z0-9-]{1,63}')
     if not isinstance(descriptor['id'], str) or not identifier.fullmatch(descriptor['id']):
         raise PackageInvalid('Invalid receiver widget identity')
+    version = descriptor['version']
+    if not isinstance(version, str) or len(version) > 80 or not re.fullmatch(
+        r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)'
+        r'(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?', version
+    ):
+        raise PackageInvalid('Invalid receiver widget version')
     profiles = descriptor['profiles']
     if not isinstance(profiles, dict) or not 1 <= len(profiles) <= 16:
         raise PackageInvalid('Declare at least one receiver profile')

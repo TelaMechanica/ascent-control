@@ -93,11 +93,11 @@ presentation.
 
 Run `python tools/widget_sdk.py receiver-lifecycle lifecycle.json` to check a
 receiver lifecycle descriptor. The descriptor has schema
-`ascent.widget.receiver-lifecycle.v1`, the widget `id`, and a `profiles` object
-keyed by receiver profile. Each profile maps `load`, `update`, `unload` and
+`ascent.widget.receiver-lifecycle.v1`, the widget `id` and `version`, and a
+`profiles` object keyed by receiver profile. Each profile maps `load`, `update`, `unload` and
 `status` to named host adapters. Adapter names contain lowercase letters,
 digits and hyphens. Validation checks that all four are present on every
-profile. The desktop must separately review and register the implementations.
+profile. The desktop must separately review and register the implementations for that exact release.
 
 The provisional text-view manifest does not expose these operations. NetRunner
 in AC+ stops its identified processes and removes its receiver-side settings,
