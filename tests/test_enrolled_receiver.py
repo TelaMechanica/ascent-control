@@ -737,3 +737,14 @@ def test_netrunner_startup_read_matches_the_installed_release(monkeypatch):
     installed.clear()
     with pytest.raises(AccessDenied, match='NETRUNNER_INSTALLED_RELEASE_UNKNOWN'):
         service.netrunner_view_startup_policy(**options)
+
+
+def test_netrunner_ap_ownership_requires_the_marker_and_both_daemons():
+    base = '__WIFI__\n\ttype AP\n__WIFI_LINK__\n__WIFI_STATIONS__\n2\n__WIFI_AP_OWNER__\n'
+    for receipt, expected in (
+        ('', {'associated_clients': 2}),
+        ('started\nhostapd\n', {'associated_clients': 2, 'ap_cleanup_pending': True}),
+        ('started\nhostapd\ndhcp\n', {'associated_clients': 2, 'ap_cleanup_pending': True, 'ap_owned': True}),
+    ):
+        response = {'rc': 0, 'stdout': base + receipt + '__WIFI_END__\n'}
+        assert ReceiverService._netrunner_wifi_observation(response) == ('AP', expected)
