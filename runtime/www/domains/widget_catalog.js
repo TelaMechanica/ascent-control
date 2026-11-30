@@ -100,7 +100,7 @@
         if(result?.ok!==true||!Array.isArray(result.packages))throw Error('Widget packages are unavailable.');
         const declarative=Array.isArray(result.declarative)?result.declarative:[];
         const monitors=Array.isArray(result.monitors)?result.monitors:[];
-        onLoadedWidgets?.({tracker:result.tracker,declarative,monitors});
+        onLoadedWidgets?.({tracker:result.tracker,declarative,monitors,packages:result.packages});
         const isPreviewAction=typeof body?.sha256==='string';
         packageStatus.textContent=action==='import'?'Package is in the Widgets library.':
           action==='load'?(isPreviewAction?'Widget preview loaded.':'Desktop view loaded.'):

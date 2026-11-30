@@ -6331,13 +6331,20 @@ class Handler(SimpleHTTPRequestHandler):
             copied = tracker_bench.import_candidate(roots, library, body['source'], body['name'], pins)
             self.server.widget_catalog_status(rescan=True)
             return {'ok': True, 'copied': copied}
-        if action == 'load' and set(body) == {'name'} and isinstance(body['name'], str):
-            if body['name'] in reviewed_views.REVIEWS:
+        if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
+            review = reviewed_views.REVIEWS.get(body['name'])
+            source = body.get('source', 'library')
+            if review is not None:
+                allowed = ('library', 'application', 'application_widgets') if review.widget == 'mapster' else ('library',)
+                if source not in allowed:
+                    raise ValueError('Invalid reviewed widget source')
                 config_root = local_settings.config_root() / 'WidgetViewData'
                 self.server.reviewed_widget_views.load(
-                    library, config_root, body['name'],
+                    roots[source], config_root, body['name'],
                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}')
                 return {'ok': True}
+            if set(body) != {'name'}:
+                raise ValueError('Invalid widget package request')
             tracker_bench.view.open(library, local_settings.save_root() / 'tracker-status.json', body['name'])
             return {'ok': True, 'tracker': tracker_bench.view.status()}
         if action == 'load' and set(body) == {'name', 'sha256'}:

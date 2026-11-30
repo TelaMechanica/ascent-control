@@ -291,7 +291,7 @@ function connectionState(){
 }
 
 const loadedWidgetPages=new Map();
-function syncLoadedWidgetMenu({tracker,declarative,monitors}){
+function syncLoadedWidgetMenu({tracker,declarative,monitors,packages}){
   const menu=$('#widgetsMenu');
   if(!menu)return;
   const trackerUrl=tracker?.loaded===true&&typeof tracker.url==='string'&&
@@ -303,6 +303,13 @@ function syncLoadedWidgetMenu({tracker,declarative,monitors}){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
     loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true});
+  }
+  if(!loadedWidgetPages.has('loaded-widget:mapster')){
+    const sources=['library','application_widgets','application'];
+    const candidates=(Array.isArray(packages)?packages:[]).filter(item=>
+      item?.id==='mapster'&&item.kind==='monitor'&&typeof item.name==='string'&&sources.includes(item.source));
+    const pkg=sources.map(source=>candidates.find(item=>item.source===source)).find(Boolean);
+    if(pkg)loadedWidgetPages.set('loaded-widget:mapster',{name:'Mapster',packageName:pkg.name,packageSource:pkg.source});
   }
   for(const view of Array.isArray(declarative)?declarative:[]){
     if(typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
@@ -338,6 +345,33 @@ function renderLoadedWidget(view){
     frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads allow-modals');
     frame.className='widget-frame';
     content.replaceChildren(frame);
+    return;
+  }
+  if(view.packageName){
+    const content=$('#content');
+    const opening=content.querySelector('[data-opening-mapster]');
+    if(opening?.dataset.openingMapster===view.packageName)return;
+    const status=document.createElement('div');
+    status.dataset.openingMapster=view.packageName;
+    status.className='panel panel-body';
+    status.setAttribute('role','status');
+    status.textContent='Opening Mapster…';
+    content.replaceChildren(status);
+    void (async()=>{
+      try{
+        const result=await fetchJson('/api/widgets/packages/load',true,15000,'Mapster view timed out.',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({name:view.packageName,source:view.packageSource})});
+        if(result?.ok!==true)throw Error('Mapster could not start.');
+        const found=await fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.');
+        if(!found?.monitors?.some(item=>item.id==='mapster'&&item.name===view.packageName&&
+          /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(item.url)))throw Error('Mapster did not provide a local address.');
+        syncLoadedWidgetMenu(found);
+        if(state.view==='loaded-widget:mapster')render();
+      }catch{
+        status.textContent='Could not open Mapster.';
+      }
+    })();
     return;
   }
   const heading=document.createElement('h2');
@@ -5706,6 +5740,8 @@ async function refresh(){
   // host-local, issues no device command and cannot block on it.
   state.capabilities=await fetchJson('/api/device-capabilities',true);
   applyNavVisibility();
+  void fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.')
+    .then(result=>{if(result?.ok===true)syncLoadedWidgetMenu(result);}).catch(()=>{});
   await refreshConnections();
   // Re-read now that discovery has reported. The page set is identical across the
   // three not-connected states, so this changes no visibility -- it is what lets

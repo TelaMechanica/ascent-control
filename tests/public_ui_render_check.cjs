@@ -144,7 +144,7 @@ ok(ui.state.view==='loaded-widget:picker'&&widgetFrame.src==='http://127.0.0.1:4
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[],declarative:[]});
 
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
-const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
+const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/load','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
 const restrictedRequests=code.match(/\/api\/(?:service-mode|widgets|picker|netrunner|cot|relay\/press)[A-Za-z0-9_/-]*/g)||[];
 ok(restrictedRequests.every(path=>reviewedLocalPaths.has(path)),'Only reviewed desktop host preparation and Widget Manager requests');
 const hdpro={target:'hdpro',plan:{target:'hdpro',buildable:true,stage1:{mode:'bundled_support',complete:true}},job:null};
@@ -174,6 +174,31 @@ ok(screenHtml().includes('band-grid')&&!screenHtml().includes('GROUND CONFIGURAT
 screen.document.querySelector('#advanced').checked=true;
 vm.runInContext('renderRf()',screen);
 ok(screenHtml().includes('band-grid')&&screenHtml().includes('GROUND CONFIGURATION UDP'),'Advanced RF includes raw traffic alongside the band columns');
-process.exitCode=failed?1:0;
+const mapsterName='fixture-mapster.zip';
+const mapsterPackage={id:'mapster',kind:'monitor',name:mapsterName,source:'application_widgets'};
+const mapsterRequests=[];
+const mapster=boot({fetch:async(path,args)=>{
+ if(!path.startsWith('/api/widgets/packages/'))return new Promise(()=>{});
+ mapsterRequests.push([path,args]);
+ const reply=path.endsWith('/discover')?{ok:true,packages:[mapsterPackage],
+   monitors:[{id:'mapster',name:mapsterName,url:'http://127.0.0.1:43210/'}]}:{ok:true};
+ return {ok:true,json:async()=>reply};
+}});
+const mapsterMenu=mapster.document.querySelector('#widgetsMenu');
+const mapsterItems=[];
+mapsterMenu.querySelectorAll=()=>[];
+mapsterMenu.appendChild=item=>mapsterItems.push(item);
+const mapsterContent=mapster.document.querySelector('#content');
+mapsterContent.querySelector=()=>null;
+mapsterContent.replaceChildren=(...children)=>{mapsterContent.children=children;};
+mapster.__ui.syncLoadedWidgetMenu({packages:[mapsterPackage]});
+ok(mapsterItems.length===1&&mapsterRequests.length===0,'Application-folder Mapster is offered without launching it');
+mapsterItems[0].onclick();
+setImmediate(()=>{
+ const [open]=mapsterRequests;
+ ok(open?.[0]==='/api/widgets/packages/load'&&JSON.parse(open[1].body).source==='application_widgets'&&
+    mapsterContent.children[0]?.src==='http://127.0.0.1:43210/','Selecting Mapster starts the reviewed package and embeds its pane');
+ process.exitCode=failed?1:0;
+});
 
 }
