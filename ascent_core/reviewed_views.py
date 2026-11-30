@@ -239,13 +239,29 @@ def request_map_delivery(url, body, timeout):
     try:
         with status_client.open(request, timeout=timeout) as response:
             result = json.loads(response.read(8193))
-        if result.get('ok') is True:
-            return result
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError):
         result = {}
-    code = result.get('error', 'MAPSTER_DATASET_ACTIVATION_UNOBSERVED')
-    raise map_service.maptiles.MapTileError(code, 'The selected receiver did not confirm map activation.')
-
+    if not isinstance(result, dict):
+        result = {}
+    if result.get('ok') is True:
+        return result
+    messages = {
+        'CONNECT_TIMED_OUT': 'The receiver could not connect back to the PC map server. Check Windows Firewall for the receiver network.',
+        'MAP_SD_REQUIRED': 'Insert an SD card to deploy a map this large.',
+        'MAP_SPACE_UNKNOWN': 'Could not verify free space on the receiver SD card.',
+        'MAP_SPACE_INSUFFICIENT': 'The receiver SD card does not have enough free space for this map.',
+        'MAP_TRANSFER_UPDATE_REQUIRED': 'The installed receiver Mapster runtime does not support a map this large.',
+        'MAP_CHANGED_OR_UNREADABLE': 'The stored map changed or cannot be read. Refresh stored maps.',
+        'MAPSTER_DATASET_DIGEST_CHANGED': 'The local map changed after verification. Verify the package again.',
+        'MAPSTER_DATASET_REJECTED': 'The receiver renderer rejected the new dataset.',
+        'RECEIVER_BINDING_CHANGED': 'The selected receiver changed. Open Mapster again.',
+        'DEVICE_BUSY': 'Another receiver operation is in progress.',
+    }
+    code = result.get('error')
+    if not isinstance(code, str) or not re.fullmatch('[A-Z][A-Z0-9_]{2,63}', code):
+        code = 'MAPSTER_DATASET_ACTIVATION_UNOBSERVED'
+    message = messages.get(code, 'The selected receiver did not confirm map activation.')
+    raise map_service.maptiles.MapTileError(code, message)
 
 
 local_actions = {

@@ -53,6 +53,10 @@ def _bridge_request(target, check, request, *, timeout, connect=None):
     if (request['cmd'] == 'get_map_status' and isinstance(reply, dict)
             and reply.get('ok') is False and reply.get('error') == 'MAP_STATUS_UNAVAILABLE'):
         raise AccessDenied('MAP_STATUS_UNAVAILABLE')
+    if (request['cmd'] in ('install_map', 'select_map') and isinstance(reply, dict)
+            and reply.get('ok') is False and reply.get('cmd', request['cmd']) == request['cmd']
+            and isinstance(reply.get('error'), str) and re.fullmatch(r'[A-Z][A-Z0-9_]{2,63}', reply['error'])):
+        raise AccessDenied(reply['error'])
     if (not isinstance(reply, dict) or reply.get('ok') is not True
             or (request['cmd'] != 'list_maps' and reply.get('cmd') != request['cmd'])):
         raise AccessDenied('MAPSTER_BRIDGE_REPLY_INVALID')
