@@ -452,6 +452,33 @@ class ReceiverService:
             read_mapster_renderer(target, enrollment.check)
             enrollment.check()
 
+    def mapster_classic_inventory(self, *, reviewed_target, library):
+        from .mapster_status import CLASSIC_STATUS_ARCHIVE, run_mapster_classic_inventory
+        from .widget_catalog_io import open_folder
+        from .widget_sdk import MAX_ARCHIVE_BYTES
+
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if (target.device_name, target.hardware) != ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0'):
+            raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
+        try:
+            name = CLASSIC_STATUS_ARCHIVE
+            with open_folder(library) as folder:
+                archive = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+        except OSError:
+            raise AccessDenied('MAPSTER_CLASSIC_PROVIDER_REQUIRED') from None
+        with self.enrolled(target, key_type=None) as enrollment:
+            def execute(command, timeout):
+                enrollment.check()
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, timeout)
+                enrollment.check()
+                return reply
+
+            return run_mapster_classic_inventory(archive, execute)
+
     def mapster_max_runtime_verified(self, *, reviewed_target):
         from .mapster_status import RUNTIME_STATUS_COMMAND, read_mapster_renderer
 
