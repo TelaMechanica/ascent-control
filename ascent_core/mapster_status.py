@@ -1,7 +1,15 @@
 """Read-only renderer status for private AC+ Mapster."""
+from contextlib import contextmanager
+from errno import EADDRINUSE
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv4Address
 import json
 import os
 import re
+from secrets import token_hex
+import stat
+from threading import Event, Lock, Thread
 from time import monotonic, sleep
 
 from .service_access import AccessDenied
@@ -67,6 +75,154 @@ def read_mapster_catalog(target, check, *, connect=None):
             or any(not isinstance(row, dict) for row in (*catalog['maps'], *catalog['stores']))):
         raise AccessDenied('MAP_CATALOG_UNAVAILABLE')
     return catalog
+
+
+@contextmanager
+def _serve_dataset(target, check, source, size):
+    """Serve one validated open file on the source interface for the bound receiver."""
+    host = str(IPv4Address(target.source_ip))
+    receiver = str(IPv4Address(target.host))
+    filename = f'map-{token_hex(16)}.sqlite'
+    lock = Lock()
+    closed = Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if closed.is_set() or self.client_address[0] != receiver or self.path != '/' + filename:
+                self.send_error(404)
+                return
+            if not lock.acquire(blocking=False):
+                self.send_error(409)
+                return
+            try:
+                self.connection.settimeout(5)
+                check()
+                source.seek(0)
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/octet-stream')
+                self.send_header('Content-Length', str(size))
+                self.end_headers()
+                remaining = size
+                while remaining and not closed.is_set():
+                    check()
+                    data = source.read(min(1024 * 1024, remaining))
+                    if not data:
+                        return
+                    self.wfile.write(data)
+                    remaining -= len(data)
+            except (AccessDenied, OSError):
+                self.close_connection = True
+            finally:
+                lock.release()
+
+        def log_message(self, *_):
+            pass
+
+    check()
+    ports = range(50141, 50149) if (host, receiver) == ('192.168.3.103', '192.168.3.102') else (0,)
+    for port in ports:
+        try:
+            server = ThreadingHTTPServer((host, port), Handler)
+            break
+        except OSError as error:
+            if error.errno not in (EADDRINUSE, 10048):
+                raise
+    else:
+        raise AccessDenied('MAPSTER_TRANSFER_PORTS_BUSY')
+    with server:
+        thread = Thread(target=server.serve_forever, kwargs={'poll_interval': .1}, daemon=True)
+        thread.start()
+        try:
+            yield server.server_port, filename
+        finally:
+            closed.set()
+            server.shutdown()
+            thread.join()
+            # Wait for any reader to leave before the caller closes the file.
+            with lock:
+                pass
+
+
+_LEGACY_DATASET_LIMIT = 192 * 1024 * 1024
+
+
+def validate_dataset_capacity(size, status, capabilities):
+    if size <= _LEGACY_DATASET_LIMIT:
+        return
+    schema = capabilities.get('map_transfer_size_schema')
+    if type(schema) is not int or schema != 1:
+        raise AccessDenied('MAP_TRANSFER_UPDATE_REQUIRED')
+    store = status.get('store')
+    if not isinstance(store, dict) or store.get('target') != 'sd' or store.get('sd_present') is not True:
+        raise AccessDenied('MAP_SD_REQUIRED')
+    free = store.get('free_bytes')
+    headroom = capabilities.get('map_transfer_headroom_bytes')
+    if type(free) is not int or type(headroom) is not int or free < 0 or headroom < 0:
+        raise AccessDenied('MAP_SPACE_UNKNOWN')
+    if size + headroom > free:
+        raise AccessDenied('MAP_SPACE_INSUFFICIENT')
+
+
+def deploy_mapster_dataset(target, check, package, *, digest, projection, tile_count, centre=None, connect=None):
+    """Transfer an already verified dataset and wait for independent renderer readback."""
+    if (not re.fullmatch(r'[A-Za-z0-9_.-]{1,89}\.sqlite', package.name)
+            or '..' in package.name or not isinstance(digest, str) or not re.fullmatch(r'[a-f0-9]{64}', digest)
+            or projection not in ('EPSG:4326', 'EPSG:3857')
+            or type(tile_count) is not int or not 0 <= tile_count <= 2**31 - 1):
+        raise AccessDenied('MAPSTER_DATASET_INVALID')
+    fields = {}
+    if centre:
+        if not isinstance(centre, dict) or set(centre) != {'centre_lat', 'centre_lon'}:
+            raise AccessDenied('MAPSTER_DATASET_INVALID')
+        for key, limit in (('centre_lat', 90), ('centre_lon', 180)):
+            value = centre[key]
+            if (not isinstance(value, str) or len(value) > 24
+                    or not re.fullmatch(r'-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?', value)
+                    or not -limit <= float(value) <= limit):
+                raise AccessDenied('MAPSTER_DATASET_INVALID')
+            fields[key] = value
+    if package.is_symlink() or not package.is_file():
+        raise AccessDenied('MAPSTER_DATASET_INVALID')
+    with package.open('rb') as source:
+        metadata = os.fstat(source.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size <= 0:
+            raise AccessDenied('MAPSTER_DATASET_INVALID')
+        check()
+        before = read_mapster_renderer(target, check, connect=connect)
+        if metadata.st_size > _LEGACY_DATASET_LIMIT:
+            capabilities = _bridge_request(target, check, {'cmd': 'get_capabilities'}, timeout=4, connect=connect)
+            validate_dataset_capacity(metadata.st_size, before, capabilities)
+        actual_digest = sha256()
+        remaining = metadata.st_size
+        while remaining:
+            check()
+            block = source.read(min(4 * 1024 * 1024, remaining))
+            if not block:
+                raise AccessDenied('MAPSTER_DATASET_DIGEST_CHANGED')
+            actual_digest.update(block)
+            remaining -= len(block)
+        check()
+        if actual_digest.hexdigest() != digest or os.fstat(source.fileno()).st_size != metadata.st_size:
+            raise AccessDenied('MAPSTER_DATASET_DIGEST_CHANGED')
+        generation = before.get('dataset_generation')
+        failures = before.get('dataset_failures')
+        if type(generation) is not int or type(failures) is not int:
+            raise AccessDenied('MAPSTER_DATASET_STATUS_UNKNOWN')
+
+        with _serve_dataset(target, check, source, metadata.st_size) as (port, filename):
+            request = {'cmd': 'install_map', 'host': target.source_ip, 'port': port, 'package': filename,
+                       'name': package.name, 'sha256': digest, 'projection': projection,
+                       'tile_count': tile_count, 'package_bytes': metadata.st_size, **fields}
+            receipt = _bridge_request(target, check, request, timeout=600, connect=connect)
+            if any(receipt.get(key) != request[key] for key in ('sha256', 'name', 'projection')):
+                raise AccessDenied('MAPSTER_DATASET_TRANSFER_UNCONFIRMED')
+            if receipt.get('bytes') != metadata.st_size:
+                raise AccessDenied('MAPSTER_DATASET_TRANSFER_UNCONFIRMED')
+
+    status = _wait_for_dataset(target, check, name=package.name, projection=projection,
+                               generation=generation, failures=failures, timeout=150, connect=connect)
+    return {'ok': True, 'dataset_generation': status['dataset_generation'], 'renderer': 'ACTIVE',
+            'name': package.name, 'sha256': digest, 'bytes': metadata.st_size}
 
 
 def _wait_for_dataset(target, check, *, name, projection, generation, failures, timeout, connect=None):
