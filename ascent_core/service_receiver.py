@@ -387,15 +387,36 @@ class ReceiverService:
 
         assets = picker_max_load_assets(bundle) if loading else {}
 
+        locked = False
+        absence_confirmed = False
         with self.enrolled(target, key_type=None) as enrollment:
-            def execute(command, timeout):
+            def run(command, timeout):
                 enrollment.check()
                 reply = self._transport._run_reviewed_widget_command(enrollment, command, timeout)
                 enrollment.check()
                 return reply
 
+            def execute(command, timeout):
+                nonlocal locked, absence_confirmed
+                if loading and locked and not absence_confirmed:
+                    observed = run(_PICKER_MAX_INVENTORY, 8)
+                    expected = [*(f'{name} absent' for name in _PICKER_MAX_FILES),
+                                'running no', 'mapped no', 'startup no', 'PICKER_INVENTORY_COMPLETE']
+                    output = observed.get('stdout')
+                    absence_confirmed = (observed.get('rc') == 0 and isinstance(output, str)
+                                         and len(output) <= 4096 and output.splitlines() == expected)
+                    if not absence_confirmed:
+                        # The worker will reject the process probe and release its own lock.
+                        locked = False
+                        return {'exit': 1, 'stdout': ''}
+                reply = run(command, timeout)
+                if (loading and not locked and command.endswith('echo PICKER_INSTALL_LOCKED')
+                        and reply.get('rc') == 0 and reply.get('stdout', '').strip() == 'PICKER_INSTALL_LOCKED'):
+                    locked = True
+                return reply
+
             def upload(filename):
-                if filename not in assets:
+                if not absence_confirmed or filename not in assets:
                     raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
                 enrollment.check()
                 result = self._transport._upload_reviewed_picker_asset(enrollment, filename, assets[filename])
