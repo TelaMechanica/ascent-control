@@ -278,6 +278,28 @@ class ReceiverService:
         with self.enrolled(target, key_type=None) as enrollment:
             return read_mapster_catalog(target, enrollment.check)
 
+    def mapster_deploy_package(self, *, reviewed_target, library, filename,
+                               digest, projection, tile_count, centre, check_view):
+        from .mapster_status import deploy_mapster_dataset
+
+        if not isinstance(filename, str) or Path(filename).name != filename:
+            raise AccessDenied('MAPSTER_DATASET_INVALID')
+        package = library / filename
+        if package.resolve().parent != library.resolve():
+            raise AccessDenied('MAPSTER_DATASET_INVALID')
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                check_view()
+                enrollment.check()
+
+            return deploy_mapster_dataset(target, check, package, digest=digest,
+                                          projection=projection, tile_count=tile_count, centre=centre)
+
     def mapster_select_stored(self, *, reviewed_target, slot_id, token, check_view):
         from .mapster_status import select_mapster_dataset
 
