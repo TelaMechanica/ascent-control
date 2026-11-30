@@ -1,5 +1,10 @@
 # Current status
 
+## Widget SDK contract discovery
+
+The SDK CLI exposes the local validator contract as JSON. Validation and
+runtime authorization continue to use their existing boundaries.
+
 ## 0.50.1 core test candidate
 
 Issue #66 tracks a Windows AC prerelease for general desktop and receiver
