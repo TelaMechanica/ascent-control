@@ -45,7 +45,7 @@ def _bridge_request(target, check, request, *, timeout, connect=None):
             and reply.get('ok') is False and reply.get('error') == 'MAP_STATUS_UNAVAILABLE'):
         raise AccessDenied('MAP_STATUS_UNAVAILABLE')
     if (not isinstance(reply, dict) or reply.get('ok') is not True
-            or reply.get('cmd') != request['cmd']):
+            or (request['cmd'] != 'list_maps' and reply.get('cmd') != request['cmd'])):
         raise AccessDenied('MAPSTER_BRIDGE_REPLY_INVALID')
     return reply
 
@@ -56,5 +56,15 @@ def read_mapster_renderer(target, check, *, connect=None):
     if not isinstance(reply.get('renderer'), str):
         raise AccessDenied('MAPSTER_BRIDGE_REPLY_INVALID')
     return reply
+
+
+def read_mapster_catalog(target, check, *, connect=None):
+    catalog = _bridge_request(target, check, {'cmd': 'list_maps'}, timeout=4, connect=connect)
+    if (type(catalog.get('catalog_schema')) is not int or catalog['catalog_schema'] != 1
+            or not isinstance(catalog.get('maps'), list) or len(catalog['maps']) > 4
+            or not isinstance(catalog.get('stores'), list)
+            or any(not isinstance(row, dict) for row in (*catalog['maps'], *catalog['stores']))):
+        raise AccessDenied('MAP_CATALOG_UNAVAILABLE')
+    return catalog
 
 
