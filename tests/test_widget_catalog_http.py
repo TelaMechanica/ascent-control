@@ -359,3 +359,87 @@ with ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler) as server:
     assert replacement['url'] != running['url']
     assert request(server, 'POST', paths + 'unload', token=TOKEN, body={'name': alternate})[0] == 200
     assert discover()['monitors'] == []
+
+
+def test_widget_unload_through_http_removes_receiver_files_and_keeps_zip(server, monkeypatch, tmp_path):
+    from contextlib import contextmanager
+    from hashlib import sha256
+    import subprocess
+    from types import SimpleNamespace
+    from zipfile import ZipFile
+
+    from ascent_core import receiver_ssh
+    from ascent_core.service_access import ReceiverBinding
+    from ascent_core.service_receiver import ReceiverService
+
+    tools = tmp_path / 'remote-tools'
+    library = tmp_path / 'library'
+    tools.mkdir()
+    library.mkdir()
+    release_id = 'netrunner-max-2.10.2'
+    archive = library / (release_id + '.zip')
+    digests = {}
+    with ZipFile(archive, 'w') as bundle:
+        for name in receiver_ssh._NETRUNNER_TOOLS:
+            data = name.encode()
+            bundle.writestr(name, data)
+            (tools / name).write_bytes(data)
+            digests[name] = sha256(data).hexdigest()
+    archive_bytes = archive.read_bytes()
+    pins = {release_id: {'widget_id': 'netrunner', 'version': '2.10.2',
+                         'sha256': sha256(archive_bytes).hexdigest(), 'files': digests,
+                         'receiver_lifecycle': {op: 'netrunner-' + op
+                                                for op in ('load', 'update', 'unload', 'status')}}}
+    (tmp_path / 'netrunner-download-pins.json').write_text(json.dumps(pins))
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture-receiver', 'fixture-transport'),
+                             device_name='Ascent_VRX_max_WF', serial_number='0001',
+                             hardware='fixture-board', firmware='fixture-firmware',
+                             host='127.0.0.1', source_ip='127.0.0.1')
+
+    @contextmanager
+    def enrolled(current, *, key_type):
+        assert current is target
+        yield SimpleNamespace(target=current, host_public_key=None, credential=None, check=lambda: None)
+
+    @contextmanager
+    def authenticated(*_):
+        yield ['local test shell'], {}
+
+    def capture(args, env):
+        result = subprocess.run(['sh', '-c', 'pidof() { return 1; }; ' + args[-1]],
+                                capture_output=True, timeout=10)
+        return result.returncode, result.stdout
+
+    ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
+    monkeypatch.setattr(ssh, '_authenticated_args', authenticated)
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_ROOT', str(tools))
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_STARTUP', str(tmp_path / 'fixture-startup'))
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_TEMP_FILES', (str(tmp_path / 'fixture-log'),))
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_AP_CONFIG_FILES', (str(tmp_path / 'fixture-ap'),))
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_CONTROL_DIR', str(tmp_path / 'fixture-control'))
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, enabled=lambda: True, transport=ssh)
+    monkeypatch.setattr(service, 'enrolled', enrolled)
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    monkeypatch.setattr(app, 'ROOT', tmp_path)
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: library)
+
+    code, status = request(server, 'GET', '/api/widgets/manager', token=TOKEN)
+    assert code == 200
+    assert status['installed_version'] == '2.10.2'
+    assert status['available_releases'] == [{'id': release_id, 'version': '2.10.2', 'action': 'unload'}]
+    body = {'widget_id': 'netrunner', 'action': 'unload', 'confirm': True, 'release_id': release_id,
+            'expected_target': status['receiver']}
+    endpoint = '/api/widgets/manager/action'
+    wrong_receiver = {**status['receiver'], 'serial_number': '0002'}
+    assert request(server, 'POST', endpoint, token=TOKEN, body={**body, 'expected_target': wrong_receiver})[0] == 409
+    assert tools.is_dir()
+    assert request(server, 'POST', endpoint, token=TOKEN, body=body)[0] == 200
+    assert not tools.exists()
+    assert archive.read_bytes() == archive_bytes
+    code, status = request(server, 'GET', '/api/widgets/manager', token=TOKEN)
+    assert code == 200
+    assert status['files_present'] is False
+    assert status['unloaded_version'] == '2.10.2'

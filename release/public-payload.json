@@ -1628,7 +1628,7 @@
     "tests/test_vtx_recovery.py": "fea8c3d79585099ee307d472f7c99db1cf275573f203df040dd4dc7fb8605223",
     "tests/test_widget_catalog.py": "37f3a3aca42f90c3192f21cfd78bfdaf44b979e26fe0a0c41ae66b8c1a5e60bd",
     "tests/test_widget_catalog_host.py": "2d1234c6681eb5dc681ab0c66a0a92b4e51231da99ef6fc827354476ac3a3e35",
-    "tests/test_widget_catalog_http.py": "23c047332fa4353ff23c58776e1392596600c5c438b3659c726d83ed07ca9731",
+    "tests/test_widget_catalog_http.py": "6cc7a90ab238850b7bb4f0c794f4738a2c5e9c735759e75ad24ab651637ea1bd",
     "tests/test_widget_catalog_packaging.py": "4e93189a7ffb319ab2f052dd8414250f79222f7bae110ce7bbe275730583f723",
     "tests/test_widget_catalog_ui.py": "dce568f869f840f9432c4ac1295c2bd64e7413b0db01140693b9bc8f3d100c15",
     "tests/test_widget_catalog_windows.py": "74a9a0e6219ea8beed6bd4b9a84d24814aa69798689344e2fc9dac31a428d21c",
