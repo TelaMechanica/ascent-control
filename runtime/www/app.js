@@ -333,18 +333,18 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     typeof widgetReceiverReport?.installed_version==='string';
   const netrunnerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='netrunner'&&item.kind==='monitor'&&item.source==='library'&&typeof item.name==='string');
-  const netrunnerPackage=netrunnerPackages.find(item=>item.preferred===true)||netrunnerPackages[0];
+  const netrunnerPackage=netrunnerPackages.find(item=>item.preferred===true);
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
     if(view.id==='netrunner'&&(!netrunnerInstalled||(netrunnerPackage&&view.name!==netrunnerPackage.name)||
-      (view.receiver&&widgetReceiverKey(view.receiver)!==key)))continue;
+      widgetReceiverKey(view.receiver)!==key))continue;
     loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true});
   }
   if(netrunnerInstalled&&!loadedWidgetPages.has('loaded-widget:netrunner')){
     loadedWidgetPages.set('loaded-widget:netrunner',{id:'netrunner',name:'NetRunner',scope:key,
       packageName:netrunnerPackage?.name,packageSource:netrunnerPackage?.source,
-      text:netrunnerPackage?'':'Import the NetRunner desktop ZIP to open its page.'});
+      text:netrunnerPackage?'':'Import the current NetRunner desktop ZIP to open its page.'});
   }
   if(!loadedWidgetPages.has('loaded-widget:mapster')){
     const sources=['library','application_widgets','application'];
@@ -409,6 +409,7 @@ function renderLoadedWidget(view){
         const found=await fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.');
         if(view.scope&&view.scope!==widgetReceiverKey(selectedWidgetTarget()))return;
         if(!found?.monitors?.some(item=>item.id===view.id&&item.name===view.packageName&&
+          (!view.scope||widgetReceiverKey(item.receiver)===view.scope)&&
           /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(item.url)))throw Error('Widget view did not provide a local address.');
         syncLoadedWidgetMenu(found);
         if(state.view==='loaded-widget:'+view.id)render();
