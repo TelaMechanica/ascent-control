@@ -185,6 +185,22 @@ def build_mapster_classic_restore(archive):
     return transfer
 
 
+def mapster_classic_packages_available(library, *, unloading=False):
+    from .widget_catalog_io import open_folder
+    from .widget_sdk import MAX_ARCHIVE_BYTES
+
+    expected = {CLASSIC_LOAD_ARCHIVE: _CLASSIC_LOAD_PROGRAM.archive_digest,
+                CLASSIC_RESTORE_ARCHIVE: _CLASSIC_RESTORE_DIGEST}
+    if unloading:
+        expected[CLASSIC_UNLOAD_ARCHIVE] = _CLASSIC_UNLOAD_PROGRAM.archive_digest
+    try:
+        with open_folder(library) as folder:
+            return all(sha256(folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)).hexdigest() == digest
+                       for name, digest in expected.items())
+    except OSError:
+        return False
+
+
 def run_mapster_classic_industrial_unload(status, unload, load, restore, execute):
     """Keep the independent Mapster engine recoverable before removal."""
     if (sha256(unload).hexdigest() != _CLASSIC_UNLOAD_PROGRAM.archive_digest
