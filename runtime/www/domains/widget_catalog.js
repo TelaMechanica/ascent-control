@@ -326,6 +326,7 @@
       NETRUNNER_NETWORK_STATE_UNVERIFIED:'AC+ could not verify whether NetRunner Wi-Fi is running.',
       NETRUNNER_RECEIVER_LOCK_HELD:'NetRunner’s receiver operation lock is still present. AC+ kept the installed files.',
       NETRUNNER_OWNERSHIP_UNVERIFIED:'AC+ could not verify ownership of a startup file or other receiver files. Nothing was removed.',
+      NETRUNNER_REMOVAL_TIMEOUT:'The receiver timed out during removal. Refresh its status before retrying.',
       NETRUNNER_REMOVAL_UNCONFIRMED:'The receiver did not verify removal.'
     };
     function receiverReleaseIds(item){

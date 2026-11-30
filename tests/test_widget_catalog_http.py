@@ -403,10 +403,10 @@ def test_widget_unload_through_http_removes_receiver_files_and_keeps_zip(server,
         yield SimpleNamespace(target=current, host_public_key=None, credential=None, check=lambda: None)
 
     @contextmanager
-    def authenticated(*_):
+    def authenticated(*_, **options):
         yield ['local test shell'], {}
 
-    def capture(args, env):
+    def capture(args, env, *, timeout=5):
         result = subprocess.run(['sh', '-c', 'pidof() { return 1; }; ' + args[-1]],
                                 capture_output=True, timeout=10)
         return result.returncode, result.stdout

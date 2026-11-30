@@ -389,10 +389,12 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
         (root / 'wpa_cli').write_text('changed after readback')
 
     @contextmanager
-    def authenticated(*_):
+    def authenticated(*_, **options):
+        assert options == {'channel_timeout': 30}
         yield ['local test shell'], {}
 
-    def capture(args, env):
+    def capture(args, env, *, timeout):
+        assert timeout == 25
         prefix = 'pidof() { return '+('0' if condition == 'network' else '1')+'; }; '
         command = args[-1]
         if condition in ('vendor-process', 'owned-process', 'owned-ap', 'owned-process-stuck', 'legacy-dhcp'):
