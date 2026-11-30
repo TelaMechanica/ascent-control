@@ -173,6 +173,12 @@ CURRENT_MAPSTER = replace(
                             'host/mapster_lifecycle.py'),
 )
 
+CURRENT_PICKER = replace(
+    _PICKER, revision='94ba4e39f68258027a4e6cdb1de0987c6c816ea5',
+    digest='a57a57d6cf6ae718ef6722bfcf66cf1fce3cb1367ac6cdc591ded1a654ba4b69',
+    files=_PICKER.files + ('host/picker_receiver.py',),
+)
+
 CURRENT_NETRUNNER = replace(
     _NETRUNNER, revision='d6cee1a96da706308dc2eb40963ccf5a70a44337',
     digest='0971318348ee7e4d983726611bcada1cae6da11a61b03e9012edde221e92e1bc',
@@ -365,7 +371,7 @@ NetrunnerHost.document = network_document
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, _NETRUNNER, CURRENT_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
+    for entry in (_PICKER, CURRENT_PICKER, _NETRUNNER, CURRENT_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
