@@ -195,6 +195,8 @@ runtime_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL')
 aliases_url = os.environ.pop('ASCENT_PICKER_ALIASES_URL', '')
 runtime_enabled = os.environ.pop('ASCENT_PICKER_RUNTIME_ENABLED', '') == '1'
 fleet_url = os.environ.pop('ASCENT_PICKER_FLEET_URL', '')
+config_url = os.environ.pop('ASCENT_PICKER_CONFIG_URL', '')
+config_apply_url = os.environ.pop('ASCENT_PICKER_CONFIG_APPLY_URL', '')
 runtime_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN')
 opener = build_opener(ProxyHandler({}))
 
@@ -221,7 +223,31 @@ class PickerRuntimeView:
             raise OSError('Could not read Picker runtime on the selected receiver.') from None
 
     def picker_config_digest(self):
-        raise OSError('Receiver configuration is unavailable in this view.')
+        if not config_url:
+            raise OSError('Receiver configuration is unavailable in this view.')
+        try:
+            return read_picker(config_url)['digest']
+        except (OSError, ValueError, KeyError):
+            raise OSError('Could not verify the receiver Picker configuration.') from None
+
+    def compare_and_swap(self, text, expected_digest):
+        from types import SimpleNamespace
+        request = Request(config_apply_url, data=json.dumps({
+            'configuration': text, 'expected_digest': expected_digest,
+        }).encode(), headers={'X-Ascent-Widget-Read': runtime_token, 'Content-Type': 'application/json'})
+        try:
+            with opener.open(request, timeout=45) as response:
+                result = json.loads(response.read(8193))
+        except (OSError, ValueError):
+            raise OSError('Receiver configuration was not confirmed.') from None
+        if result.get('ok') is not True:
+            reasons = {
+                'PICKER_CONFIG_CONFLICT': 'Receiver configuration changed. Refresh and apply again.',
+                'PICKER_FLEET_CHANGED': 'Receiver fleet changed. Refresh before applying.',
+                'DEVICE_BUSY': 'Another receiver operation is in progress.',
+            }
+            raise OSError(reasons.get(result.get('error'), 'Receiver configuration was not confirmed.'))
+        return SimpleNamespace(**result)
 
 def fleet_aliases():
     try:
@@ -234,6 +260,16 @@ if aliases_url:
     picker_app.fleet_entries = fleet_aliases
 
 runtime_view = PickerRuntimeView()
+if config_apply_url:
+    def apply_picker(body, _receiver):
+        if set(body) != {'expected_digest', 'target_powered'} or body['target_powered'] is not True:
+            raise ValueError('Confirm the selected receiver before applying Picker configuration.')
+        try:
+            return picker_app.config_apply(body, runtime_view)
+        except OSError as error:
+            return {'ok': False, 'reason': str(error)}
+
+    widget_server.POST_ROUTES['/api/picker/config/apply'] = apply_picker
 if runtime_enabled:
     widget_server.GET_ROUTES['/api/picker'] = lambda _rx, host: picker_app.document(runtime_view, host_only=host)
     widget_server.GET_ROUTES['/api/picker/runtime'] = lambda _rx, _host: picker_app.runtime_status(runtime_view)
@@ -445,7 +481,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose receiver operations to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, picker_fleet=None, picker_aliases=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -479,7 +515,12 @@ class _NetRunnerNetwork:
         if stop_ap is not None:
             writes['/ap-stop'] = lambda body: stop_ap(body, check_view)
 
+        if picker_config is not None:
+            writes['/picker-config-apply'] = picker_config
+
         routes = {'/network': read}
+        if picker_config is not None:
+            routes['/picker-config'] = lambda: picker_config(None)
         if picker_fleet is not None:
             routes['/picker-fleet'] = picker_fleet
         if picker_aliases is not None:
@@ -502,7 +543,7 @@ class _NetRunnerNetwork:
                 lengths = self.headers.get_all('Content-Length', [])
                 read_request = self.command == 'GET' and self.path in routes
                 write_request = self.command == 'POST' and self.path in writes
-                limit = 16384 if self.path == '/startup-install' else 1024
+                limit = {'/startup-install': 16384, '/picker-config-apply': 8192}.get(self.path, 1024)
                 tokens = self.headers.get_all('X-Ascent-Widget-Read', [])
                 if (not (read_request or write_request) or closed.is_set()
                         or self.headers.get_all('Host') != [self.server.authority]
@@ -562,6 +603,9 @@ class _NetRunnerNetwork:
             self.env['ASCENT_PICKER_FLEET_URL'] = f'http://{self.server.authority}/picker-fleet'
         if picker_aliases is not None:
             self.env['ASCENT_PICKER_ALIASES_URL'] = f'http://{self.server.authority}/picker-aliases'
+        if picker_config is not None:
+            self.env['ASCENT_PICKER_CONFIG_URL'] = f'http://{self.server.authority}/picker-config'
+            self.env['ASCENT_PICKER_CONFIG_APPLY_URL'] = f'http://{self.server.authority}/picker-config-apply'
         if read_startup is not None:
             self.env['ASCENT_NETRUNNER_STARTUP_READ_URL'] = f'http://{self.server.authority}/startup'
         if install_startup is not None:
@@ -596,7 +640,7 @@ class _NetRunnerNetwork:
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -634,7 +678,8 @@ class RunningView:
                     runtime_enabled = binding is not None and picker_runtime is not None
                     self.network = _NetRunnerNetwork(
                         picker_runtime if runtime_enabled else dict,
-                        picker_fleet=picker_fleet if runtime_enabled else None, picker_aliases=picker_aliases)
+                        picker_fleet=picker_fleet if runtime_enabled else None, picker_aliases=picker_aliases,
+                        picker_config=picker_config if runtime_enabled else None)
                     env.update(self.network.env)
                     if runtime_enabled:
                         env['ASCENT_PICKER_RUNTIME_ENABLED'] = '1'
@@ -695,7 +740,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -721,7 +766,7 @@ class ReviewedViews:
                                                netrunner_reconnect=netrunner_reconnect,
                                                netrunner_join=netrunner_join, netrunner_ap_start=netrunner_ap_start,
                                                netrunner_ap_stop=netrunner_ap_stop, picker_runtime=picker_runtime, picker_fleet=picker_fleet,
-                                               picker_aliases=picker_aliases)
+                                               picker_aliases=picker_aliases, picker_config=picker_config)
 
     def unload(self, name):
         with self._lock:

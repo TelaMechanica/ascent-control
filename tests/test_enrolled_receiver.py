@@ -771,6 +771,19 @@ def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
     assert service.picker_view_fleet(reviewed_target=classic) == {
         'ok': True, 'candidates': [bytes(range(4)).hex(':').upper()],
     }
+    config = ('ascent_picker_rt v1\nhold_ms 0\nrc_channel 1\nrc_enabled 0\n'
+              'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden 0\n')
+    fleet_read = service.picker_view_fleet
+    monkeypatch.setattr(service, 'picker_view_fleet', lambda **_: {'ok': True, 'candidates': []})
+    transport._run_reviewed_widget_command = lambda *_: {'rc': 0, 'stdout': 'absent\n'}
+    assert service.picker_view_config(reviewed_target=classic) == {'digest': None}
+    change = {'configuration': config, 'expected_digest': None}
+    transport._run_reviewed_widget_command = lambda *_: {'rc': 8, 'stdout': 'PICKER_CONFIG_CONFLICT\n'}
+    with pytest.raises(AccessDenied, match='PICKER_CONFIG_CONFLICT'):
+        service.picker_view_config(reviewed_target=classic, change=change)
+    transport._run_reviewed_widget_command = lambda *_: {'rc': 0, 'stdout': 'PICKER_CONFIG_OK\n'}
+    assert service.picker_view_config(reviewed_target=classic, change=change)['ok']
+    monkeypatch.setattr(service, 'picker_view_fleet', fleet_read)
     target.device_name = 'Ascent_VRX_pro'
     with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
         service.picker_view_runtime(reviewed_target=classic)
