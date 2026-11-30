@@ -26,6 +26,43 @@ from .service_key_policy import CLIENT_KEY_TYPES, compatible_key_types, require_
 _PICKER_RUNTIME_STATUS = 'if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then (cd /usrdata/ascent/native-widgets-v1 && sha256sum -c payload.sha256 >/dev/null 2>&1) || exit 8; printf \'%s\\n\' STATUS | /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client; else for tool in timeout bash; do command -v "$tool" >/dev/null 2>&1 || { printf \'PICKER_IPC_UNAVAILABLE missing=%s\\n\' "$tool"; exit 0; }; done; timeout 3 bash -c \'exec 3<>/dev/tcp/127.0.0.1/50126 || exit 7; printf \'"\'"\'%s\\n\'"\'"\' STATUS >&3; cat <&3\'; fi'
 
 _NETRUNNER_RTSP_ENCODER_SHA256 = '313102f1bfdf3be77a90e2b6bb17eacd94431aeb40ccf54cdcf8c349038e0bef'
+_NETRUNNER_CLASSIC_HANDOFF = r"""printf '\n__CLASSIC_SD__\n';
+awk '$1=="/dev/mmcblk2p1" && $2=="/usrdata/record" {
+    if ($3!="vfat" && $3!="exfat") print "unsupported"
+    else if ($4 ~ /(^|,)rw(,|$)/) print $3 ":rw"
+    else if ($4 ~ /(^|,)ro(,|$)/) print $3 ":ro"
+    else print "unknown"
+}' /proc/mounts && echo END
+printf '__CLASSIC_STREAM__\n'
+if pids=$(pidof ar_ldy_gnd 2>/dev/null); then
+    set -- $pids
+    if [ "$#" -eq 1 ]; then
+        case "$1" in
+            *[!0-9]*) ;;
+            *) if sum=$(sha256sum "/proc/$1/exe" 2>/dev/null); then
+                printf '%s\n' "${sum%% *}"
+            fi ;;
+        esac
+    fi
+fi
+echo END
+echo __CLASSIC_WIFI_ASSETS__
+root=/usrdata/record/ascent/netrunner-vrx-v1
+if [ -L /usrdata/record ] || [ -L /usrdata/record/ascent ] || [ -L "$root" ]; then
+    echo UNVERIFIED
+elif [ ! -e "$root" ]; then
+    echo ABSENT
+elif [ -d "$root" ]; then
+    for name in 8188fu.ko hostapd hostapd_cli busybox; do
+        file=$root/$name
+        if [ -f "$file" ] && [ ! -L "$file" ] && [ "$(wc -c < "$file")" -le 8388608 ]; then
+            if sum=$(sha256sum "$file"); then printf '%s %s\n' "${sum%% *}" "$name"; fi
+        fi
+    done
+fi
+echo END
+"""
+
 _NETRUNNER_RTSP_FIELDS = {'rtsp_br': (1024, 51200, 4096), 'venc_gop': (10, 120, 30)}
 
 
@@ -163,7 +200,11 @@ class ReceiverService:
     def netrunner_view_binding(self, release_pins):
         self._require()
         target = self._selector.capture()
-        self._netrunner_releases(target, release_pins)
+        if target.device_name == 'Ascent_VRX':
+            if not target.serial_number:
+                raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
+        else:
+            self._netrunner_releases(target, release_pins)
         return target.binding, self._widget_target_document(target)
 
     _NETRUNNER_READ_WIFI = r"""echo __WIFI__
@@ -235,16 +276,68 @@ echo __WIFI_END__
             observed['associated_clients'] = int(clients)
         return mode, observed
 
+    @staticmethod
+    def _netrunner_classic_handoff(reply):
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
+            raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
+        prefix = '\n__CLASSIC_SD__\n'
+        if not output.startswith(prefix):
+            raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
+        sd_report = output.removeprefix(prefix)
+        handoff = {'sd': None}
+        sd_report, _, stream = sd_report.partition('__CLASSIC_STREAM__\n')
+        stream, _, assets = stream.partition('__CLASSIC_WIFI_ASSETS__\n')
+        if assets == 'ABSENT\nEND\n':
+            handoff['wifi_assets'] = 'absent'
+        elif assets.endswith('END\n'):
+            expected = {
+                '8188fu.ko': 'bba7c6739bb4839821c336255714439849b453d0b94197f4b32847422ce85ee1',
+                'hostapd': 'c6b43d30f51ebcdd98bdd57491520925deb0df08c3b538c7953fdcd039eeffa7',
+                'hostapd_cli': '4623a4c9e37d48119feefd0ae9d228ac0fbe2b401045f7ff8d4243f8b9089a70',
+                'busybox': '3f278e53cfd24c4ea0a2bdd148a53bd974e1cb6e79904562d5a7d1b451c465bc',
+            }
+            seen = re.findall(r'^([0-9a-f]{64}) (8188fu\.ko|hostapd|hostapd_cli|busybox)$', assets, re.MULTILINE)
+            exact = (len(assets.splitlines()) == 5 and len(seen) == len(expected)
+                     and {name: digest for digest, name in seen} == expected)
+            handoff['wifi_assets'] = 'verified' if exact else 'unverified'
+        profiles = {
+            'c4594e260576b684aeef65ade0fcd86e1a91858645293ad5c3ce8aef3817b044': 'spectator60',
+            '1abc70673b05110c79833d85e9e066193f4c10f962c18e26805f1fe88699ae19': 'stock',
+        }
+        if profile := re.fullmatch(r'([0-9a-f]{64})\nEND\n', stream):
+            if profile[1] in profiles:
+                handoff['running_profile'] = profiles[profile[1]]
+        if sd_report == 'END\n':
+            handoff['sd'] = {'mounted': False}
+        elif match := re.fullmatch(r'(vfat|exfat):(rw|ro)\nEND\n', sd_report):
+            handoff['sd'] = {'mounted': True, 'filesystem': match[1], 'writable': match[2] == 'rw'}
+        if not handoff['sd'] or handoff['sd'].get('mounted') is not True:
+            handoff.pop('wifi_assets', None)
+        return handoff
+
+    def _read_netrunner_classic_handoff(self, enrollment):
+        reply = self._transport._run_reviewed_widget_command(enrollment, _NETRUNNER_CLASSIC_HANDOFF, 10)
+        enrollment.check()
+        return self._netrunner_classic_handoff(reply)
+
     def netrunner_view_network(self, reviewed_target, release_pins):
         self._require()
         target = self._selector.capture()
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        _, releases = self._netrunner_releases(target, release_pins)
+        classic = target.device_name == 'Ascent_VRX' and bool(target.serial_number)
+        releases = {} if classic else self._netrunner_releases(target, release_pins)[1]
+        handoff = None
         with self.enrolled(target, key_type=None) as enrollment:
-            observed = self._transport.inspect_netrunner_tools(enrollment)
-            if not any(pin['files'] == observed for pin in releases.values()):
-                raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+            if classic:
+                handoff = self._read_netrunner_classic_handoff(enrollment)
+                if handoff.get('wifi_assets') != 'verified':
+                    raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+            else:
+                observed = self._transport.inspect_netrunner_tools(enrollment)
+                if not any(pin['files'] == observed for pin in releases.values()):
+                    raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
             enrollment.check()
             interfaces = self._transport.read_network_inventory(enrollment)
             enrollment.check()
@@ -254,7 +347,8 @@ echo __WIFI_END__
             raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
         mode, observed = self._netrunner_wifi_observation(wifi)
         return {'interfaces_text': interfaces, 'device_name': target.device_name,
-                'observed_wifi_mode': mode, 'observed_wifi': observed}
+                'observed_wifi_mode': mode, 'observed_wifi': observed,
+                **({'classic_phone_handoff': handoff} if handoff is not None else {})}
 
     def netrunner_view_startup_policy(self, *, reviewed_target, check_view, release_pins):
         self._require()
@@ -1118,6 +1212,12 @@ echo NETRUNNER_STARTUP_SAVED
 
         self._require()
         target = self._selector.capture()
+        if target.device_name == 'Ascent_VRX' and target.serial_number:
+            with self.enrolled(target, key_type=None) as enrollment:
+                handoff = self._read_netrunner_classic_handoff(enrollment)
+            return {'receiver': self._widget_target_document(target), 'installed_version': None,
+                    'classic_handoff_verified': handoff.get('wifi_assets') == 'verified',
+                    'available_releases': [], 'release_archives': []}
         _, supported = self._netrunner_releases(target, release_pins)
         root = Path(library)
         with self.enrolled(target, key_type=None) as enrollment:

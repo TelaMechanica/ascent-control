@@ -771,3 +771,13 @@ def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
     with pytest.raises(AccessDenied, match='PICKER_PROFILE_UNSUPPORTED'):
         service.picker_view_binding()
     assert len(calls) == 1
+
+
+def test_classic_netrunner_handoff_does_not_infer_assets_from_the_sd_card():
+    report = ('\n__CLASSIC_SD__\nvfat:rw\nEND\n__CLASSIC_STREAM__\nEND\n'
+              '__CLASSIC_WIFI_ASSETS__\nABSENT\nEND\n')
+    assert ReceiverService._netrunner_classic_handoff({'rc': 0, 'stdout': report}) == {
+        'sd': {'mounted': True, 'filesystem': 'vfat', 'writable': True}, 'wifi_assets': 'absent',
+    }
+    report = report.replace('ABSENT', 'unrecognized assets')
+    assert ReceiverService._netrunner_classic_handoff({'rc': 0, 'stdout': report})['wifi_assets'] == 'unverified'

@@ -330,7 +330,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const monitorNames={picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
   const key=widgetReceiverKey(selectedWidgetTarget());
   const netrunnerInstalled=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
-    typeof widgetReceiverReport?.installed_version==='string';
+    (typeof widgetReceiverReport?.installed_version==='string'||widgetReceiverReport?.classic_handoff_verified===true);
   const netrunnerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='netrunner'&&item.kind==='monitor'&&item.source==='library'&&typeof item.name==='string');
   const netrunnerPackage=netrunnerPackages.find(item=>item.preferred===true);
