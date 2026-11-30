@@ -6412,10 +6412,33 @@ class Handler(SimpleHTTPRequestHandler):
                             return {'ok': False, 'message': message}
                         return {'ok': True, **report}
 
+                    def save_startup(change, check_view):
+                        try:
+                            report = read_receiver(lambda: service.netrunner_view_save_startup_policy(
+                                reviewed_target=binding, release_pins=pins,
+                                check_view=check_view, change=change))
+                        except AccessDenied as error:
+                            message = {
+                                'DEVICE_BUSY': 'Another receiver operation is in progress.',
+                                'NETRUNNER_STARTUP_INVALID': 'Enter valid Wi-Fi startup settings.',
+                                'NETRUNNER_AP_CHANNEL_UNAVAILABLE': 'The receiver did not report that AP channel as available.',
+                                'NETRUNNER_AP_MANAGEMENT_OVERLAP': 'The AP subnet overlaps the receiver management connection.',
+                            }.get(str(error), 'Could not confirm startup settings were saved. Read Startup Policy to check.')
+                            return {'ok': False, 'message': message}
+                        return {'ok': True, **report}
+
+                    def read_channels(check_view):
+                        report = read_receiver(lambda: service.netrunner_view_ap_channels(
+                            reviewed_target=binding, release_pins=pins, check_view=check_view))
+                        return {'ok': True, **report}
+
                     options = {'binding': binding,
                                'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins)),
                                'netrunner_rtsp': receiver_rtsp, 'netrunner_rtsp_update': update_rtsp,
-                               'netrunner_startup': read_startup, 'netrunner_startup_install': install_startup}
+                               'netrunner_startup': read_startup}
+                    if binding[1]['device_name'] in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max'):
+                        options.update(netrunner_startup_install=install_startup,
+                                       netrunner_startup_save=save_startup, netrunner_ap_channels=read_channels)
                 self.server.reviewed_widget_views.load(
                     roots[source], config_root, body['name'],
                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)
