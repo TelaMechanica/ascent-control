@@ -640,6 +640,30 @@ def test_netrunner_startup_read_matches_the_installed_release(monkeypatch):
         'state': 'saved', 'mode': 'OFF',
     }
     assert writes == [script, script]
+    target.host = '192.0.2.1'
+    target.source_ip = '192.0.2.2'
+    options['reviewed_target'] = service.netrunner_view_binding(pins)
+    change = {'mode': 'AP', 'ssid_hex': b'Fixture'.hex(), 'psk': '1' * 64,
+              'hidden': False, 'channel': 6}
+
+    def run_ap_policy(enrollment, command, timeout, *, source_data=None):
+        if source_data is None:
+            return {'rc': 0, 'stdout': '{"source":"nl80211_get_wiphy","interface":"wlan0","channels":[6]}'}
+        return write_startup(enrollment, command, timeout, source_data=source_data)
+
+    transport._run_reviewed_widget_command = run_ap_policy
+    with pytest.raises(AccessDenied, match='NETRUNNER_AP_CHANNEL_UNAVAILABLE'):
+        service.netrunner_view_save_startup_policy(**options, change={**change, 'channel': 7})
+    replies.append({'rc': 0, 'stdout': 'NETRUNNER_STARTUP_SAVED\n'})
+    assert service.netrunner_view_save_startup_policy(**options, change=change) == {
+        'state': 'saved', 'mode': 'AP',
+    }
+    assert writes[-1].splitlines()[-1] == b'CHANNEL=6'
+    replies.append({'rc': 0, 'stdout': 'NETRUNNER_STARTUP_SAVED\n'})
+    assert service.netrunner_view_save_startup_policy(
+        **options, change={'mode': 'OFF', 'ssid_hex': None, 'psk': None,
+                           'hidden': False, 'channel': None}) == {'state': 'saved', 'mode': 'OFF'}
+    assert writes[-1] == b'MODE=OFF\n'
     installed.clear()
     with pytest.raises(AccessDenied, match='NETRUNNER_INSTALLED_RELEASE_UNKNOWN'):
         service.netrunner_view_startup_policy(**options)

@@ -8,6 +8,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 import re
 from typing import Callable
@@ -342,6 +343,155 @@ sum=$(sha256sum "$script")
 sync
 committed=yes
 echo NETRUNNER_STARTUP_INSTALLED
+"""
+
+    def netrunner_view_ap_channels(self, *, reviewed_target, check_view, release_pins):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        profile, releases = self._netrunner_releases(target, release_pins)
+        if profile != 'max':
+            raise AccessDenied('NETRUNNER_AP_CHANNELS_UNAVAILABLE')
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            digest = observed.get('ascent_wifi_channels')
+            if (not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest)
+                    or not any(observed == pin['files'] for pin in releases.values())):
+                raise AccessDenied('NETRUNNER_TOOLS_UNVERIFIED')
+            command = (
+                'set -e; probe=/usrdata/ascent/netrunner/ascent_wifi_channels; '
+                'test ! -L "$probe"; test -x "$probe"; sum=$(sha256sum "$probe"); '
+                f'test "${{sum%% *}}" = {digest}; "$probe"'
+            )
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 12)
+            enrollment.check()
+            check_view()
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
+            raise AccessDenied('NETRUNNER_AP_CHANNELS_UNAVAILABLE')
+        try:
+            report = json.loads(output)
+            if (not isinstance(report, dict) or report.get('source') != 'nl80211_get_wiphy'
+                    or report.get('interface') != 'wlan0' or not isinstance(report.get('channels'), list)):
+                raise ValueError
+            allowed = set(range(1, 14)) | set(range(36, 145, 4)) | {149, 153, 157, 161, 165}
+            if any(type(channel) is not int or channel not in allowed for channel in report['channels']):
+                raise ValueError
+        except (ValueError, RecursionError):
+            raise AccessDenied('NETRUNNER_AP_CHANNELS_UNAVAILABLE') from None
+        return {'channels': sorted(set(report['channels']))}
+
+    def netrunner_view_save_startup_policy(self, *, reviewed_target, check_view, release_pins, change):
+        if not isinstance(change, dict) or set(change) != {'mode', 'ssid_hex', 'psk', 'hidden', 'channel'}:
+            raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+        mode = change['mode']
+        if mode not in ('AP', 'CLIENT', 'OFF'):
+            raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+        lines = [f'MODE={mode}']
+        if mode == 'OFF':
+            if any(change[name] is not None for name in ('ssid_hex', 'psk', 'channel')) or change['hidden'] is not False:
+                raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+        else:
+            ssid_hex, psk, hidden = (change[name] for name in ('ssid_hex', 'psk', 'hidden'))
+            if (not isinstance(ssid_hex, str) or not re.fullmatch(r'(?:[a-f0-9]{2}){1,32}', ssid_hex)
+                    or psk is not None and (not isinstance(psk, str) or not re.fullmatch('[a-f0-9]{64}', psk))
+                    or type(hidden) is not bool):
+                raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+            try:
+                ssid = bytes.fromhex(ssid_hex).decode('utf-8')
+            except UnicodeError:
+                raise AccessDenied('NETRUNNER_STARTUP_INVALID') from None
+            if not ssid.isprintable() or ssid != ssid.strip() or "'" in ssid:
+                raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+            lines.append(f"SSID='{ssid}'")
+            if psk is not None:
+                lines.append(f'PSK={psk}')
+            lines.append(f'HIDDEN={int(hidden)}')
+            if mode == 'AP':
+                channel = change['channel']
+                if psk is None or type(channel) is not int:
+                    raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+                try:
+                    management = [IPv4Address(reviewed_target[1][key]) for key in ('host', 'source_ip')]
+                except ValueError:
+                    raise AccessDenied('NETRUNNER_AP_MANAGEMENT_UNCONFIRMED') from None
+                if any(address in IPv4Network('192.168.0.0/24') for address in management):
+                    raise AccessDenied('NETRUNNER_AP_MANAGEMENT_OVERLAP')
+                channels = self.netrunner_view_ap_channels(
+                    reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
+                if channel not in channels['channels']:
+                    raise AccessDenied('NETRUNNER_AP_CHANNEL_UNAVAILABLE')
+                lines.append(f'CHANNEL={channel}')
+            elif change['channel'] is None:
+                lines.append('ADDRESSING=DHCP')
+            else:
+                raise AccessDenied('NETRUNNER_STARTUP_INVALID')
+
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        profile, releases = self._netrunner_releases(target, release_pins)
+        if profile != 'max':
+            raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+        payload = ('\n'.join(lines) + '\n').encode('utf-8')
+        wanted = hashlib.sha256(payload).hexdigest()
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            observed = self._transport.inspect_netrunner_tools(enrollment)
+            release = next((pin for pin in releases.values() if pin['files'] == observed), {})
+            approved = release.get('startup_sha256')
+            if not isinstance(approved, str) or not re.fullmatch('[a-f0-9]{64}', approved):
+                raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+            command = f"approved={approved}\nwanted={wanted}\n" + self._NETRUNNER_SAVE_STARTUP
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(
+                enrollment, command, 15, source_data=payload)
+            enrollment.check()
+            check_view()
+        if reply.get('rc') == 11:
+            raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+        if reply.get('rc') == 12:
+            raise AccessDenied('NETRUNNER_STARTUP_CHANGED')
+        if reply.get('rc') != 0 or reply.get('stdout') != 'NETRUNNER_STARTUP_SAVED\n':
+            raise AccessDenied('NETRUNNER_STARTUP_SAVE_UNCONFIRMED')
+        return {'state': 'saved', 'mode': mode}
+
+    _NETRUNNER_SAVE_STARTUP = r"""set -eu
+root=/usrdata/ascent/netrunner
+script=/etc/init.d/S99znetrunner
+config=$root/boot.conf
+[ -d "$root" ] && [ ! -L "$root" ] && [ -f "$script" ] && [ ! -L "$script" ] && [ -x "$script" ] || exit 11
+sum=$(sha256sum "$script")
+case " $approved " in *" ${sum%% *} "*) ;; *) exit 11;; esac
+script_hash=${sum%% *}
+config_hash() {
+    [ -f "$config" ] && [ ! -L "$config" ] || return 1
+    sum=$(sha256sum "$config") || return 1
+    echo "${sum%% *}"
+}
+before=$(config_hash) || exit 11
+umask 077
+stage=$(mktemp "$root/.boot.conf.XXXXXX")
+trap 'rm -f "$stage"' EXIT
+trap 'exit 13' HUP INT TERM
+head -c 1025 > "$stage"
+sum=$(sha256sum "$stage")
+[ "${sum%% *}" = "$wanted" ]
+sh -n "$stage"
+sum=$(sha256sum "$script")
+[ "${sum%% *}" = "$script_hash" ] || exit 12
+[ "$(config_hash)" = "$before" ] || exit 12
+mv -f "$stage" "$config"
+[ "$(config_hash)" = "$wanted" ]
+sync
+echo NETRUNNER_STARTUP_SAVED
 """
 
     def netrunner_view_rtsp_settings(self, reviewed_target, release_pins, check_view):

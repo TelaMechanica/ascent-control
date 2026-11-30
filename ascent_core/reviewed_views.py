@@ -187,6 +187,8 @@ from urllib.request import ProxyHandler, Request, build_opener
 network_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL')
 network_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN')
 startup_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_READ_URL', '')
+startup_save_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_SAVE_URL', '')
+ap_channels_url = os.environ.pop('ASCENT_NETRUNNER_AP_CHANNELS_URL', '')
 startup_install_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_INSTALL_URL', '')
 rtsp_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_SETTINGS_URL', '')
 rtsp_save_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_SAVE_URL', '')
@@ -206,6 +208,8 @@ def network_document(self, body=None):
     return dict(document, reachable=True, reason=None, observed=observed,
                 device_name=network['device_name'], network_read_only=True, mode_change_available=False,
                 startup_policy_available=bool(startup_url),
+                startup_policy_save_available=bool(startup_save_url),
+                ap_channel_read_available=bool(ap_channels_url),
                 startup_policy_install_available=bool(startup_install_url),
                 rtsp_settings_available=bool(rtsp_url), rtsp_save_available=bool(rtsp_save_url),
                 rtsp_restore_available=bool(rtsp_restore_url),
@@ -222,7 +226,7 @@ def read_settings(url, body, message):
     except (OSError, ValueError):
         return {'ok': False, 'message': message}
 
-def submit_rtsp_settings(url, body):
+def submit_settings(url, body, message='Save was not confirmed. Read Settings before trying again.'):
     request = Request(url, data=json.dumps(body).encode(), headers={
         'X-Ascent-Widget-Read': network_token, 'Content-Type': 'application/json',
     })
@@ -230,14 +234,14 @@ def submit_rtsp_settings(url, body):
         with network_opener.open(request, timeout=65) as response:
             return json.loads(response.read(4097))
     except (OSError, ValueError):
-        return {'ok': False, 'message': 'Save was not confirmed. Read Settings before trying again.'}
+        return {'ok': False, 'message': message}
 
 if rtsp_save_url:
-    NetrunnerHost.save_rtsp_settings = lambda self, body: submit_rtsp_settings(rtsp_save_url, body)
+    NetrunnerHost.save_rtsp_settings = lambda self, body: submit_settings(rtsp_save_url, body)
     widget_server.POST_ROUTES['rtsp-encoding/save'] = 'save_rtsp_settings'
 
 if rtsp_restore_url:
-    NetrunnerHost.restore_rtsp_settings = lambda self, body: submit_rtsp_settings(rtsp_restore_url, body)
+    NetrunnerHost.restore_rtsp_settings = lambda self, body: submit_settings(rtsp_restore_url, body)
     widget_server.UNAVAILABLE_ROUTES.discard('rtsp-encoding/default')
     widget_server.POST_ROUTES['rtsp-encoding/default'] = 'restore_rtsp_settings'
 
@@ -271,6 +275,17 @@ if startup_url and startup_install_url:
     NetrunnerHost.install_startup_policy = install_startup_policy
     widget_server.POST_ROUTES['startup/install-policy'] = 'install_startup_policy'
 
+if startup_save_url:
+    NetrunnerHost.save_startup_policy = lambda self, body: submit_settings(
+        startup_save_url, self.startup_policy_parameters(body),
+        'Could not confirm startup settings were saved. Read Startup Policy to check.')
+    widget_server.POST_ROUTES['startup/save-policy'] = 'save_startup_policy'
+
+if ap_channels_url:
+    NetrunnerHost.read_ap_channels = lambda self, body: read_settings(
+        ap_channels_url, body, 'Could not read receiver Wi-Fi channels.')
+    widget_server.POST_ROUTES['ap/read-channels'] = 'read_ap_channels'
+
 if rtsp_url:
     NetrunnerHost.rtsp_settings = lambda self, body: read_settings(
         rtsp_url, body, 'Could not read saved encoder settings.')
@@ -295,7 +310,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose one receiver read to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -311,7 +326,12 @@ class _NetRunnerNetwork:
         if install_startup is not None:
             writes['/startup-install'] = lambda body: install_startup(body, check_view)
 
+        if save_startup is not None:
+            writes['/startup-save'] = lambda body: save_startup(body, check_view)
+
         routes = {'/network': read}
+        if read_channels is not None:
+            routes['/ap-channels'] = lambda: read_channels(check_view)
         if read_startup is not None:
             routes['/startup'] = lambda: read_startup(check_view)
         if read_rtsp is not None:
@@ -388,6 +408,10 @@ class _NetRunnerNetwork:
             self.env['ASCENT_NETRUNNER_STARTUP_READ_URL'] = f'http://{self.server.authority}/startup'
         if install_startup is not None:
             self.env['ASCENT_NETRUNNER_STARTUP_INSTALL_URL'] = f'http://{self.server.authority}/startup-install'
+        if save_startup is not None:
+            self.env['ASCENT_NETRUNNER_STARTUP_SAVE_URL'] = f'http://{self.server.authority}/startup-save'
+        if read_channels is not None:
+            self.env['ASCENT_NETRUNNER_AP_CHANNELS_URL'] = f'http://{self.server.authority}/ap-channels'
         if read_rtsp is not None:
             self.env['ASCENT_NETRUNNER_RTSP_SETTINGS_URL'] = f'http://{self.server.authority}/rtsp'
         if update_rtsp is not None:
@@ -402,7 +426,7 @@ class _NetRunnerNetwork:
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -429,7 +453,8 @@ class RunningView:
             else:
                 if review is CURRENT_NETRUNNER and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
-                                                    netrunner_startup, netrunner_startup_install)
+                                                    netrunner_startup, netrunner_startup_install,
+                                                    netrunner_startup_save, netrunner_ap_channels)
                     env.update(self.network.env)
                     bootstrap += _NETRUNNER_NETWORK
                 bootstrap += '\nwidget_server.main()'
@@ -488,7 +513,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -507,7 +532,9 @@ class ReviewedViews:
                                                binding=binding, netrunner_network=netrunner_network,
                                                netrunner_rtsp=netrunner_rtsp, netrunner_rtsp_update=netrunner_rtsp_update,
                                                netrunner_startup=netrunner_startup,
-                                               netrunner_startup_install=netrunner_startup_install)
+                                               netrunner_startup_install=netrunner_startup_install,
+                                               netrunner_startup_save=netrunner_startup_save,
+                                               netrunner_ap_channels=netrunner_ap_channels)
 
     def unload(self, name):
         with self._lock:
