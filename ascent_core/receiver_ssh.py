@@ -42,7 +42,7 @@ def _option_path(path):
     return '"' + text + '"'
 
 
-def _capture_keyscan(args, env, *, source=subprocess.DEVNULL):
+def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5):
     data = bytearray(); oversized = Event()
     with subprocess.Popen(args, stdin=source, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
@@ -62,7 +62,7 @@ def _capture_keyscan(args, env, *, source=subprocess.DEVNULL):
         threads = [Thread(target=drain, args=(process.stdout, True), daemon=True),
                    Thread(target=drain, args=(process.stderr, False), daemon=True)]
         for thread in threads: thread.start()
-        try: result = process.wait(timeout=5)
+        try: result = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             process.kill(); process.wait()
             raise AccessDenied('SSH_OBSERVATION_TIMEOUT') from None
