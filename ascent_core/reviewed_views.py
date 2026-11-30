@@ -140,6 +140,19 @@ status_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN', '')
 cached_status = None
 status_client = build_opener(ProxyHandler({}))
 
+def receiver_bound():
+    global cached_status
+    if binding_url:
+        request = Request(binding_url, headers={'X-Ascent-Widget-Read': status_token})
+        try:
+            with status_client.open(request, timeout=1) as response:
+                if response.status == 200:
+                    return True
+        except OSError:
+            pass
+    cached_status = None
+    return False
+
 def status_snapshot():
     if cached_status is not None and monotonic() < cached_status[0]:
         return cached_status[1]
@@ -149,26 +162,21 @@ def status_snapshot():
 def check_vrx(body):
     global cached_status
     cached_status = None
-    if body or not status_url:
-        raise ReceiverRequired('Open Mapster with a selected MAX receiver.', code='RECEIVER_REQUIRED')
+    if body or not status_url or not receiver_bound():
+        raise ReceiverRequired('Open Mapster with a supported receiver selected.', code='RECEIVER_REQUIRED')
     request = Request(status_url, headers={'X-Ascent-Widget-Read': status_token})
     try:
         with status_client.open(request, timeout=8) as response:
             status = json.loads(response.read(8193))
     except (OSError, ValueError):
         raise ReceiverRequired('Could not read the selected receiver.', code='MAPSTER_BRIDGE_UNAVAILABLE') from None
+    if not receiver_bound():
+        raise ReceiverRequired('The selected receiver changed. Open Mapster again.', code='RECEIVER_REQUIRED')
     cached_status = (monotonic() + 5, status)
     return {'ok': True, 'vrx': status}
 
 def map_document(query):
-    bound = False
-    if binding_url:
-        request = Request(binding_url, headers={'X-Ascent-Widget-Read': status_token})
-        try:
-            with status_client.open(request, timeout=1) as response:
-                bound = response.status == 200
-        except OSError:
-            pass
+    bound = receiver_bound()
     report = map_service.maps_document(host_only=not bound or query.get('host_only') == ['1'])
     report['receiver_bound'] = bound
     return report
