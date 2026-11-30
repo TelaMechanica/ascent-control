@@ -209,6 +209,7 @@
           })}]:[];
           packageRow('Mapster','1.2.2',lastMapsterUnload?'Unloaded':'Imported',load,null,receiverRows);
         }
+        if(operation?.widget_id==='mapster'&&!actionProblem)void refreshPackages();
         receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){
         if(!closed){

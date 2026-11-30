@@ -6398,7 +6398,21 @@ class Handler(SimpleHTTPRequestHandler):
                     try:
                         mapster_service = _receiver_service()
                         mapster_binding = mapster_service.capture_mapster_view()
-                    except (AccessDenied, CredentialError):
+                        target = mapster_binding[1]
+                        if target['device_name'].lower() in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+                            if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                                raise AccessDenied('DEVICE_BUSY')
+                            try:
+                                if DEVICE_OPERATION_STATE.get('active'):
+                                    raise AccessDenied('DEVICE_BUSY')
+                                inventory = mapster_service.mapster_max_widget(
+                                    reviewed_target=target, library=roots[source], action='status')
+                                if (inventory.get('ok') is not True or inventory.get('installed_version') != '1.2.2'
+                                        or not mapster_service.mapster_max_runtime_verified(reviewed_target=mapster_binding)):
+                                    raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
+                            finally:
+                                DEVICE_MUTATION_LOCK.release()
+                    except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                         pass
                     else:
                         def current_mapster_binding():
@@ -7037,6 +7051,9 @@ class Handler(SimpleHTTPRequestHandler):
                         or not 0 < int(lengths[0]) <= 4096):
                     raise ValueError('invalid widget request framing')
                 result = netrunner_widget_action(self._read_json_body())
+                if result.get('ok') and result.get('widget_id') == 'mapster':
+                    from ascent_core.mapster_status import MAPSTER_DESKTOP_ARCHIVE
+                    self.server.reviewed_widget_views.unload(MAPSTER_DESKTOP_ARCHIVE)
             except (ValueError, UnicodeError):
                 result = {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
             self.json_response(result, 200 if result.get('ok') else 409)
