@@ -234,8 +234,10 @@
         const packages=new Map();
         for(const item of result.packages){
           if(!item||typeof item.name!=='string'||typeof item.id!=='string'||!Object.hasOwn(sources,item.source))continue;
-          const key=JSON.stringify([item.name,item.sha256||null]);
-          if(!packages.has(key)||item.source==='library')packages.set(key,item);
+          const digest=/^[a-f0-9]{64}$/.test(item.sha256)?item.sha256:null;
+          const key=JSON.stringify(digest?[item.kind,item.id,digest]:[item.name,item.kind,item.id]);
+          const existing=packages.get(key);
+          if(!existing||(existing.source!=='library'&&item.source==='library'))packages.set(key,item);
         }
         const activeTracker=result.tracker?.loaded===true?result.tracker:null;
         const trackerActions=activeTracker?[{label:'Close desktop view',action:'unload',body:{}}]:[];

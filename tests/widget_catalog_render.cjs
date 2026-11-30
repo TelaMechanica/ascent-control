@@ -127,6 +127,16 @@ function mount(request, options={}){
  assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
  netrunner.page.close();
 
+ const duplicates=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
+   {id:'netrunner',kind:'receiver',name:'local-copy.zip',source:'downloads',version:'2.10.2',sha256:'a'.repeat(64)},
+   {id:'netrunner',kind:'receiver',name:'library-release.zip',source:'library',version:'2.10.2',sha256:'a'.repeat(64)},
+   {id:'netrunner',kind:'receiver',name:'other-build.zip',source:'downloads',version:'2.10.2',sha256:'b'.repeat(64)}
+ ]}:doc(),{observePackages:true,selectedReceiver:()=> 'Ascent_VRX_max_WF'});
+ await flush();
+ const packageNames=walk(duplicates.root).filter(el=>el.tagName==='td'&&el.title).map(el=>el.title);
+ assert.deepEqual(packageNames,['other-build.zip','library-release.zip']);
+ duplicates.page.close();
+
  const sorting=mount(async path=>path.endsWith('/packages/discover')?{ok:true,packages:[
    {id:'picker',version:'1.10.0',source:'downloads',name:'ten.zip',kind:'receiver',profiles:[{profile:'classic'}]},
    {id:'tracker',version:'1.2.0',source:'downloads',name:'two.zip',kind:'host'},
