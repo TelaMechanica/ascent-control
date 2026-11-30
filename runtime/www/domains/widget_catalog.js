@@ -149,9 +149,10 @@
         }));
         const archives=Array.isArray(report.release_archives)?report.release_archives:[];
         const imported=archives.find(item=>item?.state==='verified'&&typeof item.version==='string');
-        if(installed||lastUnload||imported||report.files_present)
+        const classicLoaded=report.receiver.device_name==='Ascent_VRX'&&report.classic_handoff_verified===true;
+        if(installed||classicLoaded||lastUnload||imported||report.files_present)
           packageRow('NetRunner',installed??lastUnload??imported?.version??'—',
-            installed?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':'Imported',
+            installed||classicLoaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':'Imported',
             actions,null,receiverRows);
         receiverNotice.textContent=operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.';
       }catch(problem){

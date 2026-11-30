@@ -223,6 +223,15 @@ function mount(request, options={}){
   widgets.page.close();
  }
 
+ const classic={...receiver,device_name:'Ascent_VRX'};
+ const classicWidgets=mount(async()=>({ok:true,receiver:classic,
+  installed_version:null,classic_handoff_verified:true,available_releases:[]}),
+  {advanced:false,selectedTarget:classic});
+ await flush();
+ assert(walk(classicWidgets.root).some(node=>node.textContent==='Loaded'&&node.className==='good'));
+ assert(!button(classicWidgets.root,'Unload'));
+ classicWidgets.page.close();
+
  const {boot}=require('./public_ui_render_check.cjs');const ui=boot().__ui;
  ui.state.connections={candidates:[]};ui.state.capabilities={pages:{widgetmanager:{visible:false}}};
  assert.equal(ui.pageVisible('widgetmanager'),true);
