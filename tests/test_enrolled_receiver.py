@@ -529,6 +529,29 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
         'ok': True, 'state': 'DISCONNECTED', 'address_cleanup_confirmed': True,
     }
 
+    steps = []
+    lease_ip = '198.51.100.42'
+    fixture_bssid = bytes([2, 0, 0, 0, 0, 1]).hex(':')
+
+    def reconnect_reply(_enrollment, command, timeout):
+        steps.append(command)
+        if 'udhcpc' in command:
+            return {'rc': 0, 'stdout': f'{lease_ip} 255.255.255.0 3600\n{fixture_bssid}\n'}
+        if 'addr add' in command:
+            return {'rc': 0, 'stdout': 'NETRUNNER_LEASE_APPLIED\n'}
+        return {'rc': 0, 'stdout': 'wpa_state=COMPLETED\n'}
+
+    transport._run_reviewed_widget_command = reconnect_reply
+    assert service.netrunner_view_reconnect_client(**options) == {
+        'ok': True, 'state': 'CONNECTED', 'address': '198.51.100.42/24',
+    }
+    assert len(steps) == 3
+    lease_ip = '192.0.2.42'
+    assert service.netrunner_view_reconnect_client(**options) == {
+        'ok': True, 'state': 'CONNECTED', 'address': None,
+    }
+    assert len(steps) == 5
+
 
 @pytest.mark.parametrize('info, link, stations, expected', [
     ('\ttype AP\n\tssid Fixture AP\n\tchannel 6 (2437 MHz), width: 20 MHz\n', '', '3\n',

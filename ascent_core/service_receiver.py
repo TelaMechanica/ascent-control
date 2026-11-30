@@ -8,7 +8,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
-from ipaddress import IPv4Address, IPv4Network
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 from pathlib import Path
 import re
 from typing import Callable
@@ -380,6 +380,109 @@ echo NETRUNNER_STARTUP_INSTALLED
             raise AccessDenied('NETRUNNER_DISCONNECT_UNCONFIRMED')
         return {'ok': True, 'state': 'DISCONNECTED',
                 'address_cleanup_confirmed': 'NETRUNNER_OWNED_ADDRESS_CLEARED' in output.splitlines()}
+
+    def netrunner_view_reconnect_client(self, *, reviewed_target, check_view, release_pins):
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_RECONNECT_REQUIRES_CLIENT',
+            operation=(
+                'reply=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 reconnect); test "$reply" = OK; '
+                'for attempt in 1 2 3 4 5; do '
+                'status=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status); '
+                'if printf "%s\\n" "$status" | grep -qx wpa_state=COMPLETED; then '
+                'printf "%s\\n" "$status"; exit 0; fi; sleep 1; done; exit 7'
+            ),
+        )
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
+            raise AccessDenied('NETRUNNER_RECONNECT_UNCONFIRMED')
+        if re.findall(r'^wpa_state=([A-Z_]+)$', output, re.MULTILINE) != ['COMPLETED']:
+            raise AccessDenied('NETRUNNER_RECONNECT_UNCONFIRMED')
+        return self._netrunner_connected_client(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
+
+    def _netrunner_connected_client(self, *, reviewed_target, check_view, release_pins):
+        options = dict(reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
+        try:
+            lease = self.netrunner_view_request_client_lease(**options)
+            self._apply_netrunner_client_lease(**options, lease=lease)
+        except AccessDenied as error:
+            if str(error) not in ('NETRUNNER_LEASE_UNAVAILABLE', 'NETRUNNER_LEASE_MANAGEMENT_OVERLAP',
+                                  'NETRUNNER_LEASE_APPLY_UNCONFIRMED'):
+                raise
+            return {'ok': True, 'state': 'CONNECTED', 'address': None}
+        return {'ok': True, 'state': 'CONNECTED', 'address': lease['address']}
+
+    def netrunner_view_request_client_lease(self, *, reviewed_target, check_view, release_pins):
+        # A dedicated hook receives the lease without changing interfaces, routes or DNS.
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_LEASE_REQUIRES_CLIENT', timeout=25,
+            operation=r"""
+status=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status)
+printf '%s\n' "$status" | grep -qx wpa_state=COMPLETED || exit 11
+umask 077
+work=$(mktemp -d /tmp/ascent-netrunner-lease.XXXXXX)
+trap 'rm -f "$work/hook" "$work/lease"; rmdir "$work"' EXIT
+trap 'exit 13' HUP INT TERM
+ASCENT_NETRUNNER_LEASE="$work/lease"
+export ASCENT_NETRUNNER_LEASE
+cat > "$work/hook" <<'HOOK'
+#!/bin/sh
+if [ "$1" = bound ] && [ "${interface:-}" = wlan0 ]; then
+    printf '%s %s %s\n' "${ip:-}" "${subnet:-}" "${lease:-}" > "$ASCENT_NETRUNNER_LEASE"
+fi
+HOOK
+chmod 700 "$work/hook"
+udhcpc -i wlan0 -n -q -t 4 -T 2 -s "$work/hook" >/dev/null 2>&1
+test -f "$work/lease"
+head -c 128 "$work/lease"
+printf '%s\n' "$status" | sed -n 's/^bssid=//p'
+""",
+        )
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str):
+            raise AccessDenied('NETRUNNER_LEASE_UNAVAILABLE')
+        receipt = re.fullmatch(
+            r'([0-9.]{7,15}) ([0-9.]{7,15}) ([0-9]{1,10})\n((?:[a-f0-9]{2}:){5}[a-f0-9]{2})\n',
+            output, re.IGNORECASE)
+        if receipt is None:
+            raise AccessDenied('NETRUNNER_LEASE_UNAVAILABLE')
+        try:
+            lease = IPv4Interface('/'.join(receipt.groups()[:2]))
+            management = [IPv4Address(reviewed_target[1][key]) for key in ('host', 'source_ip')]
+        except ValueError:
+            raise AccessDenied('NETRUNNER_LEASE_UNAVAILABLE') from None
+        if (lease.ip.is_unspecified or lease.ip.is_loopback or lease.ip.is_multicast
+                or lease.ip.is_link_local or int(lease.ip) >= 0xf0000000
+                or lease.ip in (lease.network.network_address, lease.network.broadcast_address)):
+            raise AccessDenied('NETRUNNER_LEASE_UNAVAILABLE')
+        if any(address in lease.network for address in management):
+            raise AccessDenied('NETRUNNER_LEASE_MANAGEMENT_OVERLAP')
+        lifetime = min(int(receipt[3]), 86400) - 30
+        if lifetime <= 0:
+            raise AccessDenied('NETRUNNER_LEASE_UNAVAILABLE')
+        return {'address': str(lease), 'lifetime': lifetime, 'bssid': receipt[4]}
+
+    def _apply_netrunner_client_lease(self, *, reviewed_target, check_view, release_pins, lease):
+        address, lifetime, bssid = (lease[key] for key in ('address', 'lifetime', 'bssid'))
+        command = (
+            'status=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status); '
+            'printf "%s\\n" "$status" | grep -qx wpa_state=COMPLETED; '
+            f'printf "%s\\n" "$status" | grep -iFxq bssid={bssid}; '
+            'current=$(ip -o -4 addr show dev wlan0 scope global); test -z "$current"; '
+            f'ip -4 addr add {address} dev wlan0 label wlan0:ascent valid_lft {lifetime} preferred_lft {lifetime}; '
+            f'ip -o -4 addr show dev wlan0 label wlan0:ascent | awk -v expected={address} '
+            """'$3=="inet" && $4==expected {found=1} END {exit !found}'; """
+            'echo NETRUNNER_LEASE_APPLIED'
+        )
+        reply = self._netrunner_client_operation(
+            reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
+            client_required='NETRUNNER_LEASE_APPLY_UNCONFIRMED', operation=command,
+        )
+        if reply.get('rc') != 0 or reply.get('stdout') != 'NETRUNNER_LEASE_APPLIED\n':
+            raise AccessDenied('NETRUNNER_LEASE_APPLY_UNCONFIRMED')
+
 
     def _netrunner_client_operation(self, *, reviewed_target, check_view, release_pins,
                                     client_required, operation, source=None, timeout=15):
