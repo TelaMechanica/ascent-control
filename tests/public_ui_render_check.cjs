@@ -121,7 +121,7 @@ ok(items.length===0,'no widget names appear before a view is loaded');
 const widgetText='<img src=x onerror=synthetic()>';
 ui.syncLoadedWidgetMenu({tracker:{loaded:true,url:'http://127.0.0.1:43210/'},
  declarative:[{id:'fixture',display_name:'Fixture',text:widgetText}]});
-ok(items.map(item=>item.textContent).join(',')==='Tracker,Fixture'&&items[0].href==='http://127.0.0.1:43210/',
+ok(items.map(item=>item.textContent).join(',')==='TRACKER,FIXTURE'&&items[0].href==='http://127.0.0.1:43210/',
  'only the two loaded widget names appear and Tracker opens its own GUI');
 const widgetContent=ctx.document.querySelector('#content');
 widgetContent.replaceChildren=(...children)=>{widgetContent.children=children;};
@@ -133,7 +133,7 @@ ok(items.length===0&&ui.state.view==='device','Unload removes the navigation ent
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[
  {id:'picker',url:'http://127.0.0.1:43212/'},{id:'netrunner',url:'https://example.invalid/'}],
  declarative:[{id:'picker',display_name:'Picker SDK preview',text:'Fixture'}]});
-ok(items.length===1&&items[0].textContent==='Picker'&&typeof items[0].onclick==='function'&&!items[0].href,
+ok(items.length===1&&items[0].textContent==='PICKER'&&typeof items[0].onclick==='function'&&!items[0].href,
  'reviewed loopback desktop views get one navigation button and foreign URLs are refused');
 widgetContent.querySelector=()=>null;
 items[0].onclick();

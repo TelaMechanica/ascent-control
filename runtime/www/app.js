@@ -385,7 +385,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     const item=document.createElement(opensWindow?'a':'button');
     item.className='nav sub';
     item.dataset.view=key;item.dataset.loadedWidget='';
-    item.textContent=view.name;
+    item.textContent=view.name.toUpperCase();
     if(opensWindow){
       item.href=view.url;item.target='_blank';item.rel='noopener noreferrer';
     }else{
@@ -440,7 +440,7 @@ function renderLoadedWidget(view){
     return;
   }
   const heading=document.createElement('h2');
-  heading.className='page-head';heading.textContent=view.name;
+  heading.className='page-head';heading.textContent=view.name.toUpperCase();
   const body=document.createElement('div');
   body.className='panel panel-body';body.textContent=view.text;
   $('#content').replaceChildren(heading,body);
