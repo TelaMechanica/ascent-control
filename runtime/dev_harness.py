@@ -644,6 +644,15 @@ def receiver_readiness_request(action, body):
         DEVICE_MUTATION_LOCK.release()
 
 
+def _mapster_widget_package_root(library):
+    from ascent_core.mapster_status import MAPSTER_DESKTOP_ARCHIVE
+
+    for folder in (library, ROOT.parent / 'Widgets', ROOT.parent):
+        if (folder / MAPSTER_DESKTOP_ARCHIVE).is_file():
+            return folder
+    return library
+
+
 def netrunner_widget_status():
     from ascent_core.picker_unload import picker_max_load_available
     from ascent_core.service_access import AccessDenied
@@ -662,7 +671,23 @@ def netrunner_widget_status():
             picker = None
         if picker and picker.get('state') == 'Absent':
             picker['load_available'] = picker_max_load_available(local_settings.widget_library_root())
-        return {'ok': True, **report, 'picker_inventory': picker}
+        mapster = None
+        target = report['receiver']
+        if target['device_name'].lower() in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            library = _mapster_widget_package_root(local_settings.widget_library_root())
+            try:
+                mapster = service.mapster_max_widget(reviewed_target=target, library=library, action='status')
+                if mapster.get('ok') is True and mapster.get('files_present') is True:
+                    mapster['runtime_verified'] = False
+                    try:
+                        binding = service.capture_mapster_view()
+                        if binding[1] == target:
+                            mapster['runtime_verified'] = service.mapster_max_runtime_verified(reviewed_target=binding)
+                    except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                        pass
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                pass
+        return {'ok': True, **report, 'picker_inventory': picker, 'mapster_inventory': mapster}
     except (AccessDenied, CredentialError) as error:
         return {'ok': False, 'error': str(error)}
     except (OSError, subprocess.TimeoutExpired):
@@ -677,13 +702,15 @@ def netrunner_widget_action(body):
 
     fields = {'widget_id', 'action', 'confirm', 'expected_target'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
-            or body['widget_id'] not in ('netrunner', 'picker') or body['confirm'] is not True
+            or body['widget_id'] not in ('netrunner', 'picker', 'mapster') or body['confirm'] is not True
             or body['action'] not in ('install', 'update', 'rollback', 'unload')
             or not isinstance(body['expected_target'], dict)
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload')
                                           or body.get('release_id') != 'picker-max-1.2.1'):
+        return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+    if body['widget_id'] == 'mapster' and (body['action'], body.get('release_id')) != ('unload', 'mapster-max-1.2.2'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
@@ -695,6 +722,10 @@ def netrunner_widget_action(body):
                 reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
                 action=body['action'])
             return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
+        if body['widget_id'] == 'mapster':
+            _receiver_service().mapster_max_widget(reviewed_target=body['expected_target'],
+                library=_mapster_widget_package_root(local_settings.widget_library_root()), action='unload')
+            return {'ok': True, 'widget_id': 'mapster', 'action': 'unload'}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         transaction = _receiver_service().apply_netrunner_widget_action(
             reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),

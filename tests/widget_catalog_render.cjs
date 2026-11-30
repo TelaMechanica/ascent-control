@@ -293,6 +293,25 @@ function mount(request, options={}){
  assert(button(failed.root,'Unload'));
  failed.page.close();
 
+ let mapsterAction;
+ const mapsterManager=mount(async(path,method,body)=>{
+  if(path.endsWith('/manager/action')){
+   mapsterAction=body;
+   return {ok:true};
+  }
+  return {ok:true,receiver,mapster_inventory:mapsterAction?{ok:true,files_present:false}:
+   {ok:true,files_present:true,installed_version:'1.2.2',runtime_verified:true}};
+ },{advanced:false,selectedTarget:receiver});
+ await flush();
+ assert(mapsterManager.root.textContent.includes('Mapster'));
+ assert(mapsterManager.root.textContent.includes('Loaded'));
+ await button(mapsterManager.root,'Unload').onclick();
+ assert.equal(mapsterAction.widget_id,'mapster');
+ assert.equal(mapsterAction.release_id,'mapster-max-1.2.2');
+ assert.equal(mapsterAction.expected_target.serial_number,receiver.serial_number);
+ assert(walk(mapsterManager.root).some(node=>node.textContent==='Unloaded'&&node.className==='bad'));
+ mapsterManager.page.close();
+
  const classic={...receiver,device_name:'Ascent_VRX'};
  const classicWidgets=mount(async()=>({ok:true,receiver:classic,
   installed_version:null,classic_handoff_verified:true,available_releases:[]}),
