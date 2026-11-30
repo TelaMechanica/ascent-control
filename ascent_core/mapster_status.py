@@ -19,6 +19,31 @@ _BRIDGE_PORT = 50140
 _BRIDGE_REPLY_LIMIT = 8192
 
 
+_RUNTIME_PROBE = """
+mapster_running() {
+    test ! -e /usrdata/ascent/widget_state/mapster.unloaded &&
+    test ! -L /usrdata/ascent/widget_state/mapster.unloaded || return 1
+    engine=no
+    bridge=no
+    for pid in $(pidof ascent_map_engine); do
+        case "$pid" in ''|*[!0-9]*) return 1;; esac
+        if [ "$(readlink "/proc/$pid/exe")" = /opt/ascent/bin/ascent_map_engine ]; then engine=yes; fi
+    done
+    for pid in $(pidof ascent_runtime_bridge); do
+        case "$pid" in ''|*[!0-9]*) return 1;; esac
+        case "$(readlink "/proc/$pid/exe")" in
+            /opt/ascent/bin/ascent_runtime_bridge|/usrdata/ascent/runtime/ascent_runtime_bridge) bridge=yes;;
+        esac
+    done
+    [ "$engine" = yes ] && [ "$bridge" = yes ]
+}
+"""
+
+RUNTIME_STATUS_COMMAND = _RUNTIME_PROBE + """
+if mapster_running; then echo MAPSTER_RUNTIME_RUNNING; else echo MAPSTER_RUNTIME_UNAVAILABLE; fi
+"""
+
+
 def _bridge_request(target, check, request, *, timeout, connect=None):
     if connect is None:
         if os.name != 'nt':
