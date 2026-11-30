@@ -120,17 +120,18 @@
       receiverBusy=true;
       receiverRows.replaceChildren();
       receiverNotice.textContent=operation?'Applying receiver widget change…':'Reading receiver widgets…';
+      let actionProblem='';
       try{
         if(operation){
           const {version,...body}=operation;
-          const reply=await request('/api/widgets/manager/action','POST',body);
+          const reply=await request('/api/widgets/manager/action','POST',body).catch(()=>null);
           if(closed)return;
           if(reply?.ok!==true){
             if(reply?.error==='PICKER_REVIEWED_PACKAGE_REQUIRED'||reply?.error==='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
-              throw Error('Import the reviewed Picker desktop ZIP into the Widgets library.');
-            if(reply?.error==='PICKER_PAYLOAD_REQUIRED'||reply?.error==='PICKER_PAYLOAD_UNVERIFIED')
-              throw Error('Import the reviewed Picker receiver bundle before loading.');
-            throw Error('The receiver did not verify the widget change.');
+              actionProblem='Import the reviewed Picker desktop ZIP into the Widgets library.';
+            else if(reply?.error==='PICKER_PAYLOAD_REQUIRED'||reply?.error==='PICKER_PAYLOAD_UNVERIFIED')
+              actionProblem='Import the reviewed Picker receiver bundle before loading.';
+            else actionProblem='The receiver did not verify the widget change.';
           }
         }
         const report=await request('/api/widgets/manager','GET');
@@ -138,22 +139,21 @@
         if(report?.ok!==true||!sameReceiver(report.receiver))throw Error('Could not verify widgets on the selected receiver.');
         onReceiverReport?.(report);
         const installed=typeof report.installed_version==='string'?report.installed_version:null;
-        if(operation?.widget_id==='picker'){
-          if(operation.action==='unload'){
-            if(report.picker_inventory?.state!=='Absent')throw Error('The receiver did not verify Picker removal.');
-            lastPickerUnload=operation.version;
-          }else{
+        if(operation&&!actionProblem){
+          if(operation.widget_id==='picker'){
             const observed=report.picker_inventory;
-            if(observed?.state!=='Loaded'||observed.version!==operation.version)
-              throw Error('The receiver did not verify the Picker runtime.');
-            lastPickerUnload=null;
-          }
-        }else if(operation?.action==='unload'){
-          if(installed||report.files_present!==false)throw Error('The receiver did not verify removal.');
-          lastUnload=operation.version;
-        }else if(operation){
-          if(installed!==operation.version)throw Error('The receiver did not verify the requested version.');
-          lastUnload=null;
+            if(operation.action==='unload'){
+              if(observed?.state==='Absent')lastPickerUnload=operation.version;
+              else actionProblem='The receiver did not verify Picker removal.';
+            }else if(observed?.state==='Loaded'&&observed.version===operation.version){
+              lastPickerUnload=null;
+            }else actionProblem='The receiver did not verify the Picker runtime.';
+          }else if(operation.action==='unload'){
+            if(!installed&&report.files_present===false)lastUnload=operation.version;
+            else actionProblem='The receiver did not verify removal.';
+          }else if(installed===operation.version){
+            lastUnload=null;
+          }else actionProblem='The receiver did not verify the requested version.';
         }
         const labels={install:'Load',update:'Update',rollback:'Roll back',unload:'Unload'};
         const releases=Array.isArray(report.available_releases)?report.available_releases:[];
@@ -185,11 +185,11 @@
           })}]:[];
           packageRow('Picker','1.2.1',lastPickerUnload?'Unloaded':'Imported',load,null,receiverRows);
         }
-        receiverNotice.textContent=operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.';
+        receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){
         if(!closed){
           onReceiverReport?.(null);
-          receiverNotice.textContent=problem.message||'Receiver widget status is unavailable.';
+          receiverNotice.textContent=[actionProblem,problem.message||'Receiver widget status is unavailable.'].filter(Boolean).join(' ');
         }
       }finally{receiverBusy=false;}
     }
