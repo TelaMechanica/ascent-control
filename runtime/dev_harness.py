@@ -6391,9 +6391,15 @@ class Handler(SimpleHTTPRequestHandler):
                             return {'ok': False, 'message': message}
                         return {'ok': True, **report}
 
+                    def read_startup(check_view):
+                        report = read_receiver(lambda: service.netrunner_view_startup_policy(
+                            reviewed_target=binding, release_pins=pins, check_view=check_view))
+                        return {'ok': True, **report}
+
                     options = {'binding': binding,
                                'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins)),
-                               'netrunner_rtsp': receiver_rtsp, 'netrunner_rtsp_update': update_rtsp}
+                               'netrunner_rtsp': receiver_rtsp, 'netrunner_rtsp_update': update_rtsp,
+                               'netrunner_startup': read_startup}
                 self.server.reviewed_widget_views.load(
                     roots[source], config_root, body['name'],
                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)

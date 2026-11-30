@@ -587,3 +587,33 @@ def test_netrunner_rtsp_reads_only_the_bound_receiver_and_projects_encoder_field
     restored = service.netrunner_view_restore_rtsp(**args, digest=new_digest)
     assert restored['changed']
     assert loads(writes[1][1]) == loads(raw)
+
+
+def test_netrunner_startup_read_matches_the_installed_release(monkeypatch):
+    from contextlib import nullcontext
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    installed = {'probe': 'a' * 64}
+    startup_digest = 'b' * 64
+    pins = {'fixture': {'widget_id': 'netrunner', 'files': dict(installed),
+                        'startup_sha256': startup_digest}}
+    replies = []
+    transport = SimpleNamespace(inspect_netrunner_tools=lambda _: installed,
+                                _run_reviewed_widget_command=lambda *_: replies.pop(0))
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=transport, enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    selected = service.netrunner_view_binding(pins)
+    options = {'reviewed_target': selected, 'release_pins': pins, 'check_view': lambda: None}
+    for output, expected in (
+        (f'SCRIPT {startup_digest}\nMODE=CLIENT\n', {'state': 'saved', 'mode': 'CLIENT'}),
+        (f'SCRIPT {"c" * 64}\nMODE=CLIENT\n', {'state': 'unverified', 'mode': None}),
+        ('ABSENT\n', {'state': 'absent', 'mode': None}),
+    ):
+        replies.append({'rc': 0, 'stdout': output})
+        assert service.netrunner_view_startup_policy(**options) == expected
+    installed.clear()
+    with pytest.raises(AccessDenied, match='NETRUNNER_INSTALLED_RELEASE_UNKNOWN'):
+        service.netrunner_view_startup_policy(**options)
