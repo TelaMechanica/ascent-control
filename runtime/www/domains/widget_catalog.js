@@ -18,7 +18,7 @@
     PACKAGE_LIMIT:'Folder has too many ZIP packages. No complete catalog is available.',
     BYTE_LIMIT:'Package bytes exceed the scan limit. No complete catalog is available.'
   });
-  function mount({root, document, request, advanced=false, onLoadedWidgets, schedule=global.setTimeout, cancel=global.clearTimeout}) {
+  function mount({root, document, request, advanced=false, onLoadedWidgets, selectedTarget=null, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
     root.replaceChildren();
@@ -31,13 +31,18 @@
     const open=node('button','Open Widgets folder','secondary');open.type='button';actions.appendChild(open);
     const packageStatus=node('p');packageStatus.setAttribute('role','status');packagesBody.appendChild(packageStatus);
     const packageTable=node('table');
-    const packageHeader=node('thead'),packageHeadRow=node('tr');
-    for(const label of ['Name','Build','Status','']){
-      const cell=node('th',label);cell.setAttribute('scope','col');
-      if(!label)cell.setAttribute('aria-label','Widget actions');
-      packageHeadRow.appendChild(cell);
+    packageTable.style.tableLayout='fixed';
+    function packageHeader(){
+      const header=node('thead'),row=node('tr');
+      for(const label of ['Name','Version','Status','']){
+        const cell=node('th',label);cell.setAttribute('scope','col');
+        if(!label)cell.setAttribute('aria-label','Widget actions');
+        row.appendChild(cell);
+      }
+      header.appendChild(row);
+      return header;
     }
-    packageHeader.appendChild(packageHeadRow);packageTable.appendChild(packageHeader);
+    packageTable.appendChild(packageHeader());
     const packageRows=node('tbody');packageTable.appendChild(packageRows);packagesBody.appendChild(packageTable);
     const result=node('p');result.setAttribute('role','status');packagesBody.appendChild(result);
     const details=node('details',undefined,'panel');
@@ -53,13 +58,16 @@
     const sources={library:'Widgets library', downloads:'Downloads',
       application:'AC / AC+ folder',application_widgets:'AC / AC+ Widgets folder'};
     const titles={tracker:'Tracker',picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
-    function packageRow(name, build, state, entries, filename){
+    function packageRow(name, build, state, entries, filename, destination=packageRows){
       const row=node('tr');
-      for(const value of [name,build,state])row.appendChild(node('td',value));
+      row.appendChild(node('td',name));
+      row.appendChild(node('td',build));
+      const stateClass=destination===receiverRows?{Loaded:'good',Unloaded:'bad',Imported:'muted'}[state]:undefined;
+      row.appendChild(node('td',state,stateClass));
       const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
       if(entries.length||filename){
         const menu=node('div',undefined,'widget-package-menu-items');
-        menu.id='widget-package-menu-'+packageRows.children.length;
+        menu.id=(destination===packageRows?'widget-package-menu-':'receiver-widget-menu-')+destination.children.length;
         menu.setAttribute('popover','auto');
         const gear=node('button','⚙','secondary widget-package-gear');gear.type='button';
         gear.setAttribute('aria-label','Actions for '+name);
@@ -77,12 +85,77 @@
             link.rel='noopener noreferrer';menu.appendChild(link);
           }else{
             const button=node('button',entry.label,'secondary');button.type='button';
-            button.onclick=()=>refreshPackages(entry.action,entry.body);menu.appendChild(button);
+            button.onclick=()=>entry.run?entry.run():refreshPackages(entry.action,entry.body);menu.appendChild(button);
           }
         }
         actions.appendChild(gear);actions.appendChild(menu);
       }
-      packageRows.appendChild(row);
+      destination.appendChild(row);
+    }
+    const receiverRows=node('tbody');
+    const receiverNotice=node('p');
+    let receiverBusy=false, lastUnload=null;
+    if(selectedTarget){
+      const receiverPanel=node('div',undefined,'panel');
+      const receiverBody=node('div',undefined,'panel-body');
+      receiverBody.appendChild(node('h3','VRX widgets'));
+      receiverBody.appendChild(node('p',selectedTarget.device_name+' · Serial '+selectedTarget.serial_number,'muted'));
+      receiverNotice.setAttribute('role','status');
+      receiverBody.appendChild(receiverNotice);
+      const receiverTable=node('table');
+      receiverTable.style.tableLayout='fixed';
+      receiverTable.appendChild(packageHeader());
+      receiverTable.appendChild(receiverRows);
+      receiverBody.appendChild(receiverTable);
+      receiverPanel.appendChild(receiverBody);
+      root.appendChild(receiverPanel);
+    }
+    function sameReceiver(receiver){
+      return !!receiver&&receiver.device_name===selectedTarget.device_name&&
+        receiver.serial_number===selectedTarget.serial_number&&
+        receiver.hardware===selectedTarget.hardware&&receiver.firmware===selectedTarget.firmware;
+    }
+    async function refreshReceiver(operation){
+      if(!selectedTarget||closed||receiverBusy)return;
+      receiverBusy=true;
+      receiverRows.replaceChildren();
+      receiverNotice.textContent=operation?'Applying receiver widget change…':'Reading receiver widgets…';
+      try{
+        if(operation){
+          const {version,...body}=operation;
+          const reply=await request('/api/widgets/manager/action','POST',body);
+          if(closed)return;
+          if(reply?.ok!==true)throw Error('The receiver did not verify the widget change.');
+        }
+        const report=await request('/api/widgets/manager','GET');
+        if(closed)return;
+        if(report?.ok!==true||!sameReceiver(report.receiver))throw Error('Could not verify widgets on the selected receiver.');
+        const installed=typeof report.installed_version==='string'?report.installed_version:null;
+        if(operation?.action==='unload'){
+          if(installed||report.files_present!==false)throw Error('The receiver did not verify removal.');
+          lastUnload=operation.version;
+        }else if(operation){
+          if(installed!==operation.version)throw Error('The receiver did not verify the requested version.');
+          lastUnload=null;
+        }
+        const labels={install:'Load',update:'Update',rollback:'Roll back',unload:'Unload'};
+        const releases=Array.isArray(report.available_releases)?report.available_releases:[];
+        const actions=releases.filter(item=>typeof item?.id==='string'&&typeof item.version==='string'&&
+          Object.hasOwn(labels,item.action)).map(item=>({
+          label:item.action==='unload'?'Unload':labels[item.action]+' '+item.version,
+          run:()=>refreshReceiver({widget_id:'netrunner',action:item.action,confirm:true,
+            expected_target:report.receiver,release_id:item.id,version:item.version})
+        }));
+        const archives=Array.isArray(report.release_archives)?report.release_archives:[];
+        const imported=archives.find(item=>item?.state==='verified'&&typeof item.version==='string');
+        if(installed||lastUnload||imported||report.files_present)
+          packageRow('NetRunner',installed??lastUnload??imported?.version??'—',
+            installed?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':'Imported',
+            actions,null,receiverRows);
+        receiverNotice.textContent=operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.';
+      }catch(problem){
+        if(!closed)receiverNotice.textContent=problem.message||'Receiver widget status is unavailable.';
+      }finally{receiverBusy=false;}
     }
     let packageBusy=false;
     async function refreshPackages(action, body){
@@ -94,6 +167,7 @@
           const result=await request('/api/widgets/packages/'+action,'POST',body);
           if(closed)return;
           if(!result?.ok)throw Error('Widget action did not complete.');
+          if(action==='import')void refreshReceiver();
         }
         const result=await request('/api/widgets/packages/discover','GET');
         if(closed)return;
@@ -258,10 +332,11 @@
       }
     }
     open.onclick=()=>read('open');
-    rescan.onclick=()=>{if(advanced)read('rescan');return refreshPackages();};
+    rescan.onclick=()=>{if(advanced)read('rescan');return Promise.all([refreshPackages(),refreshReceiver()]);};
     draw();
     if(advanced)read();
     refreshPackages();
+    refreshReceiver();
     return {close(){closed=true;epoch++;clearTimer();}};
   }
   global.AscentWidgetCatalog=Object.freeze({mount});

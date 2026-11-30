@@ -4513,17 +4513,25 @@ function bindRepeater(){
   });
 }
 
-let widgetCatalogPage=null;
+let widgetCatalogPage=null, widgetCatalogTarget=null;
 function closeWidgetCatalogPage(){
   if(widgetCatalogPage){widgetCatalogPage.close();widgetCatalogPage=null;}
+  widgetCatalogTarget=null;
 }
 function renderWidgetManager(){
-  if(widgetCatalogPage)return;
+  const receiver=ident();
+  const target=state.activeConnection?.connected===true&&state.app?.service_mode_available===true&&
+    state.capabilities?.role==='receiver'&&receiver?.serial_number?receiver:null;
+  const targetKey=target?JSON.stringify([target.device_name,target.serial_number,target.hardware,target.firmware]):null;
+  if(widgetCatalogPage&&widgetCatalogTarget===targetKey)return;
+  closeWidgetCatalogPage();
+  widgetCatalogTarget=targetKey;
   if(!globalThis.AscentWidgetCatalog){$('#content').textContent='Widget catalog interface is unavailable.';return;}
   widgetCatalogPage=globalThis.AscentWidgetCatalog.mount({root:$('#content'),document,
     advanced:advancedOn(),
+    selectedTarget:target,
     onLoadedWidgets:syncLoadedWidgetMenu,
-    request:(path,method,body)=>fetchJson(path,true,15000,
+    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?120000:15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
 }
