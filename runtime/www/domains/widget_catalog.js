@@ -154,6 +154,9 @@
           packageRow('NetRunner',installed??lastUnload??imported?.version??'—',
             installed||classicLoaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':'Imported',
             actions,null,receiverRows);
+        const picker=report.picker_inventory;
+        if(picker&&['Loaded','Runtime unavailable','Unknown'].includes(picker.state))
+          packageRow('Picker',picker.version??'—',picker.state,[],null,receiverRows);
         receiverNotice.textContent=operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.';
       }catch(problem){
         if(!closed){
