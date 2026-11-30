@@ -17,6 +17,15 @@ from .service_credentials import CredentialError
 from .service_enrollment import ReceiverEnrollment
 from .service_records import host_key_fingerprint
 from .service_key_policy import CLIENT_KEY_TYPES, compatible_key_types, require_compatible_key_type
+from .widget_sdk import PackageInvalid, validate_receiver_lifecycle
+
+
+_NETRUNNER_ADAPTERS = {
+    'load': 'netrunner-load',
+    'update': 'netrunner-update',
+    'unload': 'netrunner-unload',
+    'status': 'netrunner-status',
+}
 
 
 @dataclass(frozen=True, repr=False)
@@ -144,6 +153,18 @@ class ReceiverService:
 
         supported = {name: pin for name, pin in release_pins.items()
                      if pin.get('widget_id') == 'netrunner' and pin.get('profile', 'max') == profile}
+        for pin in supported.values():
+            operations = pin.get('receiver_lifecycle')
+            try:
+                validate_receiver_lifecycle({
+                    'schema': 'ascent.widget.receiver-lifecycle.v1',
+                    'id': pin['widget_id'], 'version': pin.get('version'),
+                    'profiles': {profile: operations},
+                })
+            except PackageInvalid:
+                raise AccessDenied('WIDGET_LIFECYCLE_INCOMPLETE') from None
+            if operations != _NETRUNNER_ADAPTERS:
+                raise AccessDenied('WIDGET_LIFECYCLE_UNREGISTERED')
         return profile, supported
 
     @staticmethod
@@ -153,7 +174,7 @@ class ReceiverService:
                 'firmware': target.firmware, 'host': target.host, 'source_ip': target.source_ip}
 
     def netrunner_widget_status(self, *, library, release_pins):
-        from .widget_sdk import PackageInvalid, read_release_payload
+        from .widget_sdk import read_release_payload
 
         self._require()
         target = self._selector.capture()

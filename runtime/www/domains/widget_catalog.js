@@ -317,6 +317,8 @@
       NETRUNNER_PROFILE_UNSUPPORTED:'NetRunner installation is unavailable for this receiver.',
       WIDGET_DOWNLOAD_REQUIRED:'Import the NetRunner bundle to prepare its receiver files.',
       WIDGET_ARCHIVE_INVALID:'The receiver package could not be verified.',
+      WIDGET_LIFECYCLE_INCOMPLETE:'This receiver release is missing a required widget operation.',
+      WIDGET_LIFECYCLE_UNREGISTERED:'This receiver release references an unapproved widget operation.',
       DEVICE_BUSY:'Another receiver operation is running.',
       NETRUNNER_LEGACY_DHCP_ACTIVE:'Stop NetRunner Wi-Fi before unloading this installation. Its DHCP client does not report an owner.',
       NETRUNNER_NETWORK_STATE_UNVERIFIED:'AC+ could not verify whether NetRunner Wi-Fi is running.',

@@ -220,7 +220,9 @@ def test_selected_pro_never_uses_max_download_or_unrelated_board(tmp_path, monke
                               enrollments=None, transport=None, enabled=lambda: True)
     selected = []
     monkeypatch.setattr(service, 'apply_netrunner_download', lambda current, **args: selected.append(args))
-    pin = {'widget_id': 'netrunner', 'version': '2.10.1', 'files': {'test': 'digest'}, 'sha256': 'a' * 64}
+    operations = {op: 'netrunner-'+op for op in ('load', 'update', 'unload', 'status')}
+    pin = {'widget_id': 'netrunner', 'version': '2.10.1', 'files': {'test': 'digest'},
+           'sha256': 'a' * 64, 'receiver_lifecycle': operations}
     pins = {'netrunner-max-2.10.1': pin, 'netrunner-pro-2.10.1': {**pin, 'profile': 'pro-18.21.10'}}
     args = {'expected_binding': binding, 'key_type': 'ed25519', 'library': tmp_path, 'release_id': None,
             'release_pins': pins, 'action': 'install'}
@@ -232,6 +234,14 @@ def test_selected_pro_never_uses_max_download_or_unrelated_board(tmp_path, monke
     assert not selected
     service.apply_selected_netrunner_download(**args)
     assert selected[0]['archive'].name == 'netrunner-pro-2.10.1.zip'
+    for lifecycle, error in [
+        ({key: value for key, value in operations.items() if key != 'unload'}, 'LIFECYCLE_INCOMPLETE'),
+        ({**operations, 'unload': 'unregistered-adapter'}, 'LIFECYCLE_UNREGISTERED'),
+    ]:
+        invalid = {**pins, 'netrunner-pro-2.10.1': {
+            **pins['netrunner-pro-2.10.1'], 'receiver_lifecycle': lifecycle}}
+        with pytest.raises(AccessDenied, match=error):
+            service.apply_selected_netrunner_download(**{**args, 'release_pins': invalid})
     target.hardware = 'unqualified board'
     with pytest.raises(AccessDenied, match='PROFILE_UNSUPPORTED'):
         service.apply_selected_netrunner_download(**args)
@@ -259,6 +269,7 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
             package.writestr(name, data)
     valid = archive.read_bytes()
     pin = {'widget_id': 'netrunner', 'version': '2.10.2',
+           'receiver_lifecycle': {op:'netrunner-'+op for op in ('load','update','unload','status')},
            'sha256': hashlib.sha256(valid).hexdigest(),
            'files': {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
     pins = {missing_id: {**pin, 'version': '2.10.1',

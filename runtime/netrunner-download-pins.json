@@ -5,6 +5,12 @@
       "wpa_cli": "3b1e5969dfa2b5b2248d5c480c4f5fbdc5df4df7e89fa168e39c3bd22de52720",
       "wpa_supplicant": "72d568262a0f440267a364a189f7c5ccf9a7e36b5b68aff4ae408daa795bb25a"
     },
+    "receiver_lifecycle": {
+      "load": "netrunner-load",
+      "status": "netrunner-status",
+      "unload": "netrunner-unload",
+      "update": "netrunner-update"
+    },
     "sha256": "57949df25e1d77cf1b162b17f255f009e734eb2afe23764903349a9a5ca659c0",
     "startup_sha256": "c0c09b069a01b5c19ec4a8a042969525de744cb80e957c0f57e765c50581dc30",
     "version": "2.10.1",
@@ -15,6 +21,12 @@
       "ascent_wifi_channels": "758cdfbc302b8cbe3bb18e57c93ba397f807bccca5f6839789e6df41a0070f03",
       "wpa_cli": "74fa9f074a98d0e7ac8beea88161ef5634e99246404778553a4486d8a96f7b71",
       "wpa_supplicant": "9766ad9af2589da45b89e0373df44dca10c1d1391107957485580b55a1e5016a"
+    },
+    "receiver_lifecycle": {
+      "load": "netrunner-load",
+      "status": "netrunner-status",
+      "unload": "netrunner-unload",
+      "update": "netrunner-update"
     },
     "sha256": "f55e7298de2474214e333045049d7bee7ad9a7a87d6124a082ed4b965845ddbe",
     "startup_sha256": "edc58923c45f11175435a42f48e5fe380c0ad63d48a8f26108a754ee2d16d726",
@@ -28,6 +40,12 @@
       "wpa_supplicant": "72d568262a0f440267a364a189f7c5ccf9a7e36b5b68aff4ae408daa795bb25a"
     },
     "profile": "pro-18.21.10",
+    "receiver_lifecycle": {
+      "load": "netrunner-load",
+      "status": "netrunner-status",
+      "unload": "netrunner-unload",
+      "update": "netrunner-update"
+    },
     "sha256": "57949df25e1d77cf1b162b17f255f009e734eb2afe23764903349a9a5ca659c0",
     "startup_sha256": "3bd626bbd92f6732e6fa88791b27c3b56d468ca4e11caf3de22262820f066fc1",
     "version": "2.10.1",
