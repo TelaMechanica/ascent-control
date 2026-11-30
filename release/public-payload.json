@@ -1194,8 +1194,8 @@
     {
       "source": "ascent_core/tracker_bench.py",
       "target": "ascent_core/tracker_bench.py",
-      "sha256": "c90fe791d9ee92dc7637c82a649f96465365a82f7f4619957c70cd383b75b076",
-      "bytes": 17379
+      "sha256": "070f390a28a32c92ae081164a95f8b652aae76fef7606efa10219d383171a7cd",
+      "bytes": 17510
     },
     {
       "source": "ascent_core/reviewed_views.py",
@@ -1340,7 +1340,7 @@
     "ascent_core/service_receiver.py": "82111a4e31e8236af70e87a22da1783d8fa2a378122ecce657b944ee856f7b23",
     "ascent_core/service_records.py": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
-    "ascent_core/tracker_bench.py": "c90fe791d9ee92dc7637c82a649f96465365a82f7f4619957c70cd383b75b076",
+    "ascent_core/tracker_bench.py": "070f390a28a32c92ae081164a95f8b652aae76fef7606efa10219d383171a7cd",
     "ascent_core/widget_catalog.py": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
     "ascent_core/widget_catalog_host.py": "b6bf44287722aba066dd19316cf254b30bdfc78f4f4c921c78644701556cc1ce",
     "ascent_core/widget_catalog_io.py": "a24c29c7d98150e39786b86bc10c96781eb814fe750efe87b5e89959c2fcf4f9",
@@ -1378,7 +1378,7 @@
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "c30da8d0c84f442858a09bef03012bf1c091da10a1a4700b764c5fcd8aad9f95",
     "docs/sdk/PUBLISHER_TRUST.md": "681143d4ebf1c41280d7698a89ab21e8b710efbf87d404d70cd1f13343ca70fe",
-    "docs/sdk/README.md": "a74dd2a57964a9e104402da2867b13a50b033e122a5be6ff655e8441abf3bb6b",
+    "docs/sdk/README.md": "0d7a41dfc56f4a5b794264061ac00f7c9bdfcb718184bb60339d35816c38f8fa",
     "firmware/hdpro/README.md": "2137ae7da86a6f723765d08549495585f3a93ac4bbdd16dca7a8b13b806f0b0c",
     "firmware/hdpro/assets.json": "02125930eb46334d11619d0f51d75505fa6c6560438ca8b790add20307a10645",
     "firmware/hdpro/hdpro_build.py": "4b56721cff332920774dfad4db1031626d64b01da7dc3da2b09d33bb86aeb071",

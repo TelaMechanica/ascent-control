@@ -30,6 +30,8 @@ BUNDLES = {
     MAX_BUNDLE: ('9e10d47', '8e21399abefe6e8fa36152a8ff8b4a7c0edd84859b209abad7caf8452181545b'),
     'ascent-tracker-standalone-0.1.3.zip': (
         '0.1.3', 'fd7ed6a35f804c0515fa0f17fa9e4f9a854b53aa70088f717cf1b17b1c6b44c9'),
+    'ascent-tracker-standalone-0.1.4.zip': (
+        '0.1.4', '56514ba9edd92ae2cc29c419c3c7737185a99656ad2c1262e9676060baf19ec9'),
 }
 RECEIVER_BUNDLES = {
     'ascent-picker-1.2.1-bundle.zip': ('picker', '1.2.1',

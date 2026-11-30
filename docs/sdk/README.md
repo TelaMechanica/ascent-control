@@ -116,6 +116,11 @@ Picker Load uses the reviewed MAX bundle and verifies the receiver runtime after
 Widget Manager can explicitly open the following independently distributed,
 reviewed public-source bench builds.
 
+The reviewed Tracker 0.1.4 archive opens the read-only desktop monitor
+and uses the application's local Tracker status file. Its standalone
+CrowPanel build and flash tools are outside this desktop view.
+
+
 | Package filename | Source revision | Host scope |
 | --- | --- | --- |
 | `ascent-picker-bench-b2019b0.zip` | [Picker b2019b0](https://github.com/TelaMechanica/ascent-picker/commit/b2019b04bb9485cfec271e1320e5c001a2ec6896) | Host configuration, read-only offline discovery and projection |
