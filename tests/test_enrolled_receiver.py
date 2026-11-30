@@ -552,6 +552,24 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
     }
     assert len(steps) == 5
 
+    join_sources = []
+    join_result = {'rc': 11}
+
+    def join_reply(enrollment, command, timeout, *, source_data=None):
+        if 'add_network' in command:
+            join_sources.append(source_data)
+            return join_result
+        return reconnect_reply(enrollment, command, timeout)
+
+    transport._run_reviewed_widget_command = join_reply
+    change = {'ssid_hex': b'Fixture'.hex(), 'psk': '1' * 64, 'hidden': True}
+    with pytest.raises(AccessDenied, match='NETRUNNER_JOIN_REQUIRES_IDLE_CLIENT'):
+        service.netrunner_view_join_client(**options, change=change)
+    join_result = {'rc': 0, 'stdout': 'NETRUNNER_JOIN_VERIFIED\n'}
+    lease_ip = '198.51.100.42'
+    assert service.netrunner_view_join_client(**options, change=change)['address'] == '198.51.100.42/24'
+    assert join_sources == [f"{change['ssid_hex']}\n{change['psk']}\n1\n".encode()] * 2
+
 
 @pytest.mark.parametrize('info, link, stations, expected', [
     ('\ttype AP\n\tssid Fixture AP\n\tchannel 6 (2437 MHz), width: 20 MHz\n', '', '3\n',

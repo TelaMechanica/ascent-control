@@ -6450,6 +6450,16 @@ class Handler(SimpleHTTPRequestHandler):
                         return read_receiver(lambda: service.netrunner_view_reconnect_client(
                             reviewed_target=binding, release_pins=pins, check_view=check_view))
 
+                    def join_wifi(change, check_view):
+                        try:
+                            return read_receiver(lambda: service.netrunner_view_join_client(
+                                reviewed_target=binding, release_pins=pins,
+                                check_view=check_view, change=change))
+                        except AccessDenied as error:
+                            if str(error) != 'NETRUNNER_JOIN_REQUIRES_IDLE_CLIENT':
+                                raise
+                            return {'ok': False, 'message': 'Disconnect the current Wi-Fi network before joining another.'}
+
                     options = {'binding': binding,
                                'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins)),
                                'netrunner_rtsp': receiver_rtsp, 'netrunner_rtsp_update': update_rtsp,
@@ -6458,7 +6468,7 @@ class Handler(SimpleHTTPRequestHandler):
                         options.update(netrunner_startup_install=install_startup,
                                        netrunner_startup_save=save_startup, netrunner_ap_channels=read_channels,
                                        netrunner_scan=scan_wifi, netrunner_disconnect=disconnect_wifi,
-                                       netrunner_reconnect=reconnect_wifi)
+                                       netrunner_reconnect=reconnect_wifi, netrunner_join=join_wifi)
                 self.server.reviewed_widget_views.load(
                     roots[source], config_root, body['name'],
                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)
