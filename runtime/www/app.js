@@ -358,6 +358,13 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     item?.id==='mapster'&&item.presentation===true&&item.source==='library');
   const mapsterLibraryView=mapsterLibraryViews.find(item=>item.receiver_workflow===true)||
     mapsterLibraryViews.find(item=>item.industrial_presentation===true)||mapsterLibraryViews[0];
+  const mapsterSources=['library','application_widgets','application'];
+  const mapsterCandidates=(Array.isArray(packages)?packages:[]).filter(item=>
+    item?.id==='mapster'&&typeof item.name==='string'&&mapsterSources.includes(item.source)&&
+    (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
+  const mapsterFrom=(rows)=>mapsterSources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
+  const mapsterPackage=mapsterLibraryView||mapsterFrom(mapsterCandidates.filter(item=>item.presentation===true))||
+    mapsterFrom(mapsterCandidates.filter(item=>item.preferred===true))||mapsterFrom(mapsterCandidates);
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
@@ -369,10 +376,11 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     if(view.id==='mapster'&&(mapsterLibraryView&&mapsterLibraryView.name!==view.name))continue;
     if(view.id==='mapster'&&!view.receiver){
       if(loadedWidgetPages.get('loaded-widget:mapster')?.scope)continue;
-      if(mapsterVerified&&mapsterLibraryView&&
+      if(mapsterVerified&&mapsterPackage&&
         (mapsterReopenAttempt?.scope!==key||mapsterReopenAttempt?.name!==view.name)){
         loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',scope:key,
-          packageName:mapsterLibraryView.name,packageSource:mapsterLibraryView.source,reopenOffline:true});
+          packageName:mapsterPackage.name,packageSource:mapsterPackage.source,desktopName:mapsterPackage.desktop_name,
+          reopenOffline:true,reopenName:view.name});
         continue;
       }
     }
@@ -389,15 +397,9 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       packageName:pickerPackage?.name,packageSource:pickerPackage?.source,
       text:pickerPackage?'':'Import the current Picker ZIP to open its page.'});
   }
-  if(!loadedWidgetPages.has('loaded-widget:mapster')){
-    const sources=['library','application_widgets','application'];
-    const candidates=(Array.isArray(packages)?packages:[]).filter(item=>
-      item?.id==='mapster'&&typeof item.name==='string'&&sources.includes(item.source)&&
-      (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
-    const choose=rows=>sources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
-    const pkg=mapsterLibraryView||choose(candidates.filter(item=>item.presentation===true))||choose(candidates.filter(item=>item.preferred===true))||choose(candidates);
-    if(pkg)loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',packageName:pkg.name,
-      packageSource:pkg.source,desktopName:pkg.desktop_name});
+  if(!loadedWidgetPages.has('loaded-widget:mapster')&&mapsterPackage){
+    loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',packageName:mapsterPackage.name,
+      packageSource:mapsterPackage.source,desktopName:mapsterPackage.desktop_name});
   }
   for(const view of Array.isArray(declarative)?declarative:[]){
     if(view?.id==='netrunner'||(view?.id==='picker'&&receiverPicker)||typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
@@ -451,7 +453,7 @@ function renderLoadedWidget(view){
     const status=document.createElement('div');
     status.dataset.openingWidget=view.packageName;
     status.dataset.openingScope=view.scope||'';
-    if(view.reopenOffline)mapsterReopenAttempt={scope:view.scope,name:view.packageName};
+    if(view.reopenOffline)mapsterReopenAttempt={scope:view.scope,name:view.reopenName};
     status.className='panel panel-body';
     status.setAttribute('role','status');
     status.textContent='Opening '+view.name+'…';
