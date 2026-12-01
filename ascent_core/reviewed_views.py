@@ -171,7 +171,7 @@ def check_vrx(body):
         raise ReceiverRequired('Open Mapster with a supported receiver selected.', code='RECEIVER_REQUIRED')
     request = Request(status_url, headers={'X-Ascent-Widget-Read': status_token})
     try:
-        with status_client.open(request, timeout=8) as response:
+        with status_client.open(request, timeout=12) as response:
             status = json.loads(response.read(8193))
     except (OSError, ValueError):
         raise ReceiverRequired('Could not read the selected receiver.', code='MAPSTER_BRIDGE_UNAVAILABLE') from None
@@ -184,16 +184,31 @@ def map_document(query):
     bound = receiver_bound()
     report = map_service.maps_document(host_only=not bound or query.get('host_only') == ['1'])
     report['receiver_bound'] = bound
+    report['embedded_receiver_actions'] = [
+        name for name, available in (
+            ('status', status_url), ('storage', catalog_url), ('deploy', deploy_url),
+            ('visibility', show_url and hide_url),
+        ) if bound and available
+    ]
     return report
 
 widget_server.GET_HANDLERS['/api/maps'] = map_document
+
+
+def runtime_document(_query):
+    bound = receiver_bound()
+    return {'ok': True, 'connected': bound, 'adapter': 'AC+ host binding' if bound else 'none',
+            'reason': None if bound else 'Open Mapster with a verified receiver selected.'}
+
+
+widget_server.GET_HANDLERS['/api/vrx-runtime'] = runtime_document
 
 if catalog_url:
     def stored_maps(_query):
         if receiver_bound():
             request = Request(catalog_url, headers={'X-Ascent-Widget-Read': status_token})
             try:
-                with status_client.open(request, timeout=8) as response:
+                with status_client.open(request, timeout=12) as response:
                     catalog = json.loads(response.read(16385))
                 if receiver_bound():
                     rows = [{**row, 'selectable': bool(select_url) and row.get('selectable') is True}
@@ -268,7 +283,7 @@ local_actions = {
     '/api/maps/estimate', '/api/maps/build', '/api/maps/delete',
     '/api/maps/resolve-point', '/api/maps/verify', '/api/maps/import',
     '/api/maps/import/browse', '/api/maps/import-overlay',
-    '/api/maps/import-overlay/browse', '/api/maps/grg/preview',
+    '/api/maps/import-overlay/browse', '/api/maps/import-legacy', '/api/maps/grg/preview',
     '/api/maps/grg/flatten', '/api/maps/cancel',
 }
 def unavailable(body):
@@ -811,6 +826,8 @@ class _NetRunnerNetwork:
             queued_reads.update(('/network', '/picker-fleet', '/picker-config', '/picker-aliases'))
         if read_channels is not None or read_startup is not None or read_rtsp is not None:
             queued_reads.update(('/network', '/ap-channels', '/startup', '/rtsp'))
+        if mapster_catalog is not None:
+            queued_reads.update(('/network', '/mapster-catalog'))
         diagnostic_reasons = {
             'DEVICE_BUSY', 'RECEIVER_BINDING_CHANGED', 'NETRUNNER_TOOLS_UNVERIFIED',
             'NETRUNNER_AP_CHANNELS_UNAVAILABLE', 'NETRUNNER_INSTALLED_RELEASE_UNKNOWN',
@@ -841,9 +858,12 @@ class _NetRunnerNetwork:
                         or len(tokens) != 1 or not compare_digest(tokens[0].encode('latin1'), token.encode('ascii'))):
                     self.send_error(403)
                     return
+                # Binding only compares host selection snapshots. It needs no receiver operation
+                # and stays available when this view is transferring a map.
+                needs_guard = self.path != '/mapster-binding'
                 queued_read = read_request and self.path in queued_reads
-                locked = guard.acquire(timeout=5) if queued_read else guard.acquire(blocking=False)
-                if not locked:
+                locked = needs_guard and (guard.acquire(timeout=5) if queued_read else guard.acquire(blocking=False))
+                if needs_guard and not locked:
                     self.send_error(409)
                     return
                 try:
@@ -882,7 +902,8 @@ class _NetRunnerNetwork:
                 except (CredentialError, OSError, subprocess.TimeoutExpired):
                     self.send_error(409)
                 finally:
-                    guard.release()
+                    if locked:
+                        guard.release()
 
             def log_message(self, *args):
                 pass
@@ -981,7 +1002,7 @@ def migrate_picker_preferences(config_root):
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None, mapster_legacy_root=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -1008,6 +1029,8 @@ class RunningView:
                     self.network = _NetRunnerNetwork(mapster_status, mapster_binding=mapster_binding,
                                                      mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility, mapster_deploy=mapster_deploy)
                     env.update(self.network.env)
+                if mapster_legacy_root is not None:
+                    env['ASCENT_MAPSTER_LEGACY_ROOT'] = str(mapster_legacy_root.absolute())
                 bootstrap += _MAPSTER_HOST_ONLY
             else:
                 if review in (CURRENT_NETRUNNER, PRESENTATION_NETRUNNER, TYPOGRAPHY_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER) and binding is not None and netrunner_network is not None:
@@ -1087,7 +1110,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_status=None, mapster_binding=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None, mapster_legacy_root=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -1117,7 +1140,8 @@ class ReviewedViews:
                                                picker_runtime=picker_runtime, picker_fleet=picker_fleet,
                                                picker_aliases=picker_aliases, picker_config=picker_config,
                                                picker_select=picker_select, mapster_status=mapster_status,
-                                               mapster_binding=mapster_binding, mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility, mapster_deploy=mapster_deploy)
+                                               mapster_binding=mapster_binding, mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility, mapster_deploy=mapster_deploy,
+                                               mapster_legacy_root=mapster_legacy_root)
 
     def unload(self, name):
         with self._lock:
