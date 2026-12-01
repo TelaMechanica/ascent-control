@@ -94,6 +94,7 @@ _UNIFIED_RELEASES = {
     'ascent-netrunner-2.10.6.zip': ('ascent-netrunner.zip', '2.10.6', reviewed_views.SETUP_NETRUNNER),
     'ascent-netrunner-2.10.5.zip': ('ascent-netrunner.zip', '2.10.5', reviewed_views.TYPOGRAPHY_NETRUNNER),
     'ascent-netrunner-2.10.4.zip': ('ascent-netrunner.zip', '2.10.4', reviewed_views.PRESENTATION_NETRUNNER),
+    'ascent-picker-1.2.4.zip': ('ascent-picker.zip', '1.2.4', reviewed_views.LIVE_PICKER),
     'ascent-picker-1.2.3.zip': ('ascent-picker.zip', '1.2.3', reviewed_views.PRESENTATION_PICKER),
 }
 UNIFIED_WIDGETS = frozenset(_UNIFIED_LEGACY) | frozenset(_UNIFIED_RELEASES)
@@ -160,6 +161,8 @@ def _package(folder, name, pins, budget):
                        reviewed_views.CURRENT_NETRUNNER, reviewed_views.CURRENT_PICKER):
             item['preferred'] = True
             item['presentation'] = monitor in reviewed_views.PRESENTATION_REVIEWS
+            if monitor is reviewed_views.LIVE_PICKER:
+                item['live_picker'] = True
             if monitor is reviewed_views.SETUP_NETRUNNER:
                 item['wifi_setup'] = True
             if monitor is reviewed_views.TYPOGRAPHY_NETRUNNER:

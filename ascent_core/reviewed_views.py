@@ -706,7 +706,10 @@ TYPOGRAPHY_NETRUNNER = replace(PRESENTATION_NETRUNNER, revision='d91b17a75d4e680
 SETUP_NETRUNNER = replace(TYPOGRAPHY_NETRUNNER, revision='78d4839185256f6fe6ffb259eaebf8f5a157b611',
     digest='7440d2f4806c51a86f084231073e53ba1e4ba0237e09db5c846ab6c70630c5f5')
 
-PRESENTATION_REVIEWS = (SETUP_NETRUNNER, TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
+LIVE_PICKER = replace(PRESENTATION_PICKER, revision='6c27e6a6cad9e30aad02ff0322a5a788933da39b',
+    digest='242ad9a7df369bb91e1db2104a14ba453e81f0554e3b6be3bc965a742e0981ca')
+
+PRESENTATION_REVIEWS = (LIVE_PICKER, SETUP_NETRUNNER, TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
@@ -1012,7 +1015,7 @@ class RunningView:
                                                     prepare_wifi=netrunner_prepare_wifi)
                     env.update(self.network.env)
                     bootstrap += _NETRUNNER_NETWORK
-                if review in (CURRENT_PICKER, PRESENTATION_PICKER) and (picker_aliases is not None or
+                if review in (CURRENT_PICKER, PRESENTATION_PICKER, LIVE_PICKER) and (picker_aliases is not None or
                                                    (binding is not None and picker_runtime is not None)):
                     runtime_enabled = binding is not None and picker_runtime is not None
                     self.network = _NetRunnerNetwork(
