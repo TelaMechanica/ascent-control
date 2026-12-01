@@ -131,6 +131,13 @@ _CONFIG_DIGEST_COMMAND = (
 )
 
 
+_CONFIG_READ_COMMAND = (
+    "set -e; root=/usrdata/ascent/widgets/picker; "
+    + _OWNED_CONFIG_ROOT + '; '
+    'file="$root/config.txt"; test ! -L "$file"; test -f "$file"; head -c 2049 "$file"'
+)
+
+
 def picker_configuration_candidates(text):
     if not isinstance(text, str) or not text.isascii() or len(text) > 2048 or not text.endswith('\n'):
         raise AccessDenied('PICKER_CONFIG_INVALID')
@@ -356,8 +363,8 @@ class ReceiverService:
         return {'version': '1.2.1', 'state': state}
 
     def apply_picker_max_action(self, *, reviewed_target, library, action):
-        from .picker_unload import PICKER_MAX_BUNDLE, PICKER_MAX_LOAD, PICKER_MAX_UNLOAD, picker_max_load_assets
-        from .reviewed_receiver_program import run_receiver_program
+        from .picker_unload import PICKER_MAX_BUNDLE, PICKER_MAX_PROVIDERS, picker_max_load_assets, picker_max_program
+        from .reviewed_receiver_program import read_receiver_provider, run_receiver_program
         from .widget_catalog_io import open_folder
         from .widget_sdk import MAX_ARCHIVE_BYTES
 
@@ -374,9 +381,8 @@ class ReceiverService:
         loading = action == 'install'
         bundle = None
         try:
-            name = 'ascent-picker-bench-94ba4e3.zip'
             with open_folder(library) as folder:
-                archive = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+                archive = read_receiver_provider(folder, PICKER_MAX_PROVIDERS)
                 if loading:
                     try:
                         bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
@@ -385,6 +391,7 @@ class ReceiverService:
         except OSError:
             raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
 
+        program = picker_max_program(archive, loading=loading)
         assets = picker_max_load_assets(bundle) if loading else {}
 
         locked = False
@@ -424,9 +431,9 @@ class ReceiverService:
                 return result
 
             if loading:
-                outcome = run_receiver_program(archive, PICKER_MAX_LOAD, execute, payload=bundle, upload=upload)
+                outcome = run_receiver_program(archive, program, execute, payload=bundle, upload=upload)
             else:
-                outcome = run_receiver_program(archive, PICKER_MAX_UNLOAD, execute)
+                outcome = run_receiver_program(archive, program, execute)
             enrollment.check()
         if outcome.get('ok') is not True or outcome.get('effects') != ('LOADED' if loading else 'REMOVED'):
             raise AccessDenied('PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED')
@@ -473,36 +480,129 @@ class ReceiverService:
             raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
         return {'runtime_text': output}
 
-    def picker_view_config(self, *, reviewed_target, change=None):
+    def picker_view_select(self, *, reviewed_target, check_view, change):
+        """Send one exact switch request to the receiver-owned Picker engine."""
         self._require()
         target = self._selector.capture()
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        if change is None:
-            command = _CONFIG_DIGEST_COMMAND
-        else:
-            if not isinstance(change, dict) or set(change) != {'configuration', 'expected_digest'}:
-                raise AccessDenied('PICKER_CONFIG_INVALID')
-            text, expected = change['configuration'], change['expected_digest']
-            configured = picker_configuration_candidates(text)
-            selected = self.picker_view_fleet(reviewed_target=reviewed_target)
-            if configured - set(selected['candidates']):
-                raise AccessDenied('PICKER_FLEET_CHANGED')
-            command = picker_config_command(text, expected)
+        if not isinstance(change, dict) or set(change) != {'target', 'target_powered'}:
+            raise AccessDenied('PICKER_SELECT_INVALID')
+        bbid = change['target']
+        if (change['target_powered'] is not True or not isinstance(bbid, str)
+                or not re.fullmatch(r'(?:[0-9A-F]{2}:){3}[0-9A-F]{2}', bbid)
+                or bytes.fromhex(bbid.replace(':', '')) in (bytes(4), bytes([255]) * 4)):
+            raise AccessDenied('PICKER_SELECT_INVALID')
+        check_view()
+        fleet = self.picker_view_fleet(reviewed_target=reviewed_target)
+        if bbid not in fleet['candidates']:
+            raise AccessDenied('PICKER_FLEET_CHANGED')
+        line = shlex.quote('SELECT BBID ' + bbid)
+        script = "exec 3<>/dev/tcp/127.0.0.1/50126 || exit 7; printf '%s\\n' " + line + " >&3; cat <&3"
+        command = (
+            "if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then "
+            "test \"$(sha256sum /tmp/fpvdata/bin/GlassesUI | cut -d ' ' -f 1)\" = "
+            "4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06 || exit 8; "
+            "(cd /usrdata/ascent/native-widgets-v1 && sha256sum -c payload.sha256 >/dev/null 2>&1) || exit 8; "
+            "printf '%s\\n' " + line + " | /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client; "
+            "else for tool in timeout bash; do command -v \"$tool\" >/dev/null 2>&1 || "
+            "{ printf 'PICKER_IPC_UNAVAILABLE missing=%s\\n' \"$tool\"; exit 0; }; done; "
+            "timeout 45 bash -c " + shlex.quote(script) + "; fi"
+        )
         with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
             enrollment.check()
-            reply = self._transport._run_reviewed_widget_command(enrollment, command, 15)
-            enrollment.check()
+            try:
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, 50)
+                enrollment.check()
+                check_view()
+            except (AccessDenied, CredentialError, OSError):
+                return {'ok': False, 'error': 'PICKER_OUTCOME_UNKNOWN'}
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or not 0 < len(output) <= 4096:
+            return {'ok': False, 'error': 'PICKER_OUTCOME_UNKNOWN'}
+        return {'ok': True, 'runtime_text': output}
+
+    def _read_picker_config(self, enrollment):
+        enrollment.check()
+        reply = self._transport._run_reviewed_widget_command(enrollment, _CONFIG_READ_COMMAND, 8)
+        enrollment.check()
+        if reply.get('rc') != 0:
+            raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
+        text = reply.get('stdout')
+        picker_configuration_candidates(text)
+        return text
+
+    def _write_picker_config(self, enrollment, text, expected):
+        command = picker_config_command(text, expected)
+        enrollment.check()
+        reply = self._transport._run_reviewed_widget_command(enrollment, command, 15)
+        enrollment.check()
         receipt = reply.get('stdout', '').strip()
-        if change is None:
-            if reply.get('rc') != 0 or not re.fullmatch(r'absent|[a-f0-9]{64}', receipt):
-                raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
-            return {'digest': None if receipt == 'absent' else receipt}
         if reply.get('rc') == 8 and receipt == 'PICKER_CONFIG_CONFLICT':
             raise AccessDenied('PICKER_CONFIG_CONFLICT')
         if reply.get('rc') != 0 or receipt != 'PICKER_CONFIG_OK':
             raise AccessDenied('PICKER_CONFIG_UNCONFIRMED')
         return {'ok': True, 'sha256': hashlib.sha256(text.encode('ascii')).hexdigest()}
+
+    def picker_view_config(self, *, reviewed_target, change=None):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if change is not None:
+            if not isinstance(change, dict) or set(change) != {'configuration', 'expected_digest'}:
+                raise AccessDenied('PICKER_CONFIG_INVALID')
+            text, expected = change['configuration'], change['expected_digest']
+            if expected is not None and (
+                    not isinstance(expected, str) or not re.fullmatch(r'[a-f0-9]{64}', expected)):
+                raise AccessDenied('PICKER_CONFIG_DIGEST_INVALID')
+            configured = picker_configuration_candidates(text)
+            selected = self.picker_view_fleet(reviewed_target=reviewed_target)
+            if configured - set(selected['candidates']):
+                raise AccessDenied('PICKER_FLEET_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            if change is None:
+                enrollment.check()
+                reply = self._transport._run_reviewed_widget_command(enrollment, _CONFIG_DIGEST_COMMAND, 15)
+                enrollment.check()
+                receipt = reply.get('stdout', '').strip()
+                if reply.get('rc') != 0 or not re.fullmatch(r'absent|[a-f0-9]{64}', receipt):
+                    raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
+                return {'digest': None if receipt == 'absent' else receipt}
+            if expected is not None:
+                current = self._read_picker_config(enrollment)
+                if hashlib.sha256(current.encode('ascii')).hexdigest() != expected:
+                    raise AccessDenied('PICKER_CONFIG_CONFLICT')
+                # Receiver visibility is owned by the manager. A saved config
+                # Apply must never override an operator's prior Show or Hide.
+                lines = text.splitlines(keepends=True)
+                lines[8] = current.splitlines(keepends=True)[8]
+                text = ''.join(lines)
+            return self._write_picker_config(enrollment, text, expected)
+
+    def picker_max_visibility(self, *, reviewed_target, visible=None):
+        """Read or change only display visibility on an owned MAX install."""
+        bound = self.picker_view_binding()
+        if bound[1] != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if bound[1]['device_name'].lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        if visible is not None and type(visible) is not bool:
+            raise AccessDenied('PICKER_CONFIG_INVALID')
+        target = self._selector.capture()
+        if bound != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            original = self._read_picker_config(enrollment)
+            lines = original.splitlines(keepends=True)
+            current = lines[8] == 'display_hidden 0\n'
+            if visible is None or visible == current:
+                return {'visible': current}
+            lines[8] = f'display_hidden {int(not visible)}\n'
+            expected = hashlib.sha256(original.encode('ascii')).hexdigest()
+            self._write_picker_config(enrollment, ''.join(lines), expected)
+            return {'visible': visible}
 
     def picker_view_fleet(self, *, reviewed_target):
         self._require()
@@ -523,13 +623,19 @@ class ReceiverService:
         if not isinstance(document, dict):
             raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
         candidates = {}
-        for key, value in sorted(document.items()):
-            if not re.fullmatch(r'bb_mac_addr(?:_[0-9]+)?', key):
-                continue
+        slots = []
+        for key, value in document.items():
+            match = re.fullmatch(r'bb_mac_addr(?:_([0-9]+))?', key)
+            if match is not None:
+                # String comparison of canonical digit strings avoids unbounded
+                # integer conversion on untrusted candidate indices.
+                index = (match[1] or '').lstrip('0')
+                slots.append((match[1] is not None, len(index), index, value))
+        for _, _, _, value in sorted(slots, key=lambda slot: slot[:3]):
             if (not isinstance(value, list) or len(value) != 4 or
                     any(not isinstance(byte, str) or not re.fullmatch(r'0[xX][0-9a-fA-F]{1,2}', byte)
                         for byte in value)):
-                raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
+                continue
             identity = bytes(int(byte, 16) for byte in value)
             if identity not in (bytes(4), bytes([255]) * 4):
                 candidates[identity.hex(':').upper()] = None

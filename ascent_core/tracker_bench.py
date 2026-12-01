@@ -77,7 +77,7 @@ def _store(library, filename, data):
             temporary.unlink(missing_ok=True)
 
 
-UNIFIED_WIDGETS = frozenset(('ascent-mapster.zip', 'ascent-picker.zip', 'ascent-netrunner.zip'))
+UNIFIED_WIDGETS = frozenset(('ascent-mapster.zip', 'ascent-picker.zip', 'ascent-picker-1.2.4.zip', 'ascent-netrunner.zip'))
 
 
 def _unified_widget(data, name, pins):
@@ -85,6 +85,8 @@ def _unified_widget(data, name, pins):
                                      'ascent-mapster-bench-2671451.zip', 'ascent-mapster-max-1.2.2.zip'),
                 'ascent-picker.zip': ('picker', '1.2.1', reviewed_views.CURRENT_PICKER,
                                      'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip'),
+                'ascent-picker-1.2.4.zip': ('picker', '1.2.4', reviewed_views.LIVE_PICKER,
+                                           'ascent-picker-bench-6c27e6a.zip', 'ascent-picker-1.2.1-bundle.zip'),
                 'ascent-netrunner.zip': ('netrunner', '2.10.2', reviewed_views.CURRENT_NETRUNNER,
                                         'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE)}
     identity = versions.get(name)
@@ -92,6 +94,10 @@ def _unified_widget(data, name, pins):
         return None
     widget, version, review, desktop, receiver = identity
     expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
+    if name == 'ascent-picker-1.2.4.zip':
+        expected['widget-package.json'] = sha256(
+            b'{"id": "picker", "schema": "ascent.widget.package.v1", "version": "1.2.4"}'
+        ).hexdigest()
     if widget == 'mapster':
         expected.update({
             'classic-status.zip': 'fbc385afea51c0d60f6492109f7c2b84f75291499463af42a185e5b864a51662',
@@ -110,6 +116,8 @@ def _unified_widget(data, name, pins):
         raise ValueError('Invalid widget package archive') from error
     if any(sha256(files[filename]).hexdigest() != digest for filename, digest in expected.items()):
         raise ValueError('Widget package component digest differs')
+    if name == 'ascent-picker-1.2.4.zip':
+        files.pop('widget-package.json')
     if widget == 'netrunner':
         files.update(_netrunner_flat_archives(files[receiver], pins))
     return {'id': widget, 'version': version, 'kind': 'unified', 'desktop_name': desktop}, files
@@ -133,8 +141,10 @@ def _package(folder, name, pins, budget):
     if monitor:
         reviewed_views.verify_view(data, monitor)
         item = {'id': monitor.widget, 'version': monitor.build, 'kind': 'monitor'}
-        if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER, reviewed_views.CURRENT_PICKER):
+        if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER):
             item['preferred'] = True
+        if monitor is reviewed_views.LIVE_PICKER:
+            item['live_picker'] = True
     elif receiver:
         widget, version, expected = receiver
         if sha256(data).hexdigest() != expected:

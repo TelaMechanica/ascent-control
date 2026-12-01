@@ -1,5 +1,22 @@
 # Current status
 
+## Embedded Picker recovery
+
+The embedded Picker restores the enrolled receiver path for manual selection, the Industrial candidate-slot read behavior, one-time migration of
+existing desktop preferences, and separate MAX overlay visibility. The reviewed
+widget process resolves the aircraft and confirms target power before the host
+checks the exact enrolled receiver and current fleet. The host sends one
+receiver-owned switch request with no retry. The widget validates the receiver
+receipt before showing the result.
+
+The MAX Widget Manager visibility action changes only the receiver's
+`display_hidden` flag. Normal Picker configuration Apply preserves current
+receiver visibility. Classic visibility remains outside this change.
+
+The pinned Picker ZIP passed an isolated desktop-to-host SELECT test with a
+synthetic receiver receipt. The receiver and video overlay still require bench
+verification. No hardware operation was performed for this recovery.
+
 ## Widget SDK contract discovery
 
 The SDK CLI exposes the local validator contract as JSON. Validation and

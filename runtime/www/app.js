@@ -341,9 +341,10 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const receiverPicker=maxPicker||classicPicker;
   const pickerLoaded=receiverPicker&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
     widgetReceiverReport.picker_inventory?.state==='Loaded';
-  const pickerPackage=(Array.isArray(packages)?packages:[]).find(item=>
+  const pickerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='picker'&&item.kind==='monitor'&&item.source==='library'&&
     item.preferred===true&&typeof item.name==='string');
+  const pickerPackage=pickerPackages.find(item=>item.live_picker===true)||pickerPackages[0];
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
@@ -352,7 +353,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     if(view.id==='picker'&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
     if(view.id==='picker'&&receiverPicker&&(!pickerLoaded||widgetReceiverKey(view.receiver)!==key||
       (pickerPackage&&view.name!==pickerPackage.name)))continue;
-    loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true});
+    loadedWidgetPages.set('loaded-widget:'+view.id,{id:view.id,name:monitorNames[view.id],url:view.url,embedded:true});
   }
   if(netrunnerInstalled&&!loadedWidgetPages.has('loaded-widget:netrunner')){
     loadedWidgetPages.set('loaded-widget:netrunner',{id:'netrunner',name:'NetRunner',scope:key,
@@ -395,15 +396,24 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   }
   applyNavVisibility();
 }
+function syncEmbeddedPickerPresentation(frame,view){
+  if(view.id!=='picker'||!/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))return;
+  frame.contentWindow?.postMessage({
+    type:'ascent:widget:presentation',
+    theme:document.body.classList.contains('day')?'day':'night',
+    advanced:advancedOn()
+  },new URL(view.url).origin);
+}
 function renderLoadedWidget(view){
   if(view.embedded&&view.url){
     const content=$('#content');
     const existing=content.querySelector('iframe[data-widget-frame]');
-    if(existing?.getAttribute('src')===view.url)return;
+    if(existing?.getAttribute('src')===view.url){syncEmbeddedPickerPresentation(existing,view);return;}
     const frame=document.createElement('iframe');
     frame.dataset.widgetFrame='';
     frame.title=view.name;
     frame.referrerPolicy='origin';
+    if(view.id==='picker')frame.addEventListener('load',()=>syncEmbeddedPickerPresentation(frame,view));
     frame.src=view.url;
     frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads allow-modals');
     frame.className='widget-frame';
