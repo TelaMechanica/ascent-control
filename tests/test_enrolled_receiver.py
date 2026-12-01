@@ -772,10 +772,14 @@ def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
     classic = service.picker_view_binding()
     assert service.picker_view_runtime(reviewed_target=classic) == {'runtime_text': 'STATUS fixture\n'}
     transport._run_reviewed_widget_command = lambda *_: {
-        'rc': 0, 'stdout': '{"bb_mac_addr":["0x0","0x1","0x2","0x3"],"unrelated":"fixture"}',
+        'rc': 0, 'stdout': (
+            '{"bb_mac_addr":["0x0","0x1","0x2","0x3"],"bb_mac_addr_1":"invalid",'
+            '"bb_mac_addr_10":["0x1","0x2","0x3","0xA"],'
+            '"bb_mac_addr_2":["0x1","0x2","0x3","0x2"],"unrelated":"fixture"}'
+        ),
     }
     assert service.picker_view_fleet(reviewed_target=classic) == {
-        'ok': True, 'candidates': [bytes(range(4)).hex(':').upper()],
+        'ok': True, 'candidates': ['00:01:02:03', '01:02:03:02', '01:02:03:0A'],
     }
     config = ('ascent_picker_rt v1\nhold_ms 0\nrc_channel 1\nrc_enabled 0\n'
               'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden 0\n')
@@ -1055,3 +1059,49 @@ def test_prepare_netrunner_wifi_requires_verified_usb_and_preserves_active_sessi
         assert 'aic8800_fdrv.ko' in commands[0]
         assert ('"$tools/wpa_supplicant" -B' in commands[0]) == (requested_mode == 'CLIENT')
         assert 'kill' not in commands[0]
+
+
+def test_picker_select_dispatches_once_and_refuses_unpowered_or_changed_fleet(monkeypatch):
+    from contextlib import nullcontext
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    calls = []
+    response = {'rc': 0, 'stdout': 'STATUS fixture\n'}
+
+    def run(enrollment, command, timeout):
+        calls.append((command, timeout))
+        return response
+
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(_run_reviewed_widget_command=run),
+                              enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    binding = service.picker_view_binding()
+    monkeypatch.setattr(service, 'picker_view_fleet', lambda **_: {'ok': True, 'candidates': ['01:02:03:04']})
+    change = {'target': '01:02:03:04', 'target_powered': True}
+
+    def select(**overrides):
+        return service.picker_view_select(reviewed_target=binding, check_view=lambda: None,
+                                          change={**change, **overrides})
+
+    with pytest.raises(AccessDenied, match='PICKER_SELECT_INVALID'):
+        select(target_powered=False)
+    with pytest.raises(AccessDenied, match='PICKER_SELECT_INVALID'):
+        select(target='01:02:03:04; additional')
+    with pytest.raises(AccessDenied, match='PICKER_FLEET_CHANGED'):
+        select(target='01:02:03:05')
+    assert calls == []
+    assert select() == {'ok': True, 'runtime_text': 'STATUS fixture\n'}
+    [call] = calls
+    assert call[1] == 50
+    assert "'SELECT BBID 01:02:03:04'" in call[0]
+    assert 'timeout 45 bash' in call[0]
+    response['rc'] = 7
+    assert select() == {'ok': False, 'error': 'PICKER_OUTCOME_UNKNOWN'}
+    assert len(calls) == 2
+    target.serial_number = 'other'
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        select()
+    assert len(calls) == 2
