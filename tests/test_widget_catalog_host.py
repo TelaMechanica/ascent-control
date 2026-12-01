@@ -301,3 +301,38 @@ def test_mapster_binding_read_remains_available_during_deployment():
             assert delivery.result(timeout=2) == {'ok': True}
     finally:
         bridge.close()
+
+
+def test_mapster_capabilities_require_receiver_boot_and_host_routes():
+    from types import SimpleNamespace
+    from ascent_core.reviewed_views import _MAPSTER_HOST_ONLY, _RUNTIME_CAPABILITIES
+
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def read(self, limit):
+            return json.dumps(session).encode()[:limit]
+
+    session = {'receiver_id': 'fixture', 'boot_id': 'fixture-boot', 'observed_at_unix_ms': 42}
+    requests = []
+    bindings = dict(session_url='bound', status_token='fixture', status_url='bound',
+                    catalog_url='bound', deploy_url='', show_url='bound', hide_url='',
+                    json=json, Request=lambda *args, **kwargs: requests.append(args),
+                    status_client=SimpleNamespace(open=lambda *_args, **_kwargs: Reply()))
+    code = _MAPSTER_HOST_ONLY.split('def mapster_capabilities', 1)[1].split('def map_document', 1)[0]
+    exec(_RUNTIME_CAPABILITIES + 'def mapster_capabilities' + code, bindings)
+    report = bindings['mapster_capabilities']
+    assert not requests
+    assert not any(value['available'] for value in report(False)['operations'].values())
+    assert not requests
+    observed = report(True)
+    assert observed['receiver_session'] == session
+    assert observed['operations']['mapster.status']['available']
+    assert observed['operations']['mapster.deploy']['reason'] == 'host_binding_unavailable'
+    assert observed['operations']['mapster.visibility']['reason'] == 'host_binding_unavailable'
+    session['boot_id'] = None
+    assert all(x['reason'] == 'receiver_boot_unverified' for x in report(True)['operations'].values())
