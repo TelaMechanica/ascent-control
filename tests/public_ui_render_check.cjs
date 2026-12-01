@@ -271,6 +271,12 @@ setImmediate(()=>{
  mapster.__ui.state.activeConnection={connected:true,serial_identity:mapReceiver};
  mapster.__ui.state.app={service_mode_available:true};
  mapster.__ui.state.capabilities={role:'receiver'};
+ vm.runInContext(`widgetReceiverReport=${JSON.stringify({receiver:mapReceiver,mapster_inventory:{
+   ok:true,files_present:true,runtime_verified:true}})}`,mapster);
+ mapster.__ui.syncLoadedWidgetMenu({packages:[{...mapsterPackage,source:'library',presentation:true,receiver_workflow:true}],
+   monitors:[{id:'mapster',name:mapsterName,url:frame.src}]});
+ ok(vm.runInContext("loadedWidgetPages.get('loaded-widget:mapster')?.reopenOffline===true",mapster),
+    'Mapster replaces the offline pane with a receiver-bound reopen after runtime verification');
  mapster.__ui.syncLoadedWidgetMenu({monitors:[{id:'mapster',name:mapsterName,url:frame.src,receiver:mapReceiver}]});
  const message={data:'ascent:mapster:open-layout',origin:frame.src.slice(0,-1),source:frame.contentWindow};
  mapsterWindow.onmessage({...message,origin:'http://127.0.0.1:43100'});

@@ -264,3 +264,40 @@ def test_migrate_picker_preferences_uses_isolated_store_without_overwrite(tmp_pa
     assert target.read_bytes() == b'new embedded settings'
     assert source.read_bytes() == old
     assert list(target.parent.iterdir()) == [target]
+
+
+def test_mapster_binding_read_remains_available_during_deployment():
+    from concurrent.futures import ThreadPoolExecutor
+    from urllib.request import Request, urlopen
+    from ascent_core.reviewed_views import _NetRunnerNetwork
+
+    entered, finish = Event(), Event()
+
+    def deploy(body, check_view):
+        check_view()
+        assert body == {}
+        entered.set()
+        assert finish.wait(3)
+        return {'ok': True}
+
+    bridge = _NetRunnerNetwork(lambda: {}, mapster_binding=lambda: {}, mapster_deploy=deploy)
+
+    def request(variable, body=None):
+        headers = {'X-Ascent-Widget-Read': bridge.env['ASCENT_NETRUNNER_NETWORK_TOKEN']}
+        if body is not None:
+            headers['Content-Type'] = 'application/json'
+        with urlopen(Request(bridge.env[variable], data=body, headers=headers), timeout=3) as response:
+            return json.load(response)
+
+    try:
+        with ThreadPoolExecutor() as executor:
+            delivery = executor.submit(request, 'ASCENT_MAPSTER_DEPLOY_URL', b'{}')
+            try:
+                assert entered.wait(2)
+                assert request('ASCENT_MAPSTER_BINDING_URL') == {}
+                assert not delivery.done()
+            finally:
+                finish.set()
+            assert delivery.result(timeout=2) == {'ok': True}
+    finally:
+        bridge.close()

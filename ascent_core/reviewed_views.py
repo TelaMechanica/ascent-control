@@ -722,13 +722,16 @@ TYPOGRAPHY_NETRUNNER = replace(PRESENTATION_NETRUNNER, revision='d91b17a75d4e680
 SETUP_NETRUNNER = replace(TYPOGRAPHY_NETRUNNER, revision='78d4839185256f6fe6ffb259eaebf8f5a157b611',
     digest='7440d2f4806c51a86f084231073e53ba1e4ba0237e09db5c846ab6c70630c5f5')
 
+RECEIVER_MAPSTER = replace(INDUSTRIAL_MAPSTER, revision='7671671310e9fd9b7b64e4a40f2e1bba11986c5b',
+    digest='eaad57f5764f06344b6670729b4e5d9056ac8a93347d9add6b998256ad0dbfca')
+
 LIVE_PICKER = replace(PRESENTATION_PICKER, revision='6c27e6a6cad9e30aad02ff0322a5a788933da39b',
     digest='242ad9a7df369bb91e1db2104a14ba453e81f0554e3b6be3bc965a742e0981ca')
 
 AP_DEFAULTS_NETRUNNER = replace(SETUP_NETRUNNER, revision='9a60c2b1e57df9e6e0bad49ebf59baf98671476a',
     digest='5c5e1e69119b3dca9fa61e1ac3d027b13bfa39e41775ce9e9cf1bd3f90507415')
 
-PRESENTATION_REVIEWS = (AP_DEFAULTS_NETRUNNER, LIVE_PICKER, SETUP_NETRUNNER, TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
+PRESENTATION_REVIEWS = (RECEIVER_MAPSTER, AP_DEFAULTS_NETRUNNER, LIVE_PICKER, SETUP_NETRUNNER, TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
@@ -1025,7 +1028,7 @@ class RunningView:
                 private_data = str(config_root.absolute() / 'Mapster')
                 env.update(MAPSTER_GROUND_IP='', MAPSTER_DATA_DIR=private_data,
                            HOME=private_data, USERPROFILE=private_data)
-                if review in (CURRENT_MAPSTER, PRESENTATION_MAPSTER, INDUSTRIAL_MAPSTER) and binding is not None and mapster_status is not None:
+                if review in (CURRENT_MAPSTER, PRESENTATION_MAPSTER, INDUSTRIAL_MAPSTER, RECEIVER_MAPSTER) and binding is not None and mapster_status is not None:
                     self.network = _NetRunnerNetwork(mapster_status, mapster_binding=mapster_binding,
                                                      mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility, mapster_deploy=mapster_deploy)
                     env.update(self.network.env)

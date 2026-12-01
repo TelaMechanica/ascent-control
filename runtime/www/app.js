@@ -356,7 +356,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     mapsterInventory?.ok===true&&mapsterInventory.files_present===true&&mapsterInventory.runtime_verified===true;
   const mapsterLibraryViews=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='mapster'&&item.presentation===true&&item.source==='library');
-  const mapsterLibraryView=mapsterLibraryViews.find(item=>item.industrial_presentation===true)||mapsterLibraryViews[0];
+  const mapsterLibraryView=mapsterLibraryViews.find(item=>item.receiver_workflow===true)||
+    mapsterLibraryViews.find(item=>item.industrial_presentation===true)||mapsterLibraryViews[0];
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
