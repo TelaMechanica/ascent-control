@@ -436,6 +436,11 @@ def flashed_version_matches(file_label: str, device_label: str) -> bool:
 _MAX_WF_USB_FIRMWARES = frozenset({'Ascent_VRX_Max_18_20_5', 'Ascent_VRX_Max_19_2_14'})
 _MAX_WF_NORMAL = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0')
 _MAX_WF_CLEAN = ('Ascent_VRX_max', 'Ascent-VRX-Max-V2.2-0.0')
+_GT_PRO_CLEAN = ('Ascent', 'FPV-Ascent-Sky-486-V0.0-0.0')
+_GT_PRO_NORMAL_BEFORE_CLEAN = frozenset({
+    ('Ascent_G_Sky_17_5_14', 'FPV-Ascent-Sky-486-V1.0-1.0'),
+    ('Ascent_G_Sky_19_2_14', 'FPV-Ascent-Sky-486-V1.0-4.0'),
+})
 
 
 def _max_wf_identity(identity):
@@ -1526,7 +1531,8 @@ class FirmwareUpgradeSession:
         return info
 
 
-def _require_reconnected_identity(before: dict, after: dict, stage: str, *, usb_identity_proven=False) -> None:
+def _require_reconnected_identity(before: dict, after: dict, stage: str, *,
+                                  usb_identity_proven=False, serial_port_correlated=False) -> None:
     keys = ('device_name', 'hardware') if usb_identity_proven else ('device_name', 'serial_number', 'hardware')
     complete = all(str(before.get(key) or '').strip() for key in keys)
     # Accept this exact clean-mode transition only with fresh USB continuity.
@@ -1536,8 +1542,20 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str, *, usb_
                               and (not str(before.get('serial_number') or '').strip()
                                    or before.get('serial_number') == after.get('serial_number'))
                               and is_observed_max_wf_clean(after))
+    # The two observed GT Pro units kept their serial across the clean reboot.
+    # Require that serial and the freshly correlated physical USB connection.
+    gt_pro_clean_transition = (
+        stage == 'verify_clean' and serial_port_correlated
+        and before.get('device_name') == 'Ascent_GT_pro'
+        and (before.get('firmware'), before.get('hardware')) in _GT_PRO_NORMAL_BEFORE_CLEAN
+        and (after.get('device_name'), after.get('hardware')) == _GT_PRO_CLEAN
+        and before.get('firmware') == after.get('firmware')
+        and bool(str(before.get('serial_number') or '').strip())
+        and before.get('serial_number') == after.get('serial_number')
+    )
     identity_matches = identity_matches_across_firmware(before, after, usb_identity_proven=usb_identity_proven)
-    if not complete or after.get('status') != 0 or not (identity_matches or known_clean_transition):
+    if not complete or after.get('status') != 0 or not (identity_matches or known_clean_transition
+                                                        or gt_pro_clean_transition):
         raise FirmwareUpgradeError(
             'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
             'The device identity after reboot could not be matched to the selected unit.',
@@ -1614,7 +1632,8 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     if correlate_port is not None:
         correlate_port(session.port)
     require_usb_continuity('verify_clean')
-    _require_reconnected_identity(identity, clean, 'verify_clean', usb_identity_proven=usb_identity_proven)
+    _require_reconnected_identity(identity, clean, 'verify_clean', usb_identity_proven=usb_identity_proven,
+                                  serial_port_correlated=correlate_port is not None)
     if clean.get('receive_max_size') != identity.get('receive_max_size'):
         raise FirmwareUpgradeError(
             'FIRMWARE_RECEIVE_MAX_SIZE_UNSAFE',
