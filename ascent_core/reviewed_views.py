@@ -521,7 +521,8 @@ def network_document(self, body=None):
     except (OSError, ValueError, KeyError):
         return dict(document, reason='Could not read the selected receiver network.')
     return dict(document, reachable=True, reason=None, observed=observed,
-                device_name=network['device_name'], network_read_only=True, mode_change_available=False,
+                device_name=network['device_name'], serial_number=network.get('serial_number'),
+                network_read_only=True, mode_change_available=False,
                 wifi_prepare_available=bool(prepare_url),
                 client_disconnect_available=bool(disconnect_url and network.get('observed_wifi_mode') == 'CLIENT'
                                                  and (network.get('observed_wifi') or {}).get('associated') is not False),
@@ -709,7 +710,10 @@ SETUP_NETRUNNER = replace(TYPOGRAPHY_NETRUNNER, revision='78d4839185256f6fe6ffb2
 LIVE_PICKER = replace(PRESENTATION_PICKER, revision='6c27e6a6cad9e30aad02ff0322a5a788933da39b',
     digest='242ad9a7df369bb91e1db2104a14ba453e81f0554e3b6be3bc965a742e0981ca')
 
-PRESENTATION_REVIEWS = (LIVE_PICKER, SETUP_NETRUNNER, TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
+AP_DEFAULTS_NETRUNNER = replace(SETUP_NETRUNNER, revision='9a60c2b1e57df9e6e0bad49ebf59baf98671476a',
+    digest='5c5e1e69119b3dca9fa61e1ac3d027b13bfa39e41775ce9e9cf1bd3f90507415')
+
+PRESENTATION_REVIEWS = (AP_DEFAULTS_NETRUNNER, LIVE_PICKER, SETUP_NETRUNNER, TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
@@ -1006,7 +1010,7 @@ class RunningView:
                     env.update(self.network.env)
                 bootstrap += _MAPSTER_HOST_ONLY
             else:
-                if review in (CURRENT_NETRUNNER, PRESENTATION_NETRUNNER, TYPOGRAPHY_NETRUNNER, SETUP_NETRUNNER) and binding is not None and netrunner_network is not None:
+                if review in (CURRENT_NETRUNNER, PRESENTATION_NETRUNNER, TYPOGRAPHY_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER) and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
                                                     netrunner_startup, netrunner_startup_install,
                                                     netrunner_startup_save, netrunner_ap_channels, netrunner_scan,
