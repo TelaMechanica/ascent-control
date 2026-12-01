@@ -199,6 +199,67 @@ def _package(folder, name, pins, budget):
     return data, item
 
 
+def receiver_lifecycle(report, packages):
+    """Project manager observations into the same offer format for each widget."""
+    widgets = {}
+
+    def widget(widget_id, observed, version, candidates):
+        by_action = {}
+        for action in ('load', 'update', 'unload', 'rollback'):
+            offers = [{'release_id': item['id'], 'receiver_payload_version': item['version']}
+                      for item in candidates
+                      if ('load' if item['action'] == 'install' else item['action']) == action]
+            reason = ('receiver_state_unverified' if observed == 'unknown' else
+                      'no_reviewed_update' if action in ('update', 'rollback') else
+                      'no_verified_package_for_load' if action == 'load' and observed == 'absent' else
+                      'operation_unavailable_for_receiver_state')
+            by_action[action] = {'available': bool(offers), 'reason': None if offers else reason,
+                                 'offers': offers}
+        widgets[widget_id] = {
+            'desktop_package_versions': sorted({p['version'] for p in packages
+                                                if p['id'] == widget_id and p['kind'] == 'unified'}),
+            'receiver_payload_version': version,
+            'receiver_state': observed,
+            'operations': by_action,
+        }
+
+    installed = report.get('installed_version')
+    netrunner_state = ('present' if installed or report.get('classic_handoff_verified') is True else
+                       'absent' if report.get('files_present') is False else 'unknown')
+    widget('netrunner', netrunner_state, installed, report.get('available_releases', ()))
+
+    picker = report.get('picker_inventory') or {}
+    picker_state = {'Loaded': 'running', 'Absent': 'absent',
+                    'Runtime unavailable': 'runtime_unavailable'}.get(picker.get('state'), 'unknown')
+    picker_version = picker.get('version')
+    picker_offers = []
+    if picker_state == 'absent' and picker.get('load_available') is True:
+        picker_offers.append({'action': 'install', 'id': 'picker-max-1.2.1', 'version': '1.2.1'})
+    elif picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
+        picker_offers.append({'action': 'unload', 'id': 'picker-max-1.2.1', 'version': picker_version})
+    widget('picker', picker_state, picker_version, picker_offers)
+
+    if 'mapster_inventory' in report:
+        mapster = report['mapster_inventory'] or {}
+        classic = report['receiver']['device_name'] == 'Ascent_VRX'
+        version = '1.2.5' if classic else '1.2.2'
+        release = 'mapster-classic-1.2.5' if classic else 'mapster-max-1.2.2'
+        installed = mapster.get('installed_version')
+        mapster_state = 'unknown'
+        offers = []
+        if mapster.get('ok') is True:
+            if mapster.get('files_present') is False:
+                mapster_state = 'absent'
+                if mapster.get('load_available') is True:
+                    offers.append({'action': 'install', 'id': release, 'version': version})
+            elif mapster.get('files_present') is True and installed == version:
+                mapster_state = 'running' if mapster.get('runtime_verified') is True else 'runtime_unavailable'
+                if not classic or mapster.get('unload_available') is True:
+                    offers.append({'action': 'unload', 'id': release, 'version': version})
+        widget('mapster', mapster_state, installed, offers)
+    return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'], 'widgets': widgets}
+
+
 def discover(roots, pins):
     rows = []
     reviewed = set(BUNDLES) | set(RECEIVER_BUNDLES) | UNIFIED_WIDGETS | set(reviewed_views.REVIEWS) | {key + '.zip' for key in pins}
