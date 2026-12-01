@@ -983,3 +983,49 @@ def test_prepare_netrunner_wifi_requires_verified_usb_and_preserves_active_sessi
         assert 'aic8800_fdrv.ko' in commands[0]
         assert ('"$tools/wpa_supplicant" -B' in commands[0]) == (requested_mode == 'CLIENT')
         assert 'kill' not in commands[0]
+
+
+def test_reviewed_widget_command_uses_the_real_authenticated_channel_path(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from io import BytesIO
+    from ascent_core import receiver_ssh
+    from ascent_core.receiver_ssh import ReadinessSsh
+    from ascent_core.service_receiver import EnrolledReceiver
+
+    credential = synthetic()
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'))
+    lifetimes = []
+
+    @contextmanager
+    def materialize(_credential):
+        yield tmp_path / 'fixture-key', {}, tmp_path
+
+    @contextmanager
+    def open_channel(_target, check, *, lifetime=8):
+        check()
+        lifetimes.append(lifetime)
+        yield '127.0.0.1', 1234
+
+    class Process:
+        stdout = BytesIO(b'fixture receipt\n')
+        stderr = BytesIO()
+
+        def __init__(self, args, **kwargs):
+            assert 'StrictHostKeyChecking=yes' in args
+            assert args[-1] == 'fixture'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def wait(self, *, timeout):
+            assert timeout == 20
+            return 0
+
+    monkeypatch.setattr(receiver_ssh.subprocess, 'Popen', Process)
+    transport = ReadinessSsh(channel=SimpleNamespace(open=open_channel), materializer=materialize)
+    enrollment = EnrolledReceiver(target, credential.public_key, credential, lambda: None)
+    assert transport._run_reviewed_widget_command(enrollment, 'fixture', 20)['stdout'] == 'fixture receipt\n'
+    assert lifetimes == [25]
