@@ -6430,9 +6430,10 @@ class Handler(SimpleHTTPRequestHandler):
             return {'ok': True, 'copied': copied}
         if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
             source = body.get('source', 'library')
-            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip', 'ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.5.zip') and source in ('application', 'application_widgets'):
+            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip', 'ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.5.zip', 'ascent-mapster-1.2.6.zip') and source in ('application', 'application_widgets'):
                 tracker_bench.import_candidate(roots, library, source, body['name'], pins)
                 view = {
+                    'ascent-mapster-1.2.6.zip': reviewed_views.RECEIVER_MAPSTER,
                     'ascent-mapster-1.2.5.zip': reviewed_views.INDUSTRIAL_MAPSTER,
                     'ascent-mapster-1.2.4.zip': reviewed_views.PRESENTATION_MAPSTER,
                 }.get(body['name'], reviewed_views.CURRENT_MAPSTER)
@@ -6446,7 +6447,7 @@ class Handler(SimpleHTTPRequestHandler):
                 config_root = local_settings.config_root() / 'WidgetViewData'
                 options = {}
                 if review in (reviewed_views.CURRENT_MAPSTER, reviewed_views.PRESENTATION_MAPSTER,
-                              reviewed_views.INDUSTRIAL_MAPSTER) and SERVICE_MODE_AVAILABLE:
+                              reviewed_views.INDUSTRIAL_MAPSTER, reviewed_views.RECEIVER_MAPSTER) and SERVICE_MODE_AVAILABLE:
                     from ascent_core.service_access import AccessDenied
                     try:
                         mapster_service = _receiver_service()
