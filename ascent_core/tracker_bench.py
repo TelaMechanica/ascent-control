@@ -77,7 +77,7 @@ def _store(library, filename, data):
             temporary.unlink(missing_ok=True)
 
 
-UNIFIED_WIDGETS = frozenset(('ascent-mapster.zip', 'ascent-picker.zip', 'ascent-picker-1.2.5.zip', 'ascent-netrunner.zip',
+UNIFIED_WIDGETS = frozenset(('ascent-mapster.zip', 'ascent-picker.zip', 'ascent-picker-1.2.5.zip', 'ascent-picker-1.2.6.zip', 'ascent-netrunner.zip',
                              'ascent-netrunner-2.10.6.zip', 'ascent-netrunner-2.10.8.zip', 'ascent-netrunner-2.10.9.zip'))
 
 
@@ -86,6 +86,8 @@ def _unified_widget(data, name, pins):
                                      'ascent-mapster-bench-2671451.zip', 'ascent-mapster-max-1.2.2.zip'),
                 'ascent-picker.zip': ('picker', '1.2.1', reviewed_views.CURRENT_PICKER,
                                      'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip'),
+                'ascent-picker-1.2.6.zip': ('picker', '1.2.6', reviewed_views.CAPABILITIES_PICKER,
+                                           'ascent-picker-bench-2f9a278.zip', 'ascent-picker-1.2.1-bundle.zip'),
                 'ascent-picker-1.2.5.zip': ('picker', '1.2.5', reviewed_views.LIVE_PICKER,
                                            'ascent-picker-bench-3f2ca29.zip', 'ascent-picker-1.2.1-bundle.zip'),
                 'ascent-netrunner.zip': ('netrunner', '2.10.2', reviewed_views.CURRENT_NETRUNNER,
@@ -101,7 +103,7 @@ def _unified_widget(data, name, pins):
         return None
     widget, version, review, desktop, receiver = identity
     expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
-    if review in (reviewed_views.SETUP_NETRUNNER, reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.LIVE_PICKER):
+    if review in (reviewed_views.SETUP_NETRUNNER, reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER):
         manifest = {'id': widget, 'schema': 'ascent.widget.package.v1', 'version': version}
         expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     if widget == 'mapster':
@@ -147,7 +149,7 @@ def _package(folder, name, pins, budget):
         reviewed_views.verify_view(data, monitor)
         item = {'id': monitor.widget, 'version': monitor.build, 'kind': 'monitor'}
         if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
-                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER):
+                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER):
             item['preferred'] = True
         if monitor is reviewed_views.SETUP_NETRUNNER:
             item['setup_workflow'] = True
@@ -155,6 +157,8 @@ def _package(folder, name, pins, budget):
             item['runtime_capabilities'] = True
         if monitor is reviewed_views.AP_DEFAULTS_NETRUNNER:
             item['ap_defaults'] = True
+        if monitor is reviewed_views.CAPABILITIES_PICKER:
+            item['runtime_capabilities'] = True
         if monitor is reviewed_views.LIVE_PICKER:
             item['live_picker'] = True
     elif receiver:

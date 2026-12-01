@@ -347,7 +347,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const pickerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='picker'&&item.kind==='monitor'&&item.source==='library'&&
     item.preferred===true&&typeof item.name==='string');
-  const pickerPackage=pickerPackages.find(item=>item.live_picker===true)||pickerPackages[0];
+  const pickerPackage=pickerPackages.find(item=>item.runtime_capabilities===true)||
+    pickerPackages.find(item=>item.live_picker===true)||pickerPackages[0];
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;

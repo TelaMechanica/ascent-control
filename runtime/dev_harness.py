@@ -6377,7 +6377,7 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('Invalid reviewed widget source')
                 config_root = local_settings.config_root() / 'WidgetViewData'
                 options = {}
-                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER):
+                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER):
                     reviewed_views.migrate_picker_preferences(config_root)
 
                     def picker_aliases():
@@ -6386,7 +6386,7 @@ class Handler(SimpleHTTPRequestHandler):
                                             for bb_id, nickname in aliases.items()]}
 
                     options['picker_aliases'] = picker_aliases
-                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER) and SERVICE_MODE_AVAILABLE:
+                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER) and SERVICE_MODE_AVAILABLE:
                     from ascent_core.service_access import AccessDenied
                     try:
                         picker_service = _receiver_service()

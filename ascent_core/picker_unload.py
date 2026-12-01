@@ -62,6 +62,7 @@ PICKER_MAX_LOAD = replace(
 PICKER_MAX_BUNDLE = 'ascent-picker-1.2.1-bundle.zip'
 # The presentation revision leaves both reviewed command-provider files unchanged.
 _PICKER_MAX_PRESENTATIONS = {
+    'ascent-picker-bench-2f9a278.zip': '075f3e5ee752c479580da9fa8354cbbf52008e81e13eab56b9c7caa9efab3587',
     'ascent-picker-bench-3f2ca29.zip': '8724a6f30e570682cb663ad8378f49986555f5d67f0badfa81afedbc2fd050e0',
 }
 PICKER_MAX_PROVIDERS = (*_PICKER_MAX_PRESENTATIONS, 'ascent-picker-bench-94ba4e3.zip')

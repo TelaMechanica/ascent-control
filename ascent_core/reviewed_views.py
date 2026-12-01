@@ -183,6 +183,8 @@ LIVE_PICKER = replace(
     CURRENT_PICKER, revision='3f2ca295658a034f7d2db989c84c087e9c83bc54',
     digest='8724a6f30e570682cb663ad8378f49986555f5d67f0badfa81afedbc2fd050e0',
 )
+CAPABILITIES_PICKER = replace(LIVE_PICKER, revision='2f9a278462fa53351b284e2c0ff2596151702cc6',
+    digest='075f3e5ee752c479580da9fa8354cbbf52008e81e13eab56b9c7caa9efab3587')
 
 CURRENT_NETRUNNER = replace(
     _NETRUNNER, revision='d6cee1a96da706308dc2eb40963ccf5a70a44337',
@@ -329,6 +331,9 @@ def picker_capabilities(session, runtime):
 def picker_document(host_only=False, *, status_only=False):
     report = (picker_app.runtime_status(runtime_view) if status_only else
               picker_app.document(runtime_view, host_only=host_only))
+    return picker_attach_capabilities(report)
+
+def picker_attach_capabilities(report):
     runtime = report.get('runtime')
     report['runtime_capabilities'] = (runtime.pop('runtime_capabilities', None) if runtime else None) or picker_capabilities(None, None)
     return report
@@ -350,8 +355,8 @@ if runtime_enabled:
     widget_server.GET_ROUTES['/api/picker'] = lambda _rx, host: picker_document(host)
     widget_server.GET_ROUTES['/api/picker/runtime'] = lambda _rx, _host: picker_document(status_only=True)
     widget_server.GET_ROUTES['/api/picker/rc'] = lambda _rx, _host: picker_app.rc_status(runtime_view)
-    widget_server.POST_ROUTES['/api/picker/ack'] = lambda body, _rx: picker_app.ack(body, runtime_view)
-    widget_server.POST_ROUTES['/api/picker/save'] = lambda body, _rx: picker_app.save(body, runtime_view)
+    widget_server.POST_ROUTES['/api/picker/ack'] = lambda body, _rx: picker_attach_capabilities(picker_app.ack(body, runtime_view))
+    widget_server.POST_ROUTES['/api/picker/save'] = lambda body, _rx: picker_attach_capabilities(picker_app.save(body, runtime_view))
 if fleet_url:
     widget_server.GET_ROUTES['/api/picker/discover'] = lambda _rx, _host: picker_app.discover(runtime_view)
     widget_server.GET_ROUTES['/api/picker/projection'] = lambda _rx, _host: picker_app.projection(runtime_view)
@@ -588,7 +593,7 @@ NetrunnerHost.document = network_document
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, CURRENT_PICKER, LIVE_PICKER, _NETRUNNER, CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
+    for entry in (_PICKER, CURRENT_PICKER, LIVE_PICKER, CAPABILITIES_PICKER, _NETRUNNER, CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -842,7 +847,7 @@ class RunningView:
                                                     prepare_wifi=netrunner_prepare_wifi)
                     env.update(self.network.env)
                     bootstrap += _RUNTIME_CAPABILITIES + _NETRUNNER_NETWORK
-                if review in (CURRENT_PICKER, LIVE_PICKER) and (picker_aliases is not None or
+                if review in (CURRENT_PICKER, LIVE_PICKER, CAPABILITIES_PICKER) and (picker_aliases is not None or
                                                    (binding is not None and picker_runtime is not None)):
                     runtime_enabled = binding is not None and picker_runtime is not None
                     self.network = _NetRunnerNetwork(
