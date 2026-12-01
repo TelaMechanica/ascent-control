@@ -89,6 +89,7 @@ _UNIFIED_RELEASES = {
     'ascent-mapster-1.2.3.zip': ('ascent-mapster.zip', '1.2.3', None),
     'ascent-picker-1.2.2.zip': ('ascent-picker.zip', '1.2.2', None),
     'ascent-netrunner-2.10.3.zip': ('ascent-netrunner.zip', '2.10.3', None),
+    'ascent-mapster-1.2.5.zip': ('ascent-mapster.zip', '1.2.5', reviewed_views.INDUSTRIAL_MAPSTER),
     'ascent-mapster-1.2.4.zip': ('ascent-mapster.zip', '1.2.4', reviewed_views.PRESENTATION_MAPSTER),
     'ascent-netrunner-2.10.4.zip': ('ascent-netrunner.zip', '2.10.4', reviewed_views.PRESENTATION_NETRUNNER),
     'ascent-picker-1.2.3.zip': ('ascent-picker.zip', '1.2.3', reviewed_views.PRESENTATION_PICKER),
@@ -157,6 +158,8 @@ def _package(folder, name, pins, budget):
                        reviewed_views.CURRENT_NETRUNNER, reviewed_views.CURRENT_PICKER):
             item['preferred'] = True
             item['presentation'] = monitor in reviewed_views.PRESENTATION_REVIEWS
+            if monitor is reviewed_views.INDUSTRIAL_MAPSTER:
+                item['industrial_presentation'] = True
     elif receiver:
         widget, version, expected = receiver
         if sha256(data).hexdigest() != expected:

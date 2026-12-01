@@ -653,7 +653,10 @@ PRESENTATION_NETRUNNER = replace(CURRENT_NETRUNNER, revision='804c8a2b780230eb06
 PRESENTATION_PICKER = replace(CURRENT_PICKER, revision='1b8f5d9a9ecc5bb5bdc6149b1c03c22cb8c464a4',
     digest='5faf3b67ab411f1b7cde0b3d17d4d32479baf1ce011b578babdb21756ed89b65')
 
-PRESENTATION_REVIEWS = (PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
+INDUSTRIAL_MAPSTER = replace(PRESENTATION_MAPSTER, revision="a83fa8b44fdadd32e6058a71da2df5f17bb4fab1",
+    digest="086ad0cb65e6b845ccb89310f766864358676a2d3b94c04e61c3a04cedbf8d95")
+
+PRESENTATION_REVIEWS = (INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
@@ -883,7 +886,7 @@ class RunningView:
                 private_data = str(config_root.absolute() / 'Mapster')
                 env.update(MAPSTER_GROUND_IP='', MAPSTER_DATA_DIR=private_data,
                            HOME=private_data, USERPROFILE=private_data)
-                if review in (CURRENT_MAPSTER, PRESENTATION_MAPSTER) and binding is not None and mapster_status is not None:
+                if review in (CURRENT_MAPSTER, PRESENTATION_MAPSTER, INDUSTRIAL_MAPSTER) and binding is not None and mapster_status is not None:
                     self.network = _NetRunnerNetwork(mapster_status, mapster_binding=mapster_binding,
                                                      mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility, mapster_deploy=mapster_deploy)
                     env.update(self.network.env)

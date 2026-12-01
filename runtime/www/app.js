@@ -345,6 +345,9 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     item?.id==='picker'&&item.kind==='monitor'&&item.source==='library'&&
     item.preferred===true&&typeof item.name==='string');
   const pickerPackage=pickerPackages.find(item=>item.presentation===true)||pickerPackages[0];
+  const mapsterLibraryViews=(Array.isArray(packages)?packages:[]).filter(item=>
+    item?.id==='mapster'&&item.presentation===true&&item.source==='library');
+  const mapsterLibraryView=mapsterLibraryViews.find(item=>item.industrial_presentation===true)||mapsterLibraryViews[0];
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
@@ -353,7 +356,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     if(['picker','mapster'].includes(view.id)&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
     if(view.id==='picker'&&receiverPicker&&(!pickerLoaded||widgetReceiverKey(view.receiver)!==key||
       (pickerPackage&&view.name!==pickerPackage.name)))continue;
-    if(view.id==='mapster'&&(Array.isArray(packages)?packages:[]).some(item=>item.id==='mapster'&&item.presentation===true&&item.source==='library'&&item.name!==view.name))continue;
+    if(view.id==='mapster'&&(mapsterLibraryView&&mapsterLibraryView.name!==view.name))continue;
     if(view.id==='mapster'&&!view.receiver&&loadedWidgetPages.get('loaded-widget:mapster')?.scope)continue;
     loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true,
       scope:widgetReceiverKey(view.receiver)});
@@ -374,7 +377,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       item?.id==='mapster'&&typeof item.name==='string'&&sources.includes(item.source)&&
       (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
     const choose=rows=>sources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
-    const pkg=choose(candidates.filter(item=>item.presentation===true))||choose(candidates.filter(item=>item.preferred===true))||choose(candidates);
+    const pkg=mapsterLibraryView||choose(candidates.filter(item=>item.presentation===true))||choose(candidates.filter(item=>item.preferred===true))||choose(candidates);
     if(pkg)loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',packageName:pkg.name,
       packageSource:pkg.source,desktopName:pkg.desktop_name});
   }
