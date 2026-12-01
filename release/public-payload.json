@@ -318,8 +318,8 @@
     {
       "source": "runtime/caddx_firmware_upgrade.py",
       "target": "runtime/caddx_firmware_upgrade.py",
-      "sha256": "2e3b7d625b57f9b8825ee9bfe29e566831b95004f02a384448fef537abfa9ccc",
-      "bytes": 90627
+      "sha256": "6eed819c5b80f5376b84dd1bca36feaf3aa97fc9a09d6f938ca240b90fc69d54",
+      "bytes": 91761
     },
     {
       "source": "runtime/caddx_firmware_variant.py",
@@ -1459,7 +1459,7 @@
     "runtime/caddx_device_config.py": "589119f2fe51ce40943f3454bf5e5e48f081dad33b13cc411b7ecb85bb9c5101",
     "runtime/caddx_display_profiles.py": "78027a6b6854ba9281a44dc9f38a15361da24e8e233509fbe27b4bddb5b26044",
     "runtime/caddx_fcc_unlock.py": "6cc9282658114fe779da3500cbd5b3653e26ad9d30b4a2ff6a0b38117cf9b78a",
-    "runtime/caddx_firmware_upgrade.py": "2e3b7d625b57f9b8825ee9bfe29e566831b95004f02a384448fef537abfa9ccc",
+    "runtime/caddx_firmware_upgrade.py": "6eed819c5b80f5376b84dd1bca36feaf3aa97fc9a09d6f938ca240b90fc69d54",
     "runtime/caddx_firmware_variant.py": "73ef7810a78812221db0e89fbf0e5a366d688ebe1c64e24ec5fd35a6b171a93a",
     "runtime/caddx_fw_version.py": "d85c61227e2543f4a5eafa55a1ed4d9461effa850185ec2bd58ca1a4563ec820",
     "runtime/caddx_hid.py": "65d9aea364c692cf583645471d8fcbe45f2aa286b1919cb9c96240a3387dba4d",
@@ -1603,7 +1603,7 @@
     "tests/test_desktop_interpreter_probe.py": "799bde3309c6a898fe1c63db54c4ae8d6430ae3067ff5c950da36780646bd40e",
     "tests/test_device_config.py": "31d1c9e3d35f1bc3242566792cd9dc074e7a7d27cd1f691a07785199e6d950ea",
     "tests/test_device_session_integration.py": "10419db5e4acb5c221f56993234e818a08401bd96e7621d0badd3b5d94c5d9fc",
-    "tests/test_firmware_upgrade.py": "7eff5391756ee169c89d7465dd6464fb5d6376dd769ab42fc9cf24c879c943af",
+    "tests/test_firmware_upgrade.py": "4deb0d696c77308a859c399067e9b036e15584ed9ce77430a5581f80dc0be447",
     "tests/test_framework_review_followup.py": "32ca385a2f3573f4fd8ebf60a603fb5ffdd2d9ea859da36d29f86301e96b1c39",
     "tests/test_framework_scaffold.py": "e0470cc35a5abcbcb2de221f26687b1424681ea5d2371cd293153f1dd2bc6e34",
     "tests/test_hdpro_tester_build.py": "677a85f4baa3a03fafc987c4291635a6ef46edb03225306d538e1dbb398d133f",
