@@ -528,6 +528,22 @@ class ReceiverService:
             enrollment.check()
             return True
 
+    def mapster_view_session(self, *, reviewed_target):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            result = self._transport._run_reviewed_widget_command(
+                enrollment, 'cat /proc/sys/kernel/random/boot_id', 5)
+            enrollment.check()
+        value = result.get('stdout')
+        boot = re.fullmatch(r'([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\n',
+                            value) if result.get('rc') == 0 and isinstance(value, str) else None
+        return {'receiver_id': target.binding.receiver_identity, 'boot_id': boot[1] if boot else None,
+                'observed_at_unix_ms': int(time.time() * 1000)}
+
     def mapster_renderer_status(self, *, reviewed_target):
         from .mapster_status import CLASSIC_OVERLAY_STATUS_COMMAND, read_mapster_renderer
 

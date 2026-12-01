@@ -89,6 +89,7 @@ _UNIFIED_RELEASES = {
     'ascent-mapster-1.2.3.zip': ('ascent-mapster.zip', '1.2.3', None),
     'ascent-picker-1.2.2.zip': ('ascent-picker.zip', '1.2.2', None),
     'ascent-netrunner-2.10.3.zip': ('ascent-netrunner.zip', '2.10.3', None),
+    'ascent-mapster-1.2.7.zip': ('ascent-mapster.zip', '1.2.7', reviewed_views.CAPABILITIES_MAPSTER),
     'ascent-mapster-1.2.6.zip': ('ascent-mapster.zip', '1.2.6', reviewed_views.RECEIVER_MAPSTER),
     'ascent-mapster-1.2.5.zip': ('ascent-mapster.zip', '1.2.5', reviewed_views.INDUSTRIAL_MAPSTER),
     'ascent-mapster-1.2.4.zip': ('ascent-mapster.zip', '1.2.4', reviewed_views.PRESENTATION_MAPSTER),
@@ -171,6 +172,8 @@ def _package(folder, name, pins, budget):
                 item['wifi_setup'] = True
             if monitor is reviewed_views.TYPOGRAPHY_NETRUNNER:
                 item['shell_typography'] = True
+            if monitor is reviewed_views.CAPABILITIES_MAPSTER:
+                item['runtime_capabilities'] = True
             if monitor is reviewed_views.RECEIVER_MAPSTER:
                 item['receiver_workflow'] = True
             if monitor is reviewed_views.INDUSTRIAL_MAPSTER:
