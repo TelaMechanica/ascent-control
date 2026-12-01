@@ -335,7 +335,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       (widgetReceiverReport.receiver.device_name==='Ascent_VRX'&&widgetReceiverReport.classic_handoff_verified===true));
   const netrunnerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='netrunner'&&item.kind==='monitor'&&item.source==='library'&&typeof item.name==='string');
-  const netrunnerPackage=netrunnerPackages.find(item=>item.shell_typography===true)||
+  const netrunnerPackage=netrunnerPackages.find(item=>item.wifi_setup===true)||
+    netrunnerPackages.find(item=>item.shell_typography===true)||
     netrunnerPackages.find(item=>item.presentation===true)||netrunnerPackages.find(item=>item.preferred===true);
   const maxPicker=key&&/^ascent_vrx_max(?:_(?:hf|wf))?$/i.test(selectedWidgetTarget().device_name);
   const classicPicker=key&&selectedWidgetTarget().device_name==='Ascent_VRX';
