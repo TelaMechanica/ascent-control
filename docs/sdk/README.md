@@ -166,3 +166,17 @@ Discard it when the selection or receiver boot changes.
 This document describes the host binding and its observed prerequisites.
 The operation handler must still verify its target, authorization and device
 state at execution. The offline package contract can be queried independently.
+
+## Widget Manager lifecycle offers
+
+The authenticated Widget Manager status response includes
+`ascent.widget.lifecycle.v1`. It identifies the selected receiver and lists the
+observed state, imported desktop package versions, verified receiver payload
+version, and offered Load, Update, Unload and Rollback operations for each widget.
+An available operation carries the exact release ID and receiver payload version
+for that offer. An unavailable operation carries a reason code.
+
+Widget Manager submits an explicit confirmation and the expected receiver
+identity. The host still validates the current receiver, release and operation
+during execution. A fresh inventory read verifies the result. Importing a ZIP
+establishes library presence only.

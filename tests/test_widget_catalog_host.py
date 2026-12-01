@@ -286,3 +286,35 @@ def test_wifi_capabilities_require_a_boot_and_actual_operation_binding():
     assert ops['wifi.client.join']['reason'] == 'idle_client_required'
     assert ops['wifi.ap.channels']['reason'] == 'host_binding_unavailable'
     assert ops['wifi.ap.start']['reason'] == 'wifi_session_active'
+
+
+def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
+    from ascent_core.tracker_bench import receiver_lifecycle
+
+    receiver = {'device_name': 'Ascent_VRX_max_WF', 'serial_number': 'fixture'}
+    report = {
+        'receiver': receiver, 'installed_version': '2.10.2',
+        'available_releases': [{'id': 'netrunner-reviewed', 'version': '2.10.3', 'action': 'update'}],
+        'picker_inventory': {'state': 'Loaded', 'version': '1.2.1'},
+        'mapster_inventory': {'ok': True, 'files_present': False, 'load_available': True},
+    }
+    view = receiver_lifecycle(report, [
+        {'id': 'netrunner', 'kind': 'unified', 'version': '2.10.9'},
+        {'id': 'picker', 'kind': 'unified', 'version': '1.2.6'},
+        {'id': 'mapster', 'kind': 'unified', 'version': '1.2.7'},
+    ])
+    assert view['schema'] == 'ascent.widget.lifecycle.v1'
+    assert view['receiver'] == receiver
+    widgets = view['widgets']
+    assert widgets['netrunner']['desktop_package_versions'] == ['2.10.9']
+    assert widgets['netrunner']['receiver_payload_version'] == '2.10.2'
+    assert widgets['netrunner']['operations']['update']['offers'] == [
+        {'release_id': 'netrunner-reviewed', 'receiver_payload_version': '2.10.3'},
+    ]
+    assert widgets['picker']['operations']['unload']['available']
+    assert widgets['picker']['operations']['update']['reason'] == 'no_reviewed_update'
+    assert widgets['mapster']['receiver_payload_version'] is None
+    assert widgets['mapster']['operations']['load']['available']
+    assert widgets['mapster']['operations']['load']['offers'][0]['receiver_payload_version'] == '1.2.2'
+    report['picker_inventory'] = {'state': 'Unknown', 'version': '1.2.1'}
+    assert all(not offer['available'] for offer in receiver_lifecycle(report, [])['widgets']['picker']['operations'].values())

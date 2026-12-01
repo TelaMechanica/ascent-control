@@ -196,6 +196,17 @@ function mount(request, options={}){
  monitor.page.close();
 
  const receiver={device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
+ const lifecycleWidgets=mount(async()=>({ok:true,receiver,installed_version:'2.10.2',
+  available_releases:[{id:'old-unload',version:'2.10.2',action:'unload'}],
+  lifecycle:{schema:'ascent.widget.lifecycle.v1',receiver,widgets:{netrunner:{operations:{
+   unload:{available:false,offers:[]},update:{available:true,offers:[
+    {release_id:'reviewed-update',receiver_payload_version:'2.10.3'}]}
+  }}}}}),{advanced:false,selectedTarget:receiver});
+ await flush();
+ assert(!button(lifecycleWidgets.root,'Unload'));
+ assert(button(lifecycleWidgets.root,'Update 2.10.3'));
+ lifecycleWidgets.page.close();
+
  for(const scenario of ['removed','unconfirmed','wrong receiver']){
   let action,removed=false;
   const widgets=mount(async(path,method,body)=>{
