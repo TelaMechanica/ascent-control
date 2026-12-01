@@ -6418,9 +6418,12 @@ class Handler(SimpleHTTPRequestHandler):
             return {'ok': True, 'copied': copied}
         if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
             source = body.get('source', 'library')
-            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip', 'ascent-mapster-1.2.4.zip') and source in ('application', 'application_widgets'):
+            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip', 'ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.5.zip') and source in ('application', 'application_widgets'):
                 tracker_bench.import_candidate(roots, library, source, body['name'], pins)
-                view = reviewed_views.PRESENTATION_MAPSTER if body['name'] == 'ascent-mapster-1.2.4.zip' else reviewed_views.CURRENT_MAPSTER
+                view = {
+                    'ascent-mapster-1.2.5.zip': reviewed_views.INDUSTRIAL_MAPSTER,
+                    'ascent-mapster-1.2.4.zip': reviewed_views.PRESENTATION_MAPSTER,
+                }.get(body['name'], reviewed_views.CURRENT_MAPSTER)
                 body = {**body, 'name': f'ascent-mapster-bench-{view.build}.zip'}
                 source = 'library'
             review = reviewed_views.REVIEWS.get(body['name'])
@@ -6430,7 +6433,8 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('Invalid reviewed widget source')
                 config_root = local_settings.config_root() / 'WidgetViewData'
                 options = {}
-                if review in (reviewed_views.CURRENT_MAPSTER, reviewed_views.PRESENTATION_MAPSTER) and SERVICE_MODE_AVAILABLE:
+                if review in (reviewed_views.CURRENT_MAPSTER, reviewed_views.PRESENTATION_MAPSTER,
+                              reviewed_views.INDUSTRIAL_MAPSTER) and SERVICE_MODE_AVAILABLE:
                     from ascent_core.service_access import AccessDenied
                     try:
                         mapster_service = _receiver_service()
