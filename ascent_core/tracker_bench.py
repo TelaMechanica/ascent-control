@@ -78,7 +78,7 @@ def _store(library, filename, data):
 
 
 UNIFIED_WIDGETS = frozenset(('ascent-mapster.zip', 'ascent-picker.zip', 'ascent-netrunner.zip',
-                             'ascent-netrunner-2.10.6.zip'))
+                             'ascent-netrunner-2.10.6.zip', 'ascent-netrunner-2.10.7.zip'))
 
 
 def _unified_widget(data, name, pins):
@@ -89,13 +89,15 @@ def _unified_widget(data, name, pins):
                 'ascent-netrunner.zip': ('netrunner', '2.10.2', reviewed_views.CURRENT_NETRUNNER,
                                         'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE),
                 'ascent-netrunner-2.10.6.zip': ('netrunner', '2.10.6', reviewed_views.SETUP_NETRUNNER,
-                                              'ascent-netrunner-bench-78d4839.zip', NETRUNNER_BUNDLE)}
+                                              'ascent-netrunner-bench-78d4839.zip', NETRUNNER_BUNDLE),
+                'ascent-netrunner-2.10.7.zip': ('netrunner', '2.10.7', reviewed_views.AP_DEFAULTS_NETRUNNER,
+                                              'ascent-netrunner-bench-9a60c2b.zip', NETRUNNER_BUNDLE)}
     identity = versions.get(name)
     if identity is None:
         return None
     widget, version, review, desktop, receiver = identity
     expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
-    if review is reviewed_views.SETUP_NETRUNNER:
+    if review in (reviewed_views.SETUP_NETRUNNER, reviewed_views.AP_DEFAULTS_NETRUNNER):
         manifest = {'id': widget, 'schema': 'ascent.widget.package.v1', 'version': version}
         expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     if widget == 'mapster':
@@ -140,10 +142,13 @@ def _package(folder, name, pins, budget):
     if monitor:
         reviewed_views.verify_view(data, monitor)
         item = {'id': monitor.widget, 'version': monitor.build, 'kind': 'monitor'}
-        if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER, reviewed_views.CURRENT_PICKER):
+        if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
+                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CURRENT_PICKER):
             item['preferred'] = True
         if monitor is reviewed_views.SETUP_NETRUNNER:
             item['setup_workflow'] = True
+        if monitor is reviewed_views.AP_DEFAULTS_NETRUNNER:
+            item['ap_defaults'] = True
     elif receiver:
         widget, version, expected = receiver
         if sha256(data).hexdigest() != expected:

@@ -6403,7 +6403,8 @@ class Handler(SimpleHTTPRequestHandler):
                                    'picker_runtime': lambda: read_picker_receiver(picker_service.picker_view_runtime),
                                    'picker_fleet': lambda: read_picker_receiver(picker_service.picker_view_fleet),
                                    'picker_config': picker_config})
-                if review in (reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER):
+                if review in (reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
+                              reviewed_views.AP_DEFAULTS_NETRUNNER):
                     from ascent_core.service_access import AccessDenied
                     try:
                         service = _receiver_service()
