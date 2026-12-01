@@ -150,3 +150,15 @@ accepted capability names, and view types as JSON. Use the command from
 the AC source revision your widget targets. It reads no package and has
 no receiver or application dependency. Its capability list describes
 package validation. It confers no runtime access.
+
+## Presentation in the desktop shell
+
+The host renders declarative SDK views using the application's typography and
+preferences. The manifest validator requires no theme or Advanced fields.
+
+Reviewed desktop views follow the host's Day/Night and Advanced preferences
+when embedded. The parent sends `ascent:widget:presentation` with a `theme` of
+`day` or `night` and a boolean `advanced`. Embeddable views accept that
+message only from their parent at the expected loopback origin. Local
+presentation controls belong to the standalone view. These settings confer no
+receiver permissions.

@@ -646,9 +646,19 @@ if rtsp_url:
 NetrunnerHost.document = network_document
 """
 
+PRESENTATION_MAPSTER = replace(CURRENT_MAPSTER, revision='42004841788e0c6bac55ac1e5e35a48d04e44b65',
+    digest='c17c00a24df7df582e498875a0461ff81e9887a16d6a8cf3822b0c2f1b1d22e2')
+PRESENTATION_NETRUNNER = replace(CURRENT_NETRUNNER, revision='804c8a2b780230eb06039c2494ba3ff38f41f828',
+    digest='ca0945e2a8ba7e3986fb3b89829817d38e59f00f73a79ae83d5480bf03968e06')
+PRESENTATION_PICKER = replace(CURRENT_PICKER, revision='1b8f5d9a9ecc5bb5bdc6149b1c03c22cb8c464a4',
+    digest='5faf3b67ab411f1b7cde0b3d17d4d32479baf1ce011b578babdb21756ed89b65')
+
+PRESENTATION_REVIEWS = (PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
+
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, CURRENT_PICKER, _NETRUNNER, CURRENT_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
+    for entry in (_PICKER, CURRENT_PICKER, _NETRUNNER, CURRENT_NETRUNNER, _MAPSTER, CURRENT_MAPSTER,
+                  *PRESENTATION_REVIEWS)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -873,13 +883,13 @@ class RunningView:
                 private_data = str(config_root.absolute() / 'Mapster')
                 env.update(MAPSTER_GROUND_IP='', MAPSTER_DATA_DIR=private_data,
                            HOME=private_data, USERPROFILE=private_data)
-                if review is CURRENT_MAPSTER and binding is not None and mapster_status is not None:
+                if review in (CURRENT_MAPSTER, PRESENTATION_MAPSTER) and binding is not None and mapster_status is not None:
                     self.network = _NetRunnerNetwork(mapster_status, mapster_binding=mapster_binding,
                                                      mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility, mapster_deploy=mapster_deploy)
                     env.update(self.network.env)
                 bootstrap += _MAPSTER_HOST_ONLY
             else:
-                if review is CURRENT_NETRUNNER and binding is not None and netrunner_network is not None:
+                if review in (CURRENT_NETRUNNER, PRESENTATION_NETRUNNER) and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
                                                     netrunner_startup, netrunner_startup_install,
                                                     netrunner_startup_save, netrunner_ap_channels, netrunner_scan,
@@ -887,7 +897,7 @@ class RunningView:
                                                     netrunner_ap_start, netrunner_ap_stop, netrunner_ap_update)
                     env.update(self.network.env)
                     bootstrap += _NETRUNNER_NETWORK
-                if review is CURRENT_PICKER and (picker_aliases is not None or
+                if review in (CURRENT_PICKER, PRESENTATION_PICKER) and (picker_aliases is not None or
                                                    (binding is not None and picker_runtime is not None)):
                     runtime_enabled = binding is not None and picker_runtime is not None
                     self.network = _NetRunnerNetwork(

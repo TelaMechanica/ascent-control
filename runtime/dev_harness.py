@@ -6418,9 +6418,10 @@ class Handler(SimpleHTTPRequestHandler):
             return {'ok': True, 'copied': copied}
         if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
             source = body.get('source', 'library')
-            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip') and source in ('application', 'application_widgets'):
+            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip', 'ascent-mapster-1.2.4.zip') and source in ('application', 'application_widgets'):
                 tracker_bench.import_candidate(roots, library, source, body['name'], pins)
-                body = {**body, 'name': 'ascent-mapster-bench-2671451.zip'}
+                view = reviewed_views.PRESENTATION_MAPSTER if body['name'] == 'ascent-mapster-1.2.4.zip' else reviewed_views.CURRENT_MAPSTER
+                body = {**body, 'name': f'ascent-mapster-bench-{view.build}.zip'}
                 source = 'library'
             review = reviewed_views.REVIEWS.get(body['name'])
             if review is not None:
@@ -6429,7 +6430,7 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('Invalid reviewed widget source')
                 config_root = local_settings.config_root() / 'WidgetViewData'
                 options = {}
-                if review is reviewed_views.CURRENT_MAPSTER and SERVICE_MODE_AVAILABLE:
+                if review in (reviewed_views.CURRENT_MAPSTER, reviewed_views.PRESENTATION_MAPSTER) and SERVICE_MODE_AVAILABLE:
                     from ascent_core.service_access import AccessDenied
                     try:
                         mapster_service = _receiver_service()
@@ -6511,14 +6512,14 @@ class Handler(SimpleHTTPRequestHandler):
                                    'mapster_catalog': lambda: read_mapster_receiver(mapster_service.mapster_catalog),
                                    'mapster_select': select_mapster, 'mapster_visibility': mapster_visibility,
                                    'mapster_deploy': deploy_mapster}
-                if review is reviewed_views.CURRENT_PICKER:
+                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.PRESENTATION_PICKER):
                     def picker_aliases():
                         aliases = vtx_nicknames.deployment_projection()['aliases']
                         return {'entries': [{'bb_id': bb_id, 'nickname': nickname}
                                             for bb_id, nickname in aliases.items()]}
 
                     options['picker_aliases'] = picker_aliases
-                if review is reviewed_views.CURRENT_PICKER and SERVICE_MODE_AVAILABLE:
+                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.PRESENTATION_PICKER) and SERVICE_MODE_AVAILABLE:
                     from ascent_core.service_access import AccessDenied
                     try:
                         picker_service = _receiver_service()
@@ -6549,7 +6550,7 @@ class Handler(SimpleHTTPRequestHandler):
                                    'picker_runtime': lambda: read_picker_receiver(picker_service.picker_view_runtime),
                                    'picker_fleet': lambda: read_picker_receiver(picker_service.picker_view_fleet),
                                    'picker_config': picker_config})
-                if review is reviewed_views.CURRENT_NETRUNNER:
+                if review in (reviewed_views.CURRENT_NETRUNNER, reviewed_views.PRESENTATION_NETRUNNER):
                     from ascent_core.service_access import AccessDenied
                     try:
                         service = _receiver_service()

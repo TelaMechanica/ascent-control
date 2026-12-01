@@ -85,9 +85,14 @@ _UNIFIED_LEGACY = {
     'ascent-netrunner.zip': ('netrunner', '2.10.2', reviewed_views.CURRENT_NETRUNNER,
                             'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE),
 }
-_UNIFIED_RELEASES = {'ascent-mapster-1.2.3.zip': ('ascent-mapster.zip', '1.2.3'),
-                     'ascent-picker-1.2.2.zip': ('ascent-picker.zip', '1.2.2'),
-                     'ascent-netrunner-2.10.3.zip': ('ascent-netrunner.zip', '2.10.3')}
+_UNIFIED_RELEASES = {
+    'ascent-mapster-1.2.3.zip': ('ascent-mapster.zip', '1.2.3', None),
+    'ascent-picker-1.2.2.zip': ('ascent-picker.zip', '1.2.2', None),
+    'ascent-netrunner-2.10.3.zip': ('ascent-netrunner.zip', '2.10.3', None),
+    'ascent-mapster-1.2.4.zip': ('ascent-mapster.zip', '1.2.4', reviewed_views.PRESENTATION_MAPSTER),
+    'ascent-netrunner-2.10.4.zip': ('ascent-netrunner.zip', '2.10.4', reviewed_views.PRESENTATION_NETRUNNER),
+    'ascent-picker-1.2.3.zip': ('ascent-picker.zip', '1.2.3', reviewed_views.PRESENTATION_PICKER),
+}
 UNIFIED_WIDGETS = frozenset(_UNIFIED_LEGACY) | frozenset(_UNIFIED_RELEASES)
 
 
@@ -97,6 +102,9 @@ def _unified_widget(data, name, pins):
     if identity is None:
         return None
     widget, version, review, desktop, receiver = identity
+    if release and release[2] is not None:
+        review = release[2]
+        desktop = f'ascent-{widget}-bench-{review.build}.zip'
     expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
     if release:
         version = release[1]
@@ -145,8 +153,10 @@ def _package(folder, name, pins, budget):
     if monitor:
         reviewed_views.verify_view(data, monitor)
         item = {'id': monitor.widget, 'version': monitor.build, 'kind': 'monitor'}
-        if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER, reviewed_views.CURRENT_PICKER):
+        if monitor in (*reviewed_views.PRESENTATION_REVIEWS, reviewed_views.CURRENT_MAPSTER,
+                       reviewed_views.CURRENT_NETRUNNER, reviewed_views.CURRENT_PICKER):
             item['preferred'] = True
+            item['presentation'] = monitor in reviewed_views.PRESENTATION_REVIEWS
     elif receiver:
         widget, version, expected = receiver
         if sha256(data).hexdigest() != expected:
