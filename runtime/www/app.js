@@ -292,6 +292,7 @@ function connectionState(){
 
 const loadedWidgetPages=new Map();
 let widgetPackageSnapshot={}, widgetReceiverReport=null, widgetReceiverGeneration=0;
+let mapsterReopenAttempt=null;
 function selectedWidgetTarget(){
   const receiver=ident();
   return state.activeConnection?.connected===true&&state.app?.service_mode_available===true&&
@@ -302,7 +303,8 @@ function widgetReceiverKey(target){
 }
 function acceptWidgetReceiverReport(report){
   const key=widgetReceiverKey(selectedWidgetTarget());
-  const wasOpen=['loaded-widget:netrunner','loaded-widget:picker'].includes(state.view);
+  const wasOpen=['loaded-widget:netrunner','loaded-widget:picker','loaded-widget:mapster'].includes(state.view);
+  if(key!==mapsterReopenAttempt?.scope)mapsterReopenAttempt=null;
   widgetReceiverGeneration++;
   widgetReceiverReport=key&&report?.ok===true&&widgetReceiverKey(report.receiver)===key?report:null;
   syncLoadedWidgetMenu();
@@ -349,6 +351,9 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     item.preferred===true&&typeof item.name==='string');
   const pickerPackage=pickerPackages.find(item=>item.live_picker===true)||
     pickerPackages.find(item=>item.presentation===true)||pickerPackages[0];
+  const mapsterInventory=widgetReceiverReport?.mapster_inventory;
+  const mapsterVerified=!!key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
+    mapsterInventory?.ok===true&&mapsterInventory.files_present===true&&mapsterInventory.runtime_verified===true;
   const mapsterLibraryViews=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='mapster'&&item.presentation===true&&item.source==='library');
   const mapsterLibraryView=mapsterLibraryViews.find(item=>item.industrial_presentation===true)||mapsterLibraryViews[0];
@@ -361,7 +366,15 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     if(view.id==='picker'&&receiverPicker&&(!pickerLoaded||widgetReceiverKey(view.receiver)!==key||
       (pickerPackage&&view.name!==pickerPackage.name)))continue;
     if(view.id==='mapster'&&(mapsterLibraryView&&mapsterLibraryView.name!==view.name))continue;
-    if(view.id==='mapster'&&!view.receiver&&loadedWidgetPages.get('loaded-widget:mapster')?.scope)continue;
+    if(view.id==='mapster'&&!view.receiver){
+      if(loadedWidgetPages.get('loaded-widget:mapster')?.scope)continue;
+      if(mapsterVerified&&mapsterLibraryView&&
+        (mapsterReopenAttempt?.scope!==key||mapsterReopenAttempt?.name!==view.name)){
+        loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',scope:key,
+          packageName:mapsterLibraryView.name,packageSource:mapsterLibraryView.source,reopenOffline:true});
+        continue;
+      }
+    }
     loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true,
       scope:widgetReceiverKey(view.receiver)});
   }
@@ -433,9 +446,11 @@ function renderLoadedWidget(view){
   if(view.packageName){
     const content=$('#content');
     const opening=content.querySelector('[data-opening-widget]');
-    if(opening?.dataset.openingWidget===view.packageName)return;
+    if(opening?.dataset.openingWidget===view.packageName&&opening.dataset.openingScope===(view.scope||''))return;
     const status=document.createElement('div');
     status.dataset.openingWidget=view.packageName;
+    status.dataset.openingScope=view.scope||'';
+    if(view.reopenOffline)mapsterReopenAttempt={scope:view.scope,name:view.packageName};
     status.className='panel panel-body';
     status.setAttribute('role','status');
     status.textContent='Opening '+view.name+'…';
@@ -454,6 +469,10 @@ function renderLoadedWidget(view){
         syncLoadedWidgetMenu(found);
         if(state.view==='loaded-widget:'+view.id)render();
       }catch{
+        if(view.reopenOffline&&state.view==='loaded-widget:mapster'&&view.scope===widgetReceiverKey(selectedWidgetTarget())){
+          syncLoadedWidgetMenu();
+          if(loadedWidgetPages.get(state.view)?.url){render();return;}
+        }
         status.textContent='Could not open '+view.name+'.';
       }
     })();

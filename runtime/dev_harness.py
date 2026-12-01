@@ -6739,6 +6739,8 @@ class Handler(SimpleHTTPRequestHandler):
                                        netrunner_disconnect=disconnect_wifi,
                                        netrunner_reconnect=reconnect_wifi, netrunner_join=join_wifi,
                                        netrunner_ap_start=start_ap, netrunner_ap_stop=stop_ap, netrunner_ap_update=update_ap)
+                if review.widget == 'mapster':
+                    options['mapster_legacy_root'] = local_settings.save_root() / 'maps'
                 self.server.reviewed_widget_views.load(
                     roots[source], config_root, body['name'],
                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)
