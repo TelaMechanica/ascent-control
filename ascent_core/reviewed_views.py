@@ -195,6 +195,8 @@ SETUP_NETRUNNER = replace(CURRENT_NETRUNNER, revision='78d4839185256f6fe6ffb259e
 
 AP_DEFAULTS_NETRUNNER = replace(SETUP_NETRUNNER, revision='f853ee4452c1c16fabb949142cf49ea68747a463',
     digest='a63142814f1b9f479e796508822c19da21f09af9fb37520845e54d51f4853e8c')
+CAPABILITIES_NETRUNNER = replace(AP_DEFAULTS_NETRUNNER, revision='af7f6063c7bb91b4b1d4aa7d11bdc05cb9b0ac55',
+    digest='a5816302acc89e3311541c008b46dae71fa86f2053355a7189fe5dede9302876')
 
 _PICKER_RUNTIME = """
 import json
@@ -351,6 +353,36 @@ rtsp_restore_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_RESTORE_URL', '')
 network_opener = build_opener(ProxyHandler({}))
 offline_document = NetrunnerHost.document
 
+def operation(connected, eligible=True, reason='receiver_state_required'):
+    if not connected:
+        return {'available': False, 'reason': 'host_binding_unavailable'}
+    return {'available': bool(eligible), 'reason': None if eligible else reason}
+
+def wifi_capabilities(network):
+    mode = network.get('observed_wifi_mode')
+    wifi = network.get('observed_wifi') or {}
+    pending = wifi.get('ap_cleanup_pending') is True
+    session = network.get('receiver_session')
+    operations = {
+        'wifi.client.prepare': operation(prepare_url, mode != 'AP' and not pending, 'access_point_active'),
+        'wifi.client.scan': operation(scan_url, mode == 'CLIENT', 'client_mode_required'),
+        'wifi.client.join': operation(join_url, mode == 'CLIENT' and wifi.get('associated') is False,
+                                      'idle_client_required'),
+        'wifi.ap.prepare': operation(prepare_url, wifi.get('associated') is not True and not pending,
+                                      'wifi_session_active'),
+        'wifi.ap.channels': operation(ap_channels_url),
+        'wifi.ap.start': operation(ap_start_url, mode != 'AP' and not pending and
+                                    wifi.get('associated') is not True, 'wifi_session_active'),
+        'wifi.ap.update': operation(ap_update_url, mode == 'AP' and wifi.get('ap_owned') is True,
+                                     'owned_access_point_required'),
+        'wifi.ap.stop': operation(ap_stop_url, pending, 'owned_access_point_required'),
+    }
+    if not session or not session.get('boot_id'):
+        operations = {name: {'available': False, 'reason': 'receiver_boot_unverified'}
+                      for name in operations}
+    return {'schema': 'ascent.widget.runtime-capabilities.v1', 'receiver_session': session,
+            'operations': operations}
+
 def network_document(self, body=None):
     document = offline_document(self, body)
     request = Request(network_url, headers={'X-Ascent-Widget-Read': network_token})
@@ -359,8 +391,10 @@ def network_document(self, body=None):
             network = json.loads(response.read(16385))
         observed = netrunner.observe(interfaces_text=network['interfaces_text'])
     except (OSError, ValueError, KeyError):
-        return dict(document, reason='Could not read the selected receiver network.')
+        return dict(document, runtime_capabilities=wifi_capabilities({}),
+                    reason='Could not read the selected receiver network.')
     return dict(document, reachable=True, reason=None, observed=observed,
+                runtime_capabilities=wifi_capabilities(network),
                 device_name=network['device_name'], serial_number=network.get('serial_number'),
                 network_read_only=True, mode_change_available=False,
                 wifi_prepare_available=bool(prepare_url),
@@ -533,7 +567,7 @@ NetrunnerHost.document = network_document
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, CURRENT_PICKER, LIVE_PICKER, _NETRUNNER, CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
+    for entry in (_PICKER, CURRENT_PICKER, LIVE_PICKER, _NETRUNNER, CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -778,7 +812,7 @@ class RunningView:
                            HOME=private_data, USERPROFILE=private_data)
                 bootstrap += _MAPSTER_HOST_ONLY
             else:
-                if review in (CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER) and binding is not None and netrunner_network is not None:
+                if review in (CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER) and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
                                                     netrunner_startup, netrunner_startup_install,
                                                     netrunner_startup_save, netrunner_ap_channels, netrunner_scan,

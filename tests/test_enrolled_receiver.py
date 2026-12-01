@@ -495,7 +495,11 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
         service.netrunner_view_network(selected, pins)
     assert not reads
     inventory['wpa_cli'] = 'a' * 64
-    assert service.netrunner_view_network(selected, pins) == {
+    report = service.netrunner_view_network(selected, pins)
+    session = report.pop('receiver_session')
+    assert session['receiver_id'] == binding.receiver_identity and session['boot_id'] is None
+    assert session['observed_at_unix_ms'] > 0
+    assert report == {
         'interfaces_text': '__LINK__\n', 'device_name': target.device_name,
         'serial_number': target.serial_number, 'observed_wifi_mode': None, 'observed_wifi': {}}
     assert reads == [True]

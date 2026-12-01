@@ -150,3 +150,17 @@ accepted capability names, and view types as JSON. Use the command from
 the AC source revision your widget targets. It reads no package and has
 no receiver or application dependency. Its capability list describes
 package validation. It confers no runtime access.
+
+## Runtime capability observations
+
+A reviewed NetRunner view exposes `runtime_capabilities` in its read-only
+`GET /status` response. The `ascent.widget.runtime-capabilities.v1` document
+contains a receiver session and a map from operation IDs to availability and
+reason codes. The session contains `receiver_id`, `boot_id`, and the host
+receipt time `observed_at_unix_ms`. An absent boot ID disables the reported
+operations. Compare receiver and boot identity before reusing an observation.
+Discard it when the selection or receiver boot changes.
+
+This document describes the host binding and its observed prerequisites.
+The operation handler must still verify its target, authorization and device
+state at execution. The offline package contract can be queried independently.
