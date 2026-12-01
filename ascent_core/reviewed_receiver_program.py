@@ -1,6 +1,6 @@
 """Run a reviewed widget's receiver adapter without sharing host credentials."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -62,6 +62,27 @@ class ReceiverProgram:
     module: str
     function: str
     command_timeouts: dict[str, int]
+
+
+def read_receiver_provider(folder, names):
+    for name in names:
+        try:
+            entry = folder.stat(name)
+        except FileNotFoundError:
+            continue
+        return folder.read(name, entry, MAX_ARCHIVE_BYTES)
+    raise FileNotFoundError(names[0])
+
+
+def receiver_program_for_archive(archive, program, alternate_digests):
+    if not isinstance(archive, bytes) or len(archive) > MAX_ARCHIVE_BYTES:
+        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    digest = sha256(archive).hexdigest()
+    if digest == program.archive_digest:
+        return program
+    if digest not in alternate_digests:
+        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    return replace(program, archive_digest=digest)
 
 
 def run_receiver_program(archive, program, execute, *, payload=None, upload=None):

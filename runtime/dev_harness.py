@@ -645,11 +645,11 @@ def receiver_readiness_request(action, body):
 
 
 def _mapster_widget_package_root(library, *, classic=False):
-    from ascent_core.mapster_status import CLASSIC_STATUS_ARCHIVE, MAPSTER_DESKTOP_ARCHIVE
+    from ascent_core.mapster_status import CLASSIC_STATUS_ARCHIVE, MAPSTER_MAX_PROVIDERS
 
-    name = CLASSIC_STATUS_ARCHIVE if classic else MAPSTER_DESKTOP_ARCHIVE
+    names = (CLASSIC_STATUS_ARCHIVE,) if classic else MAPSTER_MAX_PROVIDERS
     for folder in (library, ROOT.parent / 'Widgets', ROOT.parent):
-        if (folder / name).is_file():
+        if any((folder / name).is_file() for name in names):
             return folder
     return library
 
@@ -7101,8 +7101,9 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('invalid widget request framing')
                 result = netrunner_widget_action(self._read_json_body())
                 if result.get('ok') and result.get('widget_id') == 'mapster':
-                    from ascent_core.mapster_status import MAPSTER_DESKTOP_ARCHIVE
-                    self.server.reviewed_widget_views.unload(MAPSTER_DESKTOP_ARCHIVE)
+                    from ascent_core.mapster_status import MAPSTER_MAX_PROVIDERS
+                    for name in MAPSTER_MAX_PROVIDERS:
+                        self.server.reviewed_widget_views.unload(name)
             except (ValueError, UnicodeError):
                 result = {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
             self.json_response(result, 200 if result.get('ok') else 409)

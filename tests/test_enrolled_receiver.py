@@ -872,11 +872,15 @@ def test_picker_upload_requires_a_pinned_asset_and_exact_receiver_receipt(monkey
 
 def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_path):
     from contextlib import nullcontext
+    from hashlib import sha256
 
     from ascent_core import picker_unload, reviewed_receiver_program
     from ascent_core.service_receiver import _PICKER_MAX_INVENTORY
 
-    (tmp_path / 'ascent-picker-bench-94ba4e3.zip').write_bytes(b'provider fixture')
+    provider_name = picker_unload.PICKER_MAX_PROVIDERS[0]
+    provider = b'new desktop provider fixture'
+    (tmp_path / provider_name).write_bytes(provider)
+    monkeypatch.setattr(picker_unload, '_PICKER_MAX_PRESENTATIONS', {provider_name: sha256(provider).hexdigest()})
     (tmp_path / picker_unload.PICKER_MAX_BUNDLE).write_bytes(b'bundle fixture')
     monkeypatch.setattr(picker_unload, 'picker_max_load_assets', lambda _: {'picker-ascent_picker_rt': b'fixture'})
     calls = []
@@ -891,7 +895,9 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
             release_lock: '',
         }[command]}
 
-    def worker(_archive, _program, execute, **_options):
+    def worker(archive, program, execute, **_options):
+        assert archive == provider
+        assert program.archive_digest == sha256(provider).hexdigest()
         assert execute(install_lock, 12)['exit'] == 0
         assert execute('fixture would proceed to staging', 20)['exit'] == 1
         assert execute(release_lock, 12)['exit'] == 0

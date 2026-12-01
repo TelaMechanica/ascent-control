@@ -399,9 +399,10 @@ class ReceiverService:
 
     def mapster_max_widget(self, *, reviewed_target, library, action, payload_library=None):
         from .mapster_status import (
-            ACTIVATE_COMMAND, MAPSTER_DESKTOP_ARCHIVE, MAPSTER_MAX_RECEIVER_ARCHIVE,
+            ACTIVATE_COMMAND, MAPSTER_MAX_PROVIDERS, MAPSTER_MAX_RECEIVER_ARCHIVE,
             build_mapster_max_transfer, read_mapster_renderer, run_mapster_max_inventory, run_mapster_max_unload,
         )
+        from .reviewed_receiver_program import read_receiver_provider
         from .widget_catalog_io import open_folder
         from .widget_sdk import MAX_ARCHIVE_BYTES
 
@@ -415,9 +416,8 @@ class ReceiverService:
         if action not in ('status', 'unload', 'install'):
             raise AccessDenied('MAPSTER_ACTION_INVALID')
         try:
-            name = MAPSTER_DESKTOP_ARCHIVE
             with open_folder(library) as folder:
-                archive = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+                archive = read_receiver_provider(folder, MAPSTER_MAX_PROVIDERS)
         except OSError:
             raise AccessDenied('MAPSTER_PROVIDER_REQUIRED') from None
         if action == 'install':
@@ -591,8 +591,8 @@ class ReceiverService:
         return {'version': '1.2.1', 'state': state}
 
     def apply_picker_max_action(self, *, reviewed_target, library, action):
-        from .picker_unload import PICKER_MAX_BUNDLE, PICKER_MAX_LOAD, PICKER_MAX_UNLOAD, picker_max_load_assets
-        from .reviewed_receiver_program import run_receiver_program
+        from .picker_unload import PICKER_MAX_BUNDLE, PICKER_MAX_PROVIDERS, picker_max_load_assets, picker_max_program
+        from .reviewed_receiver_program import read_receiver_provider, run_receiver_program
         from .widget_catalog_io import open_folder
         from .widget_sdk import MAX_ARCHIVE_BYTES
 
@@ -609,9 +609,8 @@ class ReceiverService:
         loading = action == 'install'
         bundle = None
         try:
-            name = 'ascent-picker-bench-94ba4e3.zip'
             with open_folder(library) as folder:
-                archive = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+                archive = read_receiver_provider(folder, PICKER_MAX_PROVIDERS)
                 if loading:
                     try:
                         bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
@@ -620,6 +619,7 @@ class ReceiverService:
         except OSError:
             raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
 
+        program = picker_max_program(archive, loading=loading)
         assets = picker_max_load_assets(bundle) if loading else {}
 
         locked = False
@@ -659,9 +659,9 @@ class ReceiverService:
                 return result
 
             if loading:
-                outcome = run_receiver_program(archive, PICKER_MAX_LOAD, execute, payload=bundle, upload=upload)
+                outcome = run_receiver_program(archive, program, execute, payload=bundle, upload=upload)
             else:
-                outcome = run_receiver_program(archive, PICKER_MAX_UNLOAD, execute)
+                outcome = run_receiver_program(archive, program, execute)
             enrollment.check()
         if outcome.get('ok') is not True or outcome.get('effects') != ('LOADED' if loading else 'REMOVED'):
             raise AccessDenied('PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED')
