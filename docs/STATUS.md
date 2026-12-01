@@ -571,3 +571,24 @@ transfer or final verification. Device-reported flash completion remains
 visible when final verification is incomplete. The existing timing budget is
 retained. The target version is inferred from the filename, and physical bridge
 and reconnect qualification is pending.
+
+## Embedded widget functional parity
+
+NetRunner 2.10.7 provides explicit Client and Access Point setup. On MAX, the
+host verifies USB management and the installed receiver tools before preparing
+the radio. Client setup scans after preparation. AP setup loads verified
+channels and supplies editable defaults. The setup flow is limited to 2.4 GHz.
+
+Picker 1.2.4 restores bound SELECT and runtime polling. Fleet parsing skips
+malformed slots and handles numbered slots in order. The isolated Picker store
+can adopt valid existing preferences when its own file is absent. Widget Manager
+can show or hide a verified MAX overlay while leaving the runtime loaded.
+
+Mapster 1.2.6 reopens against a verified receiver and exposes explicit import
+from the Industrial map library. It retains verified receiver status, storage,
+deployment, and visibility. Embedded CoT forwarding, aircraft feed, RC zoom,
+cache clearing, and deployment resume still require receiver adapters.
+
+The three package revisions reuse existing receiver payloads. Verification for
+these changes covers source, synthetic requests, and clean-library imports.
+Receiver behavior and on-screen device effects require bench confirmation.
