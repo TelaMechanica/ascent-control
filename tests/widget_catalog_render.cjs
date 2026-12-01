@@ -196,6 +196,21 @@ function mount(request, options={}){
  monitor.page.close();
 
  const receiver={device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
+ let checkFailed=true;
+ const retry=mount(async()=>checkFailed
+   ? {ok:false,error:'NETRUNNER_INVENTORY_UNVERIFIED'}
+   : {ok:true,receiver,installed_version:'2.10.2'},
+ {advanced:false,selectedTarget:receiver});
+ await flush();
+ assert(retry.root.textContent.includes('The receiver did not return a verifiable NetRunner inventory.'));
+ assert.equal(button(retry.root,'Retry receiver check').hidden,false);
+ checkFailed=false;
+ button(retry.root,'Retry receiver check').onclick();
+ await flush();
+ assert.equal(button(retry.root,'Retry receiver check').hidden,true);
+ assert(retry.root.textContent.includes('Loaded'));
+ retry.page.close();
+
  for(const scenario of ['removed','unconfirmed','wrong receiver']){
   let action,removed=false;
   const widgets=mount(async(path,method,body)=>{
@@ -209,7 +224,7 @@ function mount(request, options={}){
   await flush();
   if(scenario==='wrong receiver'){
    assert(!button(widgets.root,'Unload'));
-   assert(widgets.root.textContent.includes('Could not verify widgets on the selected receiver.'));
+   assert(widgets.root.textContent.includes('The widget check returned a different receiver identity.'));
   }else{
    assert(walk(widgets.root).some(node=>node.textContent==='Loaded'&&node.className==='good'));
    await button(widgets.root,'Unload').onclick();

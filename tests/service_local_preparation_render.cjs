@@ -11,6 +11,12 @@ assert(normal.includes('ACTIVATE SERVICE MODE'));
 assert(!normal.includes('id="serviceActivate" disabled'));
 assert(!normal.includes('Credential type'));
 assert(!normal.includes('receiver fingerprint'));
+ui.state.serviceEnrollment={identity:JSON.stringify([true,null,null,null,null,'Ascent_VRX_Max','19.2.14',null]),label:'ACTIVE'};
+assert(ui.localServicePanel().includes('ACTIVE'));
+assert(!ui.localServicePanel().includes('id="serviceActivate"'));
+ui.state.serviceEnrollment.label='INACTIVE';
+assert(ui.localServicePanel().includes('id="serviceActivate"'));
+
 ui.localServiceState().busy=true;
 assert(ui.localServicePanel().includes('id="serviceActivate" disabled'));
 ui.localServiceState().busy=false;
