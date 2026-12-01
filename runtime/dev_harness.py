@@ -677,6 +677,11 @@ def netrunner_widget_status():
             picker = None
         if picker and picker.get('state') == 'Absent':
             picker['load_available'] = picker_max_load_available(local_settings.widget_library_root())
+        elif picker and picker.get('state') == 'Loaded' and picker.get('version') == '1.2.1':
+            try:
+                picker.update(service.picker_max_visibility(reviewed_target=target))
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                pass
         mapster = None
         target = report['receiver']
         if target['device_name'].lower() in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
@@ -730,12 +735,14 @@ def netrunner_widget_action(body):
     fields = {'widget_id', 'action', 'confirm', 'expected_target'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
             or body['widget_id'] not in ('netrunner', 'picker', 'mapster') or body['confirm'] is not True
-            or body['action'] not in ('install', 'update', 'rollback', 'unload')
+            or body['action'] not in ('install', 'update', 'rollback', 'unload', 'show', 'hide')
             or not isinstance(body['expected_target'], dict)
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
-    if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload')
+    if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload', 'show', 'hide')
                                           or body.get('release_id') != 'picker-max-1.2.1'):
+        return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+    if body['widget_id'] != 'picker' and body['action'] in ('show', 'hide'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if body['widget_id'] == 'mapster' and (body['action'] not in ('install', 'unload')
                                            or body.get('release_id') not in ('mapster-max-1.2.2', 'mapster-classic-1.2.5')):
@@ -746,7 +753,12 @@ def netrunner_widget_action(body):
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         if body['widget_id'] == 'picker':
-            _receiver_service().apply_picker_max_action(
+            service = _receiver_service()
+            if body['action'] in ('show', 'hide'):
+                visibility = service.picker_max_visibility(
+                    reviewed_target=body['expected_target'], visible=body['action'] == 'show')
+                return {'ok': True, 'widget_id': 'picker', 'action': body['action'], **visibility}
+            service.apply_picker_max_action(
                 reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
                 action=body['action'])
             return {'ok': True, 'widget_id': 'picker', 'action': body['action']}

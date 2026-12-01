@@ -172,6 +172,9 @@
             if(operation.action==='unload'){
               if(observed?.state==='Absent')lastPickerUnload=operation.version;
               else actionProblem='The receiver did not verify Picker removal.';
+            }else if(operation.action==='show'||operation.action==='hide'){
+              if(observed?.visible!==(operation.action==='show'))
+                actionProblem='The receiver did not verify Picker visibility.';
             }else if(observed?.state==='Loaded'&&observed.version===operation.version){
               lastPickerUnload=null;
             }else actionProblem='The receiver did not verify the Picker runtime.';
@@ -213,6 +216,13 @@
             run:()=>refreshReceiver({widget_id:'picker',action:'unload',confirm:true,
               expected_target:report.receiver,release_id:'picker-max-1.2.1',version:picker.version})
           }]:[];
+          if(picker.state==='Loaded'&&picker.version==='1.2.1'&&typeof picker.visible==='boolean'){
+            pickerActions.unshift({
+              label:picker.visible?'Hide overlay':'Show overlay',
+              run:()=>refreshReceiver({widget_id:'picker',action:picker.visible?'hide':'show',confirm:true,
+                expected_target:report.receiver,release_id:'picker-max-1.2.1',version:picker.version})
+            });
+          }
           packageRow('Picker',picker.version??'—',picker.state,pickerActions,null,receiverRows);
         }else if(picker?.state==='Absent'&&(lastPickerUnload||picker.load_available===true)){
           const load=picker.load_available===true?[{label:'Load',run:()=>refreshReceiver({
