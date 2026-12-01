@@ -18,7 +18,7 @@ from time import monotonic, sleep
 from zipfile import ZipFile
 
 from .widget_sdk import verify_release_payload
-from .reviewed_receiver_program import ReceiverProgram, run_receiver_program
+from .reviewed_receiver_program import ReceiverProgram, receiver_program_for_archive, run_receiver_program
 from .service_access import AccessDenied
 from .service_channel import windows_source_socket
 
@@ -27,6 +27,12 @@ _BRIDGE_REPLY_LIMIT = 8192
 
 
 MAPSTER_DESKTOP_ARCHIVE = 'ascent-mapster-bench-2671451.zip'
+# The presentation revisions contain the same reviewed lifecycle and installer files.
+_MAPSTER_MAX_PRESENTATIONS = {
+    'ascent-mapster-bench-a83fa8b.zip': '086ad0cb65e6b845ccb89310f766864358676a2d3b94c04e61c3a04cedbf8d95',
+    'ascent-mapster-bench-4200484.zip': 'c17c00a24df7df582e498875a0461ff81e9887a16d6a8cf3822b0c2f1b1d22e2',
+}
+MAPSTER_MAX_PROVIDERS = (*_MAPSTER_MAX_PRESENTATIONS, MAPSTER_DESKTOP_ARCHIVE)
 _MAPSTER_MAX_STATUS = ReceiverProgram(
     'ece1aa644ab4e5b2e75e65e02620221c23e0bfb5ae214f1bb62b6a70bbe18139',
     ('host/mapster_lifecycle.py',),
@@ -42,14 +48,16 @@ _MAPSTER_MAX_UNLOAD = replace(
 
 
 def run_mapster_max_inventory(archive, execute):
-    return run_receiver_program(archive, _MAPSTER_MAX_STATUS, execute)
+    program = receiver_program_for_archive(archive, _MAPSTER_MAX_STATUS, _MAPSTER_MAX_PRESENTATIONS.values())
+    return run_receiver_program(archive, program, execute)
 
 
 def run_mapster_max_unload(archive, execute):
     before = run_mapster_max_inventory(archive, execute)
     if before.get('ok') is not True or before.get('installed_version') != '1.2.2':
         raise AccessDenied('MAPSTER_OWNERSHIP_UNVERIFIED')
-    result = run_receiver_program(archive, _MAPSTER_MAX_UNLOAD, execute)
+    program = receiver_program_for_archive(archive, _MAPSTER_MAX_UNLOAD, _MAPSTER_MAX_PRESENTATIONS.values())
+    result = run_receiver_program(archive, program, execute)
     if result.get('ok') is not True or result.get('effects') != 'REMOVED':
         raise AccessDenied(result.get('error') or 'MAPSTER_REMOVAL_UNCONFIRMED')
     after = run_mapster_max_inventory(archive, execute)
@@ -85,8 +93,7 @@ def mapster_max_package_available(library):
 
 def build_mapster_max_transfer(desktop, receiver):
     """Verify both pinned archives before constructing the fixed installer input."""
-    if sha256(desktop).hexdigest() != _MAPSTER_MAX_STATUS.archive_digest:
-        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    receiver_program_for_archive(desktop, _MAPSTER_MAX_STATUS, _MAPSTER_MAX_PRESENTATIONS.values())
     with ZipFile(BytesIO(desktop)) as bundle:
         installer = bundle.read('receiver/install-max.sh')
     if sha256(installer).hexdigest() != INSTALLER_DIGEST:
