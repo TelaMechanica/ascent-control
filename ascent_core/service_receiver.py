@@ -131,6 +131,13 @@ _CONFIG_DIGEST_COMMAND = (
 )
 
 
+_CONFIG_READ_COMMAND = (
+    "set -e; root=/usrdata/ascent/widgets/picker; "
+    + _OWNED_CONFIG_ROOT + '; '
+    'file="$root/config.txt"; test ! -L "$file"; test -f "$file"; head -c 2049 "$file"'
+)
+
+
 def picker_configuration_candidates(text):
     if not isinstance(text, str) or not text.isascii() or len(text) > 2048 or not text.endswith('\n'):
         raise AccessDenied('PICKER_CONFIG_INVALID')
@@ -751,36 +758,86 @@ class ReceiverService:
             return {'ok': False, 'error': 'PICKER_OUTCOME_UNKNOWN'}
         return {'ok': True, 'runtime_text': output}
 
-    def picker_view_config(self, *, reviewed_target, change=None):
-        self._require()
-        target = self._selector.capture()
-        if reviewed_target != (target.binding, self._widget_target_document(target)):
-            raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        if change is None:
-            command = _CONFIG_DIGEST_COMMAND
-        else:
-            if not isinstance(change, dict) or set(change) != {'configuration', 'expected_digest'}:
-                raise AccessDenied('PICKER_CONFIG_INVALID')
-            text, expected = change['configuration'], change['expected_digest']
-            configured = picker_configuration_candidates(text)
-            selected = self.picker_view_fleet(reviewed_target=reviewed_target)
-            if configured - set(selected['candidates']):
-                raise AccessDenied('PICKER_FLEET_CHANGED')
-            command = picker_config_command(text, expected)
-        with self.enrolled(target, key_type=None) as enrollment:
-            enrollment.check()
-            reply = self._transport._run_reviewed_widget_command(enrollment, command, 15)
-            enrollment.check()
+    def _read_picker_config(self, enrollment):
+        enrollment.check()
+        reply = self._transport._run_reviewed_widget_command(enrollment, _CONFIG_READ_COMMAND, 8)
+        enrollment.check()
+        if reply.get('rc') != 0:
+            raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
+        text = reply.get('stdout')
+        picker_configuration_candidates(text)
+        return text
+
+    def _write_picker_config(self, enrollment, text, expected):
+        command = picker_config_command(text, expected)
+        enrollment.check()
+        reply = self._transport._run_reviewed_widget_command(enrollment, command, 15)
+        enrollment.check()
         receipt = reply.get('stdout', '').strip()
-        if change is None:
-            if reply.get('rc') != 0 or not re.fullmatch(r'absent|[a-f0-9]{64}', receipt):
-                raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
-            return {'digest': None if receipt == 'absent' else receipt}
         if reply.get('rc') == 8 and receipt == 'PICKER_CONFIG_CONFLICT':
             raise AccessDenied('PICKER_CONFIG_CONFLICT')
         if reply.get('rc') != 0 or receipt != 'PICKER_CONFIG_OK':
             raise AccessDenied('PICKER_CONFIG_UNCONFIRMED')
         return {'ok': True, 'sha256': hashlib.sha256(text.encode('ascii')).hexdigest()}
+
+    def picker_view_config(self, *, reviewed_target, change=None):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if change is not None:
+            if not isinstance(change, dict) or set(change) != {'configuration', 'expected_digest'}:
+                raise AccessDenied('PICKER_CONFIG_INVALID')
+            text, expected = change['configuration'], change['expected_digest']
+            if expected is not None and (
+                    not isinstance(expected, str) or not re.fullmatch(r'[a-f0-9]{64}', expected)):
+                raise AccessDenied('PICKER_CONFIG_DIGEST_INVALID')
+            configured = picker_configuration_candidates(text)
+            selected = self.picker_view_fleet(reviewed_target=reviewed_target)
+            if configured - set(selected['candidates']):
+                raise AccessDenied('PICKER_FLEET_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            if change is None:
+                enrollment.check()
+                reply = self._transport._run_reviewed_widget_command(enrollment, _CONFIG_DIGEST_COMMAND, 15)
+                enrollment.check()
+                receipt = reply.get('stdout', '').strip()
+                if reply.get('rc') != 0 or not re.fullmatch(r'absent|[a-f0-9]{64}', receipt):
+                    raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
+                return {'digest': None if receipt == 'absent' else receipt}
+            if expected is not None:
+                current = self._read_picker_config(enrollment)
+                if hashlib.sha256(current.encode('ascii')).hexdigest() != expected:
+                    raise AccessDenied('PICKER_CONFIG_CONFLICT')
+                # Receiver visibility is owned by the manager. A saved config
+                # Apply must never override an operator's prior Show or Hide.
+                lines = text.splitlines(keepends=True)
+                lines[8] = current.splitlines(keepends=True)[8]
+                text = ''.join(lines)
+            return self._write_picker_config(enrollment, text, expected)
+
+    def picker_max_visibility(self, *, reviewed_target, visible=None):
+        """Read or change only display visibility on an owned MAX install."""
+        bound = self.picker_view_binding()
+        if bound[1] != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if bound[1]['device_name'].lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        if visible is not None and type(visible) is not bool:
+            raise AccessDenied('PICKER_CONFIG_INVALID')
+        target = self._selector.capture()
+        if bound != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            original = self._read_picker_config(enrollment)
+            lines = original.splitlines(keepends=True)
+            current = lines[8] == 'display_hidden 0\n'
+            if visible is None or visible == current:
+                return {'visible': current}
+            lines[8] = f'display_hidden {int(not visible)}\n'
+            expected = hashlib.sha256(original.encode('ascii')).hexdigest()
+            self._write_picker_config(enrollment, ''.join(lines), expected)
+            return {'visible': visible}
 
     def picker_view_fleet(self, *, reviewed_target):
         self._require()

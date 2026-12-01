@@ -1105,3 +1105,47 @@ def test_picker_select_dispatches_once_and_refuses_unpowered_or_changed_fleet(mo
     with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
         select()
     assert len(calls) == 2
+
+
+def test_picker_max_visibility_changes_only_display_and_normal_apply_preserves_it(monkeypatch):
+    from contextlib import nullcontext
+    from hashlib import sha256
+    from ascent_core.service_receiver import _CONFIG_READ_COMMAND, picker_config_command
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    original = ('ascent_picker_rt v1\nhold_ms 0\nrc_channel 1\nrc_enabled 0\n'
+                'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden 0\n')
+    hidden = original.replace('display_hidden 0', 'display_hidden 1')
+    original_digest = sha256(original.encode()).hexdigest()
+    hidden_digest = sha256(hidden.encode()).hexdigest()
+    applied = hidden.replace('rc_channel 1', 'rc_channel 5')
+    state = {'text': original, 'expected': None}
+
+    def run(enrollment, command, timeout):
+        if command == _CONFIG_READ_COMMAND:
+            return {'rc': 0, 'stdout': state['text']}
+        assert command == state['expected']
+        return {'rc': 0, 'stdout': 'PICKER_CONFIG_OK\n'}
+
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(_run_reviewed_widget_command=run),
+                              enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    monkeypatch.setattr(service, 'picker_view_fleet', lambda **_: {'candidates': []})
+    binding = service.picker_view_binding()
+    assert service.picker_max_visibility(reviewed_target=binding[1]) == {'visible': True}
+    state['expected'] = picker_config_command(hidden, original_digest)
+    assert service.picker_max_visibility(reviewed_target=binding[1], visible=False) == {'visible': False}
+    state['text'] = hidden
+    state['expected'] = picker_config_command(applied, hidden_digest)
+    change = {'configuration': original.replace('rc_channel 1', 'rc_channel 5'), 'expected_digest': hidden_digest}
+    assert service.picker_view_config(reviewed_target=binding, change=change) == {
+        'ok': True, 'sha256': sha256(applied.encode()).hexdigest(),
+    }
+    with pytest.raises(AccessDenied, match='PICKER_CONFIG_CONFLICT'):
+        service.picker_view_config(reviewed_target=binding, change={**change, 'expected_digest': original_digest})
+    target.serial_number = 'other'
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        service.picker_max_visibility(reviewed_target=binding[1], visible=True)
