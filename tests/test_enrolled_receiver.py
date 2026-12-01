@@ -497,12 +497,19 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
     inventory['wpa_cli'] = 'a' * 64
     assert service.netrunner_view_network(selected, pins) == {
         'interfaces_text': '__LINK__\n', 'device_name': target.device_name,
-        'observed_wifi_mode': None, 'observed_wifi': {}}
+        'serial_number': target.serial_number, 'observed_wifi_mode': None, 'observed_wifi': {}}
     assert reads == [True]
+    transport._run_reviewed_widget_command = lambda _, cmd, timeout: (
+        {'rc': 0, 'stdout': 'wpa_state=INACTIVE\n'} if cmd.endswith('wlan0 status') else {'rc': 1})
+    observation = service.netrunner_view_network(selected, pins)
+    assert observation['observed_wifi_mode'] == 'CLIENT'
+    assert observation['observed_wifi'] == {'associated': False}
 
     def scan_reply(_enrollment, command, timeout):
-        assert 'scan_results' in command
-        return {'rc': 0, 'stdout': 'bssid / frequency / signal level / flags / ssid\n'}
+        assert 'scan_results' in command and 'scan freq=2412,2417' in command
+        bssid = ':'.join(f'{value:02x}' for value in range(6))
+        return {'rc': 0, 'stdout': 'bssid / frequency / signal level / flags / ssid\n'
+                f'{bssid}\t5180\t-65\t[WPA2]\tOther-band fixture\n'}
 
     transport._run_reviewed_widget_command = scan_reply
     monkeypatch.setattr(service, 'netrunner_view_network', lambda *_: {'observed_wifi_mode': 'AP'})
@@ -766,10 +773,14 @@ def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
     classic = service.picker_view_binding()
     assert service.picker_view_runtime(reviewed_target=classic) == {'runtime_text': 'STATUS fixture\n'}
     transport._run_reviewed_widget_command = lambda *_: {
-        'rc': 0, 'stdout': '{"bb_mac_addr":["0x0","0x1","0x2","0x3"],"unrelated":"fixture"}',
+        'rc': 0, 'stdout': (
+            '{"bb_mac_addr":["0x0","0x1","0x2","0x3"],"bb_mac_addr_1":"invalid",'
+            '"bb_mac_addr_10":["0x1","0x2","0x3","0xA"],'
+            '"bb_mac_addr_2":["0x1","0x2","0x3","0x2"],"unrelated":"fixture"}'
+        ),
     }
     assert service.picker_view_fleet(reviewed_target=classic) == {
-        'ok': True, 'candidates': [bytes(range(4)).hex(':').upper()],
+        'ok': True, 'candidates': [bytes(data).hex(':').upper() for data in ((0, 1, 2, 3), (1, 2, 3, 2), (1, 2, 3, 10))],
     }
     config = ('ascent_picker_rt v1\nhold_ms 0\nrc_channel 1\nrc_enabled 0\n'
               'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden 0\n')
@@ -876,7 +887,12 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
     from ascent_core import picker_unload, reviewed_receiver_program
     from ascent_core.service_receiver import _PICKER_MAX_INVENTORY
 
-    (tmp_path / 'ascent-picker-bench-94ba4e3.zip').write_bytes(b'provider fixture')
+    from hashlib import sha256
+
+    provider_name = picker_unload.PICKER_MAX_PROVIDERS[0]
+    provider = b'new desktop provider fixture'
+    (tmp_path / provider_name).write_bytes(provider)
+    monkeypatch.setattr(picker_unload, '_PICKER_MAX_PRESENTATIONS', {provider_name: sha256(provider).hexdigest()})
     (tmp_path / picker_unload.PICKER_MAX_BUNDLE).write_bytes(b'bundle fixture')
     monkeypatch.setattr(picker_unload, 'picker_max_load_assets', lambda _: {'picker-ascent_picker_rt': b'fixture'})
     calls = []
@@ -925,3 +941,240 @@ def test_classic_picker_requires_a_live_well_formed_status(monkeypatch):
         assert service.picker_classic_runtime(reviewed_target=identity) == expected
     with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
         service.picker_classic_runtime(reviewed_target={})
+
+
+@pytest.mark.parametrize(
+    ('requested_mode', 'management_dev', 'active_mode', 'expected_error'),
+    [
+        ('CLIENT', 'usb0', None, None),
+        ('AP', 'usb0', None, None),
+        ('AP', 'wlan0', None, 'NETRUNNER_PREPARE_USB_REQUIRED'),
+        ('CLIENT', 'usb0', 'AP', 'NETRUNNER_PREPARE_WIFI_IN_USE'),
+        ('OFF', 'usb0', None, 'NETRUNNER_PREPARE_INVALID'),
+    ],
+)
+def test_prepare_netrunner_wifi_requires_verified_usb_and_preserves_active_sessions(
+        monkeypatch, requested_mode, management_dev, active_mode, expected_error):
+    from contextlib import nullcontext
+
+    binding = ReceiverBinding(1, 'fixture', 'attached')
+    host, source = ('.'.join(map(str, (192, 0, 2, last))) for last in (1, 2))
+    target = SimpleNamespace(binding=binding, device_name='Ascent_VRX_max_WF',
+                             serial_number='fixture', hardware='fixture', firmware='fixture',
+                             host=host, source_ip=source)
+    inventory = {'wpa_cli': 'a' * 64, 'wpa_supplicant': 'b' * 64}
+    commands = []
+
+    def run(_enrollment, command, _timeout):
+        if command == f'ip -o route get {source}':
+            return {'rc': 0, 'stdout': f'{source} dev {management_dev} src {host}\n'}
+        if command == ReceiverService._NETRUNNER_READ_WIFI:
+            radio = 'type AP\n' if active_mode == 'AP' else ''
+            return {'rc': 0, 'stdout': f'__WIFI__\n{radio}__WIFI_LINK__\n__WIFI_STATIONS__\n__WIFI_END__\n'}
+        commands.append(command)
+        return {'rc': 0, 'stdout': 'NETRUNNER_WIFI_PREPARED\n'}
+
+    transport = SimpleNamespace(inspect_netrunner_tools=lambda _: inventory, _run_reviewed_widget_command=run)
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=transport, enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    pins = {'fixture': {'widget_id': 'netrunner', 'files': {**inventory}}}
+    selected = service.netrunner_view_binding(pins)
+    kwargs = dict(reviewed_target=selected, release_pins=pins, check_view=lambda: None,
+                  change={'mode': requested_mode})
+    if expected_error:
+        with pytest.raises(AccessDenied, match=expected_error):
+            service.netrunner_view_prepare_wifi(**kwargs)
+        assert not commands
+    else:
+        assert service.netrunner_view_prepare_wifi(**kwargs) == {'ok': True, 'mode': requested_mode}
+        assert len(commands) == 1
+        assert 'aic8800_fdrv.ko' in commands[0]
+        assert ('"$tools/wpa_supplicant" -B' in commands[0]) == (requested_mode == 'CLIENT')
+        assert 'kill' not in commands[0]
+
+
+def test_picker_select_dispatches_once_and_refuses_unpowered_or_changed_fleet(monkeypatch):
+    from contextlib import nullcontext
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    calls = []
+    response = {'rc': 0, 'stdout': 'STATUS fixture\n'}
+
+    def run(enrollment, command, timeout):
+        calls.append((command, timeout))
+        return response
+
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(_run_reviewed_widget_command=run),
+                              enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    binding = service.picker_view_binding()
+    bbid = bytes((1, 2, 3, 4)).hex(':')
+    monkeypatch.setattr(service, 'picker_view_fleet', lambda **_: {'ok': True, 'candidates': [bbid]})
+    change = {'target': bbid, 'target_powered': True}
+
+    def select(**overrides):
+        return service.picker_view_select(reviewed_target=binding, check_view=lambda: None,
+                                          change={**change, **overrides})
+
+    with pytest.raises(AccessDenied, match='PICKER_SELECT_INVALID'):
+        select(target_powered=False)
+    with pytest.raises(AccessDenied, match='PICKER_SELECT_INVALID'):
+        select(target=bbid + '; additional')
+    with pytest.raises(AccessDenied, match='PICKER_FLEET_CHANGED'):
+        select(target=bytes((1, 2, 3, 5)).hex(':'))
+    assert calls == []
+    assert select() == {'ok': True, 'runtime_text': 'STATUS fixture\n'}
+    [call] = calls
+    assert call[1] == 50
+    assert f"'SELECT BBID {bbid}'" in call[0]
+    assert 'timeout 45 bash' in call[0]
+    response['rc'] = 7
+    assert select() == {'ok': False, 'error': 'PICKER_OUTCOME_UNKNOWN'}
+    assert len(calls) == 2
+    target.serial_number = 'other'
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        select()
+    assert len(calls) == 2
+
+
+def test_picker_max_visibility_changes_only_display_and_normal_apply_preserves_it(monkeypatch):
+    from contextlib import nullcontext
+    from hashlib import sha256
+    from ascent_core.service_receiver import _CONFIG_READ_COMMAND, picker_config_command
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    original = ('ascent_picker_rt v1\nhold_ms 0\nrc_channel 1\nrc_enabled 0\n'
+                'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden 0\n')
+    hidden = original.replace('display_hidden 0', 'display_hidden 1')
+    original_digest = sha256(original.encode()).hexdigest()
+    hidden_digest = sha256(hidden.encode()).hexdigest()
+    applied = hidden.replace('rc_channel 1', 'rc_channel 5')
+    state = {'text': original, 'expected': None}
+
+    def run(enrollment, command, timeout):
+        if command == _CONFIG_READ_COMMAND:
+            return {'rc': 0, 'stdout': state['text']}
+        assert command == state['expected']
+        return {'rc': 0, 'stdout': 'PICKER_CONFIG_OK\n'}
+
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(_run_reviewed_widget_command=run),
+                              enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    monkeypatch.setattr(service, 'picker_view_fleet', lambda **_: {'candidates': []})
+    binding = service.picker_view_binding()
+    assert service.picker_max_visibility(reviewed_target=binding[1]) == {'visible': True}
+    state['expected'] = picker_config_command(hidden, original_digest)
+    assert service.picker_max_visibility(reviewed_target=binding[1], visible=False) == {'visible': False}
+    state['text'] = hidden
+    state['expected'] = picker_config_command(applied, hidden_digest)
+    change = {'configuration': original.replace('rc_channel 1', 'rc_channel 5'), 'expected_digest': hidden_digest}
+    assert service.picker_view_config(reviewed_target=binding, change=change) == {
+        'ok': True, 'sha256': sha256(applied.encode()).hexdigest(),
+    }
+    with pytest.raises(AccessDenied, match='PICKER_CONFIG_CONFLICT'):
+        service.picker_view_config(reviewed_target=binding, change={**change, 'expected_digest': original_digest})
+    target.serial_number = 'other'
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        service.picker_max_visibility(reviewed_target=binding[1], visible=True)
+
+
+def test_reviewed_widget_command_uses_the_real_authenticated_channel_path(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from io import BytesIO
+    from ascent_core import receiver_ssh
+    from ascent_core.receiver_ssh import ReadinessSsh
+    from ascent_core.service_receiver import EnrolledReceiver
+
+    credential = synthetic()
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'))
+    lifetimes = []
+
+    @contextmanager
+    def materialize(_credential):
+        yield tmp_path / 'fixture-key', {}, tmp_path
+
+    @contextmanager
+    def open_channel(_target, check, *, lifetime=8):
+        check()
+        lifetimes.append(lifetime)
+        yield '127.0.0.1', 1234
+
+    class Process:
+        stdout = BytesIO(b'fixture receipt\n')
+        stderr = BytesIO()
+
+        def __init__(self, args, **kwargs):
+            assert 'StrictHostKeyChecking=yes' in args
+            assert args[-1] == 'fixture'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def wait(self, *, timeout):
+            assert timeout == 20
+            return 0
+
+    monkeypatch.setattr(receiver_ssh.subprocess, 'Popen', Process)
+    transport = ReadinessSsh(channel=SimpleNamespace(open=open_channel), materializer=materialize)
+    enrollment = EnrolledReceiver(target, credential.public_key, credential, lambda: None)
+    assert transport._run_reviewed_widget_command(enrollment, 'fixture', 20)['stdout'] == 'fixture receipt\n'
+    assert lifetimes == [25]
+
+
+def test_default_widget_capture_accepts_explicit_timeout():
+    import sys
+    from ascent_core.receiver_ssh import _capture_keyscan
+
+    code, output = _capture_keyscan([sys.executable, '-c', 'print("fixture")'], None, timeout=2)
+    assert code == 0 and output.splitlines() == [b'fixture']
+
+
+@pytest.mark.parametrize(('mode', 'has_network', 'owned', 'released'), [
+    ('SCANNING', False, True, True),
+    ('COMPLETED', False, True, False),
+    ('DISCONNECTED', True, True, False),
+    ('DISCONNECTED', False, False, False),
+])
+def test_netrunner_ap_releases_only_its_idle_scan_process(tmp_path, mode, has_network, owned, released):
+    import os
+    import subprocess
+
+    tools = tmp_path / 'tools'
+    tools.mkdir()
+    preview = tmp_path / 'preview'
+    preview.mkdir()
+    proc = tmp_path / 'proc' / '123'
+    proc.mkdir(parents=True)
+    (preview / 'pid').write_text('123\n')
+    (preview / 'wpa.conf').write_text('update_config=0\n')
+    (proc / 'exe').symlink_to(tools / 'wpa_supplicant' if owned else tools / 'unowned')
+    (proc / 'cmdline').write_bytes(f'wpa_supplicant\0-c\0{preview}/wpa.conf\0'.encode())
+    pidof = tools / 'pidof'
+    pidof.write_text('#!/bin/sh\nexit 0\n')
+    cli = tools / 'wpa_cli'
+    cli.write_text(
+        '#!/bin/sh\ncase "$5" in\n'
+        f"status) echo 'wpa_state={mode}';;\n"
+        "list_networks) echo 'network id / ssid / bssid / flags'; "
+        + ("echo '0 fixture';;\n" if has_network else ":;;\n")
+        + 'terminate) mv "$FIXTURE_PROC" "$FIXTURE_PROC.released"; echo OK;;\nesac\n'
+    )
+    for command in (pidof, cli):
+        command.chmod(0o755)
+    script = ReceiverService._NETRUNNER_RELEASE_SCAN_CLIENT.replace('/proc/', f'{proc.parent}/')
+    env = {**os.environ, 'PATH': str(tools) + os.pathsep + os.environ['PATH'],
+           'tools': str(tools), 'preview': str(preview), 'FIXTURE_PROC': str(proc)}
+    reply = subprocess.run(['sh', '-ec', script], env=env, capture_output=True, timeout=5)
+    assert reply.returncode == (0 if released else 17)
+    assert proc.exists() is not released
+    assert preview.exists() is not released

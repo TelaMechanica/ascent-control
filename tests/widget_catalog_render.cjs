@@ -291,6 +291,25 @@ function mount(request, options={}){
  assert(failed.root.textContent.includes('The receiver did not verify the widget change.'));
  assert.equal(walk(failed.root).filter(node=>node.textContent==='Loaded'&&node.className==='good').length,2);
  assert(button(failed.root,'Unload'));
+
+ let visibilityAction;
+ let pickerVisible=true;
+ const visibility=mount(async(path,method,body)=>{
+  if(method==='POST'){
+   assert.equal(path,'/api/widgets/manager/action');
+   visibilityAction=body;
+   pickerVisible=body.action==='show';
+   return {ok:true};
+  }
+  return {ok:true,receiver,picker_inventory:{state:'Loaded',version:'1.2.1',visible:pickerVisible}};
+ },{advanced:false,selectedTarget:receiver});
+ await flush();
+ await button(visibility.root,'Hide overlay').onclick();
+ assert.equal(visibilityAction.action,'hide');
+ assert.equal(visibilityAction.expected_target.serial_number,receiver.serial_number);
+ assert(button(visibility.root,'Show overlay'));
+ visibility.page.close();
+
  failed.page.close();
 
  const classic={...receiver,device_name:'Ascent_VRX'};

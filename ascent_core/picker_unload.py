@@ -6,7 +6,7 @@ from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
 from .service_access import AccessDenied
-from .reviewed_receiver_program import ReceiverProgram
+from .reviewed_receiver_program import ReceiverProgram, read_receiver_provider, receiver_program_for_archive
 
 
 PICKER_MAX_FILES = {
@@ -60,6 +60,16 @@ PICKER_MAX_LOAD = replace(
     },
 )
 PICKER_MAX_BUNDLE = 'ascent-picker-1.2.1-bundle.zip'
+# The presentation revision leaves both reviewed command-provider files unchanged.
+_PICKER_MAX_PRESENTATIONS = {
+    'ascent-picker-bench-3f2ca29.zip': '8724a6f30e570682cb663ad8378f49986555f5d67f0badfa81afedbc2fd050e0',
+}
+PICKER_MAX_PROVIDERS = (*_PICKER_MAX_PRESENTATIONS, 'ascent-picker-bench-94ba4e3.zip')
+
+
+def picker_max_program(archive, *, loading):
+    program = PICKER_MAX_LOAD if loading else PICKER_MAX_UNLOAD
+    return receiver_program_for_archive(archive, program, _PICKER_MAX_PRESENTATIONS.values())
 
 
 def picker_max_load_assets(bundle):
@@ -83,12 +93,11 @@ def picker_max_load_available(library):
     from .widget_catalog_io import open_folder
     from .widget_sdk import MAX_ARCHIVE_BYTES
 
-    name = 'ascent-picker-bench-94ba4e3.zip'
     try:
         with open_folder(library) as folder:
-            provider = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+            provider = read_receiver_provider(folder, PICKER_MAX_PROVIDERS)
             bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
-        return (sha256(provider).hexdigest() == PICKER_MAX_LOAD.archive_digest
-                and bool(picker_max_load_assets(bundle)))
+        picker_max_program(provider, loading=True)
+        return bool(picker_max_load_assets(bundle))
     except (OSError, AccessDenied):
         return False

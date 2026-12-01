@@ -666,6 +666,11 @@ def netrunner_widget_status():
             picker = None
         if picker and picker.get('state') == 'Absent':
             picker['load_available'] = picker_max_load_available(local_settings.widget_library_root())
+        elif picker and picker.get('state') == 'Loaded' and picker.get('version') == '1.2.1':
+            try:
+                picker.update(service.picker_max_visibility(reviewed_target=target))
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                pass
         return {'ok': True, **report, 'picker_inventory': picker}
     except (AccessDenied, CredentialError) as error:
         return {'ok': False, 'error': str(error)}
@@ -682,12 +687,14 @@ def netrunner_widget_action(body):
     fields = {'widget_id', 'action', 'confirm', 'expected_target'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
             or body['widget_id'] not in ('netrunner', 'picker') or body['confirm'] is not True
-            or body['action'] not in ('install', 'update', 'rollback', 'unload')
+            or body['action'] not in ('install', 'update', 'rollback', 'unload', 'show', 'hide')
             or not isinstance(body['expected_target'], dict)
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
-    if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload')
+    if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload', 'show', 'hide')
                                           or body.get('release_id') != 'picker-max-1.2.1'):
+        return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+    if body['widget_id'] != 'picker' and body['action'] in ('show', 'hide'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
@@ -695,7 +702,12 @@ def netrunner_widget_action(body):
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         if body['widget_id'] == 'picker':
-            _receiver_service().apply_picker_max_action(
+            service = _receiver_service()
+            if body['action'] in ('show', 'hide'):
+                visibility = service.picker_max_visibility(
+                    reviewed_target=body['expected_target'], visible=body['action'] == 'show')
+                return {'ok': True, 'widget_id': 'picker', 'action': body['action'], **visibility}
+            service.apply_picker_max_action(
                 reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
                 action=body['action'])
             return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
@@ -6365,14 +6377,16 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('Invalid reviewed widget source')
                 config_root = local_settings.config_root() / 'WidgetViewData'
                 options = {}
-                if review is reviewed_views.CURRENT_PICKER:
+                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER):
+                    reviewed_views.migrate_picker_preferences(config_root)
+
                     def picker_aliases():
                         aliases = vtx_nicknames.deployment_projection()['aliases']
                         return {'entries': [{'bb_id': bb_id, 'nickname': nickname}
                                             for bb_id, nickname in aliases.items()]}
 
                     options['picker_aliases'] = picker_aliases
-                if review is reviewed_views.CURRENT_PICKER and SERVICE_MODE_AVAILABLE:
+                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER) and SERVICE_MODE_AVAILABLE:
                     from ascent_core.service_access import AccessDenied
                     try:
                         picker_service = _receiver_service()
@@ -6399,11 +6413,19 @@ class Handler(SimpleHTTPRequestHandler):
                                     raise
                                 return {'ok': False, 'error': str(error)}
 
+                        def picker_select(change, check_view):
+                            try:
+                                return read_picker_receiver(lambda **target: picker_service.picker_view_select(
+                                    **target, change=change, check_view=check_view))
+                            except (AccessDenied, CredentialError) as error:
+                                return {'ok': False, 'error': str(error), 'effects': 'NONE'}
+
                         options.update({'binding': picker_binding,
                                    'picker_runtime': lambda: read_picker_receiver(picker_service.picker_view_runtime),
                                    'picker_fleet': lambda: read_picker_receiver(picker_service.picker_view_fleet),
-                                   'picker_config': picker_config})
-                if review is reviewed_views.CURRENT_NETRUNNER:
+                                   'picker_config': picker_config, 'picker_select': picker_select})
+                if review in (reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
+                              reviewed_views.AP_DEFAULTS_NETRUNNER):
                     from ascent_core.service_access import AccessDenied
                     try:
                         service = _receiver_service()
@@ -6494,6 +6516,21 @@ class Handler(SimpleHTTPRequestHandler):
                             reviewed_target=binding, release_pins=pins, check_view=check_view))
                         return {'ok': True, **report}
 
+                    def prepare_wifi(change, check_view):
+                        try:
+                            return read_receiver(lambda: service.netrunner_view_prepare_wifi(
+                                reviewed_target=binding, release_pins=pins,
+                                check_view=check_view, change=change))
+                        except AccessDenied as error:
+                            message = {
+                                'DEVICE_BUSY': 'Another receiver operation is in progress.',
+                                'NETRUNNER_PREPARE_USB_REQUIRED': 'Connect the selected receiver by USB to prepare Wi-Fi.',
+                                'NETRUNNER_PREPARE_WIFI_IN_USE': 'Stop the current Wi-Fi session before switching modes.',
+                                'NETRUNNER_TOOLS_UNVERIFIED': 'Load the reviewed NetRunner receiver tools first.',
+                                'NETRUNNER_PREPARE_INVALID': 'Choose Client or Access Point.',
+                            }.get(str(error), 'Could not prepare receiver Wi-Fi.')
+                            return {'ok': False, 'message': message}
+
                     def scan_wifi(change, check_view):
                         if change != {}:
                             raise AccessDenied('NETRUNNER_SCAN_INVALID')
@@ -6546,7 +6583,8 @@ class Handler(SimpleHTTPRequestHandler):
                     if binding[1]['device_name'] in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max'):
                         options.update(netrunner_startup_install=install_startup,
                                        netrunner_startup_save=save_startup, netrunner_ap_channels=read_channels,
-                                       netrunner_scan=scan_wifi, netrunner_disconnect=disconnect_wifi,
+                                       netrunner_scan=scan_wifi, netrunner_prepare_wifi=prepare_wifi,
+                                       netrunner_disconnect=disconnect_wifi,
                                        netrunner_reconnect=reconnect_wifi, netrunner_join=join_wifi,
                                        netrunner_ap_start=start_ap, netrunner_ap_stop=stop_ap, netrunner_ap_update=update_ap)
                 self.server.reviewed_widget_views.load(

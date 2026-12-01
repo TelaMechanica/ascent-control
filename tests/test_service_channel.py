@@ -5,7 +5,7 @@ import socket
 import struct
 import pytest
 from ascent_core.service_access import AccessDenied
-from ascent_core.service_channel import windows_source_socket, IP_UNICAST_IF
+from ascent_core.service_channel import SelectedSshChannel, windows_source_socket, IP_UNICAST_IF
 
 
 def target(index=17):
@@ -46,11 +46,19 @@ def test_revocation_after_connect_closes_socket():
     assert events==['connected','closed']
 
 
+
+@pytest.mark.parametrize('lifetime', [None, False, 0, 71, 5.0])
+def test_invalid_lifetime_is_rejected_before_receiver_transport(lifetime):
+    channel = SelectedSshChannel(connector=lambda *_: pytest.fail('must not open'))
+    with pytest.raises(AccessDenied, match='RECEIVER_CHANNEL_TIMEOUT_INVALID'):
+        with channel.open(target(), lambda: None, lifetime=lifetime):
+            pytest.fail('invalid lifetime opened a relay')
+
+
 @pytest.mark.skipif(os.environ.get('ASCENT_TEST_LOOPBACK_SSH') != '1',
                     reason='Explicit owned localhost fixture opt-in')
 def test_relay_rechecks_revocation_while_connection_is_open():
     from threading import Event
-    from ascent_core.service_channel import SelectedSshChannel
     revoked, observed = Event(), Event()
     upstream, peer = socket.socketpair()
     def check():
