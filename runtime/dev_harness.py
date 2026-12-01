@@ -6517,6 +6517,8 @@ class Handler(SimpleHTTPRequestHandler):
                                    'mapster_select': select_mapster, 'mapster_visibility': mapster_visibility,
                                    'mapster_deploy': deploy_mapster}
                 if review in (reviewed_views.CURRENT_PICKER, reviewed_views.PRESENTATION_PICKER):
+                    reviewed_views.migrate_picker_preferences(config_root)
+
                     def picker_aliases():
                         aliases = vtx_nicknames.deployment_projection()['aliases']
                         return {'entries': [{'bb_id': bb_id, 'nickname': nickname}
@@ -6550,10 +6552,17 @@ class Handler(SimpleHTTPRequestHandler):
                                     raise
                                 return {'ok': False, 'error': str(error)}
 
+                        def picker_select(change, check_view):
+                            try:
+                                return read_picker_receiver(lambda **target: picker_service.picker_view_select(
+                                    **target, change=change, check_view=check_view))
+                            except (AccessDenied, CredentialError) as error:
+                                return {'ok': False, 'error': str(error), 'effects': 'NONE'}
+
                         options.update({'binding': picker_binding,
                                    'picker_runtime': lambda: read_picker_receiver(picker_service.picker_view_runtime),
                                    'picker_fleet': lambda: read_picker_receiver(picker_service.picker_view_fleet),
-                                   'picker_config': picker_config})
+                                   'picker_config': picker_config, 'picker_select': picker_select})
                 if review in (reviewed_views.CURRENT_NETRUNNER, reviewed_views.PRESENTATION_NETRUNNER,
                               reviewed_views.TYPOGRAPHY_NETRUNNER, reviewed_views.SETUP_NETRUNNER):
                     from ascent_core.service_access import AccessDenied

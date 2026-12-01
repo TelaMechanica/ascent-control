@@ -708,6 +708,49 @@ class ReceiverService:
             raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
         return {'runtime_text': output}
 
+    def picker_view_select(self, *, reviewed_target, check_view, change):
+        """Send one exact switch request to the receiver-owned Picker engine."""
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if not isinstance(change, dict) or set(change) != {'target', 'target_powered'}:
+            raise AccessDenied('PICKER_SELECT_INVALID')
+        bbid = change['target']
+        if (change['target_powered'] is not True or not isinstance(bbid, str)
+                or not re.fullmatch(r'(?:[0-9A-F]{2}:){3}[0-9A-F]{2}', bbid)
+                or bbid in ('00:00:00:00', 'FF:FF:FF:FF')):
+            raise AccessDenied('PICKER_SELECT_INVALID')
+        check_view()
+        fleet = self.picker_view_fleet(reviewed_target=reviewed_target)
+        if bbid not in fleet['candidates']:
+            raise AccessDenied('PICKER_FLEET_CHANGED')
+        line = shlex.quote('SELECT BBID ' + bbid)
+        script = "exec 3<>/dev/tcp/127.0.0.1/50126 || exit 7; printf '%s\\n' " + line + " >&3; cat <&3"
+        command = (
+            "if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then "
+            "test \"$(sha256sum /tmp/fpvdata/bin/GlassesUI | cut -d ' ' -f 1)\" = "
+            "4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06 || exit 8; "
+            "(cd /usrdata/ascent/native-widgets-v1 && sha256sum -c payload.sha256 >/dev/null 2>&1) || exit 8; "
+            "printf '%s\\n' " + line + " | /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client; "
+            "else for tool in timeout bash; do command -v \"$tool\" >/dev/null 2>&1 || "
+            "{ printf 'PICKER_IPC_UNAVAILABLE missing=%s\\n' \"$tool\"; exit 0; }; done; "
+            "timeout 45 bash -c " + shlex.quote(script) + "; fi"
+        )
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            try:
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, 50)
+                enrollment.check()
+                check_view()
+            except (AccessDenied, CredentialError, OSError):
+                return {'ok': False, 'error': 'PICKER_OUTCOME_UNKNOWN'}
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or not 0 < len(output) <= 4096:
+            return {'ok': False, 'error': 'PICKER_OUTCOME_UNKNOWN'}
+        return {'ok': True, 'runtime_text': output}
+
     def picker_view_config(self, *, reviewed_target, change=None):
         self._require()
         target = self._selector.capture()
@@ -758,13 +801,19 @@ class ReceiverService:
         if not isinstance(document, dict):
             raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
         candidates = {}
-        for key, value in sorted(document.items()):
-            if not re.fullmatch(r'bb_mac_addr(?:_[0-9]+)?', key):
-                continue
+        slots = []
+        for key, value in document.items():
+            match = re.fullmatch(r'bb_mac_addr(?:_([0-9]+))?', key)
+            if match is not None:
+                # String comparison of canonical digit strings avoids unbounded
+                # integer conversion on untrusted candidate indices.
+                index = (match[1] or '').lstrip('0')
+                slots.append((match[1] is not None, len(index), index, value))
+        for _, _, _, value in sorted(slots, key=lambda slot: slot[:3]):
             if (not isinstance(value, list) or len(value) != 4 or
                     any(not isinstance(byte, str) or not re.fullmatch(r'0[xX][0-9a-fA-F]{1,2}', byte)
                         for byte in value)):
-                raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
+                continue
             identity = bytes(int(byte, 16) for byte in value)
             if identity not in (bytes(4), bytes([255]) * 4):
                 candidates[identity.hex(':').upper()] = None

@@ -244,3 +244,23 @@ def test_reviewed_picker_queues_fleet_read_while_runtime_busy_and_refuses_write(
             assert fleet.result(timeout=2) == (200, {'ok': True, 'candidates': []})
     finally:
         bridge.close()
+
+
+def test_migrate_picker_preferences_uses_isolated_store_without_overwrite(tmp_path):
+    from ascent_core.reviewed_views import migrate_picker_preferences
+
+    source = tmp_path / 'ascent_picker.json'
+    root = tmp_path / 'WidgetViewData'
+    target = root / 'Ascent Control' / source.name
+    source.write_bytes(b'{"schema":"some-other-widget","config":{}}')
+    migrate_picker_preferences(root)
+    assert not target.exists()
+    old = b'{"schema":"ascent.picker.v1","config":{"acknowledged":true}}'
+    source.write_bytes(old)
+    migrate_picker_preferences(root)
+    assert source.read_bytes() == target.read_bytes() == old
+    target.write_bytes(b'new embedded settings')
+    migrate_picker_preferences(root)
+    assert target.read_bytes() == b'new embedded settings'
+    assert source.read_bytes() == old
+    assert list(target.parent.iterdir()) == [target]
