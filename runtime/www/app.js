@@ -335,15 +335,16 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       (widgetReceiverReport.receiver.device_name==='Ascent_VRX'&&widgetReceiverReport.classic_handoff_verified===true));
   const netrunnerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='netrunner'&&item.kind==='monitor'&&item.source==='library'&&typeof item.name==='string');
-  const netrunnerPackage=netrunnerPackages.find(item=>item.preferred===true);
+  const netrunnerPackage=netrunnerPackages.find(item=>item.presentation===true)||netrunnerPackages.find(item=>item.preferred===true);
   const maxPicker=key&&/^ascent_vrx_max(?:_(?:hf|wf))?$/i.test(selectedWidgetTarget().device_name);
   const classicPicker=key&&selectedWidgetTarget().device_name==='Ascent_VRX';
   const receiverPicker=maxPicker||classicPicker;
   const pickerLoaded=receiverPicker&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
     widgetReceiverReport.picker_inventory?.state==='Loaded';
-  const pickerPackage=(Array.isArray(packages)?packages:[]).find(item=>
+  const pickerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='picker'&&item.kind==='monitor'&&item.source==='library'&&
     item.preferred===true&&typeof item.name==='string');
+  const pickerPackage=pickerPackages.find(item=>item.presentation===true)||pickerPackages[0];
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
@@ -352,6 +353,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     if(['picker','mapster'].includes(view.id)&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
     if(view.id==='picker'&&receiverPicker&&(!pickerLoaded||widgetReceiverKey(view.receiver)!==key||
       (pickerPackage&&view.name!==pickerPackage.name)))continue;
+    if(view.id==='mapster'&&(Array.isArray(packages)?packages:[]).some(item=>item.id==='mapster'&&item.presentation===true&&item.source==='library'&&item.name!==view.name))continue;
+    if(view.id==='mapster'&&!view.receiver&&loadedWidgetPages.get('loaded-widget:mapster')?.scope)continue;
     loadedWidgetPages.set('loaded-widget:'+view.id,{name:monitorNames[view.id],url:view.url,embedded:true,
       scope:widgetReceiverKey(view.receiver)});
   }
@@ -371,7 +374,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       item?.id==='mapster'&&typeof item.name==='string'&&sources.includes(item.source)&&
       (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
     const choose=rows=>sources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
-    const pkg=choose(candidates.filter(item=>item.preferred===true))||choose(candidates);
+    const pkg=choose(candidates.filter(item=>item.presentation===true))||choose(candidates.filter(item=>item.preferred===true))||choose(candidates);
     if(pkg)loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',packageName:pkg.name,
       packageSource:pkg.source,desktopName:pkg.desktop_name});
   }
@@ -396,15 +399,24 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   }
   applyNavVisibility();
 }
+function syncWidgetPresentation(frame,url){
+  if(!/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(url))return;
+  frame.contentWindow?.postMessage({
+    type:'ascent:widget:presentation',
+    theme:document.body.classList.contains('day')?'day':'night',
+    advanced:advancedOn()
+  },new URL(url).origin);
+}
 function renderLoadedWidget(view){
   if(view.embedded&&view.url){
     const content=$('#content');
     const existing=content.querySelector('iframe[data-widget-frame]');
-    if(existing?.getAttribute('src')===view.url)return;
+    if(existing?.getAttribute('src')===view.url){syncWidgetPresentation(existing,view.url);return;}
     const frame=document.createElement('iframe');
     frame.dataset.widgetFrame='';
     frame.title=view.name;
     frame.referrerPolicy='origin';
+    frame.addEventListener('load',()=>syncWidgetPresentation(frame,view.url));
     frame.src=view.url;
     frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads allow-modals');
     frame.className='widget-frame';
@@ -4673,7 +4685,7 @@ function layoutState(){
 
 async function reloadLayout(){
   const L=layoutState();
-  const doc=await fetchJson('/api/widgets/layout',true);
+  const doc=await fetchJson('/api/widgets/layout',true,12000,'The saved widget layout did not load in time.');
   if(!doc||doc.error||doc.ok===false){
     L.doc=null; L.error=doc?.message||doc?.error||'LAYOUT UNAVAILABLE'; return;
   }
@@ -5066,7 +5078,7 @@ function layoutApplyPanel(){
    ContainerId and refuses when there is none. ------------------------------ */
 
 async function reloadRuntime(){
-  const doc=await fetchJson('/api/vrx-runtime',true);
+  const doc=await fetchJson('/api/vrx-runtime',true,12000,'The receiver runtime status did not respond in time.');
   state.runtime=(doc&&!doc.error&&doc.ok!==false)?doc:null;
   if(!state.runtime) state.runtimeError=doc?.message||doc?.error||null;
 }
@@ -5467,8 +5479,11 @@ function renderWidgetLayout(){
   if(!L.mapLoading&&(!L.mapReadAt||L.mapContext!==pickerResultContext()||Date.now()-L.mapReadAt>30000))reloadLayoutMap();
   if(!L.doc&&!L.error){
     $('#content').innerHTML=pageHead('WIDGET LAYOUT','SHARED RECEIVER GEOMETRY')+loadingValues();
-    if(!L.loading){ L.loading=true; Promise.all([reloadLayout(),reloadRuntime()])
-      .finally(()=>{L.loading=false;if(state.view==='widgetlayout')render();}); }
+    if(!L.loading){
+      L.loading=true;
+      void reloadLayout().finally(()=>{L.loading=false;if(state.view==='widgetlayout')render();});
+      void reloadRuntime().finally(()=>{if(state.view==='widgetlayout'&&L.doc)render();});
+    }
     return;
   }
   if(L.error&&!L.doc){$('#content').innerHTML=pageHead('WIDGET LAYOUT','SHARED RECEIVER GEOMETRY')+notice(esc(L.error),'error');return;}
