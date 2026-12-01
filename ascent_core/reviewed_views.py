@@ -185,6 +185,9 @@ CURRENT_NETRUNNER = replace(
     files=_NETRUNNER.files + ('host/widget_versions.py',),
 )
 
+SETUP_NETRUNNER = replace(CURRENT_NETRUNNER, revision='78d4839185256f6fe6ffb259eaebf8f5a157b611',
+    digest='7440d2f4806c51a86f084231073e53ba1e4ba0237e09db5c846ab6c70630c5f5')
+
 _PICKER_RUNTIME = """
 import json
 import caddx_picker_runtime
@@ -293,6 +296,7 @@ disconnect_url = os.environ.pop('ASCENT_NETRUNNER_CLIENT_DISCONNECT_URL', '')
 reconnect_url = os.environ.pop('ASCENT_NETRUNNER_CLIENT_RECONNECT_URL', '')
 join_url = os.environ.pop('ASCENT_NETRUNNER_CLIENT_JOIN_URL', '')
 scan_url = os.environ.pop('ASCENT_NETRUNNER_SCAN_URL', '')
+prepare_url = os.environ.pop('ASCENT_NETRUNNER_PREPARE_URL', '')
 startup_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_READ_URL', '')
 startup_save_url = os.environ.pop('ASCENT_NETRUNNER_STARTUP_SAVE_URL', '')
 ap_channels_url = os.environ.pop('ASCENT_NETRUNNER_AP_CHANNELS_URL', '')
@@ -317,6 +321,7 @@ def network_document(self, body=None):
         return dict(document, reason='Could not read the selected receiver network.')
     return dict(document, reachable=True, reason=None, observed=observed,
                 device_name=network['device_name'], network_read_only=True, mode_change_available=False,
+                wifi_prepare_available=bool(prepare_url),
                 client_disconnect_available=bool(disconnect_url and network.get('observed_wifi_mode') == 'CLIENT'
                                                  and (network.get('observed_wifi') or {}).get('associated') is not False),
                 client_reconnect_available=bool(reconnect_url and network.get('observed_wifi_mode') == 'CLIENT'
@@ -402,6 +407,15 @@ def submit_settings(url, body, message='Save was not confirmed. Read Settings be
     except (OSError, ValueError):
         return {'ok': False, 'message': message}
 
+if prepare_url:
+    def prepare_wifi(self, body):
+        if not isinstance(body, dict) or set(body) != {'mode'} or body['mode'] not in ('CLIENT', 'AP'):
+            return {'ok': False, 'message': 'Choose Client or Access Point.'}
+        return submit_settings(prepare_url, body, 'Could not prepare the receiver Wi-Fi. Check the USB connection.')
+
+    NetrunnerHost.prepare_wifi = prepare_wifi
+    widget_server.POST_ROUTES['wifi/prepare'] = 'prepare_wifi'
+
 if rtsp_save_url:
     NetrunnerHost.save_rtsp_settings = lambda self, body: submit_settings(rtsp_save_url, body)
     widget_server.POST_ROUTES['rtsp-encoding/save'] = 'save_rtsp_settings'
@@ -477,7 +491,7 @@ NetrunnerHost.document = network_document
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, CURRENT_PICKER, _NETRUNNER, CURRENT_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
+    for entry in (_PICKER, CURRENT_PICKER, _NETRUNNER, CURRENT_NETRUNNER, SETUP_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -491,7 +505,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose receiver operations to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, update_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, update_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None, prepare_wifi=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -509,6 +523,9 @@ class _NetRunnerNetwork:
 
         if save_startup is not None:
             writes['/startup-save'] = lambda body: save_startup(body, check_view)
+
+        if prepare_wifi is not None:
+            writes['/prepare'] = lambda body: prepare_wifi(body, check_view)
 
         if scan is not None:
             writes['/scan'] = lambda body: scan(body, check_view)
@@ -626,6 +643,8 @@ class _NetRunnerNetwork:
             self.env['ASCENT_NETRUNNER_STARTUP_SAVE_URL'] = f'http://{self.server.authority}/startup-save'
         if read_channels is not None:
             self.env['ASCENT_NETRUNNER_AP_CHANNELS_URL'] = f'http://{self.server.authority}/ap-channels'
+        if prepare_wifi is not None:
+            self.env['ASCENT_NETRUNNER_PREPARE_URL'] = f'http://{self.server.authority}/prepare'
         if scan is not None:
             self.env['ASCENT_NETRUNNER_SCAN_URL'] = f'http://{self.server.authority}/scan'
         if disconnect is not None:
@@ -654,7 +673,7 @@ class _NetRunnerNetwork:
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -679,12 +698,13 @@ class RunningView:
                            HOME=private_data, USERPROFILE=private_data)
                 bootstrap += _MAPSTER_HOST_ONLY
             else:
-                if review is CURRENT_NETRUNNER and binding is not None and netrunner_network is not None:
+                if review in (CURRENT_NETRUNNER, SETUP_NETRUNNER) and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
                                                     netrunner_startup, netrunner_startup_install,
                                                     netrunner_startup_save, netrunner_ap_channels, netrunner_scan,
                                                     netrunner_disconnect, netrunner_reconnect, netrunner_join,
-                                                    netrunner_ap_start, netrunner_ap_stop, netrunner_ap_update)
+                                                    netrunner_ap_start, netrunner_ap_stop, netrunner_ap_update,
+                                                    prepare_wifi=netrunner_prepare_wifi)
                     env.update(self.network.env)
                     bootstrap += _NETRUNNER_NETWORK
                 if review is CURRENT_PICKER and (picker_aliases is not None or
@@ -754,7 +774,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -776,6 +796,7 @@ class ReviewedViews:
                                                netrunner_startup_install=netrunner_startup_install,
                                                netrunner_startup_save=netrunner_startup_save,
                                                netrunner_ap_channels=netrunner_ap_channels, netrunner_scan=netrunner_scan,
+                                               netrunner_prepare_wifi=netrunner_prepare_wifi,
                                                netrunner_disconnect=netrunner_disconnect,
                                                netrunner_reconnect=netrunner_reconnect,
                                                netrunner_join=netrunner_join, netrunner_ap_start=netrunner_ap_start,

@@ -675,17 +675,35 @@ echo __WIFI_END__
                 if handoff.get('wifi_assets') != 'verified':
                     raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
             else:
-                observed = self._transport.inspect_netrunner_tools(enrollment)
-                if not any(pin['files'] == observed for pin in releases.values()):
+                inventory = self._transport.inspect_netrunner_tools(enrollment)
+                if not any(pin['files'] == inventory for pin in releases.values()):
                     raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
             enrollment.check()
             interfaces = self._transport.read_network_inventory(enrollment)
             enrollment.check()
             wifi = self._transport._run_reviewed_widget_command(enrollment, self._NETRUNNER_READ_WIFI, 6)
             enrollment.check()
+            mode, observed = self._netrunner_wifi_observation(wifi)
+            if not classic and mode is None and not observed.get('ap_cleanup_pending'):
+                digest = inventory.get('wpa_cli')
+                if isinstance(digest, str) and re.fullmatch('[a-f0-9]{64}', digest):
+                    # Some builds expose the pinned supplicant even when iw is unavailable.
+                    command = (
+                        'set -e; tool=/usrdata/ascent/netrunner/wpa_cli; '
+                        'test ! -L "$tool"; test -x "$tool"; '
+                        f'test "$(sha256sum "$tool" | cut -d " " -f 1)" = {digest}; '
+                        '"$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status'
+                    )
+                    status = self._transport._run_reviewed_widget_command(enrollment, command, 6)
+                    enrollment.check()
+                    output = status.get('stdout')
+                    if status.get('rc') == 0 and isinstance(output, str) and len(output) <= 4096:
+                        states = re.findall(r'^wpa_state=(DISCONNECTED|INACTIVE|COMPLETED)$',
+                                            output, re.MULTILINE)
+                        if len(states) == 1:
+                            mode, observed = 'CLIENT', {'associated': states[0] == 'COMPLETED'}
         if not isinstance(interfaces, str) or not 0 < len(interfaces) <= 8192:
             raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
-        mode, observed = self._netrunner_wifi_observation(wifi)
         return {'interfaces_text': interfaces, 'device_name': target.device_name,
                 'observed_wifi_mode': mode, 'observed_wifi': observed,
                 **({'classic_phone_handoff': handoff} if handoff is not None else {})}
@@ -823,12 +841,116 @@ committed=yes
 echo NETRUNNER_STARTUP_INSTALLED
 """
 
+    # Matches Industrial MAX radio bring-up without power-cycling a running radio.
+    _NETRUNNER_PREPARE_RADIO = r"""
+gpio=/sys/class/gpio/gpio22
+[ -d "$gpio" ] || echo 22 > /sys/class/gpio/export
+if [ "$(cat "$gpio/value" 2>/dev/null || true)" != 1 ] ||
+   [ "$(cat "$gpio/direction" 2>/dev/null || true)" != out ]; then
+    echo high > "$gpio/direction"
+    sleep 1
+fi
+if ! lsmod | grep -q '^aic8800_fdrv '; then
+    if ! lsmod | grep -q '^aic_load_fw '; then
+        insmod /ar8030soc/wireless/aic_load_fw.ko
+        sleep 1
+    fi
+    insmod /ar8030soc/wireless/aic8800_fdrv.ko aicwf_dbg_level=0x1
+fi
+i=0
+while [ ! -d /sys/class/net/wlan0 ] && [ "$i" -lt 10 ]; do
+    sleep 1
+    i=$((i+1))
+done
+test -d /sys/class/net/wlan0
+"""
+
+    _NETRUNNER_PREPARE_CLIENT = r"""
+cli() { "$tools/wpa_cli" -p /tmp/ascent_wpa_ctrl -i wlan0 "$@"; }
+if [ "$(cli ping 2>/dev/null || true)" != PONG ]; then
+    if pidof wpa_supplicant >/dev/null || pidof hostapd >/dev/null; then
+        exit 17
+    fi
+    test ! -e /tmp/ascent_wpa_ctrl && test ! -L /tmp/ascent_wpa_ctrl
+    config=$(mktemp /tmp/ascent-netrunner-client.XXXXXX)
+    trap 'rm -f "$config"' EXIT
+    printf '%s\n' 'ctrl_interface=/tmp/ascent_wpa_ctrl' 'update_config=0' > "$config"
+    ip link set dev wlan0 up
+    "$tools/wpa_supplicant" -B -i wlan0 -D nl80211 -c "$config"
+    i=0
+    until [ "$(cli ping 2>/dev/null || true)" = PONG ]; do
+        i=$((i+1))
+        test "$i" -le 5
+        sleep 1
+    done
+fi
+"""
+    _NETRUNNER_24GHZ = ','.join(str(2407 + 5 * channel) for channel in range(1, 14))
+
+    def netrunner_view_prepare_wifi(self, *, reviewed_target, check_view, release_pins, change):
+        if not isinstance(change, dict) or set(change) != {'mode'} or change['mode'] not in ('CLIENT', 'AP'):
+            raise AccessDenied('NETRUNNER_PREPARE_INVALID')
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        profile, releases = self._netrunner_releases(target, release_pins)
+        if profile != 'max':
+            raise AccessDenied('NETRUNNER_PREPARE_UNAVAILABLE')
+        mode = change['mode']
+        try:
+            peer = IPv4Address(target.source_ip)
+        except ValueError:
+            raise AccessDenied('NETRUNNER_PREPARE_USB_REQUIRED') from None
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            tools = self._transport.inspect_netrunner_tools(enrollment)
+            if not any(pin['files'] == tools for pin in releases.values()):
+                raise AccessDenied('NETRUNNER_TOOLS_UNVERIFIED')
+            enrollment.check()
+            management = self._transport._run_reviewed_widget_command(
+                enrollment, f'ip -o route get {peer}', 5)
+            route = management.get('stdout')
+            if (management.get('rc') != 0 or not isinstance(route, str) or len(route) > 1024
+                    or len(route.splitlines()) != 1 or not re.search(r'\bdev usb0(?:\s|$)', route)):
+                raise AccessDenied('NETRUNNER_PREPARE_USB_REQUIRED')
+            wifi_reply = self._transport._run_reviewed_widget_command(enrollment, self._NETRUNNER_READ_WIFI, 6)
+            wifi_mode, observed = self._netrunner_wifi_observation(wifi_reply)
+            wifi_output = wifi_reply.get('stdout')
+            if (wifi_reply.get('rc') != 0 or not isinstance(wifi_output, str) or len(wifi_output) > 4096
+                    or not wifi_output.startswith('__WIFI__\n') or not wifi_output.endswith('__WIFI_END__\n')):
+                raise AccessDenied('NETRUNNER_PREPARE_UNAVAILABLE')
+            if (observed.get('ap_cleanup_pending') or (wifi_mode == 'AP' and mode == 'CLIENT')
+                    or observed.get('associated') is True and mode == 'AP'):
+                raise AccessDenied('NETRUNNER_PREPARE_WIFI_IN_USE')
+            command = 'set -eu; umask 077;\n' + self._NETRUNNER_PREPARE_RADIO
+            if mode == 'CLIENT':
+                command += '\ntools=/usrdata/ascent/netrunner\n'
+                for filename in ('wpa_supplicant', 'wpa_cli'):
+                    digest = tools.get(filename)
+                    if not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest):
+                        raise AccessDenied('NETRUNNER_TOOLS_UNVERIFIED')
+                    command += (f'test ! -L "$tools/{filename}"; test -x "$tools/{filename}"; '
+                                f'test "$(sha256sum "$tools/{filename}" | cut -d " " -f 1)" = {digest}\n')
+                command += self._NETRUNNER_PREPARE_CLIENT
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(
+                enrollment, command + '\necho NETRUNNER_WIFI_PREPARED', 24)
+            enrollment.check()
+            check_view()
+        output = reply.get('stdout')
+        if (reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096
+                or not output.splitlines() or output.splitlines()[-1] != 'NETRUNNER_WIFI_PREPARED'):
+            raise AccessDenied('NETRUNNER_PREPARE_UNAVAILABLE')
+        return {'ok': True, 'mode': mode}
+
     def netrunner_view_scan(self, *, reviewed_target, check_view, release_pins):
         reply = self._netrunner_client_operation(
             reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
             client_required='NETRUNNER_SCAN_REQUIRES_CLIENT',
             operation=(
-                'reply=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 scan); '
+                f'reply=$("$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 scan freq={self._NETRUNNER_24GHZ}); '
                 'test "$reply" = OK; sleep 4; "$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 scan_results'
             ),
         )
@@ -836,7 +958,10 @@ echo NETRUNNER_STARTUP_INSTALLED
         if (reply.get('rc') != 0 or not isinstance(output, str) or len(output.encode('utf-8')) > 16384
                 or not output.lower().startswith('bssid / frequency / signal level / flags / ssid')):
             raise AccessDenied('NETRUNNER_SCAN_UNAVAILABLE')
-        return {'scan_text': output}
+        header, *lines = output.splitlines()
+        allowed = set(self._NETRUNNER_24GHZ.split(','))
+        rows = [line for line in lines if len(fields := line.split('\t', 2)) >= 2 and fields[1] in allowed]
+        return {'scan_text': '\n'.join((header, *rows)) + '\n'}
 
     def netrunner_view_disconnect_client(self, *, reviewed_target, check_view, release_pins):
         reply = self._netrunner_client_operation(
@@ -894,6 +1019,7 @@ echo NETRUNNER_STARTUP_INSTALLED
         if not label.isprintable() or label != label.strip():
             raise AccessDenied('NETRUNNER_JOIN_INVALID')
         source = f"{ssid}\n{psk or '-'}\n{int(hidden)}\n".encode('ascii')
+        frequencies = self._NETRUNNER_24GHZ.replace(',', ' ')
         reply = self._netrunner_client_operation(
             reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins,
             client_required='NETRUNNER_JOIN_REQUIRES_CLIENT', source=source, timeout=25,
@@ -911,6 +1037,7 @@ trap cleanup EXIT
 trap 'exit 13' HUP INT TERM
 test "$(cli set_network "$id" ssid "$ssid")" = OK
 test "$(cli set_network "$id" scan_ssid "$hidden")" = OK
+test "$(cli set_network "$id" freq_list 'AS_FREQ_LIST')" = OK
 if [ "$psk" = - ]; then
     test "$(cli set_network "$id" key_mgmt NONE)" = OK
 else
@@ -930,7 +1057,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     sleep 1
 done
 exit 14
-""",
+""".replace("AS_FREQ_LIST", frequencies),
         )
         if reply.get('rc') == 11:
             raise AccessDenied('NETRUNNER_JOIN_REQUIRES_IDLE_CLIENT')
@@ -1091,7 +1218,7 @@ printf '%s\n' "$status" | sed -n 's/^bssid=//p'
                 raise ValueError
         except (ValueError, RecursionError):
             raise AccessDenied('NETRUNNER_AP_CHANNELS_UNAVAILABLE') from None
-        return {'channels': sorted(set(report['channels']))}
+        return {'channels': sorted({channel for channel in report['channels'] if channel <= 13})}
 
     def _prepare_netrunner_access_point(self, *, reviewed_target, check_view, release_pins, change):
         if not isinstance(change, dict) or set(change) != {'ssid_hex', 'psk', 'channel'}:

@@ -6403,7 +6403,7 @@ class Handler(SimpleHTTPRequestHandler):
                                    'picker_runtime': lambda: read_picker_receiver(picker_service.picker_view_runtime),
                                    'picker_fleet': lambda: read_picker_receiver(picker_service.picker_view_fleet),
                                    'picker_config': picker_config})
-                if review is reviewed_views.CURRENT_NETRUNNER:
+                if review in (reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER):
                     from ascent_core.service_access import AccessDenied
                     try:
                         service = _receiver_service()
@@ -6494,6 +6494,21 @@ class Handler(SimpleHTTPRequestHandler):
                             reviewed_target=binding, release_pins=pins, check_view=check_view))
                         return {'ok': True, **report}
 
+                    def prepare_wifi(change, check_view):
+                        try:
+                            return read_receiver(lambda: service.netrunner_view_prepare_wifi(
+                                reviewed_target=binding, release_pins=pins,
+                                check_view=check_view, change=change))
+                        except AccessDenied as error:
+                            message = {
+                                'DEVICE_BUSY': 'Another receiver operation is in progress.',
+                                'NETRUNNER_PREPARE_USB_REQUIRED': 'Connect the selected receiver by USB to prepare Wi-Fi.',
+                                'NETRUNNER_PREPARE_WIFI_IN_USE': 'Stop the current Wi-Fi session before switching modes.',
+                                'NETRUNNER_TOOLS_UNVERIFIED': 'Load the reviewed NetRunner receiver tools first.',
+                                'NETRUNNER_PREPARE_INVALID': 'Choose Client or Access Point.',
+                            }.get(str(error), 'Could not prepare receiver Wi-Fi.')
+                            return {'ok': False, 'message': message}
+
                     def scan_wifi(change, check_view):
                         if change != {}:
                             raise AccessDenied('NETRUNNER_SCAN_INVALID')
@@ -6546,7 +6561,8 @@ class Handler(SimpleHTTPRequestHandler):
                     if binding[1]['device_name'] in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max'):
                         options.update(netrunner_startup_install=install_startup,
                                        netrunner_startup_save=save_startup, netrunner_ap_channels=read_channels,
-                                       netrunner_scan=scan_wifi, netrunner_disconnect=disconnect_wifi,
+                                       netrunner_scan=scan_wifi, netrunner_prepare_wifi=prepare_wifi,
+                                       netrunner_disconnect=disconnect_wifi,
                                        netrunner_reconnect=reconnect_wifi, netrunner_join=join_wifi,
                                        netrunner_ap_start=start_ap, netrunner_ap_stop=stop_ap, netrunner_ap_update=update_ap)
                 self.server.reviewed_widget_views.load(

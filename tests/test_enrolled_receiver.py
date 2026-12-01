@@ -499,10 +499,17 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
         'interfaces_text': '__LINK__\n', 'device_name': target.device_name,
         'observed_wifi_mode': None, 'observed_wifi': {}}
     assert reads == [True]
+    transport._run_reviewed_widget_command = lambda _, cmd, timeout: (
+        {'rc': 0, 'stdout': 'wpa_state=INACTIVE\n'} if cmd.endswith('wlan0 status') else {'rc': 1})
+    observation = service.netrunner_view_network(selected, pins)
+    assert observation['observed_wifi_mode'] == 'CLIENT'
+    assert observation['observed_wifi'] == {'associated': False}
 
     def scan_reply(_enrollment, command, timeout):
-        assert 'scan_results' in command
-        return {'rc': 0, 'stdout': 'bssid / frequency / signal level / flags / ssid\n'}
+        assert 'scan_results' in command and 'scan freq=2412,2417' in command
+        bssid = ':'.join(f'{value:02x}' for value in range(6))
+        return {'rc': 0, 'stdout': 'bssid / frequency / signal level / flags / ssid\n'
+                f'{bssid}\t5180\t-65\t[WPA2]\tOther-band fixture\n'}
 
     transport._run_reviewed_widget_command = scan_reply
     monkeypatch.setattr(service, 'netrunner_view_network', lambda *_: {'observed_wifi_mode': 'AP'})
@@ -925,3 +932,54 @@ def test_classic_picker_requires_a_live_well_formed_status(monkeypatch):
         assert service.picker_classic_runtime(reviewed_target=identity) == expected
     with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
         service.picker_classic_runtime(reviewed_target={})
+
+
+@pytest.mark.parametrize(
+    ('requested_mode', 'management_dev', 'active_mode', 'expected_error'),
+    [
+        ('CLIENT', 'usb0', None, None),
+        ('AP', 'usb0', None, None),
+        ('AP', 'wlan0', None, 'NETRUNNER_PREPARE_USB_REQUIRED'),
+        ('CLIENT', 'usb0', 'AP', 'NETRUNNER_PREPARE_WIFI_IN_USE'),
+        ('OFF', 'usb0', None, 'NETRUNNER_PREPARE_INVALID'),
+    ],
+)
+def test_prepare_netrunner_wifi_requires_verified_usb_and_preserves_active_sessions(
+        monkeypatch, requested_mode, management_dev, active_mode, expected_error):
+    from contextlib import nullcontext
+
+    binding = ReceiverBinding(1, 'fixture', 'attached')
+    host, source = ('.'.join(map(str, (192, 0, 2, last))) for last in (1, 2))
+    target = SimpleNamespace(binding=binding, device_name='Ascent_VRX_max_WF',
+                             serial_number='fixture', hardware='fixture', firmware='fixture',
+                             host=host, source_ip=source)
+    inventory = {'wpa_cli': 'a' * 64, 'wpa_supplicant': 'b' * 64}
+    commands = []
+
+    def run(_enrollment, command, _timeout):
+        if command == f'ip -o route get {source}':
+            return {'rc': 0, 'stdout': f'{source} dev {management_dev} src {host}\n'}
+        if command == ReceiverService._NETRUNNER_READ_WIFI:
+            radio = 'type AP\n' if active_mode == 'AP' else ''
+            return {'rc': 0, 'stdout': f'__WIFI__\n{radio}__WIFI_LINK__\n__WIFI_STATIONS__\n__WIFI_END__\n'}
+        commands.append(command)
+        return {'rc': 0, 'stdout': 'NETRUNNER_WIFI_PREPARED\n'}
+
+    transport = SimpleNamespace(inspect_netrunner_tools=lambda _: inventory, _run_reviewed_widget_command=run)
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=transport, enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    pins = {'fixture': {'widget_id': 'netrunner', 'files': {**inventory}}}
+    selected = service.netrunner_view_binding(pins)
+    kwargs = dict(reviewed_target=selected, release_pins=pins, check_view=lambda: None,
+                  change={'mode': requested_mode})
+    if expected_error:
+        with pytest.raises(AccessDenied, match=expected_error):
+            service.netrunner_view_prepare_wifi(**kwargs)
+        assert not commands
+    else:
+        assert service.netrunner_view_prepare_wifi(**kwargs) == {'ok': True, 'mode': requested_mode}
+        assert len(commands) == 1
+        assert 'aic8800_fdrv.ko' in commands[0]
+        assert ('"$tools/wpa_supplicant" -B' in commands[0]) == (requested_mode == 'CLIENT')
+        assert 'kill' not in commands[0]
