@@ -742,6 +742,19 @@ class _NetRunnerNetwork:
         if read_rtsp is not None:
             routes['/rtsp'] = lambda: read_rtsp(check_view)
 
+        # The embedded pages can issue parallel startup reads. Queue only these
+        # finite observations. Receiver writes still fail fast on contention.
+        queued_reads = set()
+        if picker_fleet is not None:
+            queued_reads.update(('/network', '/picker-fleet', '/picker-config', '/picker-aliases'))
+        if read_channels is not None or read_startup is not None or read_rtsp is not None:
+            queued_reads.update(('/network', '/ap-channels', '/startup', '/rtsp'))
+        diagnostic_reasons = {
+            'DEVICE_BUSY', 'RECEIVER_BINDING_CHANGED', 'NETRUNNER_TOOLS_UNVERIFIED',
+            'NETRUNNER_AP_CHANNELS_UNAVAILABLE', 'NETRUNNER_INSTALLED_RELEASE_UNKNOWN',
+            'NETRUNNER_STARTUP_UNAVAILABLE', 'NETRUNNER_RTSP_PROFILE_UNSUPPORTED',
+        }
+
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 self.serve_widget_request()
@@ -766,7 +779,9 @@ class _NetRunnerNetwork:
                         or len(tokens) != 1 or not compare_digest(tokens[0].encode('latin1'), token.encode('ascii'))):
                     self.send_error(403)
                     return
-                if not guard.acquire(blocking=False):
+                queued_read = read_request and self.path in queued_reads
+                locked = guard.acquire(timeout=5) if queued_read else guard.acquire(blocking=False)
+                if not locked:
                     self.send_error(409)
                     return
                 try:
@@ -795,7 +810,14 @@ class _NetRunnerNetwork:
                     self.send_header('Content-Length', str(len(payload)))
                     self.end_headers()
                     self.wfile.write(payload)
-                except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                except AccessDenied as error:
+                    if read_request and self.path in ('/ap-channels', '/startup', '/rtsp'):
+                        reason = str(error)
+                        if reason not in diagnostic_reasons:
+                            reason = 'RECEIVER_READ_UNVERIFIED'
+                        print(f'[netrunner] {self.path} read failed ({reason})', file=sys.stderr)
+                    self.send_error(409)
+                except (CredentialError, OSError, subprocess.TimeoutExpired):
                     self.send_error(409)
                 finally:
                     guard.release()
