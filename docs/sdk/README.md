@@ -153,8 +153,10 @@ package validation. It confers no runtime access.
 
 ## Runtime capability observations
 
-A reviewed NetRunner view exposes `runtime_capabilities` in its read-only
-`GET /status` response. The `ascent.widget.runtime-capabilities.v1` document
+Reviewed NetRunner and Picker views expose `runtime_capabilities` in their
+read-only status responses. Use `GET /status` for NetRunner and
+`GET /api/picker/runtime` for Picker. Picker reports `picker.select` and
+`picker.config.apply` bindings separately. The `ascent.widget.runtime-capabilities.v1` document
 contains a receiver session and a map from operation IDs to availability and
 reason codes. The session contains `receiver_id`, `boot_id`, and the host
 receipt time `observed_at_unix_ms`. An absent boot ID disables the reported

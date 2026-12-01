@@ -466,6 +466,20 @@ class ReceiverService:
             return None
         return {'state': 'Loaded'}
 
+    def _read_widget_session(self, enrollment, target, command, timeout):
+        reply = self._transport._run_reviewed_widget_command(
+            enrollment, command + '\nwidget_status_rc=$?; printf "BOOT_ID "; cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unavailable; exit "$widget_status_rc"',
+            timeout)
+        output = reply.get('stdout')
+        boot = re.search(r'(?m)^BOOT_ID ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\n\Z',
+                         output) if isinstance(output, str) else None
+        if isinstance(output, str) and (boot or output.endswith('\nBOOT_ID unavailable\n')):
+            reply = {**reply, 'stdout': output[:boot.start()] if boot else output.removesuffix('BOOT_ID unavailable\n')}
+        session = {'receiver_id': target.binding.receiver_identity,
+                   'boot_id': boot[1] if boot else None,
+                   'observed_at_unix_ms': int(time.time() * 1000)}
+        return reply, session
+
     def picker_view_runtime(self, *, reviewed_target):
         self._require()
         target = self._selector.capture()
@@ -473,12 +487,12 @@ class ReceiverService:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         with self.enrolled(target, key_type=None) as enrollment:
             enrollment.check()
-            reply = self._transport._run_reviewed_widget_command(enrollment, _PICKER_RUNTIME_STATUS, 5)
+            reply, session = self._read_widget_session(enrollment, target, _PICKER_RUNTIME_STATUS, 5)
             enrollment.check()
         output = reply.get('stdout')
         if reply.get('rc') != 0 or not isinstance(output, str) or not 0 < len(output) <= 4096:
             raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
-        return {'runtime_text': output}
+        return {'runtime_text': output, 'receiver_session': session}
 
     def picker_view_select(self, *, reviewed_target, check_view, change):
         """Send one exact switch request to the receiver-owned Picker engine."""
@@ -787,14 +801,7 @@ echo __WIFI_END__
             enrollment.check()
             interfaces = self._transport.read_network_inventory(enrollment)
             enrollment.check()
-            wifi = self._transport._run_reviewed_widget_command(
-                enrollment, self._NETRUNNER_READ_WIFI +
-                'printf "BOOT_ID "; cat /proc/sys/kernel/random/boot_id', 6)
-            output = wifi.get('stdout')
-            boot = re.search(r'(?m)^BOOT_ID ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\n\Z',
-                             output) if isinstance(output, str) else None
-            if boot:
-                wifi = {**wifi, 'stdout': output[:boot.start()]}
+            wifi, session = self._read_widget_session(enrollment, target, self._NETRUNNER_READ_WIFI, 6)
             enrollment.check()
             mode, observed = self._netrunner_wifi_observation(wifi)
             if not classic and mode is None and not observed.get('ap_cleanup_pending'):
@@ -819,9 +826,7 @@ echo __WIFI_END__
             raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
         return {'interfaces_text': interfaces, 'device_name': target.device_name,
                 'serial_number': target.serial_number,
-                'receiver_session': {'receiver_id': target.binding.receiver_identity,
-                                     'boot_id': boot[1] if boot else None,
-                                     'observed_at_unix_ms': int(time.time() * 1000)},
+                'receiver_session': session,
                 'observed_wifi_mode': mode, 'observed_wifi': observed,
                 **({'classic_phone_handoff': handoff} if handoff is not None else {})}
 

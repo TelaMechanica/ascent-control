@@ -775,7 +775,9 @@ def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
                               enrollments=None, transport=transport, enabled=lambda: True)
     monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
     classic = service.picker_view_binding()
-    assert service.picker_view_runtime(reviewed_target=classic) == {'runtime_text': 'STATUS fixture\n'}
+    report = service.picker_view_runtime(reviewed_target=classic)
+    assert report['runtime_text'] == 'STATUS fixture\n'
+    assert report['receiver_session']['boot_id'] is None
     transport._run_reviewed_widget_command = lambda *_: {
         'rc': 0, 'stdout': (
             '{"bb_mac_addr":["0x0","0x1","0x2","0x3"],"bb_mac_addr_1":"invalid",'

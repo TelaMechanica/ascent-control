@@ -198,6 +198,21 @@ AP_DEFAULTS_NETRUNNER = replace(SETUP_NETRUNNER, revision='f853ee4452c1c16fabb94
 CAPABILITIES_NETRUNNER = replace(AP_DEFAULTS_NETRUNNER, revision='af7f6063c7bb91b4b1d4aa7d11bdc05cb9b0ac55',
     digest='a5816302acc89e3311541c008b46dae71fa86f2053355a7189fe5dede9302876')
 
+_RUNTIME_CAPABILITIES = """
+def operation(connected, eligible=True, reason='receiver_state_required'):
+    if not connected:
+        return {'available': False, 'reason': 'host_binding_unavailable'}
+    return {'available': bool(eligible), 'reason': None if eligible else reason}
+
+def capability_document(session, operations):
+    if not session or not session.get('boot_id'):
+        operations = {name: {'available': False, 'reason': 'receiver_boot_unverified'}
+                      for name in operations}
+    return {'schema': 'ascent.widget.runtime-capabilities.v1', 'receiver_session': session,
+            'operations': operations}
+
+"""
+
 _PICKER_RUNTIME = """
 import json
 import caddx_picker_runtime
@@ -232,6 +247,7 @@ class PickerRuntimeView:
             status = caddx_picker_runtime.parse(report['runtime_text'])
             if status.get('result') != 'status':
                 raise ValueError('Unexpected Picker reply')
+            status['runtime_capabilities'] = picker_capabilities(report.get('receiver_session'), status)
             return status
         except (OSError, ValueError, KeyError):
             raise OSError('Could not read Picker runtime on the selected receiver.') from None
@@ -303,6 +319,20 @@ def fleet_aliases():
 if aliases_url:
     picker_app.fleet_entries = fleet_aliases
 
+def picker_capabilities(session, runtime):
+    ready = runtime is not None and not runtime.get('busy') and not runtime.get('faulted')
+    return capability_document(session, {
+        'picker.select': operation(select_url, ready, 'picker_runtime_not_ready'),
+        'picker.config.apply': operation(config_apply_url, ready, 'picker_runtime_not_ready'),
+    })
+
+def picker_document(host_only=False, *, status_only=False):
+    report = (picker_app.runtime_status(runtime_view) if status_only else
+              picker_app.document(runtime_view, host_only=host_only))
+    runtime = report.get('runtime')
+    report['runtime_capabilities'] = (runtime.pop('runtime_capabilities', None) if runtime else None) or picker_capabilities(None, None)
+    return report
+
 runtime_view = PickerRuntimeView()
 if config_apply_url:
     def apply_picker(body, _receiver):
@@ -317,8 +347,8 @@ if config_apply_url:
 if select_url:
     widget_server.POST_ROUTES['/api/picker/select'] = lambda body, _rx: picker_app.select(body, runtime_view)
 if runtime_enabled:
-    widget_server.GET_ROUTES['/api/picker'] = lambda _rx, host: picker_app.document(runtime_view, host_only=host)
-    widget_server.GET_ROUTES['/api/picker/runtime'] = lambda _rx, _host: picker_app.runtime_status(runtime_view)
+    widget_server.GET_ROUTES['/api/picker'] = lambda _rx, host: picker_document(host)
+    widget_server.GET_ROUTES['/api/picker/runtime'] = lambda _rx, _host: picker_document(status_only=True)
     widget_server.GET_ROUTES['/api/picker/rc'] = lambda _rx, _host: picker_app.rc_status(runtime_view)
     widget_server.POST_ROUTES['/api/picker/ack'] = lambda body, _rx: picker_app.ack(body, runtime_view)
     widget_server.POST_ROUTES['/api/picker/save'] = lambda body, _rx: picker_app.save(body, runtime_view)
@@ -353,11 +383,6 @@ rtsp_restore_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_RESTORE_URL', '')
 network_opener = build_opener(ProxyHandler({}))
 offline_document = NetrunnerHost.document
 
-def operation(connected, eligible=True, reason='receiver_state_required'):
-    if not connected:
-        return {'available': False, 'reason': 'host_binding_unavailable'}
-    return {'available': bool(eligible), 'reason': None if eligible else reason}
-
 def wifi_capabilities(network):
     mode = network.get('observed_wifi_mode')
     wifi = network.get('observed_wifi') or {}
@@ -377,11 +402,7 @@ def wifi_capabilities(network):
                                      'owned_access_point_required'),
         'wifi.ap.stop': operation(ap_stop_url, pending, 'owned_access_point_required'),
     }
-    if not session or not session.get('boot_id'):
-        operations = {name: {'available': False, 'reason': 'receiver_boot_unverified'}
-                      for name in operations}
-    return {'schema': 'ascent.widget.runtime-capabilities.v1', 'receiver_session': session,
-            'operations': operations}
+    return capability_document(session, operations)
 
 def network_document(self, body=None):
     document = offline_document(self, body)
@@ -820,7 +841,7 @@ class RunningView:
                                                     netrunner_ap_start, netrunner_ap_stop, netrunner_ap_update,
                                                     prepare_wifi=netrunner_prepare_wifi)
                     env.update(self.network.env)
-                    bootstrap += _NETRUNNER_NETWORK
+                    bootstrap += _RUNTIME_CAPABILITIES + _NETRUNNER_NETWORK
                 if review in (CURRENT_PICKER, LIVE_PICKER) and (picker_aliases is not None or
                                                    (binding is not None and picker_runtime is not None)):
                     runtime_enabled = binding is not None and picker_runtime is not None
@@ -832,7 +853,7 @@ class RunningView:
                     env.update(self.network.env)
                     if runtime_enabled:
                         env['ASCENT_PICKER_RUNTIME_ENABLED'] = '1'
-                    bootstrap += _PICKER_RUNTIME
+                    bootstrap += _RUNTIME_CAPABILITIES + _PICKER_RUNTIME
                 bootstrap += '\nwidget_server.main()'
             launch += ['-c', bootstrap]
             self.process = subprocess.Popen(

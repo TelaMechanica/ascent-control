@@ -267,14 +267,14 @@ def test_migrate_picker_preferences_uses_isolated_store_without_overwrite(tmp_pa
 
 
 def test_wifi_capabilities_require_a_boot_and_actual_operation_binding():
-    from ascent_core.reviewed_views import _NETRUNNER_NETWORK
+    from ascent_core.reviewed_views import _NETRUNNER_NETWORK, _RUNTIME_CAPABILITIES
 
-    start = _NETRUNNER_NETWORK.index('def operation(')
+    start = _NETRUNNER_NETWORK.index('def wifi_capabilities(')
     end = _NETRUNNER_NETWORK.index('def network_document(', start)
     bindings = dict.fromkeys(('prepare_url', 'scan_url', 'join_url', 'ap_channels_url',
                               'ap_start_url', 'ap_update_url', 'ap_stop_url'), 'bound')
     bindings['ap_channels_url'] = ''
-    exec(_NETRUNNER_NETWORK[start:end], bindings)
+    exec(_RUNTIME_CAPABILITIES + _NETRUNNER_NETWORK[start:end], bindings)
     capabilities = bindings['wifi_capabilities']
     assert not any(op['available'] for op in capabilities({})['operations'].values())
     session = {'receiver_id': 'fixture', 'boot_id': 'fixture-boot', 'observed_at_unix_ms': 42}
