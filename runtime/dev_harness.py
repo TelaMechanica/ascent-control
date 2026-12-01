@@ -719,7 +719,10 @@ def netrunner_widget_status():
                                    'load_available': mapster_classic_packages_available(library)}
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 pass
-        return {'ok': True, **report, 'picker_inventory': picker, 'mapster_inventory': mapster}
+        report = {**report, 'picker_inventory': picker, 'mapster_inventory': mapster}
+        from ascent_core import tracker_bench
+        packages = tracker_bench.discover({'library': local_settings.widget_library_root()}, pins)
+        return {'ok': True, **report, 'lifecycle': tracker_bench.receiver_lifecycle(report, packages)}
     except (AccessDenied, CredentialError) as error:
         return {'ok': False, 'error': str(error)}
     except (OSError, subprocess.TimeoutExpired):
