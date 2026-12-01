@@ -1182,8 +1182,8 @@
     {
       "source": "ascent_core/tracker_bench.py",
       "target": "ascent_core/tracker_bench.py",
-      "sha256": "68361fd67c9be557de81fbe984c6b77a493f9a5a8316c911bc4e2c3295be05c8",
-      "bytes": 25790
+      "sha256": "9e8e08148e8040bb3dbd54cd44dd7bb3f498e83fd5a1312bec07352c940f8c8e",
+      "bytes": 25357
     },
     {
       "source": "ascent_core/reviewed_views.py",
@@ -1302,6 +1302,7 @@
     }
   },
   "source_files": {
+    ".github/workflows/widget-distributions.yml": "0cdcb5ef7f922cf11902f183e2564379e1cbb44cfa55126ecf3035da5ef480ef",
     ".config/dotnet-tools.json": "af573fc0b0f33af85fff921ae9f9697fbfe120bd02706331d3d0582b31b7fdb2",
     ".gitattributes": "42ff49e68707892d1eaa495347f8bc03e1555bbf3c037536a26b3139bad4d1bd",
     ".github/ISSUE_TEMPLATE/task.yml": "0f5481014431e47898bb2011c031fb7b71f5f135aeec1c095e42d7ead775e114",
@@ -1340,7 +1341,7 @@
     "ascent_core/service_receiver.py": "8c494f78f3ab1e8005a38b1d48acfee897143a6a04dc2d1f0d7068714cb338f3",
     "ascent_core/service_records.py": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
-    "ascent_core/tracker_bench.py": "68361fd67c9be557de81fbe984c6b77a493f9a5a8316c911bc4e2c3295be05c8",
+    "ascent_core/tracker_bench.py": "9e8e08148e8040bb3dbd54cd44dd7bb3f498e83fd5a1312bec07352c940f8c8e",
     "ascent_core/widget_catalog.py": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
     "ascent_core/widget_catalog_host.py": "b6bf44287722aba066dd19316cf254b30bdfc78f4f4c921c78644701556cc1ce",
     "ascent_core/widget_catalog_io.py": "a24c29c7d98150e39786b86bc10c96781eb814fe750efe87b5e89959c2fcf4f9",
@@ -2165,6 +2166,7 @@
     "tools/Verify-PairedInstallerRelease.ps1": "37f7db18b4f28d555027260d0f8d791afc94170da39549544cfef28f6af6b3e8",
     "tools/check_camera_source.py": "11f21a9bb55dd2862e4a6f3867e83c1e0ddc7f562dea7d315049359207c7ce9f",
     "tools/check_public_runtime.py": "9f627cccfeefec4dfb7a5257db7b89c31c11a5a149bdd3634e9517e3fa36b756",
+    "tools/check_widget_distribution.py": "7d03d67a2ebbee9d4651e7168c63d8ac0e73a35cc2c9da899710e34c0ef33fdd",
     "tools/check_tree.py": "a6ebf4b947530b76345fccc453ff19c0730df7102cadd69e97b0cc678c6d73c0",
     "tools/hdpro_port_assets.json": "02125930eb46334d11619d0f51d75505fa6c6560438ca8b790add20307a10645",
     "tools/inspect_local.py": "abfc8c82a21918505049b3b2da1b0cf24108161a2a480b7f79de4723802205f6",

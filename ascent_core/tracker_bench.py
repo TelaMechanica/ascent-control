@@ -77,28 +77,46 @@ def _store(library, filename, data):
             temporary.unlink(missing_ok=True)
 
 
-UNIFIED_WIDGETS = frozenset(('ascent-mapster.zip', 'ascent-picker.zip', 'ascent-picker-1.2.5.zip', 'ascent-picker-1.2.6.zip', 'ascent-netrunner.zip',
-                             'ascent-netrunner-2.10.6.zip', 'ascent-netrunner-2.10.8.zip', 'ascent-netrunner-2.10.9.zip'))
+UNIFIED_WIDGET_SPECS = {
+    'ascent-mapster.zip': (
+        'mapster', '1.2.2', reviewed_views.CURRENT_MAPSTER,
+        'ascent-mapster-bench-2671451.zip', 'ascent-mapster-max-1.2.2.zip',
+    ),
+    'ascent-picker.zip': (
+        'picker', '1.2.1', reviewed_views.CURRENT_PICKER,
+        'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
+    'ascent-picker-1.2.6.zip': (
+        'picker', '1.2.6', reviewed_views.CAPABILITIES_PICKER,
+        'ascent-picker-bench-2f9a278.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
+    'ascent-picker-1.2.5.zip': (
+        'picker', '1.2.5', reviewed_views.LIVE_PICKER,
+        'ascent-picker-bench-3f2ca29.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
+    'ascent-netrunner.zip': (
+        'netrunner', '2.10.2', reviewed_views.CURRENT_NETRUNNER,
+        'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE,
+    ),
+    'ascent-netrunner-2.10.6.zip': (
+        'netrunner', '2.10.6', reviewed_views.SETUP_NETRUNNER,
+        'ascent-netrunner-bench-78d4839.zip', NETRUNNER_BUNDLE,
+    ),
+    'ascent-netrunner-2.10.8.zip': (
+        'netrunner', '2.10.8', reviewed_views.AP_DEFAULTS_NETRUNNER,
+        'ascent-netrunner-bench-f853ee4.zip', NETRUNNER_BUNDLE,
+    ),
+    'ascent-netrunner-2.10.9.zip': (
+        'netrunner', '2.10.9', reviewed_views.CAPABILITIES_NETRUNNER,
+        'ascent-netrunner-bench-af7f606.zip', NETRUNNER_BUNDLE,
+    ),
+}
+
+UNIFIED_WIDGETS = frozenset(UNIFIED_WIDGET_SPECS)
 
 
 def _unified_widget(data, name, pins):
-    versions = {'ascent-mapster.zip': ('mapster', '1.2.2', reviewed_views.CURRENT_MAPSTER,
-                                     'ascent-mapster-bench-2671451.zip', 'ascent-mapster-max-1.2.2.zip'),
-                'ascent-picker.zip': ('picker', '1.2.1', reviewed_views.CURRENT_PICKER,
-                                     'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip'),
-                'ascent-picker-1.2.6.zip': ('picker', '1.2.6', reviewed_views.CAPABILITIES_PICKER,
-                                           'ascent-picker-bench-2f9a278.zip', 'ascent-picker-1.2.1-bundle.zip'),
-                'ascent-picker-1.2.5.zip': ('picker', '1.2.5', reviewed_views.LIVE_PICKER,
-                                           'ascent-picker-bench-3f2ca29.zip', 'ascent-picker-1.2.1-bundle.zip'),
-                'ascent-netrunner.zip': ('netrunner', '2.10.2', reviewed_views.CURRENT_NETRUNNER,
-                                        'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE),
-                'ascent-netrunner-2.10.6.zip': ('netrunner', '2.10.6', reviewed_views.SETUP_NETRUNNER,
-                                              'ascent-netrunner-bench-78d4839.zip', NETRUNNER_BUNDLE),
-                'ascent-netrunner-2.10.8.zip': ('netrunner', '2.10.8', reviewed_views.AP_DEFAULTS_NETRUNNER,
-                                              'ascent-netrunner-bench-f853ee4.zip', NETRUNNER_BUNDLE),
-                'ascent-netrunner-2.10.9.zip': ('netrunner', '2.10.9', reviewed_views.CAPABILITIES_NETRUNNER,
-                                              'ascent-netrunner-bench-af7f606.zip', NETRUNNER_BUNDLE)}
-    identity = versions.get(name)
+    identity = UNIFIED_WIDGET_SPECS.get(name)
     if identity is None:
         return None
     widget, version, review, desktop, receiver = identity
