@@ -195,3 +195,52 @@ def test_folder_open_errors_never_echo_paths_or_exception_text(tmp_path):
     result = open_catalog_folder(tmp_path / 'Widgets', platform='nt', opener=refused)
     assert result == {'ok': False, 'error': 'FOLDER_OPEN_REFUSED'}
     assert str(tmp_path) not in json.dumps(result)
+
+
+def test_reviewed_picker_queues_fleet_read_while_runtime_busy_and_refuses_write():
+    from concurrent.futures import ThreadPoolExecutor
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+    from ascent_core.reviewed_views import _NetRunnerNetwork
+
+    runtime_entered, release_runtime, fleet_entered = Event(), Event(), Event()
+
+    def read_runtime():
+        runtime_entered.set()
+        assert release_runtime.wait(3)
+        return {'ok': True}
+
+    def read_fleet():
+        fleet_entered.set()
+        return {'ok': True, 'candidates': []}
+
+    def config(change):
+        pytest.fail('write must be refused during the runtime read')
+
+    bridge = _NetRunnerNetwork(read_runtime, picker_fleet=read_fleet, picker_config=config)
+
+    def response(variable, body=None):
+        headers = {'X-Ascent-Widget-Read': bridge.env['ASCENT_NETRUNNER_NETWORK_TOKEN']}
+        if body is not None:
+            headers['Content-Type'] = 'application/json'
+        try:
+            with urlopen(Request(bridge.env[variable], data=body, headers=headers), timeout=4) as reply:
+                return reply.status, json.load(reply)
+        except HTTPError as error:
+            return error.code, None
+
+    try:
+        with ThreadPoolExecutor() as executor:
+            runtime = executor.submit(response, 'ASCENT_NETRUNNER_NETWORK_URL')
+            assert runtime_entered.wait(2)
+            fleet = executor.submit(response, 'ASCENT_PICKER_FLEET_URL')
+            try:
+                assert not fleet.done()
+                assert response('ASCENT_PICKER_CONFIG_APPLY_URL', b'{}') == (409, None)
+                assert not fleet_entered.is_set()
+            finally:
+                release_runtime.set()
+            assert runtime.result(timeout=2) == (200, {'ok': True})
+            assert fleet.result(timeout=2) == (200, {'ok': True, 'candidates': []})
+    finally:
+        bridge.close()

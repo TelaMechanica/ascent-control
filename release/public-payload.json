@@ -1188,8 +1188,8 @@
     {
       "source": "ascent_core/reviewed_views.py",
       "target": "ascent_core/reviewed_views.py",
-      "sha256": "87ff7998a0a8e7ac1819ab03f3437685b8fbba7b44de489d21f3bf44446aba4a",
-      "bytes": 52861
+      "sha256": "662186ddecd23a1c623a8fdd622e1da145d86629d8c734f6ecfaae48d8e014c9",
+      "bytes": 54239
     },
     {
       "source": "runtime/acplus_fcc.py",
@@ -1332,7 +1332,7 @@
     "ascent_core/first_access_session.py": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
     "ascent_core/receiver_ssh.py": "a15426c84b6a391b9c55f39ee1340726164b49c98fb03a773aaaef8bff0148e7",
-    "ascent_core/reviewed_views.py": "87ff7998a0a8e7ac1819ab03f3437685b8fbba7b44de489d21f3bf44446aba4a",
+    "ascent_core/reviewed_views.py": "662186ddecd23a1c623a8fdd622e1da145d86629d8c734f6ecfaae48d8e014c9",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
     "ascent_core/service_channel.py": "ad856be706ea1222c6441dd5792be5b2953b3eb9c70b1d1e9a9ea5284c423b01",
     "ascent_core/service_credentials.py": "aefa8092d90e2eee7ec8773b6d21c03a8d4accb1eea3ec576a8acef644692c3e",
@@ -1645,7 +1645,7 @@
     "tests/test_tracker_package_lifecycle.py": "0e5a5318aa91cb7e50ed3a888605b7d271e0a2f532932c01c0f6ecd698212996",
     "tests/test_vtx_recovery.py": "fea8c3d79585099ee307d472f7c99db1cf275573f203df040dd4dc7fb8605223",
     "tests/test_widget_catalog.py": "7d1edf6b6b1b1b7506601ec8c2ec5a741c9a03553330f79c78cdc929d15b0182",
-    "tests/test_widget_catalog_host.py": "2d1234c6681eb5dc681ab0c66a0a92b4e51231da99ef6fc827354476ac3a3e35",
+    "tests/test_widget_catalog_host.py": "0e41654d0b2a8508ebf497f45bdb75793a36e32d9289154516c0ccb13ecb6c1d",
     "tests/test_widget_catalog_http.py": "5ad604d6b09721ecfb85c26c9bfd36ecc74d170cca2507912df2eba2e96b8baa",
     "tests/test_widget_catalog_packaging.py": "4e93189a7ffb319ab2f052dd8414250f79222f7bae110ce7bbe275730583f723",
     "tests/test_widget_catalog_ui.py": "dce568f869f840f9432c4ac1295c2bd64e7413b0db01140693b9bc8f3d100c15",
