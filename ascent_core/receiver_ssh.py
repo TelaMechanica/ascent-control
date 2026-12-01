@@ -42,7 +42,7 @@ def _option_path(path):
     return '"' + text + '"'
 
 
-def _capture_keyscan(args, env, *, source=subprocess.DEVNULL):
+def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5):
     data = bytearray(); oversized = Event()
     with subprocess.Popen(args, stdin=source, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
@@ -62,7 +62,7 @@ def _capture_keyscan(args, env, *, source=subprocess.DEVNULL):
         threads = [Thread(target=drain, args=(process.stdout, True), daemon=True),
                    Thread(target=drain, args=(process.stderr, False), daemon=True)]
         for thread in threads: thread.start()
-        try: result = process.wait(timeout=5)
+        try: result = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             process.kill(); process.wait()
             raise AccessDenied('SSH_OBSERVATION_TIMEOUT') from None
@@ -117,7 +117,7 @@ class ReadinessSsh:
         raise AccessDenied('SSH_HOST_IDENTITY_UNOBSERVED')
 
     @contextmanager
-    def _authenticated_args(self, target, host_public_key, credential, check, *, stdin=False):
+    def _authenticated_args(self, target, host_public_key, credential, check, *, stdin=False, channel_timeout=None):
         check()
         host_key_fingerprint(host_public_key)
         alias = 'ascent-receiver-' + hashlib.sha256(target.binding.receiver_identity.encode()).hexdigest()
@@ -139,7 +139,9 @@ class ReadinessSsh:
                 'ServerAliveInterval':'1', 'ServerAliveCountMax':'1',
             }
             check()
-            with self._channel.open(target, check) as (host, port):
+            channel = (self._channel.open(target, check) if channel_timeout is None
+                       else self._channel.open(target, check, lifetime=channel_timeout))
+            with channel as (host, port):
                 args = [str(tools/'OpenSSH/ssh.exe'), '-F', str(config), '-T']
                 if not stdin:
                     args.append('-n')
