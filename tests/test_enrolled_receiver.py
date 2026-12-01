@@ -496,7 +496,7 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
     assert not reads
     inventory['wpa_cli'] = 'a' * 64
     assert service.netrunner_view_network(selected, pins) == {
-        'interfaces_text': '__LINK__\n', 'device_name': target.device_name,
+        'interfaces_text': '__LINK__\n', 'device_name': target.device_name, 'serial_number': target.serial_number,
         'observed_wifi_mode': None, 'observed_wifi': {}}
     assert reads == [True]
     transport._run_reviewed_widget_command = lambda _, cmd, timeout: (

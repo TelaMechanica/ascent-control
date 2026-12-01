@@ -989,6 +989,7 @@ echo __WIFI_END__
         if not isinstance(interfaces, str) or not 0 < len(interfaces) <= 8192:
             raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
         return {'interfaces_text': interfaces, 'device_name': target.device_name,
+                'serial_number': target.serial_number,
                 'observed_wifi_mode': mode, 'observed_wifi': observed,
                 **({'classic_phone_handoff': handoff} if handoff is not None else {})}
 
