@@ -94,6 +94,10 @@
     }
     const receiverRows=node('tbody');
     const receiverNotice=node('p');
+    const retryReceiver=node('button','Retry receiver check','secondary');
+    retryReceiver.type='button';
+    retryReceiver.hidden=true;
+    retryReceiver.onclick=()=>void refreshReceiver();
     let receiverBusy=false, lastUnload=null, lastPickerUnload=null, lastMapsterUnload=null;
     if(selectedTarget){
       const receiverPanel=node('div',undefined,'panel');
@@ -102,6 +106,7 @@
       receiverBody.appendChild(node('p',selectedTarget.device_name+' · Serial '+selectedTarget.serial_number,'muted'));
       receiverNotice.setAttribute('role','status');
       receiverBody.appendChild(receiverNotice);
+      receiverBody.appendChild(retryReceiver);
       const receiverTable=node('table');
       receiverTable.style.tableLayout='fixed';
       receiverTable.appendChild(packageHeader('Receiver version'));
@@ -118,6 +123,7 @@
     async function refreshReceiver(operation){
       if(!selectedTarget||closed||receiverBusy)return;
       receiverBusy=true;
+      retryReceiver.hidden=true;
       receiverRows.replaceChildren();
       receiverNotice.textContent=operation?'Applying receiver widget change…':'Reading receiver widgets…';
       let actionProblem='';
@@ -136,9 +142,28 @@
             else actionProblem='The receiver did not verify the widget change.';
           }
         }
-        const report=await request('/api/widgets/manager','GET');
+        let report=await request('/api/widgets/manager','GET');
+        for(const delay of [500,1000,2000]){
+          if(closed||report?.error!=='DEVICE_BUSY')break;
+          await new Promise(resolve=>global.setTimeout(resolve,delay));
+          if(closed)return;
+          report=await request('/api/widgets/manager','GET');
+        }
         if(closed)return;
-        if(report?.ok!==true||!sameReceiver(report.receiver))throw Error('Could not verify widgets on the selected receiver.');
+        if(report?.ok!==true){
+          const messages={
+            DEVICE_BUSY:'The receiver is busy. Retry when the other operation finishes.',
+            RECEIVER_ENROLLMENT_REQUIRED:'Service Mode enrollment is required for this receiver.',
+            RECEIVER_BINDING_CHANGED:'The receiver connection changed during the check.',
+            HOST_KEY_CHANGED:'The receiver’s Service Mode host key changed.',
+            NETRUNNER_INVENTORY_UNVERIFIED:'The receiver did not return a verifiable NetRunner inventory.',
+            NETRUNNER_PROFILE_UNSUPPORTED:'Receiver widget inventory is unavailable for this receiver profile.',
+            WIDGET_STATUS_UNAVAILABLE:'The receiver widget check lost its connection or timed out.'
+          };
+          const code=typeof report?.error==='string'&&/^[A-Z][A-Z0-9_]{2,63}$/.test(report.error)?report.error:null;
+          throw Error(code?(messages[code]||'Receiver widget check failed ('+code+').'):'The receiver widget check did not return a status.');
+        }
+        if(!sameReceiver(report.receiver))throw Error('The widget check returned a different receiver identity.');
         onReceiverReport?.(report);
         const installed=typeof report.installed_version==='string'?report.installed_version:null;
         if(operation&&!actionProblem){
@@ -225,6 +250,7 @@
       }catch(problem){
         if(!closed){
           onReceiverReport?.(null);
+          retryReceiver.hidden=false;
           receiverNotice.textContent=[actionProblem,problem.message||'Receiver widget status is unavailable.'].filter(Boolean).join(' ');
         }
       }finally{receiverBusy=false;}

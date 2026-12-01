@@ -2971,8 +2971,10 @@ function localServicePanel(){
   const receiverSelected=deviceOwnsServiceMode(),advanced=advancedOn();
   if(!state.app?.local_credential_preparation||(!receiverSelected&&!advanced))return '';
   const w=localServiceState();
+  const status=state.serviceEnrollment;
+  const label=status?.identity===vendorRfIdentity()?status.label:'CHECKING…';
   let body='';
-  if(receiverSelected){
+  if(receiverSelected&&label!=='ACTIVE'){
     if(w.blocker){
       body='<div class="notice warn">Automatic Service Mode setup is not available for this receiver and firmware: '+esc(w.blocker)+'. The receiver was not changed. If this receiver already authorizes your key, use the manual verification under Advanced.</div>';
     }else{
@@ -3041,8 +3043,6 @@ function localServicePanel(){
     }
   }
   if(receiverSelected){
-    const status=state.serviceEnrollment;
-    const label=status?.identity===vendorRfIdentity()?status.label:'CHECKING…';
     body=kv('Enrollment',val(label,label==='ACTIVE'?'good':label==='INACTIVE'?'muted':'warnc'),false)+body;
   }
   return panel(receiverSelected?'SERVICE MODE':'SERVICE MODE CREDENTIALS',body);
