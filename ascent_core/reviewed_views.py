@@ -656,7 +656,10 @@ PRESENTATION_PICKER = replace(CURRENT_PICKER, revision='1b8f5d9a9ecc5bb5bdc6149b
 INDUSTRIAL_MAPSTER = replace(PRESENTATION_MAPSTER, revision="a83fa8b44fdadd32e6058a71da2df5f17bb4fab1",
     digest="086ad0cb65e6b845ccb89310f766864358676a2d3b94c04e61c3a04cedbf8d95")
 
-PRESENTATION_REVIEWS = (INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
+TYPOGRAPHY_NETRUNNER = replace(PRESENTATION_NETRUNNER, revision='d91b17a75d4e6804e7bcbcf0220f7e828db84697',
+    digest='a2c78282b75a4059e628d070d6f9dd1a9a11882e675dc1cdc642bf899d89c0ac')
+
+PRESENTATION_REVIEWS = (TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
@@ -914,7 +917,7 @@ class RunningView:
                     env.update(self.network.env)
                 bootstrap += _MAPSTER_HOST_ONLY
             else:
-                if review in (CURRENT_NETRUNNER, PRESENTATION_NETRUNNER) and binding is not None and netrunner_network is not None:
+                if review in (CURRENT_NETRUNNER, PRESENTATION_NETRUNNER, TYPOGRAPHY_NETRUNNER) and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
                                                     netrunner_startup, netrunner_startup_install,
                                                     netrunner_startup_save, netrunner_ap_channels, netrunner_scan,
