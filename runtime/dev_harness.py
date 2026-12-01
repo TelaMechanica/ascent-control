@@ -6516,7 +6516,7 @@ class Handler(SimpleHTTPRequestHandler):
                                    'mapster_catalog': lambda: read_mapster_receiver(mapster_service.mapster_catalog),
                                    'mapster_select': select_mapster, 'mapster_visibility': mapster_visibility,
                                    'mapster_deploy': deploy_mapster}
-                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.PRESENTATION_PICKER):
+                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.PRESENTATION_PICKER, reviewed_views.LIVE_PICKER):
                     reviewed_views.migrate_picker_preferences(config_root)
 
                     def picker_aliases():
@@ -6525,7 +6525,7 @@ class Handler(SimpleHTTPRequestHandler):
                                             for bb_id, nickname in aliases.items()]}
 
                     options['picker_aliases'] = picker_aliases
-                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.PRESENTATION_PICKER) and SERVICE_MODE_AVAILABLE:
+                if review in (reviewed_views.CURRENT_PICKER, reviewed_views.PRESENTATION_PICKER, reviewed_views.LIVE_PICKER) and SERVICE_MODE_AVAILABLE:
                     from ascent_core.service_access import AccessDenied
                     try:
                         picker_service = _receiver_service()

@@ -346,7 +346,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const pickerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='picker'&&item.kind==='monitor'&&item.source==='library'&&
     item.preferred===true&&typeof item.name==='string');
-  const pickerPackage=pickerPackages.find(item=>item.presentation===true)||pickerPackages[0];
+  const pickerPackage=pickerPackages.find(item=>item.live_picker===true)||
+    pickerPackages.find(item=>item.presentation===true)||pickerPackages[0];
   const mapsterLibraryViews=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='mapster'&&item.presentation===true&&item.source==='library');
   const mapsterLibraryView=mapsterLibraryViews.find(item=>item.industrial_presentation===true)||mapsterLibraryViews[0];
