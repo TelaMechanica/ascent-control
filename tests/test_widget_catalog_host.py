@@ -396,3 +396,18 @@ def test_wifi_capabilities_require_a_boot_and_actual_operation_binding():
     assert ops['wifi.client.join']['reason'] == 'idle_client_required'
     assert ops['wifi.ap.channels']['reason'] == 'host_binding_unavailable'
     assert ops['wifi.ap.start']['reason'] == 'wifi_session_active'
+
+
+
+def test_classic_picker_does_not_offer_the_max_payload():
+    from ascent_core.tracker_bench import receiver_lifecycle
+
+    receiver = {'device_name': 'Ascent_VRX', 'serial_number': 'fixture'}
+    for inventory in (
+        {'state': 'Absent', 'load_available': True},
+        {'state': 'Loaded', 'version': '1.2.1'},
+    ):
+        report = receiver_lifecycle({'receiver': receiver, 'picker_inventory': inventory}, [])
+        actions = report['widgets']['picker']['operations']
+        assert not actions['load']['available']
+        assert not actions['unload']['available']
