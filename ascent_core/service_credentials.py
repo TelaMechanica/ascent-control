@@ -200,10 +200,15 @@ class PortableKeyStore:
     KEY_NAME = 'receiver_access'
     protection = 'portable'
 
-    def __init__(self, root):
+    def __init__(self, root, key_name=None):
+        # key_name lets a receiver that requires a specific algorithm keep its own
+        # portable key file (e.g. 'receiver_access_ecdsa' for the Classic/Gnd485,
+        # whose old Dropbear verifies ECDSA only) alongside the default ed25519
+        # 'receiver_access'. Each file is still a normal, copyable OpenSSH key.
+        name = key_name or self.KEY_NAME
         self._root = Path(root)
-        self._path = self._root / self.KEY_NAME
-        self._pub = self._root / (self.KEY_NAME + '.pub')
+        self._path = self._root / name
+        self._pub = self._root / (name + '.pub')
         self._lock = RLock()
 
     def _derive_public(self):
