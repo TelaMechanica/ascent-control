@@ -8,14 +8,27 @@ import sys
 from tempfile import TemporaryDirectory
 
 from check_mapster_distribution import check as check_mapster, PACKAGE as MAPSTER
-from ascent_core import tracker_bench
-from compose_private_acplus import read_overlay
+from ascent_core import reviewed_views, tracker_bench
+from compose_private_acplus import pinned, read_overlay
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_PACKAGES = (
     ('picker', 'ascent-picker-1.2.6.zip', 'ascent-picker-1.2.1-bundle.zip', 'runtime_capabilities'),
     ('netrunner', 'ascent-netrunner-2.10.10.zip', 'ascent-netrunner-2.10.2-bundle.zip', 'client_link_capabilities'),
 )
+
+
+def require_reviewed_checkout(source, revision):
+    head = subprocess.check_output(
+        ['git', 'rev-parse', '--verify', 'HEAD'], cwd=source, text=True,
+    ).strip()
+    if head != revision:
+        raise ValueError(f'Widget checkout is at {head}, expected {revision}')
+    changed = subprocess.check_output(
+        ['git', 'status', '--porcelain', '--untracked-files=no'], cwd=source, text=True,
+    )
+    if changed:
+        raise ValueError(f'Widget checkout has tracked changes: {source.name}')
 
 
 def main():
@@ -29,6 +42,22 @@ def main():
 
     base = args.public_source.resolve()
     read_overlay(ROOT, base)
+    public_manifest = json.loads((base / 'release' / 'public-payload.json').read_text(encoding='utf-8'))
+    for name in ('tools/check_widget_distribution.py', 'tests/widget_picker_session.cjs',
+                 'tests/widget_netrunner_session.cjs'):
+        pinned(base / name, public_manifest['source_files'][name])
+
+    sources = {
+        'picker': args.picker_source.resolve(),
+        'netrunner': args.netrunner_source.resolve(),
+        'mapster': args.mapster_source.resolve(),
+    }
+    for widget, review in (
+        ('picker', reviewed_views.CAPABILITIES_PICKER),
+        ('netrunner', reviewed_views.CLIENT_LINK_NETRUNNER),
+        ('mapster', reviewed_views.FRESH_CAPABILITIES_MAPSTER),
+    ):
+        require_reviewed_checkout(sources[widget], review.revision)
     pins = json.loads((ROOT / 'runtime' / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
     assets = args.receiver_assets.resolve()
     with TemporaryDirectory() as directory:
@@ -36,14 +65,14 @@ def main():
         downloads = root / 'Downloads'
         library = root / 'Widgets'
         for widget, package, receiver, _marker in PUBLIC_PACKAGES:
-            source = getattr(args, f'{widget}_source').resolve()
+            source = sources[widget]
             subprocess.run(
                 [sys.executable, str(base / 'tools' / 'check_widget_distribution.py'), package,
                  '--source', str(source), '--receiver-bundle', str(assets / receiver),
                  '--output-directory', str(downloads)],
                 check=True,
             )
-        check_mapster(args.mapster_source, assets / MAPSTER, output_directory=downloads)
+        check_mapster(sources['mapster'], assets / MAPSTER, output_directory=downloads)
 
         roots = {'downloads': downloads}
         expected = [(widget, package, marker) for widget, package, _receiver, marker in PUBLIC_PACKAGES]
@@ -62,11 +91,11 @@ def main():
     for widget in ('picker', 'netrunner'):
         subprocess.run(
             ['node', str(base / 'tests' / f'widget_{widget}_session.cjs'),
-             str(getattr(args, f'{widget}_source').resolve())],
+             str(sources[widget])],
             check=True,
         )
     subprocess.run(
-        ['node', str(ROOT / 'tests' / 'widget_mapster_session.cjs'), str(args.mapster_source.resolve())],
+        ['node', str(ROOT / 'tests' / 'widget_mapster_session.cjs'), str(sources['mapster'])],
         check=True,
     )
 
