@@ -89,3 +89,32 @@ def test_unknown_platform_still_refuses_mislabeled_or_unsupported_material(publi
     service._observations['synthetic-observation']=Observation(target,'unused','synthetic-pin',time.monotonic()+30)
     with pytest.raises(AccessDenied,match=error):
         service.verify('synthetic-observation','synthetic-pin',confirmed=True,key_type='ecdsa')
+
+
+def test_implicit_enrollment_finds_the_pinned_portable_ecdsa_key():
+    from types import SimpleNamespace
+    from ascent_core.service_receiver import ReceiverService
+    from ascent_core.service_records import host_key_fingerprint
+    import base64
+    import struct
+
+    algorithm = b'ecdsa-sha2-nistp256'
+    def wire_string(value):
+        return struct.pack('>I', len(value)) + value
+    blob = wire_string(algorithm) + wire_string(b'nistp256') + wire_string(bytes.fromhex(
+        '046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'
+        '4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5'))
+    public_key = algorithm.decode() + ' ' + base64.b64encode(blob).decode()
+    credential = SimpleNamespace(public_key=public_key)
+    record = SimpleNamespace(client_fingerprint=host_key_fingerprint(public_key), host_public_key='fixture')
+    target = SimpleNamespace(device_name='Ascent_VRX_max', firmware='fixture',
+                             binding=SimpleNamespace(receiver_identity='fixture'))
+    service = ReceiverService(
+        selector=SimpleNamespace(check=lambda _: None, check_selection=lambda _: None),
+        credentials=lambda _: SimpleNamespace(load=lambda: credential),
+        enrollments=SimpleNamespace(lookup=lambda _: record), transport=None, enabled=lambda: True)
+    with service.enrolled(target, key_type=None) as lease:
+        assert lease.credential is credential
+    with pytest.raises(AccessDenied, match='CLIENT_KEY_ALGORITHM_MISMATCH'):
+        with service.enrolled(target, key_type='ed25519'):
+            pytest.fail('explicit key type was bypassed')

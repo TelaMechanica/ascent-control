@@ -303,6 +303,10 @@ class ReceiverService:
                 if str(error) != 'CREDENTIAL_NOT_PRESENT':
                     raise
                 continue
+            except AccessDenied as error:
+                if key_type is not None or str(error) != 'CLIENT_KEY_ALGORITHM_MISMATCH':
+                    raise
+                continue
             if host_key_fingerprint(credential.public_key) == record.client_fingerprint:
                 break
         else:
