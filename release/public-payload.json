@@ -1182,8 +1182,8 @@
     {
       "source": "ascent_core/tracker_bench.py",
       "target": "ascent_core/tracker_bench.py",
-      "sha256": "cb47506a395da5c312f597faa71c600bb97e0eb5c33253a7e1a01fcb12b03a09",
-      "bytes": 27418
+      "sha256": "4cd67ab7394163b5b7674764d0488594d7db6a41fb1e6fc95caee8b7d0e0d5d6",
+      "bytes": 27976
     },
     {
       "source": "ascent_core/reviewed_views.py",
@@ -1344,7 +1344,7 @@
     "ascent_core/service_receiver.py": "cfad5a9178a827f2cad8aa59ced92d86c822357ced715bc0d16825641452f1f6",
     "ascent_core/service_records.py": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
-    "ascent_core/tracker_bench.py": "cb47506a395da5c312f597faa71c600bb97e0eb5c33253a7e1a01fcb12b03a09",
+    "ascent_core/tracker_bench.py": "4cd67ab7394163b5b7674764d0488594d7db6a41fb1e6fc95caee8b7d0e0d5d6",
     "ascent_core/widget_catalog.py": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
     "ascent_core/widget_catalog_host.py": "b6bf44287722aba066dd19316cf254b30bdfc78f4f4c921c78644701556cc1ce",
     "ascent_core/widget_catalog_io.py": "a24c29c7d98150e39786b86bc10c96781eb814fe750efe87b5e89959c2fcf4f9",
