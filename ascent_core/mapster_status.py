@@ -29,6 +29,7 @@ _BRIDGE_REPLY_LIMIT = 8192
 MAPSTER_DESKTOP_ARCHIVE = 'ascent-mapster-bench-2671451.zip'
 # The presentation revisions contain the same reviewed lifecycle and installer files.
 _MAPSTER_MAX_PRESENTATIONS = {
+    'ascent-mapster-bench-e1dfeb9.zip': '00e139155e57d8e1f940d69846e36a5590758a4ae0a28c1e02f3702798933bfe',
     'ascent-mapster-bench-700cbd4.zip': '6c0b298cf668414b34dae378727112d1a497eb42c1aa14c87b3de3fc2fcf00a3',
     'ascent-mapster-bench-1e5a0b3.zip': '019e30dc3fbd0f10f31d3d6f6196b564fe24f8e23e3fa0eb5e7dd76afe4c4ffa',
     'ascent-mapster-bench-7671671.zip': 'eaad57f5764f06344b6670729b4e5d9056ac8a93347d9add6b998256ad0dbfca',

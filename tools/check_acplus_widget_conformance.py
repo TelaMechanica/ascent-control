@@ -63,7 +63,7 @@ def main():
     for widget, review in (
         ('picker', reviewed_views.CAPABILITIES_PICKER),
         ('netrunner', reviewed_views.CLIENT_LINK_NETRUNNER),
-        ('mapster', reviewed_views.FRESH_CAPABILITIES_MAPSTER),
+        ('mapster', reviewed_views.LIBRARY_ACTIONS_MAPSTER),
     ):
         require_reviewed_checkout(sources[widget], review.revision)
     pins = json.loads((ROOT / 'runtime' / 'netrunner-download-pins.json').read_text(encoding='utf-8'))

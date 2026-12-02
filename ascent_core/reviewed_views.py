@@ -823,11 +823,14 @@ FRESH_CAPABILITIES_MAPSTER = replace(CAPABILITIES_MAPSTER,
     revision='700cbd427d86c61e3da6ae2bff03297b4b748c95',
     digest='6c0b298cf668414b34dae378727112d1a497eb42c1aa14c87b3de3fc2fcf00a3')
 
+LIBRARY_ACTIONS_MAPSTER = replace(FRESH_CAPABILITIES_MAPSTER, revision='e1dfeb93b46628248da729268974be7b99df4e9f',
+    digest='00e139155e57d8e1f940d69846e36a5590758a4ae0a28c1e02f3702798933bfe')
+
 CLIENT_LINK_NETRUNNER = replace(CAPABILITIES_NETRUNNER,
     revision='b61dd8ef72f7bc14cc880548e2dfc3289bacb75e',
     digest='f773cc8798dc7ce7d74650f900433eb81c1625a5a81dbca40a6bb08994566422')
 
-PRESENTATION_REVIEWS = (FRESH_CAPABILITIES_MAPSTER, CAPABILITIES_PICKER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, CAPABILITIES_MAPSTER, RECEIVER_MAPSTER, AP_DEFAULTS_NETRUNNER, LIVE_PICKER, SETUP_NETRUNNER, TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
+PRESENTATION_REVIEWS = (LIBRARY_ACTIONS_MAPSTER, FRESH_CAPABILITIES_MAPSTER, CAPABILITIES_PICKER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, CAPABILITIES_MAPSTER, RECEIVER_MAPSTER, AP_DEFAULTS_NETRUNNER, LIVE_PICKER, SETUP_NETRUNNER, TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
@@ -1128,7 +1131,7 @@ class RunningView:
                 private_data = str(config_root.absolute() / 'Mapster')
                 env.update(MAPSTER_GROUND_IP='', MAPSTER_DATA_DIR=private_data,
                            HOME=private_data, USERPROFILE=private_data)
-                if review in (CURRENT_MAPSTER, PRESENTATION_MAPSTER, INDUSTRIAL_MAPSTER, RECEIVER_MAPSTER, CAPABILITIES_MAPSTER, FRESH_CAPABILITIES_MAPSTER) and binding is not None and mapster_status is not None:
+                if review in (CURRENT_MAPSTER, PRESENTATION_MAPSTER, INDUSTRIAL_MAPSTER, RECEIVER_MAPSTER, CAPABILITIES_MAPSTER, FRESH_CAPABILITIES_MAPSTER, LIBRARY_ACTIONS_MAPSTER) and binding is not None and mapster_status is not None:
                     self.network = _NetRunnerNetwork(mapster_status, mapster_binding=mapster_binding, mapster_session=mapster_session,
                                                      mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility, mapster_deploy=mapster_deploy)
                     env.update(self.network.env)

@@ -6444,9 +6444,10 @@ class Handler(SimpleHTTPRequestHandler):
             return {'ok': True, 'copied': copied}
         if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
             source = body.get('source', 'library')
-            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip', 'ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.5.zip', 'ascent-mapster-1.2.6.zip', 'ascent-mapster-1.2.7.zip', 'ascent-mapster-1.2.8.zip') and source in ('application', 'application_widgets'):
+            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip', 'ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.5.zip', 'ascent-mapster-1.2.6.zip', 'ascent-mapster-1.2.7.zip', 'ascent-mapster-1.2.8.zip', 'ascent-mapster-1.2.9.zip') and source in ('application', 'application_widgets'):
                 tracker_bench.import_candidate(roots, library, source, body['name'], pins)
                 view = {
+                    'ascent-mapster-1.2.9.zip': reviewed_views.LIBRARY_ACTIONS_MAPSTER,
                     'ascent-mapster-1.2.8.zip': reviewed_views.FRESH_CAPABILITIES_MAPSTER,
                     'ascent-mapster-1.2.7.zip': reviewed_views.CAPABILITIES_MAPSTER,
                     'ascent-mapster-1.2.6.zip': reviewed_views.RECEIVER_MAPSTER,
@@ -6464,7 +6465,7 @@ class Handler(SimpleHTTPRequestHandler):
                 options = {}
                 if review in (reviewed_views.CURRENT_MAPSTER, reviewed_views.PRESENTATION_MAPSTER,
                               reviewed_views.INDUSTRIAL_MAPSTER, reviewed_views.RECEIVER_MAPSTER, reviewed_views.CAPABILITIES_MAPSTER,
-                              reviewed_views.FRESH_CAPABILITIES_MAPSTER) and SERVICE_MODE_AVAILABLE:
+                              reviewed_views.FRESH_CAPABILITIES_MAPSTER, reviewed_views.LIBRARY_ACTIONS_MAPSTER) and SERVICE_MODE_AVAILABLE:
                     from ascent_core.service_access import AccessDenied
                     try:
                         mapster_service = _receiver_service()
