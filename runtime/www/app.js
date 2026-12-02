@@ -3088,7 +3088,7 @@ function localServicePanel(){
     const credential=w.doc?.local_credential,checked=credential?.credential_present;
     body+='<h3>Manual enrollment and SSH checks</h3>';
     body+='<p>Prepare or check a Windows account credential for a receiver that already authorizes its public key.</p>';
-    body+=`<label>Credential type <select id="serviceKeyType" ${w.busy?'disabled':''}><option value="ed25519" ${w.keyType==='ed25519'?'selected':''}>Ed25519</option><option value="ecdsa" ${w.keyType==='ecdsa'?'selected':''}>ECDSA P-256</option></select></label>`;
+    const _reqKey=(Array.isArray(w.observation?.compatible_client_key_types)&&w.observation.compatible_client_key_types.length===1)?w.observation.compatible_client_key_types[0]:(((ident()?.device_name==='Ascent_VRX'&&(ident()?.hardware||'').startsWith('FPV-Ascent-Gnd-485-'))||(ident()?.firmware||'').startsWith('Ascent_G_Gnd'))?'ecdsa':null);if(_reqKey)w.keyType=_reqKey;body+=`<label>Credential type <select id="serviceKeyType" ${w.busy||_reqKey?'disabled':''}><option value="ed25519" ${w.keyType==='ed25519'?'selected':''}>Ed25519</option><option value="ecdsa" ${w.keyType==='ecdsa'?'selected':''}>ECDSA P-256</option></select>${_reqKey?' <span class="muted">auto-selected for the connected receiver</span>':''}</label>`;
     body+=kv('Credential for this setup',w.busy?(w.phase||'Checking local preparation'):checked===true?'Protected for your Windows account':checked===false?'Not prepared':'Not checked');
     if(checked===true)body+=kv('Key fingerprint',credential.fingerprint);
     if(credential?.public_key)body+=kv('Public key for authorized receiver setup',credential.public_key);
