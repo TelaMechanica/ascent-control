@@ -695,9 +695,9 @@ def netrunner_widget_status():
                 if mapster.get('ok') is True and mapster.get('files_present') is True:
                     mapster['runtime_verified'] = False
                     try:
-                        binding = service.capture_mapster_view()
-                        if binding[1] == target:
-                            mapster['runtime_verified'] = service.mapster_max_runtime_verified(reviewed_target=binding)
+                        mapster_binding = service.capture_mapster_view()
+                        if mapster_binding[1] == target:
+                            mapster['runtime_verified'] = service.mapster_max_runtime_verified(reviewed_target=mapster_binding)
                     except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                         pass
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
@@ -705,16 +705,16 @@ def netrunner_widget_status():
         elif target['device_name'] == 'Ascent_VRX':
             library = _mapster_widget_package_root(local_settings.widget_library_root(), classic=True)
             try:
-                binding = service.capture_mapster_view()
-                if binding[1] == target:
-                    inventory = service.mapster_classic_inventory(reviewed_target=binding, library=library)
+                mapster_binding = service.capture_mapster_view()
+                if mapster_binding[1] == target:
+                    inventory = service.mapster_classic_inventory(reviewed_target=mapster_binding, library=library)
                     if inventory.get('ok') is True and inventory.get('installed_version') == '1.2.5':
                         mapster = {'ok': True, 'files_present': True, 'installed_version': '1.2.5',
                                    'runtime_verified': False}
                         if inventory.get('state') == 'loaded':
                             mapster['unload_available'] = mapster_classic_packages_available(library, unloading=True)
                         if inventory.get('runtime_active') is True:
-                            service.mapster_renderer_status(reviewed_target=binding)
+                            service.mapster_renderer_status(reviewed_target=mapster_binding)
                             mapster['runtime_verified'] = True
                     elif inventory.get('ok') is True and inventory.get('state') == 'unloaded':
                         mapster = {'ok': True, 'files_present': False, 'unloaded_version': '1.2.5',
