@@ -456,7 +456,7 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
         assert (root / 'wpa.conf').is_symlink()
 
 
-@pytest.mark.parametrize('case', ['binding_changed', 'unknown_files', 'network_busy', 'partial_removal', 'removed'])
+@pytest.mark.parametrize('case', ['binding_changed', 'unknown_files', 'network_busy', 'partial_removal', 'empty_inventory', 'missing_tool', 'removed'])
 def test_netrunner_unload_requires_current_binding_and_verified_removal(tmp_path, monkeypatch, case):
     from contextlib import nullcontext
 
@@ -466,8 +466,9 @@ def test_netrunner_unload_requires_current_binding_and_verified_removal(tmp_path
                              host='192.0.2.1', source_ip='192.0.2.2')
     names = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
     expected = dict.fromkeys(names, 'a' * 64)
-    observed = iter([dict.fromkeys(names, None) if case == 'unknown_files' else expected,
-                     expected if case == 'partial_removal' else dict.fromkeys(names, None)])
+    readback = {'partial_removal': expected, 'empty_inventory': {}, 'missing_tool': dict.fromkeys(names[:-1])}
+    observed = iter([dict.fromkeys(names) if case == 'unknown_files' else expected,
+                     readback.get(case, dict.fromkeys(names))])
     removed = []
     transport = SimpleNamespace(inspect_netrunner_tools=lambda _: next(observed),
                                 remove_netrunner=lambda _, **kwargs: removed.append(kwargs))
@@ -485,14 +486,15 @@ def test_netrunner_unload_requires_current_binding_and_verified_removal(tmp_path
     args = {'reviewed_target': receiver, 'library': tmp_path, 'release_id': 'fixture',
             'release_pins': {'fixture': {'widget_id': 'netrunner', 'files': expected}}, 'action': 'unload'}
     errors = {'binding_changed': 'RECEIVER_BINDING_CHANGED', 'unknown_files': 'NETRUNNER_INSTALLED_RELEASE_UNKNOWN',
-              'network_busy': 'NETRUNNER_AP_OWNERSHIP_UNVERIFIED', 'partial_removal': 'NETRUNNER_REMOVAL_UNCONFIRMED'}
+              'network_busy': 'NETRUNNER_AP_OWNERSHIP_UNVERIFIED',
+              **dict.fromkeys(readback, 'NETRUNNER_REMOVAL_UNCONFIRMED')}
     if case in errors:
         with pytest.raises(AccessDenied, match=errors[case]):
             service.apply_netrunner_widget_action(**args)
     else:
         transaction = service.apply_netrunner_widget_action(**args)
         assert transaction == removed[0]['transaction']
-    assert bool(removed) == (case in ('partial_removal', 'removed'))
+    assert bool(removed) == (case in (*readback, 'removed'))
 
 
 def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkeypatch):
