@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Private Mapster release containing ascent-mapster-1.2.7.zip
+        description: Private Mapster release containing ascent-mapster-1.2.8.zip
         required: true
         type: string
 permissions:
@@ -34,8 +34,8 @@ jobs:
           GH_TOKEN: ${{ secrets.MAPSTER_REPOSITORY_READ_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          gh release download --repo TelaMechanica/ascent-mapster --pattern ascent-mapster-1.2.7.zip --dir "$RUNNER_TEMP" -- "$RELEASE_TAG"
-          python tools/check_mapster_distribution.py --source widget-source --release-archive "$RUNNER_TEMP/ascent-mapster-1.2.7.zip" --output-directory "$RUNNER_TEMP/verified-widgets"
+          gh release download --repo TelaMechanica/ascent-mapster --pattern ascent-mapster-1.2.8.zip --dir "$RUNNER_TEMP" -- "$RELEASE_TAG"
+          python tools/check_mapster_distribution.py --source widget-source --release-archive "$RUNNER_TEMP/ascent-mapster-1.2.8.zip" --output-directory "$RUNNER_TEMP/verified-widgets"
       - run: python -m pip install -r requirements-dev.txt
       - name: Test the pinned Mapster host and widget
         working-directory: widget-source
@@ -49,5 +49,5 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: verified-mapster-widget
-          path: ${{ runner.temp }}/verified-widgets/ascent-mapster-1.2.7.zip
+          path: ${{ runner.temp }}/verified-widgets/ascent-mapster-1.2.8.zip
           if-no-files-found: error

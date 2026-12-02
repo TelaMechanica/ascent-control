@@ -358,7 +358,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     mapsterInventory?.ok===true&&mapsterInventory.files_present===true&&mapsterInventory.runtime_verified===true;
   const mapsterLibraryViews=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='mapster'&&item.presentation===true&&item.source==='library');
-  const mapsterLibraryView=mapsterLibraryViews.find(item=>item.runtime_capabilities===true)||
+  const mapsterLibraryView=mapsterLibraryViews.find(item=>item.refresh_scoped_capabilities===true)||
+    mapsterLibraryViews.find(item=>item.runtime_capabilities===true)||
     mapsterLibraryViews.find(item=>item.receiver_workflow===true)||
     mapsterLibraryViews.find(item=>item.industrial_presentation===true)||mapsterLibraryViews[0];
   const mapsterSources=['library','application_widgets','application'];
