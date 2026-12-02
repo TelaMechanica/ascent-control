@@ -694,11 +694,13 @@ def netrunner_widget_action(body):
     from ascent_core.service_access import AccessDenied
     from ascent_core.widget_sdk import PackageInvalid
 
-    fields = {'widget_id', 'action', 'confirm', 'expected_target'}
+    fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
             or body['widget_id'] not in ('netrunner', 'picker') or body['confirm'] is not True
             or body['action'] not in ('install', 'update', 'rollback', 'unload', 'show', 'hide')
             or not isinstance(body['expected_target'], dict)
+            or not isinstance(body['expected_boot_id'], str)
+            or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', body['expected_boot_id'])
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload', 'show', 'hide')
@@ -711,8 +713,11 @@ def netrunner_widget_action(body):
     try:
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
+        service = _receiver_service()
+        _, session = service.widget_manager_session(reviewed_target=body['expected_target'])
+        if session['boot_id'] != body['expected_boot_id']:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
         if body['widget_id'] == 'picker':
-            service = _receiver_service()
             if body['action'] in ('show', 'hide'):
                 visibility = service.picker_max_visibility(
                     reviewed_target=body['expected_target'], visible=body['action'] == 'show')
@@ -722,7 +727,7 @@ def netrunner_widget_action(body):
                 action=body['action'])
             return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
-        transaction = _receiver_service().apply_netrunner_widget_action(
+        transaction = service.apply_netrunner_widget_action(
             reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
             release_id=body.get('release_id'), release_pins=pins, action=body['action'])
         return {'ok': True, 'widget_id': 'netrunner', 'action': body['action'], 'transaction_id': transaction}

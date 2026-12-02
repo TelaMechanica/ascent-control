@@ -426,8 +426,8 @@
     {
       "source": "runtime/dev_harness.py",
       "target": "runtime/dev_harness.py",
-      "sha256": "45f3652ed09e92283bebf1060c2c6d907e6ae416f1073aa827fb9a6b52da7391",
-      "bytes": 405272
+      "sha256": "f5748fd5e77cc0e7f279429d91c059bf3758ffd77d5a65ddcaf6f449e8b76cf2",
+      "bytes": 405649
     },
     {
       "source": "runtime/device_capability.py",
@@ -1074,8 +1074,8 @@
     {
       "source": "ascent_core/service_receiver.py",
       "target": "ascent_core/service_receiver.py",
-      "sha256": "3cad87dd6ddfdce9e8bea580700725600064d83a3fe705f21919209b610b7d05",
-      "bytes": 113705
+      "sha256": "dba886a4fe4d5e2c4be55b32f5909fb4ee38bfb17f04059ecd88812a31a89062",
+      "bytes": 113889
     },
     {
       "source": "ascent_core/widget_sdk.py",
@@ -1104,8 +1104,8 @@
     {
       "source": "runtime/www/domains/widget_catalog.js",
       "target": "runtime/www/domains/widget_catalog.js",
-      "sha256": "b7de97c2be044ff5edb530100f698cfcad6ce94dab75ff4d335ed3eee372178a",
-      "bytes": 26202
+      "sha256": "686c244f8c8c9890f31aeab5e1e613e9197a17a42a3be815dc8b6a94bd98b588",
+      "bytes": 26889
     },
     {
       "source": "ascent_core/service_key_policy.py",
@@ -1338,7 +1338,7 @@
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "40ca0f4127adab1b9b6cafd2796f7db1fe221303eee26728d879ef9acdb6d6d2",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "3cad87dd6ddfdce9e8bea580700725600064d83a3fe705f21919209b610b7d05",
+    "ascent_core/service_receiver.py": "dba886a4fe4d5e2c4be55b32f5909fb4ee38bfb17f04059ecd88812a31a89062",
     "ascent_core/service_records.py": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
     "ascent_core/tracker_bench.py": "f37177fc444c3df92522b05fe7962f47f7c2d76fe49bc4464d80d79c79ab88cd",
@@ -1379,7 +1379,7 @@
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "c30da8d0c84f442858a09bef03012bf1c091da10a1a4700b764c5fcd8aad9f95",
     "docs/sdk/PUBLISHER_TRUST.md": "681143d4ebf1c41280d7698a89ab21e8b710efbf87d404d70cd1f13343ca70fe",
-    "docs/sdk/README.md": "a6d47ec53c0bb4d7119b20bcb8d1565508eecb38729db938a37220f92e7492e5",
+    "docs/sdk/README.md": "288e5239ad53680e20f8d8f265a7b799269ce187089042704649e82471dc0264",
     "docs/sdk/runtime-capabilities.schema.json": "13d4dad75a41518de95d5608dea12de32e2f0e5d4771029d644319bb51115472",
     "docs/sdk/runtime_reference.py": "f45c9587a65f4f1970ca41f94452d8d8137f85c1f6e1795cf0a3d6267898da9d",
     "firmware/hdpro/README.md": "2137ae7da86a6f723765d08549495585f3a93ac4bbdd16dca7a8b13b806f0b0c",
@@ -1478,7 +1478,7 @@
     "runtime/caddx_tile_image.py": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
     "runtime/caddx_vendor_write.py": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
     "runtime/caddx_widget_config.py": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
-    "runtime/dev_harness.py": "45f3652ed09e92283bebf1060c2c6d907e6ae416f1073aa827fb9a6b52da7391",
+    "runtime/dev_harness.py": "f5748fd5e77cc0e7f279429d91c059bf3758ffd77d5a65ddcaf6f449e8b76cf2",
     "runtime/device_capability.py": "fa9d47b46e2922ca5dfb0de1e65566c7bf691d7e7c332954a5c0216811af2911",
     "runtime/device_config_store.py": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
     "runtime/device_naming.py": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
@@ -1558,7 +1558,7 @@
     "runtime/www/assets/rc/svg/tbs_tango_2.svg": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
     "runtime/www/domains/rc_source.js": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
     "runtime/www/domains/rf_diagnostics.js": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-    "runtime/www/domains/widget_catalog.js": "b7de97c2be044ff5edb530100f698cfcad6ce94dab75ff4d335ed3eee372178a",
+    "runtime/www/domains/widget_catalog.js": "686c244f8c8c9890f31aeab5e1e613e9197a17a42a3be815dc8b6a94bd98b588",
     "runtime/www/i18n.js": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
     "runtime/www/i18n/en.json": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
     "runtime/www/i18n/ru.json": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",
@@ -1620,7 +1620,7 @@
     "tests/test_packages.py": "125a4886498f5b832f32963b3444ce66b379e90e3d498995543ad87311de33f4",
     "tests/test_phase475_hid_encoding.py": "eed233b67a0f9da44121df096f332e0311a22d7a84a8a02919f4ab67fde45081",
     "tests/test_privacy_review.py": "92e1c7d10b68b21973a42bf05fa4426e04cf864630b8b2de5e85c5c5d4830870",
-    "tests/test_public_desktop_boundary.py": "a4d2020dd915f2cbf430204b242216d31b15af2ddb9f58782ae26c6172e4aee5",
+    "tests/test_public_desktop_boundary.py": "b0787f40dbff7439d2c7ede99cd4c18b5cf426954a54c35785db4305700e02ac",
     "tests/test_public_firmware_staging.py": "d0b071807754628e30b7d75b17e8ac97f30f1f2d0682e7bb9f5340d3edde7308",
     "tests/test_public_license.py": "b8f3bfc678a017b394aa050b14e3722996bb513c6da16ce00dee658659839262",
     "tests/test_public_live_interaction.py": "63795ed51cffe7d8fcbe708ea710a7e149f50eac7090c4057b81bfb0034cd0cf",
@@ -1645,7 +1645,7 @@
     "tests/test_vtx_recovery.py": "fea8c3d79585099ee307d472f7c99db1cf275573f203df040dd4dc7fb8605223",
     "tests/test_widget_catalog.py": "7d1edf6b6b1b1b7506601ec8c2ec5a741c9a03553330f79c78cdc929d15b0182",
     "tests/test_widget_catalog_host.py": "d854095ff58f2eb021696b17643653eeb213fdf30dfb85ce18599c77122ff458",
-    "tests/test_widget_catalog_http.py": "7475375213a6b119240c8ad36e6d1200ec054c922d8f067e50e260a1beaeddf4",
+    "tests/test_widget_catalog_http.py": "86a25e5bc34cc8c257b28584f195c3ed777f1e9a3ffb2d6eab82e42deb7f153d",
     "tests/test_widget_catalog_packaging.py": "4e93189a7ffb319ab2f052dd8414250f79222f7bae110ce7bbe275730583f723",
     "tests/test_widget_catalog_ui.py": "dce568f869f840f9432c4ac1295c2bd64e7413b0db01140693b9bc8f3d100c15",
     "tests/test_widget_catalog_windows.py": "74a9a0e6219ea8beed6bd4b9a84d24814aa69798689344e2fc9dac31a428d21c",
@@ -1653,7 +1653,7 @@
     "tests/test_widget_layout_store.py": "ffafdaa377cfb9ac5823ce8bd5635c92a2fa218e92ef6b45367c1bf6003649b3",
     "tests/test_widget_source_inventory.py": "6dd9c1ba464ab766d6a80ee5365ab46a3f67c58bb58ba27f3796ef9bb69aad80",
     "tests/test_windows_device_inventory_native.py": "88ecfa16d21a59dd343b181c545fee2e0e6ada5752dbc6d478d0803feba1997d",
-    "tests/widget_catalog_render.cjs": "b47148be1208d6a8bb2bc31e8e43751fe024654a966e1fe4cdcaf7934fc8aea8",
+    "tests/widget_catalog_render.cjs": "75385132cf31002b53ca3a326c6723bdda64f6db81e435bcf764378a27ce4009",
     "third_party/licenses/LGPL-2.1.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
     "third_party/licenses/NOTICE-GStreamer.txt": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
     "third_party/licenses/Python-3.12.7-LICENSE.txt": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419",

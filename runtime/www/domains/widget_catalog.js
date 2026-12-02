@@ -131,12 +131,21 @@
               actionProblem='Import the current Picker ZIP into the Widgets library.';
             else if(reply?.error==='PICKER_PAYLOAD_REQUIRED'||reply?.error==='PICKER_PAYLOAD_UNVERIFIED')
               actionProblem='Import the current Picker ZIP before loading.';
+            else if(reply?.error==='WIDGET_BOOT_CHANGED')
+              actionProblem='The receiver restarted. Review the refreshed widget status before trying again.';
             else actionProblem='The receiver did not verify the widget change.';
           }
         }
         const report=await request('/api/widgets/manager','GET');
         if(closed)return;
         if(report?.ok!==true||!sameReceiver(report.receiver))throw Error('Could not verify widgets on the selected receiver.');
+        const bootId=report.receiver_session?.boot_id;
+        if(report.receiver_session?.receiver_id!==report.receiver.device_id||
+           typeof bootId!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(bootId))
+          throw Error('Could not verify the receiver boot.');
+        const receiverActionTarget={expected_target:report.receiver,expected_boot_id:bootId};
+        if(operation&&!actionProblem&&operation.expected_boot_id!==bootId)
+          actionProblem='The receiver restarted before the widget change could be verified.';
         onReceiverReport?.(report);
         const installed=typeof report.installed_version==='string'?report.installed_version:null;
         if(operation&&!actionProblem){
@@ -164,7 +173,7 @@
           Object.hasOwn(labels,item.action)).map(item=>({
           label:item.action==='unload'?'Unload':labels[item.action]+' '+item.version,
           run:()=>refreshReceiver({widget_id:'netrunner',action:item.action,confirm:true,
-            expected_target:report.receiver,release_id:item.id,version:item.version})
+            ...receiverActionTarget,release_id:item.id,version:item.version})
         }));
         function lifecycleActions(widgetId, fallback){
           if(!report.lifecycle)return fallback;
@@ -176,7 +185,7 @@
             return entry.offers.filter(offer=>typeof offer?.release_id==='string'&&typeof offer.receiver_payload_version==='string')
               .map(offer=>({
                 label:action==='unload'?'Unload':labels[action]+' '+offer.receiver_payload_version,
-                run:()=>refreshReceiver({widget_id:widgetId,action,confirm:true,expected_target:report.receiver,
+                run:()=>refreshReceiver({widget_id:widgetId,action,confirm:true,...receiverActionTarget,
                   release_id:offer.release_id,version:offer.receiver_payload_version})
               }));
           });
@@ -193,19 +202,19 @@
           const pickerActions=lifecycleActions('picker',picker.version==='1.2.1'?[{
             label:'Unload',
             run:()=>refreshReceiver({widget_id:'picker',action:'unload',confirm:true,
-              expected_target:report.receiver,release_id:'picker-max-1.2.1',version:picker.version})
+              ...receiverActionTarget,release_id:'picker-max-1.2.1',version:picker.version})
           }]:[]);
           if(picker.state==='Loaded'&&picker.version==='1.2.1'&&typeof picker.visible==='boolean'){
             pickerActions.unshift({
               label:picker.visible?'Hide overlay':'Show overlay',
               run:()=>refreshReceiver({widget_id:'picker',action:picker.visible?'hide':'show',confirm:true,
-                expected_target:report.receiver,release_id:'picker-max-1.2.1',version:picker.version})
+                ...receiverActionTarget,release_id:'picker-max-1.2.1',version:picker.version})
             });
           }
           packageRow('Picker',picker.version??'—',picker.state,pickerActions,null,receiverRows);
         }else if(picker?.state==='Absent'&&(lastPickerUnload||picker.load_available===true)){
           const load=picker.load_available===true?[{label:'Load',run:()=>refreshReceiver({
-            widget_id:'picker',action:'install',confirm:true,expected_target:report.receiver,
+            widget_id:'picker',action:'install',confirm:true,...receiverActionTarget,
             release_id:'picker-max-1.2.1',version:'1.2.1'
           })}]:[];
           packageRow('Picker','1.2.1',lastPickerUnload?'Unloaded':'Imported',lifecycleActions('picker',load),null,receiverRows);

@@ -246,8 +246,9 @@ The host discards the status if the receiver or boot changes during inventory.
 An available operation carries the exact release ID and receiver payload version
 for that offer. An unavailable operation carries a reason code.
 
-Widget Manager submits an explicit confirmation and the expected receiver
-identity. The host still validates the current receiver, release and operation
+Widget Manager submits an explicit confirmation, the expected receiver
+identity and the offer's `expected_boot_id`. The host rejects an offer from
+an earlier boot before dispatching the action. The host still validates the current receiver, release and operation
 during execution. A fresh inventory read verifies the result. Importing a ZIP
 establishes library presence only.
 

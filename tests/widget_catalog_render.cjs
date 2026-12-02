@@ -195,8 +195,10 @@ function mount(request, options={}){
  assert(!monitorNavigation.monitors.length);
  monitor.page.close();
 
- const receiver={device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
- const lifecycleWidgets=mount(async()=>({ok:true,receiver,installed_version:'2.10.2',
+ const bootId='12345678-1234-1234-1234-123456789abc';
+ const receiver_session={receiver_id:'fixture-id',boot_id:bootId};
+ const receiver={device_id:'fixture-id',device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
+ const lifecycleWidgets=mount(async()=>({ok:true,receiver_session,receiver,installed_version:'2.10.2',
   available_releases:[{id:'old-unload',version:'2.10.2',action:'unload'}],
   lifecycle:{schema:'ascent.widget.lifecycle.v1',receiver,widgets:{netrunner:{operations:{
    unload:{available:false,offers:[]},update:{available:true,offers:[
@@ -207,13 +209,15 @@ function mount(request, options={}){
  assert(button(lifecycleWidgets.root,'Update 2.10.3'));
  lifecycleWidgets.page.close();
 
- for(const scenario of ['removed','unconfirmed','wrong receiver']){
+ for(const scenario of ['removed','unconfirmed','wrong receiver','restarted']){
   let action,removed=false;
   const widgets=mount(async(path,method,body)=>{
    if(path.endsWith('/manager/action')){
     assert.equal(method,'POST');action=body;removed=scenario==='removed';return {ok:true};
    }
-   return {ok:true,receiver:scenario==='wrong receiver'?{...receiver,serial_number:'other'}:receiver,
+   const session=action&&scenario==='restarted'
+     ? {...receiver_session,boot_id:'87654321-1234-1234-1234-123456789abc'} : receiver_session;
+   return {ok:true,receiver_session:session,receiver:scenario==='wrong receiver'?{...receiver,serial_number:'other'}:receiver,
     installed_version:removed?null:'2.10.2',files_present:!removed,
     available_releases:removed?[]:[{id:'netrunner-max-2.10.2',version:'2.10.2',action:'unload'}]};
   },{advanced:false,selectedTarget:receiver});
@@ -225,18 +229,21 @@ function mount(request, options={}){
    assert(walk(widgets.root).some(node=>node.textContent==='Loaded'&&node.className==='good'));
    await button(widgets.root,'Unload').onclick();
    assert.equal(action.expected_target.serial_number,receiver.serial_number);
+   assert.equal(action.expected_boot_id,bootId);
    assert.equal(action.action,'unload');
    assert.equal(action.confirm,true);
    assert.equal(action.release_id,'netrunner-max-2.10.2');
    assert.equal(action.version,undefined);
    assert.equal(walk(widgets.root).some(node=>node.textContent==='Unloaded'&&node.className==='bad'),removed);
-   if(!removed)assert(widgets.root.textContent.includes('The receiver did not verify removal.'));
+   if(scenario==='restarted')
+    assert(widgets.root.textContent.includes('The receiver restarted before the widget change could be verified.'));
+   else if(!removed)assert(widgets.root.textContent.includes('The receiver did not verify removal.'));
   }
   widgets.page.close();
  }
 
  for(const state of ['Loaded','Runtime unavailable','Unknown']){
-  const pickerWidgets=mount(async()=>({ok:true,receiver,
+  const pickerWidgets=mount(async()=>({ok:true,receiver_session,receiver,
    picker_inventory:{state,version:'1.2.1'}}),{advanced:false,selectedTarget:receiver});
   await flush();
   assert(walk(pickerWidgets.root).some(node=>node.textContent==='Picker'));
@@ -252,13 +259,14 @@ function mount(request, options={}){
     action=body;
     return {ok:true};
    }
-   return {ok:true,receiver,picker_inventory:action?{state:finalState}:{state:'Loaded',version:'1.2.1'}};
+   return {ok:true,receiver_session,receiver,picker_inventory:action?{state:finalState}:{state:'Loaded',version:'1.2.1'}};
   },{advanced:false,selectedTarget:receiver});
   await flush();
   await button(pickerWidgets.root,'Unload').onclick();
   assert.equal(action.widget_id,'picker');
   assert.equal(action.release_id,'picker-max-1.2.1');
   assert.equal(action.expected_target.serial_number,receiver.serial_number);
+   assert.equal(action.expected_boot_id,bootId);
   assert.equal(action.confirm,true);
   assert.equal(walk(pickerWidgets.root).some(node=>node.textContent==='Unloaded'&&node.className==='bad'),finalState==='Absent');
   if(finalState==='Unknown')assert(pickerWidgets.root.textContent.includes('The receiver did not verify Picker removal.'));
@@ -272,7 +280,7 @@ function mount(request, options={}){
     action=body;
     return {ok:true};
    }
-   return {ok:true,receiver,picker_inventory:action?{state:finalState,version:'1.2.1'}:
+   return {ok:true,receiver_session,receiver,picker_inventory:action?{state:finalState,version:'1.2.1'}:
     {state:'Absent',load_available:true}};
   },{advanced:false,selectedTarget:receiver});
   await flush();
@@ -281,6 +289,7 @@ function mount(request, options={}){
   assert.equal(action.widget_id,'picker');
   assert.equal(action.action,'install');
   assert.equal(action.expected_target.serial_number,receiver.serial_number);
+   assert.equal(action.expected_boot_id,bootId);
   assert.equal(walk(manager.root).some(node=>node.textContent==='Loaded'&&node.className==='good'),finalState==='Loaded');
   if(finalState!=='Loaded')assert(manager.root.textContent.includes('The receiver did not verify the Picker runtime.'));
   manager.page.close();
@@ -293,7 +302,7 @@ function mount(request, options={}){
    return {ok:false,error:'PICKER_REMOVAL_UNCONFIRMED'};
   }
   if(failedAction&&path.endsWith('/manager'))readsAfterFailure++;
-  return {ok:true,receiver,installed_version:'2.10.2',
+  return {ok:true,receiver_session,receiver,installed_version:'2.10.2',
    picker_inventory:{state:'Loaded',version:'1.2.1'}};
  },{advanced:false,selectedTarget:receiver});
  await flush();
@@ -312,7 +321,7 @@ function mount(request, options={}){
    pickerVisible=body.action==='show';
    return {ok:true};
   }
-  return {ok:true,receiver,picker_inventory:{state:'Loaded',version:'1.2.1',visible:pickerVisible}};
+  return {ok:true,receiver_session,receiver,picker_inventory:{state:'Loaded',version:'1.2.1',visible:pickerVisible}};
  },{advanced:false,selectedTarget:receiver});
  await flush();
  await button(visibility.root,'Hide overlay').onclick();
@@ -324,7 +333,7 @@ function mount(request, options={}){
  failed.page.close();
 
  const classic={...receiver,device_name:'Ascent_VRX'};
- const classicWidgets=mount(async()=>({ok:true,receiver:classic,
+ const classicWidgets=mount(async()=>({ok:true,receiver_session,receiver:classic,
   installed_version:null,classic_handoff_verified:true,available_releases:[]}),
   {advanced:false,selectedTarget:classic});
  await flush();

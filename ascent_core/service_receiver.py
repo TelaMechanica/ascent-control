@@ -1911,10 +1911,12 @@ echo NETRUNNER_STARTUP_SAVED
                 'serial_number': target.serial_number, 'hardware': target.hardware,
                 'firmware': target.firmware, 'host': target.host, 'source_ip': target.source_ip}
 
-    def widget_manager_session(self):
+    def widget_manager_session(self, *, reviewed_target=None):
         """Read the selected receiver's boot identity through its existing enrollment."""
         self._require()
         target = self._selector.capture()
+        if reviewed_target is not None and reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
         with self.enrolled(target, key_type=None) as enrollment:
             reply, session = self._read_widget_session(enrollment, target, ':', 5)
             enrollment.check()
