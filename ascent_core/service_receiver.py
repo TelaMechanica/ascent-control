@@ -191,7 +191,8 @@ def _picker_config_guard(target):
 def picker_configuration_candidates(text):
     if not isinstance(text, str) or not text.isascii() or len(text) > 2048 or not text.endswith('\n'):
         raise AccessDenied('PICKER_CONFIG_INVALID')
-    lines = text[:-1].split('\n')
+    # Industrial retained CRLF files. Hash the original bytes for concurrency checks.
+    lines = text.replace('\r\n', '\n')[:-1].split('\n')
     if len(lines) < 9 or lines[0] != 'ascent_picker_rt v1':
         raise AccessDenied('PICKER_CONFIG_INVALID')
     ranges = [('hold_ms', 0, 5000), ('rc_channel', 1, 16), ('rc_enabled', 0, 1),
@@ -1053,9 +1054,10 @@ class ReceiverService:
                     raise AccessDenied('PICKER_CONFIG_CONFLICT')
                 # Receiver visibility is owned by the manager. A saved config
                 # Apply must never override an operator's prior Show or Hide.
-                lines = text.splitlines(keepends=True)
-                lines[8] = current.splitlines(keepends=True)[8]
-                text = ''.join(lines)
+                newline = '\r\n' if current.partition('\n')[0].endswith('\r') else '\n'
+                lines = text.splitlines()
+                lines[8] = current.splitlines()[8]
+                text = newline.join(lines) + newline
             return self._write_picker_config(enrollment, text, expected, classic=classic)
 
     def picker_max_visibility(self, *, reviewed_target, visible=None):
@@ -1073,10 +1075,10 @@ class ReceiverService:
         with self.enrolled(target, key_type=None) as enrollment:
             original = self._read_picker_config(enrollment)
             lines = original.splitlines(keepends=True)
-            current = lines[8] == 'display_hidden 0\n'
+            current = lines[8].rstrip('\r\n') == 'display_hidden 0'
             if visible is None or visible == current:
                 return {'visible': current}
-            lines[8] = f'display_hidden {int(not visible)}\n'
+            lines[8] = lines[8].replace(str(int(not current)), str(int(not visible)))
             expected = hashlib.sha256(original.encode('ascii')).hexdigest()
             self._write_picker_config(enrollment, ''.join(lines), expected)
             return {'visible': visible}
