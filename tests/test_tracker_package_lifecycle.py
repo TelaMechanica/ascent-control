@@ -66,6 +66,29 @@ def test_reviewed_tracker_discovery_does_not_depend_on_directory_listing_order(t
     ]
 
 
+def test_current_picker_is_checked_before_large_older_bundles(tmp_path, monkeypatch):
+    old_size = 8 * 1024 * 1024
+    for index in range(4):
+        name = f'older-{index}.zip'
+        with (tmp_path / name).open('wb') as archive:
+            archive.truncate(old_size)
+        reviewed = f'ascent-netrunner-legacy-{index}.zip'
+        (tmp_path / name).rename(tmp_path / reviewed)
+        monkeypatch.setitem(tracker_bench.RECEIVER_BUNDLES, reviewed, ('netrunner', '2.0.0', ''))
+    picker = 'ascent-picker-1.2.6.zip'
+    (tmp_path / picker).write_bytes(b'picker')
+
+    def package(_folder, name, _pins, _budget, **kwargs):
+        if name != picker:
+            raise ValueError('unusable older archive')
+        return b'picker', {'id': 'picker', 'version': '1.2.6', 'kind': 'unified'}, None
+
+    monkeypatch.setattr(tracker_bench, '_package', package)
+    assert tracker_bench.discover({'library': tmp_path}, {}) == [
+        {'source': 'library', 'name': picker, 'id': 'picker', 'version': '1.2.6', 'kind': 'unified'},
+    ]
+
+
 def test_netrunner_bundle_profiles_are_local_and_conflicting_import_is_non_mutating(tmp_path, monkeypatch):
     import json
     from pathlib import Path
