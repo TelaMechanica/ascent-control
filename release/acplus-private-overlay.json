@@ -36,13 +36,13 @@
       "publish": true
     },
     "runtime/dev_harness.py": {
-      "private_sha256": "874c840491d48d9da03e76e7e9c5f93b99e6fe712b0f82105051a1440972f88a",
-      "public_sha256": "d67ee866fce4424113e887bd6a718a5d0dd353b3bf4be90c13b2d48154bca8bd",
+      "private_sha256": "7a6d97d7c3ef24e2b9f2b5c167d516a4ce385b39d90a5c0d60c9a5def3880f14",
+      "public_sha256": "213630254178d1cbff1937df68d2af9620a995b4d7098cda2f7142492be5804d",
       "publish": true
     },
     "runtime/www/app.js": {
-      "private_sha256": "0735fc98d54e0c2bdbae1b694518d33b3271a2e60f3b5a430bffc49c33e453ee",
-      "public_sha256": "1b3a9b77a5fef02f0c29292d01956aabeff8d03bbd3062469822a8113470ad6e",
+      "private_sha256": "3857a470386bed753dc237ade251bd8061336431b83771a8dead0fa7db36ba98",
+      "public_sha256": "7ab5a1b3b56a22ef8b1190784bedb9d7151dd2e9d159ab134fdc4e78d27d69b8",
       "publish": true
     },
     "runtime/www/domains/widget_catalog.js": {
@@ -56,11 +56,11 @@
       "publish": false
     },
     "src/Ascent.Desktop/ServiceHostRequestPolicy.cs": {
-      "private_sha256": "d22867666d58f8667719ccf9b4dd1d283f7eab9ded9bea6a5038756543d9e827",
-      "public_sha256": "d22867666d58f8667719ccf9b4dd1d283f7eab9ded9bea6a5038756543d9e827",
+      "private_sha256": "afd2554b4afd286c90b9a400e7bda482ed4bb822c6f769f60ffa0dfeea32b6ac",
+      "public_sha256": "afd2554b4afd286c90b9a400e7bda482ed4bb822c6f769f60ffa0dfeea32b6ac",
       "publish": false
     }
   },
-  "public_manifest_sha256": "4b965a95e579f6913c133ddb95d630a2f451ebab230fb8007803289252b3e74a",
+  "public_manifest_sha256": "1f5412e14f0d4fa9445d70d0333646d11d347af791cd7feb32a538425b3ba123",
   "schema": "ascent.acplus.private_overlay.v1"
 }
