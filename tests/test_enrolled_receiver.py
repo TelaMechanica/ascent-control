@@ -1130,6 +1130,12 @@ def test_classic_picker_requires_a_live_well_formed_status(monkeypatch):
                            (valid.replace('\n', ' lifecycle=1 loaded=0\n'), None)):
         monkeypatch.setattr(service, 'picker_view_runtime', lambda **_: {'runtime_text': text})
         assert service.picker_classic_runtime(reviewed_target=identity) == expected
+    from ascent_core.service_receiver import _PICKER_CLASSIC_OWNER_SHA256
+    for digest, expect_version in ((_PICKER_CLASSIC_OWNER_SHA256, True), ('0' * 64, False)):
+        monkeypatch.setattr(service, 'picker_view_runtime',
+                            lambda **_: {'runtime_text': valid, 'owner_digest': digest})
+        actual = service.picker_classic_runtime(reviewed_target=identity)
+        assert actual.get('version') == ('1.2.0' if expect_version else None)
     with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
         service.picker_classic_runtime(reviewed_target={})
 
