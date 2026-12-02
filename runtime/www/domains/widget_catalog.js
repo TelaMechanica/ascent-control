@@ -249,7 +249,7 @@
         const classicLoaded=classicReceiver&&report.classic_handoff_verified===true;
         const importedNetRunner=classicReceiver&&report.lifecycle?.widgets?.netrunner?.desktop_package_versions?.length>0;
         let netrunnerNotice='';
-        if(importedNetRunner&&!classicLoaded){
+        if(importedNetRunner&&!classicLoaded&&Object.hasOwn(report,'classic_handoff_storage')){
           const card=report.classic_handoff_storage;
           if(card?.mounted===false)netrunnerNotice='NetRunner needs a mounted microSD card on Classic.';
           else if(card?.mounted===true&&card.writable===false)netrunnerNotice='The NetRunner microSD card is read-only.';
@@ -258,7 +258,7 @@
         }
         if(installed||classicLoaded||lastUnload||imported||importedNetRunner||report.files_present)
           packageRow('NetRunner',installed??lastUnload??imported?.version??'—',
-            installed||classicLoaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':'Imported',
+            installed||classicLoaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':importedNetRunner?(report.classic_handoff_assets==='absent'?'Not installed':'Unknown'):'Imported',
             lifecycleActions('netrunner'),null,receiverRows);
         const picker=report.picker_inventory;
         const pickerLifecycle=report.lifecycle?.widgets?.picker;
@@ -278,7 +278,7 @@
           const version=report.lifecycle?.widgets?.picker?.operations?.load?.offers?.[0]?.receiver_payload_version;
           packageRow('Picker',lastPickerUnload||version||'—',lastPickerUnload?'Unloaded':'Imported',lifecycleActions('picker'),null,receiverRows);
         }else if(importedClassicPicker){
-          packageRow('Picker','—','Imported',lifecycleActions('picker'),null,receiverRows);
+          packageRow('Picker','—',picker?.state==='Absent'?'Not installed':'Unknown',lifecycleActions('picker'),null,receiverRows);
         }
         const mapster=report.mapster_inventory;
         if(mapster?.ok===true&&mapster.files_present===true&&
@@ -293,7 +293,7 @@
         }
         if(operation?.widget_id==='mapster'&&!actionProblem)void refreshPackages();
         const pickerLoadReasons={
-          classic_picker_factory_setup_required:'Picker is absent on this Classic. This build needs the Classic startup service for first-time installation.',
+          classic_picker_factory_setup_required:'This version of AC+ cannot install Picker on this Classic yet.',
           classic_picker_package_missing:'The imported Picker package has no Classic receiver installer.',
           classic_picker_startup_package_missing:'The imported Picker package has no Classic startup files for first-time setup.',
           classic_picker_startup_unverified:'The Classic startup files are on this PC. AC+ could not verify Picker startup on the receiver.',

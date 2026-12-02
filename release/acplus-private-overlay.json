@@ -46,7 +46,7 @@
       "publish": true
     },
     "runtime/www/domains/widget_catalog.js": {
-      "private_sha256": "8d8983175789cd156fd4ff7f6da2ac892cf2c5ed094f5769fa443c838ec60c7a",
+      "private_sha256": "6aeac513d33bc2ae959f36a6c0c7cffeb949889f314b1f86072617aece438969",
       "public_sha256": "671dc11744d3d14487c0f9b3b991f1a4b7260b5d5e3a054db829396edd1b44b0",
       "publish": true
     },
