@@ -1478,3 +1478,81 @@ def test_classic_picker_configuration_uses_running_industrial_owner(tmp_path, st
         if process.poll() is None:
             process.terminate()
             process.wait(timeout=5)
+
+
+def test_classic_picker_load_provisions_the_independent_host_on_a_factory_receiver(monkeypatch):
+    """A factory (STOCK) Classic + Load: Picker provisions its OWN host
+    (native-widgets-v1 + widget_state) from the reviewed startup package, re-checks
+    that the receiver is now loadable, then stages Picker. Reachable straight from
+    Widget Manager Load (no Service Mode re-activation), never on unload, and a host
+    setup that does not become loadable fails closed instead of claiming success."""
+    from contextlib import nullcontext
+    from ascent_core import picker_unload
+
+    lease = SimpleNamespace(check=lambda: None)
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX', serial_number='fixture',
+                             hardware='FPV-Ascent-Gnd-485-V1.1-1.0', firmware='fixture',
+                             host='fixture', source_ip=None)
+    calls = []
+    # STOCK -> (provision) -> ABSENT loadable -> (load) -> Loaded
+    inventories = iter([
+        {'state': 'Absent', 'load_available': True, 'factory_setup_required': True},
+        {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True},
+        {'state': 'Loaded', 'version': '1.2.0', 'shared_layout_verified': True},
+    ])
+
+    def host_step(reviewed_target, boot_id, startup):
+        calls.append(('provision', boot_id))
+        return 'CLASSIC_WIDGET_HOST_READY'
+
+    def picker_step(reviewed_target, boot_id, kit, action):
+        calls.append((action,))
+        return 'PICKER_CLASSIC_LOAD_STAGED' if action == 'load' else 'PICKER_CLASSIC_UNLOADED'
+
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(), enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(lease))
+    monkeypatch.setattr(service, 'picker_classic_inventory', lambda **__: next(inventories))
+    monkeypatch.setattr(service, '_classic_widget_host_step', host_step)
+    monkeypatch.setattr(service, '_classic_picker_step', picker_step)
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_kit', lambda _: b'kit')
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_startup', lambda _: (b'k', b'w'))
+
+    service.apply_picker_classic_action(
+        reviewed_target=service._widget_target_document(target), library='lib',
+        boot_id='00000000-0000-0000-0000-000000000001', action='install')
+    # Host provisioned exactly once, before the Picker load, on Load (not activation).
+    assert calls == [('provision', '00000000-0000-0000-0000-000000000001'), ('load',)]
+
+
+def test_classic_picker_load_fails_closed_when_host_setup_does_not_become_loadable(monkeypatch):
+    # If provisioning returns a receipt but the receiver is still not loadable, the
+    # action fails closed (PICKER_CLASSIC_LAYOUT_UNVERIFIED) rather than claiming
+    # success -- the staging-receipt bug must not recur.
+    from contextlib import nullcontext
+    from ascent_core import picker_unload
+    from ascent_core.service_access import AccessDenied
+
+    lease = SimpleNamespace(check=lambda: None)
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX', serial_number='fixture',
+                             hardware='FPV-Ascent-Gnd-485-V1.1-1.0', firmware='fixture',
+                             host='fixture', source_ip=None)
+    inventories = iter([
+        {'state': 'Absent', 'load_available': True, 'factory_setup_required': True},
+        {'state': 'Absent', 'load_available': False},   # still not loadable after setup
+    ])
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(), enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(lease))
+    monkeypatch.setattr(service, 'picker_classic_inventory', lambda **__: next(inventories))
+    monkeypatch.setattr(service, '_classic_widget_host_step', lambda *a: 'CLASSIC_WIDGET_HOST_READY')
+    monkeypatch.setattr(service, '_classic_picker_step', lambda *a: (_ for _ in ()).throw(AssertionError('must not load')))
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_kit', lambda _: b'kit')
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_startup', lambda _: (b'k', b'w'))
+    import pytest
+    with pytest.raises(AccessDenied, match='PICKER_CLASSIC_LAYOUT_UNVERIFIED'):
+        service.apply_picker_classic_action(
+            reviewed_target=service._widget_target_document(target), library='lib',
+            boot_id='00000000-0000-0000-0000-000000000001', action='install')

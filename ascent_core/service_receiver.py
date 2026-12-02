@@ -833,7 +833,16 @@ class ReceiverService:
                 runtime = None
             return {**(runtime or {'state': 'Unknown'}), 'lifecycle_reason': reason}
         if state == 'PICKER_CLASSIC_STOCK_ABSENT':
-            return {'state': 'Absent', 'load_available': False, 'lifecycle_reason': 'classic_picker_factory_setup_required'}
+            try:
+                read_classic_picker_startup(library)
+            except (FileNotFoundError, NotADirectoryError):
+                # No reviewed startup package: the independent host cannot be built.
+                return {'state': 'Absent', 'load_available': False,
+                        'lifecycle_reason': 'classic_picker_factory_setup_required'}
+            # A factory receiver is loadable: Load provisions this widget's own host
+            # (native-widgets-v1 + widget_state) from the reviewed startup package,
+            # independently of Mapster or any other widget, then stages Picker.
+            return {'state': 'Absent', 'load_available': True, 'factory_setup_required': True}
         if state == 'PICKER_CLASSIC_ABSENT':
             return {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True}
         if state not in ('PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL'):
@@ -853,8 +862,26 @@ class ReceiverService:
             report['load_available'] = True
         return report
 
+    def _classic_widget_host_step(self, reviewed_target, boot_id, startup):
+        self._require()
+        target = self._selector.capture()
+        if self._widget_target_document(target) != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if ((target.device_name, target.hardware) != ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0')
+                or not target.serial_number):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._provision_classic_widget_host(enrollment, startup, boot_id)
+            enrollment.check()
+        if reply.get('rc') == 70:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if reply.get('rc') != 0:
+            raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
+        return reply['stdout'].rstrip('\n')
+
     def apply_picker_classic_action(self, *, reviewed_target, library, boot_id, action):
-        from .picker_unload import read_classic_picker_kit
+        from .picker_unload import read_classic_picker_kit, read_classic_picker_startup
 
         if action not in ('install', 'unload'):
             raise AccessDenied('WIDGET_REQUEST_INVALID')
@@ -864,6 +891,19 @@ class ReceiverService:
             raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
         loading = action == 'install'
         inventory = self.picker_classic_inventory(reviewed_target=reviewed_target, boot_id=boot_id, library=library)
+        # Factory receiver + Load: provision this widget's OWN independent host first
+        # (never on unload), then re-inventory. The host is built from the reviewed
+        # startup package and depends on no other widget. A host setup that does not
+        # yield a loadable layout fails closed below (shared_layout_verified), so a
+        # staging receipt is never mistaken for success.
+        if loading and inventory.get('factory_setup_required') is True:
+            try:
+                startup = read_classic_picker_startup(library)
+            except (FileNotFoundError, NotADirectoryError):
+                raise AccessDenied('PICKER_CLASSIC_STARTUP_PACKAGE_REQUIRED') from None
+            if self._classic_widget_host_step(reviewed_target, boot_id, startup) != 'CLASSIC_WIDGET_HOST_READY':
+                raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
+            inventory = self.picker_classic_inventory(reviewed_target=reviewed_target, boot_id=boot_id, library=library)
         offer = 'load_available' if loading else 'unload_available'
         if not inventory or inventory.get(offer) is not True or not inventory.get('shared_layout_verified'):
             raise AccessDenied('PICKER_CLASSIC_LAYOUT_UNVERIFIED')
