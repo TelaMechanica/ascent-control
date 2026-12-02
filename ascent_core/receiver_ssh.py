@@ -757,6 +757,52 @@ sh "$stage/install-max.sh" "$stage"
         if code != 0 or reply.strip() != b'MAPSTER_FILES_VERIFIED':
             raise AccessDenied('MAPSTER_INSTALL_UNCONFIRMED')
 
+    def _classic_picker_step(self, enrollment, kit, action, boot_id):
+        from io import BytesIO
+        from tarfile import TarFile, TarInfo
+        from zipfile import ZipFile
+        from .picker_unload import CLASSIC_PICKER_DIGEST
+
+        if (action not in ('status', 'load', 'unload')
+                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
+                or hashlib.sha256(kit).hexdigest() != CLASSIC_PICKER_DIGEST):
+            raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+        boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 70'
+        worker = 'classic-picker-lifecycle.sh'
+        with ZipFile(BytesIO(kit)) as archive:
+            if action != 'load':
+                return self._run_reviewed_widget_command(
+                    enrollment, boot_guard + '\nexec sh -s ' + action, 25 if action == 'unload' else 6,
+                    source_data=archive.read(worker))
+            # Only names and bytes from the digest-pinned kit enter the transfer.
+            with TemporaryFile() as source:
+                with TarFile(fileobj=source, mode='w') as transfer:
+                    for name in archive.namelist():
+                        data = archive.read(name)
+                        entry = TarInfo(name)
+                        entry.size = len(data)
+                        transfer.addfile(entry, BytesIO(data))
+                source.seek(0)
+                cleanup = ' '.join(f'"$stage/{name}"' for name in archive.namelist())
+                command = f"""set -eu
+{boot_guard}
+umask 077
+test "$(readlink -f /usrdata/ascent)" = /usrdata/ascent
+stage=/usrdata/ascent/.picker-classic-staged
+mkdir "$stage"
+cleanup() {{ rm -f {cleanup}; rmdir "$stage"; }}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+tar -xf - -C "$stage"
+sh "$stage/{worker}" load
+"""
+                with self._authenticated_args(
+                    enrollment.target, enrollment.host_public_key, enrollment.credential,
+                    enrollment.check, stdin=True, channel_timeout=35,
+                ) as (args, env):
+                    code, output = self._capture([*args, command], env, source=source, timeout=30)
+                return {'rc': code, 'stdout': output.decode('ascii', errors='replace')}
+
     def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
         """Execute one step already verified by the host-owned program registry."""
         with self._authenticated_args(

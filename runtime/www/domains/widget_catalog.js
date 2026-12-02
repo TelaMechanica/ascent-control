@@ -262,7 +262,8 @@
           }
           packageRow('Picker',picker.version??'—',picker.state,pickerActions,null,receiverRows);
         }else if(picker?.state==='Absent'&&(lastPickerUnload||picker.load_available===true)){
-          packageRow('Picker','1.2.1',lastPickerUnload?'Unloaded':'Imported',lifecycleActions('picker'),null,receiverRows);
+          const version=report.lifecycle?.widgets?.picker?.operations?.load?.offers?.[0]?.receiver_payload_version;
+          packageRow('Picker',lastPickerUnload||version||'—',lastPickerUnload?'Unloaded':'Imported',lifecycleActions('picker'),null,receiverRows);
         }
         const mapster=report.mapster_inventory;
         if(mapster?.ok===true&&mapster.files_present===true&&

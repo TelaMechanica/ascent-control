@@ -104,3 +104,19 @@ def picker_max_load_available(library):
         return bool(picker_max_load_assets(bundle))
     except (OSError, AccessDenied):
         return False
+
+# Classic receiver revision 16 has payload version 1.2.0 inside the 1.2.8
+# desktop package. Its lifecycle kit owns three executables and no shared hooks.
+CLASSIC_PICKER_KIT = 'ascent-picker-classic-lifecycle.zip'
+CLASSIC_PICKER_DIGEST = 'c8a5177967e1eee1bcc40026cc855ef17e239aacfea015bde47100f222195902'
+CLASSIC_PICKER_RELEASE = 'picker-classic-1.2.0'
+
+
+def read_classic_picker_kit(library):
+    from .widget_catalog_io import open_folder
+
+    with open_folder(library) as folder:
+        data = folder.read(CLASSIC_PICKER_KIT, folder.stat(CLASSIC_PICKER_KIT), 256 * 1024)
+    if sha256(data).hexdigest() != CLASSIC_PICKER_DIGEST:
+        raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+    return data

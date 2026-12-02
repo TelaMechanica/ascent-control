@@ -89,6 +89,7 @@ _UNIFIED_LEGACY = {
                             'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE),
 }
 _UNIFIED_RELEASES = {
+    'ascent-picker-1.2.8.zip': ('ascent-picker.zip', '1.2.8', reviewed_views.FLEET_PREVIEW_PICKER),
     'ascent-picker-1.2.7.zip': ('ascent-picker.zip', '1.2.7', reviewed_views.FLEET_PREVIEW_PICKER),
     'ascent-picker-1.2.6.zip': ('ascent-picker.zip', '1.2.6', reviewed_views.CAPABILITIES_PICKER),
     'ascent-netrunner-2.10.10.zip': ('ascent-netrunner.zip', '2.10.10', reviewed_views.CLIENT_LINK_NETRUNNER),
@@ -127,6 +128,9 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
         version = release[1]
         manifest = {'schema': 'ascent.widget.package.v1', 'id': widget, 'version': version}
         expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+    if widget == 'picker' and version == '1.2.8':
+        from .picker_unload import CLASSIC_PICKER_KIT, CLASSIC_PICKER_DIGEST
+        expected[CLASSIC_PICKER_KIT] = CLASSIC_PICKER_DIGEST
     if widget == 'mapster':
         from .mapster_status import (CLASSIC_STATUS_ARCHIVE, CLASSIC_LOAD_ARCHIVE, CLASSIC_UNLOAD_ARCHIVE,
                                      CLASSIC_RESTORE_ARCHIVE, _CLASSIC_STATUS_PROGRAM, _CLASSIC_LOAD_PROGRAM,
@@ -265,9 +269,17 @@ def receiver_lifecycle(report, packages):
         picker_offers.append({'action': 'install', 'id': 'picker-max-1.2.1', 'version': '1.2.1'})
     elif picker_max and picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
         picker_offers.append({'action': 'unload', 'id': 'picker-max-1.2.1', 'version': picker_version})
+    classic_ready = (report['receiver']['device_name'] == 'Ascent_VRX'
+                     and picker.get('shared_layout_verified') is True)
+    if classic_ready:
+        from .picker_unload import CLASSIC_PICKER_RELEASE
+        if picker.get('load_available') is True:
+            picker_offers.append({'action': 'install', 'id': CLASSIC_PICKER_RELEASE, 'version': '1.2.0'})
+        if picker.get('unload_available') is True:
+            picker_offers.append({'action': 'unload', 'id': CLASSIC_PICKER_RELEASE, 'version': '1.2.0'})
     widget('picker', picker_state, picker_version, picker_offers,
            unavailable_reason=('classic_picker_lifecycle_unavailable'
-                               if report['receiver']['device_name'].lower() == 'ascent_vrx' else None))
+                               if report['receiver']['device_name'].lower() == 'ascent_vrx' and not classic_ready else None))
 
     if 'mapster_inventory' in report:
         mapster = report['mapster_inventory'] or {}

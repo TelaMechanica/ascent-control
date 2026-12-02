@@ -479,3 +479,56 @@ def test_enroll_aircraft_requires_verified_selected_usb_and_reads_own_id(server,
         200, {"ok": True, "bb_id": bb_id, "model": "Ascent_GT"})
     assert switches == ["COM7"]
     assert not app.DEVICE_OPERATION_STATE["active"]
+
+
+@pytest.mark.parametrize('action,layout,final,success', [
+    ('install', 'PICKER_CLASSIC_ABSENT', 'PICKER_CLASSIC_ENABLED', True),
+    ('unload', 'PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_ABSENT', True),
+    ('unload', 'PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL', False),
+    ('install', None, None, False),
+])
+def test_classic_picker_manager_verifies_lifecycle(server, monkeypatch, tmp_path, action, layout, final, success):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from ascent_core import picker_unload
+    from ascent_core.service_access import ReceiverBinding
+    from ascent_core.service_receiver import ReceiverService
+    from ascent_core.tracker_bench import receiver_lifecycle
+
+    boot = '12345678-1234-1234-1234-123456789abc'
+    target = SimpleNamespace(device_name='Ascent_VRX', hardware='FPV-Ascent-Gnd-485-V1.1-1.0',
+                             serial_number='fixture', firmware='fixture', host='fixture', source_ip=None,
+                             binding=ReceiverBinding(1, 'fixture', 'attached'))
+    calls = []
+
+    def run(_enrollment, kit, operation, observed_boot):
+        assert kit == b'reviewed' and observed_boot == boot
+        calls.append(operation)
+        if operation == 'status':
+            state = layout if len(calls) == 1 else final
+            return {'rc': 0 if state else 3, 'stdout': state or ''}
+        return {'rc': 0, 'stdout': {'load': 'PICKER_CLASSIC_LOAD_STAGED', 'unload': 'PICKER_CLASSIC_UNLOADED'}[operation]}
+
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None, enrollments=None,
+                              transport=SimpleNamespace(_classic_picker_step=run), enabled=lambda: True)
+    identity = service._widget_target_document(target)
+    monkeypatch.setattr(service, 'widget_manager_session', lambda **_: (target.binding, {'boot_id': boot}))
+    monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(SimpleNamespace(check=lambda: None)))
+    monkeypatch.setattr(service, 'picker_classic_runtime', lambda **_: {'state': 'Loaded', 'version': '1.2.0'})
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_kit', lambda _library: b'reviewed')
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
+
+    inventory = service.picker_classic_inventory(reviewed_target=identity, boot_id=boot, library=tmp_path)
+    operations = receiver_lifecycle({'receiver': identity, 'picker_inventory': inventory}, [])['widgets']['picker']['operations']
+    offered = operations['load' if action == 'install' else 'unload']
+    assert offered['available'] == bool(layout)
+    if layout:
+        assert offered['offers'] == [{'release_id': picker_unload.CLASSIC_PICKER_RELEASE, 'receiver_payload_version': '1.2.0'}]
+    calls.clear()
+    code, response = request(server, 'POST', '/api/widgets/manager/action', token=TOKEN, body={
+        'widget_id': 'picker', 'action': action, 'confirm': True, 'release_id': picker_unload.CLASSIC_PICKER_RELEASE,
+        'expected_target': identity, 'expected_boot_id': boot,
+    })
+    assert (code, response['ok']) == ((200, True) if success else (409, False))
+    assert calls == (['status', 'load' if action == 'install' else 'unload', 'status'] if layout else ['status'])
