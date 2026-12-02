@@ -180,3 +180,34 @@ Widget Manager submits an explicit confirmation and the expected receiver
 identity. The host still validates the current receiver, release and operation
 during execution. A fresh inventory read verifies the result. Importing a ZIP
 establishes library presence only.
+
+## Run the offline reference
+
+From the root of a public AC checkout, use Python 3.12 or later:
+
+```sh
+python tools/widget_sdk.py contract
+python docs/sdk/runtime_reference.py
+```
+
+The first command describes which packages the SDK validator accepts. The
+second runs a reference widget's Scan control policy against synthetic host
+responses. It shows Scan for the selected receiver's current boot when the
+host offers the action. It hides Scan for a late response, a different
+receiver, a previous boot, or an absent binding. No receiver, private source,
+credentials, or Python dependencies are required.
+
+Use the host's current selection and boot observation as the comparison
+values. Capture a request generation when starting a read and invalidate
+pending responses when starting a newer read or changing selection. Clear
+cached offers during a refresh or disconnect. Keep the host reason code for
+diagnostics and show an appropriate message in the widget. Repeat the check
+after a transport or receiver restart. An offer controls presentation only.
+The host decides whether a submitted action can run and whether its result
+was verified.
+
+For a recorded-video consumer such as Pixler, exercise the same policy with
+a local recorded source and synthetic status. Keep the identity of that
+recording separate from receiver and boot identity. A recorded source can
+prove the widget's playback and status handling. Live MAX frame access
+requires a separately qualified host binding.
