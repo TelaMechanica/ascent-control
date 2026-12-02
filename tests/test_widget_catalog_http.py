@@ -8,7 +8,7 @@ from test_service_local_http import app, server, request, TOKEN
 
 
 @pytest.mark.parametrize('change,error', [
-    ('stable', None), ('boot', 'WIDGET_BOOT_CHANGED'),
+    ('stable', None), ('classic', None), ('boot', 'WIDGET_BOOT_CHANGED'),
     ('binding', 'RECEIVER_BINDING_CHANGED'), ('missing', 'WIDGET_BOOT_UNVERIFIED'),
 ])
 def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch, tmp_path, change, error):
@@ -20,7 +20,8 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
     boot = '12345678-1234-1234-1234-123456789abc'
     other = '87654321-1234-1234-1234-123456789abc'
     first = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
-                            device_name='Ascent_VRX_Pro', serial_number='fixture',
+                            device_name='Ascent_VRX' if change == 'classic' else 'Ascent_VRX_Pro',
+                            serial_number='fixture',
                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
     last = SimpleNamespace(**vars(first)) if change == 'binding' else first
     if change == 'binding':
@@ -42,6 +43,11 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
     receiver = service._widget_target_document(first)
     monkeypatch.setattr(service, 'netrunner_widget_status', lambda **_: {'receiver': receiver})
     monkeypatch.setattr(service, 'picker_max_inventory', lambda **_: None)
+    if change == 'classic':
+        monkeypatch.setattr(service, 'picker_classic_runtime', lambda **_: {'state': 'Loaded'})
+        monkeypatch.setattr(service, 'capture_mapster_view', lambda: (first.binding, receiver))
+        monkeypatch.setattr(service, 'mapster_classic_inventory',
+                            lambda **_: {'ok': True, 'state': 'unloaded'})
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
     code, report = request(server, 'GET', '/api/widgets/manager', token=TOKEN)
@@ -54,6 +60,9 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
         assert report['receiver_session'] == report['lifecycle']['receiver_session']
         assert report['receiver_session']['boot_id'] == boot
         assert report['receiver_session']['receiver_id'] == receiver['device_id']
+        if change == 'classic':
+            assert report['lifecycle']['widgets']['picker']['receiver_state'] == 'running'
+            assert report['lifecycle']['widgets']['mapster']['receiver_state'] == 'absent'
 
 
 def complete(instance):
