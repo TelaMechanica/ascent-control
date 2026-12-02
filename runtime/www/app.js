@@ -367,7 +367,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     item?.id==='mapster'&&typeof item.name==='string'&&mapsterSources.includes(item.source)&&
     (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
   const mapsterFrom=(rows)=>mapsterSources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
-  const mapsterPackage=mapsterLibraryView||mapsterFrom(mapsterCandidates.filter(item=>item.presentation===true))||
+  const mapsterPackage=mapsterFrom(mapsterCandidates.filter(item=>item.refresh_scoped_capabilities===true))||
+    mapsterLibraryView||mapsterFrom(mapsterCandidates.filter(item=>item.presentation===true))||
     mapsterFrom(mapsterCandidates.filter(item=>item.preferred===true))||mapsterFrom(mapsterCandidates);
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
@@ -377,7 +378,10 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     if(['picker','mapster'].includes(view.id)&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
     if(view.id==='picker'&&receiverPicker&&(!pickerLoaded||widgetReceiverKey(view.receiver)!==key||
       (pickerPackage&&view.name!==pickerPackage.name)))continue;
-    if(view.id==='mapster'&&(mapsterLibraryView&&mapsterLibraryView.name!==view.name))continue;
+    if(view.id==='mapster'&&mapsterPackage?.refresh_scoped_capabilities===true&&
+      (mapsterPackage.desktop_name||mapsterPackage.name)!==view.name)continue;
+    if(view.id==='mapster'&&!mapsterPackage?.refresh_scoped_capabilities&&
+      mapsterLibraryView&&mapsterLibraryView.name!==view.name)continue;
     if(view.id==='mapster'&&!view.receiver){
       if(loadedWidgetPages.get('loaded-widget:mapster')?.scope)continue;
       if(mapsterVerified&&mapsterPackage&&

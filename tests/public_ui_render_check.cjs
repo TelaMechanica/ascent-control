@@ -238,6 +238,21 @@ ok(screenHtml().includes('band-grid')&&!screenHtml().includes('GROUND CONFIGURAT
 screen.document.querySelector('#advanced').checked=true;
 vm.runInContext('renderRf()',screen);
 ok(screenHtml().includes('band-grid')&&screenHtml().includes('GROUND CONFIGURATION UDP'),'Advanced RF includes raw traffic alongside the band columns');
+const oldMapster={id:'mapster',kind:'monitor',name:'fixture-mapster-old.zip',
+  source:'library',presentation:true,runtime_capabilities:true};
+const freshMapster={id:'mapster',kind:'unified',name:'fixture-mapster-new.zip',
+  source:'application_widgets',desktop_name:'fixture-mapster-new-desktop.zip',refresh_scoped_capabilities:true};
+ui.syncLoadedWidgetMenu({packages:[oldMapster,freshMapster],monitors:[
+  {id:'mapster',name:oldMapster.name,url:'http://127.0.0.1:43210/'},
+]});
+ok(vm.runInContext("loadedWidgetPages.get('loaded-widget:mapster')?.packageName",ctx)===freshMapster.name,
+  'Mapster opens the newer application-folder ZIP even when the old library view is running');
+ui.syncLoadedWidgetMenu({packages:[oldMapster,freshMapster],monitors:[
+  {id:'mapster',name:freshMapster.desktop_name,url:'http://127.0.0.1:43211/'},
+]});
+ok(vm.runInContext("loadedWidgetPages.get('loaded-widget:mapster')?.url",ctx)==='http://127.0.0.1:43211/',
+  'Mapster accepts the running desktop view from the preferred unified ZIP');
+ui.syncLoadedWidgetMenu({});
 const mapsterName='fixture-mapster.zip';
 const mapsterPackage={id:'mapster',kind:'monitor',name:mapsterName,source:'application_widgets',preferred:true};
 const mapsterRequests=[];
