@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from check_mapster_distribution import check as check_mapster, PACKAGE as MAPSTER
 from ascent_core import reviewed_views, tracker_bench
+from ascent_core.picker_unload import picker_max_load_available
 from compose_private_acplus import pinned, read_overlay
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,6 +87,8 @@ def main():
                 raise ValueError(f'{package} missing from the combined AC+ catalog')
             if not any(row['id'] == widget and row['kind'] == 'monitor' and row.get(marker) for row in rows):
                 raise ValueError(f'The reviewed {widget} desktop view is missing')
+        if not picker_max_load_available(library):
+            raise ValueError('Imported Picker ZIP does not provide the reviewed MAX lifecycle assets')
         print('All three ZIPs rebuilt and imported into one clean AC+ library')
 
     for widget in ('picker', 'netrunner'):
