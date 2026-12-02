@@ -576,7 +576,7 @@ def _bridge_request(target, check, request, *, timeout, connect=None):
 def read_mapster_renderer(target, check, *, connect=None):
     """Read renderer state over the selected receiver's fixed bridge port."""
     reply = _bridge_request(target, check, {'cmd': 'get_map_status'}, timeout=4, connect=connect)
-    if not isinstance(reply.get('renderer'), str):
+    if reply.get('renderer') not in ('ACTIVE', 'IDLE'):
         raise AccessDenied('MAPSTER_BRIDGE_REPLY_INVALID')
     return reply
 
