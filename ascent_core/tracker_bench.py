@@ -280,15 +280,39 @@ def discover(roots, pins):
     def prepare_netrunner(bundle):
         return _netrunner_flat_archives(bundle, pins)
 
+    def package_versions():
+        specs = ((name, spec[0], spec[1]) for name, spec in UNIFIED_WIDGET_SPECS.items())
+        yield from specs
+        for name, (version, _) in BUNDLES.items():
+            if name.startswith('ascent-tracker-standalone-'):
+                yield name, 'tracker', version
+
+    families = {}
+    for name, widget, version in package_versions():
+        families.setdefault(widget, []).append((tuple(map(int, version.split('.'))), name))
     rows = []
     reviewed = set(BUNDLES) | set(RECEIVER_BUNDLES) | UNIFIED_WIDGETS | set(reviewed_views.REVIEWS) | {key + '.zip' for key in pins}
     for source, path in roots.items():
         try:
             with open_folder(path) as folder, folder.entries() as entries:
+                # Give each widget's latest available ZIP a turn before older releases.
+                ranked = []
+                for versions in families.values():
+                    present = []
+                    for _, name in sorted(versions, reverse=True):
+                        try:
+                            size = folder.stat(name).st_size
+                        except OSError:
+                            continue
+                        if 0 < size <= MAX_CONSOLIDATED_BYTES:
+                            present.append(name)
+                    ranked.extend(enumerate(present))
+                preferred = [name for _, name in sorted(ranked)]
+                review_order = preferred + sorted(reviewed - set(preferred))
                 candidates = (entry.name for entry in islice(entries, 8192)
                               if entry.name not in reviewed and entry.name.lower().endswith('.zip'))
                 budget = 32 * 1024 * 1024
-                for name in chain(sorted(reviewed), candidates):
+                for name in chain(review_order, candidates):
                     try:
                         size = folder.stat(name).st_size
                         limit = MAX_CONSOLIDATED_BYTES if name in reviewed else MAX_ARCHIVE_BYTES
