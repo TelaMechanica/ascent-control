@@ -124,3 +124,16 @@ async function checkActivationProgress(){
 
 }
 checkActivationProgress().catch(error=>{console.error(error);process.exitCode=1;});
+
+
+async function checkKeyModeInvalidatesEnrollment(){
+  const run=boot({fetch:async()=>({json:async()=>({ok:true,service_key_mode:'windows_protected'})})});
+  const vm=require('vm');
+  vm.runInContext(`renderSettings=()=>{};
+    state.serviceKeyMode='portable';
+    state.serviceEnrollment={label:'ACTIVE'};`,run);
+  await vm.runInContext("setServiceKeyMode('windows_protected')",run);
+  assert.equal(run.__ui.state.serviceKeyMode,'windows_protected');
+  assert.equal(run.__ui.state.serviceEnrollment,null);
+}
+checkKeyModeInvalidatesEnrollment().catch(error=>{console.error(error);process.exitCode=1;});

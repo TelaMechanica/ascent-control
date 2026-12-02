@@ -3332,7 +3332,10 @@ async function setServiceKeyMode(mode){
     const r=await fetch('/api/settings/service-key-mode',{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
     const d=await r.json();
-    if(d&&d.ok) state.serviceKeyMode=d.service_key_mode;
+    if(d&&d.ok&&state.serviceKeyMode!==d.service_key_mode){
+      state.serviceKeyMode=d.service_key_mode;
+      state.serviceEnrollment=null;
+    }
   }catch{}
   renderSettings();
 }
