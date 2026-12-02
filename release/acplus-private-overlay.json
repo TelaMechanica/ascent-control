@@ -26,7 +26,7 @@
       "publish": true
     },
     "ascent_core/service_receiver.py": {
-      "private_sha256": "9b312acc5e7e6959fdbb89d1e7f0ecfc56ca7ad52fedf85bd3e86190fb2b5679",
+      "private_sha256": "969b5361f209096d766e0691a641e9c709d7dff907138fb2570cdbbe4c63321a",
       "public_sha256": "6ba7a96fbf2b0b986819f00fc45a350a5738de8c4d36a257688749ef6745a8bb",
       "publish": true
     },
