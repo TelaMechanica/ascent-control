@@ -761,11 +761,11 @@ sh "$stage/install-max.sh" "$stage"
         from io import BytesIO
         from tarfile import TarFile, TarInfo
         from zipfile import ZipFile
-        from .picker_unload import CLASSIC_PICKER_DIGEST
+        from .picker_unload import CLASSIC_PICKER_KITS
 
         if (action not in ('status', 'load', 'unload')
                 or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
-                or hashlib.sha256(kit).hexdigest() != CLASSIC_PICKER_DIGEST):
+                or hashlib.sha256(kit).hexdigest() not in CLASSIC_PICKER_KITS.values()):
             raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
         boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 70'
         worker = 'classic-picker-lifecycle.sh'
