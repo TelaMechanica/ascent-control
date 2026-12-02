@@ -81,6 +81,12 @@ class AuthenticationProof:
     issuer: object
 
 
+def _allows_classic_rsa_host(target):
+    return (getattr(target, 'device_name', None) == 'Ascent_VRX'
+            and (getattr(target, 'hardware', None) or '').startswith('FPV-Ascent-Gnd-485-')
+            and (getattr(target, 'firmware', None) or '').startswith('Ascent_G_Gnd_'))
+
+
 class ReadinessSsh:
     def __init__(self, *, channel, username='root', key_directory=private_key_directory,
                  materializer=materialized_credential, run=_windows_run, capture=_capture_keyscan):
@@ -97,7 +103,8 @@ class ReadinessSsh:
     def observe(self, target, check):
         # Prefer ECDSA for compatibility with existing receiver daemons; observe
         # one type per channel because ssh-keyscan opens separate TCP sessions.
-        for algorithm in ('ecdsa', 'ed25519'):
+        algorithms = ('ecdsa', 'ed25519', 'rsa') if _allows_classic_rsa_host(target) else ('ecdsa', 'ed25519')
+        for algorithm in algorithms:
             check()
             with self._key_directory() as (root, env, tools):
                 with self._channel.open(target, check) as (host, port):
@@ -111,6 +118,8 @@ class ReadinessSsh:
             for line in lines:
                 parts = line.split()
                 if len(parts) == 3 and parts[1] in SUPPORTED_HOST_KEYS:
+                    if parts[1] == 'ssh-rsa' and (algorithm != 'rsa' or not _allows_classic_rsa_host(target)):
+                        continue
                     public_key = ' '.join(parts[1:])
                     host_key_fingerprint(public_key)
                     return public_key
@@ -120,6 +129,8 @@ class ReadinessSsh:
     def _authenticated_args(self, target, host_public_key, credential, check, *, stdin=False, channel_timeout=None):
         check()
         host_key_fingerprint(host_public_key)
+        if host_public_key.split()[0] == 'ssh-rsa' and not _allows_classic_rsa_host(target):
+            raise AccessDenied('HOST_KEY_UNSUPPORTED')
         alias = 'ascent-receiver-' + hashlib.sha256(target.binding.receiver_identity.encode()).hexdigest()
         with self._materializer(credential) as (identity, env, tools):
             root = identity.parent
