@@ -309,6 +309,51 @@ class ReceiverService:
         finally:
             active = False
 
+    def enrollment_authenticated(self):
+        """True iff the CONNECTED receiver actually authorizes our enrolled client key.
+
+        The only per-unit truthful "Service Mode active" signal. The SSH host key is
+        static in the Classic (Gnd485) firmware -- shared across units -- and the canonical
+        receiver id is not unit-unique, so a local trust record proves nothing about THIS
+        physical unit. A real SSH authentication with our client credential does: the device
+        only answers 0 to `ssh ... true` when our authorized_keys line is live on THIS unit.
+        Read-only: it authenticates and discards, writing nothing and saving no record. A
+        missing record, missing credential, or a device that rejects the key all read False;
+        transport/selection failures propagate as AccessDenied.
+        """
+        self._require()
+        target = self._selector.capture()
+        record = self._enrollments.lookup(target.binding.receiver_identity)
+        if record is None:
+            return False
+        kinds = compatible_key_types(target.device_name, target.firmware) or CLIENT_KEY_TYPES
+        credential = None
+        for kind in kinds:
+            try:
+                cand = self._load_compatible_credential(target, kind)
+            except CredentialError as error:
+                if str(error) != 'CREDENTIAL_NOT_PRESENT':
+                    raise
+                continue
+            if host_key_fingerprint(cand.public_key) == record.client_fingerprint:
+                credential = cand
+                break
+        if credential is None:
+            return False
+        def check():
+            self._require(); self._selector.check_selection(target)
+        public_key = self._transport.observe(target, check)
+        self._selector.check(target)
+        proof = None
+        try:
+            proof = self._transport.authenticate(target, public_key, credential, check)
+            return True
+        except AccessDenied:
+            return False
+        finally:
+            if proof is not None:
+                self._transport.discard(proof)
+
     def read_network_inventory(self, target, *, key_type):
         """Read NetRunner's interface inputs through the selected trust binding."""
         with self.enrolled(target, key_type=key_type) as enrollment:

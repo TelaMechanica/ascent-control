@@ -275,8 +275,13 @@ def _build_activation_orchestrator(body=None):
                 'verification': res}
 
     def already_verified():
+        # "Already set up" must mean the DEVICE actually authorizes our key right now --
+        # not merely that a local trust record exists. A reflash wipes the receiver's
+        # /root/.ssh while the local record persists, so trusting the record here skipped
+        # re-enrollment and then failed at VERIFY. A real publickey auth probe skips only
+        # when the key genuinely works; otherwise the full enroll re-runs and reinstalls it.
         try:
-            return bool(service.inspect().get('trusted_record_present'))
+            return bool(service.enrollment_authenticated())
         except Exception:
             return False
 

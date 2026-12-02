@@ -678,7 +678,12 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
         host_fingerprint = host_key_fingerprint(host_public_key)
         client_fingerprint = host_key_fingerprint(credential.public_key)
         with self._authenticated_args(target, host_public_key, credential, check) as (args, env):
-            if self._run([*args, 'true'], env) != 0:
+            # A returned marker proves BOTH publickey auth and command execution
+            # succeeded. Some receiver dropbear builds reset the TCP connection at
+            # teardown (Windows reports WSAECONNRESET / 10054), so ssh can exit non-zero
+            # AFTER a fully successful exchange. Trust the marker over the exit code.
+            _code, _out = self._capture([*args, 'echo SSH_READINESS_OK_7F3A2B'], env)
+            if b'SSH_READINESS_OK_7F3A2B' not in (_out or b''):
                 raise AccessDenied('SSH_READINESS_NOT_VERIFIED')
         proof = AuthenticationProof(target.binding, host_fingerprint, client_fingerprint, time.monotonic(), self)
         with self._lock: self._proofs[id(proof)] = proof
