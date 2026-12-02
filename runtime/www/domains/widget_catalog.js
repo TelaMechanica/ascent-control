@@ -146,12 +146,13 @@
       retryReceiver.hidden=true;
       receiverRows.replaceChildren();
       receiverNotice.textContent=operation?'Applying receiver widget change…':'Reading receiver widgets…';
-      let actionProblem='';
+      let actionProblem='', mapsterRebootRequired=false;
       try{
         if(operation){
           const {version,...body}=operation;
           const reply=await request('/api/widgets/manager/action','POST',body).catch(()=>null);
           if(closed)return;
+          mapsterRebootRequired=operation.widget_id==='mapster'&&reply?.ok===true&&reply.reboot_required===true;
           if(reply?.ok!==true){
             if(reply?.error==='PICKER_REVIEWED_PACKAGE_REQUIRED'||reply?.error==='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
               actionProblem='Import the current Picker ZIP into the Widgets library.';
@@ -278,7 +279,8 @@
         const classicPickerUnavailable=report.lifecycle?.widgets?.picker?.operations?.load?.reason==='classic_picker_lifecycle_unavailable';
         const classicPickerNotice=classicPickerUnavailable?'Picker load and unload are unavailable for this Classic VRX.':'';
         const statusNotice=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
-        receiverNotice.textContent=[statusNotice,classicPickerNotice].filter(Boolean).join(' ');
+        const rebootNotice=mapsterRebootRequired&&!actionProblem?'Restart the receiver to finish applying the Mapster startup change.':'';
+        receiverNotice.textContent=[statusNotice,rebootNotice,classicPickerNotice].filter(Boolean).join(' ');
       }catch(problem){
         if(!closed){
           onReceiverReport?.(null);

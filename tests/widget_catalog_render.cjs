@@ -468,7 +468,7 @@ function mount(request, options={}){
   if(path.endsWith('/manager/action')){
    classicActions.push(body);
    classicUnloaded=body.action==='unload';
-   return {ok:true};
+   return {ok:true,reboot_required:body.action==='install'};
   }
   return {ok:true,receiver_session,receiver:classic,mapster_inventory:classicUnloaded?
    {ok:true,files_present:false,unloaded_version:'1.2.5',load_available:true}:
@@ -479,6 +479,7 @@ function mount(request, options={}){
  assert(classicMapManager.root.textContent.includes('Unloaded'));
  await button(classicMapManager.root,'Load 1.2.5').onclick();
  assert(classicMapManager.root.textContent.includes('Loaded'));
+ assert(classicMapManager.root.textContent.includes('Restart the receiver to finish applying the Mapster startup change.'));
  assert.deepEqual(classicActions.map(a=>[a.action,a.release_id]),
   [['unload','mapster-classic-1.2.5'],['install','mapster-classic-1.2.5']]);
  assert(classicActions.every(a=>a.expected_target.device_name==='Ascent_VRX'));
