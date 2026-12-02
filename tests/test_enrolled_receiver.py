@@ -974,6 +974,58 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
     assert calls == [install_lock, _PICKER_MAX_INVENTORY, release_lock]
 
 
+@pytest.mark.parametrize('verified', [True, False])
+def test_max_mapster_install_verifies_inventory_after_activation(monkeypatch, tmp_path, verified):
+    from contextlib import nullcontext
+    from ascent_core import mapster_status, reviewed_receiver_program
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    (tmp_path / mapster_status.MAPSTER_MAX_RECEIVER_ARCHIVE).write_bytes(b'fixture payload')
+    calls = []
+
+    def inventory(archive, _execute):
+        assert archive == b'fixture provider'
+        calls.append('inventory')
+        if calls == ['inventory'] or not verified:
+            return {'ok': True, 'files_present': False}
+        return {'ok': True, 'files_present': True, 'installed_version': '1.2.2'}
+
+    def install(_lease, transfer):
+        assert transfer == b'fixture transfer'
+        calls.append('install')
+
+    def activate(_lease, command, timeout):
+        assert command == mapster_status.ACTIVATE_COMMAND and timeout == 60
+        calls.append('activate')
+        return {'rc': 0, 'stdout': 'MAPSTER_RUNTIME_RUNNING\n'}
+
+    def renderer(receiver, check):
+        assert receiver is target
+        check()
+        calls.append('renderer')
+        return {'renderer': 'IDLE'}
+
+    monkeypatch.setattr(reviewed_receiver_program, 'read_receiver_provider', lambda *_: b'fixture provider')
+    monkeypatch.setattr(mapster_status, 'build_mapster_max_transfer', lambda *_: b'fixture transfer')
+    monkeypatch.setattr(mapster_status, 'run_mapster_max_inventory', inventory)
+    monkeypatch.setattr(mapster_status, 'read_mapster_renderer', renderer)
+    service = ReceiverService(
+        selector=SimpleNamespace(capture=lambda: target), credentials=None, enrollments=None,
+        transport=SimpleNamespace(_run_reviewed_widget_command=activate, _install_reviewed_mapster_files=install),
+        enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    request = dict(reviewed_target=service._widget_target_document(target), library=tmp_path,
+                   payload_library=tmp_path, action='install')
+    if verified:
+        service.mapster_max_widget(**request)
+    else:
+        with pytest.raises(AccessDenied, match='MAPSTER_ACTIVATION_UNCONFIRMED'):
+            service.mapster_max_widget(**request)
+    assert calls == ['inventory', 'install', 'activate', 'renderer', 'inventory']
+
+
 def test_max_mapster_runtime_requires_the_right_processes_and_a_bridge_reply(monkeypatch):
     from contextlib import nullcontext
     from ascent_core import mapster_status
