@@ -409,5 +409,7 @@ def test_classic_picker_does_not_offer_the_max_payload():
     ):
         report = receiver_lifecycle({'receiver': receiver, 'picker_inventory': inventory}, [])
         actions = report['widgets']['picker']['operations']
-        assert not actions['load']['available']
-        assert not actions['unload']['available']
+        for action in ('load', 'unload', 'update', 'rollback'):
+            assert actions[action] == {
+                'available': False, 'reason': 'classic_picker_lifecycle_unavailable', 'offers': [],
+            }

@@ -222,13 +222,13 @@ def receiver_lifecycle(report, packages):
     """Project manager observations into the same offer format for each widget."""
     widgets = {}
 
-    def widget(widget_id, observed, version, candidates):
+    def widget(widget_id, observed, version, candidates, *, unavailable_reason=None):
         by_action = {}
         for action in ('load', 'update', 'unload', 'rollback'):
             offers = [{'release_id': item['id'], 'receiver_payload_version': item['version']}
                       for item in candidates
                       if ('load' if item['action'] == 'install' else item['action']) == action]
-            reason = ('receiver_state_unverified' if observed == 'unknown' else
+            reason = unavailable_reason or ('receiver_state_unverified' if observed == 'unknown' else
                       'no_reviewed_update' if action in ('update', 'rollback') else
                       'no_verified_package_for_load' if action == 'load' and observed == 'absent' else
                       'operation_unavailable_for_receiver_state')
@@ -259,7 +259,9 @@ def receiver_lifecycle(report, packages):
         picker_offers.append({'action': 'install', 'id': 'picker-max-1.2.1', 'version': '1.2.1'})
     elif picker_max and picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
         picker_offers.append({'action': 'unload', 'id': 'picker-max-1.2.1', 'version': picker_version})
-    widget('picker', picker_state, picker_version, picker_offers)
+    widget('picker', picker_state, picker_version, picker_offers,
+           unavailable_reason=('classic_picker_lifecycle_unavailable'
+                               if report['receiver']['device_name'].lower() == 'ascent_vrx' else None))
 
     if 'mapster_inventory' in report:
         mapster = report['mapster_inventory'] or {}
