@@ -11,8 +11,8 @@
       "publish": true
     },
     "ascent_core/receiver_ssh.py": {
-      "private_sha256": "a15426c84b6a391b9c55f39ee1340726164b49c98fb03a773aaaef8bff0148e7",
-      "public_sha256": "a2abcf40b8ea988a3f1d16354d168e1b118e2d2cd428c3202ba2c0b9c51715f1",
+      "private_sha256": "d83897051b8eaa7018a87047cb216bd7922a845cde6c45ccb6e1f53a70101698",
+      "public_sha256": "3f56cf9c465e130828dc3ab5c46c69fd90d5f4a4b32407346827a82a5a4b461a",
       "publish": true
     },
     "ascent_core/reviewed_views.py": {
@@ -61,6 +61,6 @@
       "publish": false
     }
   },
-  "public_manifest_sha256": "64f62dcf4994f8a3ce63f821f7b1fb278fceb2979a481408b8e11d4dbe7ce302",
+  "public_manifest_sha256": "9e694bb220adc2ac3819d6a66c20568128a8b4b880151814f51b7d29d5beace6",
   "schema": "ascent.acplus.private_overlay.v1"
 }
