@@ -458,6 +458,9 @@ class ReceiverService:
                 raise AccessDenied('MAPSTER_ACTIVATION_UNCONFIRMED')
             read_mapster_renderer(target, enrollment.check)
             enrollment.check()
+            observed = run_mapster_max_inventory(archive, execute)
+            if observed.get('ok') is not True or observed.get('installed_version') != '1.2.2':
+                raise AccessDenied('MAPSTER_ACTIVATION_UNCONFIRMED')
 
     def mapster_classic_inventory(self, *, reviewed_target, library, action='status'):
         from .mapster_status import (
