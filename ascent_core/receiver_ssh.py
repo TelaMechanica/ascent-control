@@ -695,10 +695,15 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
                 or program.command_timeouts.get(hashlib.sha256(command.encode()).hexdigest()) != timeout):
             raise AccessDenied('MAPSTER_CLASSIC_TRANSFER_UNVERIFIED')
         cleanup_paths = ' '.join(f'"$stage/{name}"' for name in files)
+        prepare_parent = ''
+        if directory == '.mapster-classic-stock':
+            prepare_parent = ('test "$(readlink -f /usrdata)" = /usrdata\n'
+                              'test ! -L /usrdata/ascent\n'
+                              'mkdir -p /usrdata/ascent\n')
         staged_command = f"""set -eu
 umask 077
 stage=/usrdata/ascent/{directory}
-test -d /usrdata/ascent
+{prepare_parent}test -d /usrdata/ascent
 test ! -L /usrdata/ascent
 test "$(readlink -f /usrdata/ascent)" = /usrdata/ascent
 mkdir "$stage"

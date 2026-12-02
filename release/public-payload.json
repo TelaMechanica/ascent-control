@@ -426,8 +426,8 @@
     {
       "source": "runtime/dev_harness.py",
       "target": "runtime/dev_harness.py",
-      "sha256": "6ed791e4cc1ebe210bf6aa206e473662f5c863df0bffc7db2454a4087c4cd6a3",
-      "bytes": 421512
+      "sha256": "79ba905ca89c4bc3c45f931cbbdc3a7f994fca97add429421c51ca6897e6791f",
+      "bytes": 422514
     },
     {
       "source": "runtime/device_capability.py",
@@ -1062,8 +1062,8 @@
     {
       "source": "ascent_core/receiver_ssh.py",
       "target": "ascent_core/receiver_ssh.py",
-      "sha256": "7b20fedbfb35d8eadb63fbe9beea464ff6830336b8ab5e3923077d55b420fff7",
-      "bytes": 39310
+      "sha256": "3cc1c5701b8cc507bb4fa69c8fa9237052953fc2f3431cb51b29c6ec57d40b1f",
+      "bytes": 39600
     },
     {
       "source": "ascent_core/service_enrollment.py",
@@ -1074,8 +1074,8 @@
     {
       "source": "ascent_core/service_receiver.py",
       "target": "ascent_core/service_receiver.py",
-      "sha256": "06be516ea8689d4d850f23cf4c1f523a68bf212d73eb35d5971c91c5c455fe0e",
-      "bytes": 127250
+      "sha256": "9d7d2fd75f650b3a441d5329fb24703bf0e662e8cbe6a6e8a89b000d94e84dc9",
+      "bytes": 128002
     },
     {
       "source": "ascent_core/widget_sdk.py",
@@ -1182,8 +1182,8 @@
     {
       "source": "ascent_core/tracker_bench.py",
       "target": "ascent_core/tracker_bench.py",
-      "sha256": "a55dcdca910de6c430ec44068421b80abae8e2e40bd67f657a21d705a7d3f2ba",
-      "bytes": 30375
+      "sha256": "a30676e6b0312bc7c9920db7d0d982a7f59bac50836315887bcb9510ff51213b",
+      "bytes": 30663
     },
     {
       "source": "ascent_core/reviewed_views.py",
@@ -1212,8 +1212,8 @@
     {
       "source": "ascent_core/mapster_status.py",
       "target": "ascent_core/mapster_status.py",
-      "sha256": "65a38013071925924a49d6beed15407c959763d04946332d3f81aa4a73aaa1ed",
-      "bytes": 44942
+      "sha256": "d3f8b0d6afcb5eb91432ecc02ba48e9ae4a6ad66f464a7cbca7db04a368157ee",
+      "bytes": 45440
     },
     {
       "source": "ascent_core/picker_unload.py",
@@ -1331,7 +1331,7 @@
     "ascent_core/first_access.py": "855a37ab080a257edc68271de3db401d906a92ace7667904e26f7f894dc69d30",
     "ascent_core/first_access_session.py": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
-    "ascent_core/receiver_ssh.py": "7b20fedbfb35d8eadb63fbe9beea464ff6830336b8ab5e3923077d55b420fff7",
+    "ascent_core/receiver_ssh.py": "3cc1c5701b8cc507bb4fa69c8fa9237052953fc2f3431cb51b29c6ec57d40b1f",
     "ascent_core/reviewed_views.py": "0feab7f4db87cb7fd7a38aa16754e51d28b1db652c4365b71109aa771548e660",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
     "ascent_core/service_channel.py": "ad856be706ea1222c6441dd5792be5b2953b3eb9c70b1d1e9a9ea5284c423b01",
@@ -1341,10 +1341,10 @@
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "40ca0f4127adab1b9b6cafd2796f7db1fe221303eee26728d879ef9acdb6d6d2",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "06be516ea8689d4d850f23cf4c1f523a68bf212d73eb35d5971c91c5c455fe0e",
+    "ascent_core/service_receiver.py": "9d7d2fd75f650b3a441d5329fb24703bf0e662e8cbe6a6e8a89b000d94e84dc9",
     "ascent_core/service_records.py": "f820aa940a69f4d3167d941995180f569fa4c9242ce32bea7526973f85f47960",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
-    "ascent_core/tracker_bench.py": "a55dcdca910de6c430ec44068421b80abae8e2e40bd67f657a21d705a7d3f2ba",
+    "ascent_core/tracker_bench.py": "a30676e6b0312bc7c9920db7d0d982a7f59bac50836315887bcb9510ff51213b",
     "ascent_core/widget_catalog.py": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
     "ascent_core/widget_catalog_host.py": "b6bf44287722aba066dd19316cf254b30bdfc78f4f4c921c78644701556cc1ce",
     "ascent_core/widget_catalog_io.py": "a24c29c7d98150e39786b86bc10c96781eb814fe750efe87b5e89959c2fcf4f9",
@@ -1479,7 +1479,7 @@
     "runtime/caddx_tile_image.py": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
     "runtime/caddx_vendor_write.py": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
     "runtime/caddx_widget_config.py": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
-    "runtime/dev_harness.py": "6ed791e4cc1ebe210bf6aa206e473662f5c863df0bffc7db2454a4087c4cd6a3",
+    "runtime/dev_harness.py": "79ba905ca89c4bc3c45f931cbbdc3a7f994fca97add429421c51ca6897e6791f",
     "runtime/device_capability.py": "fa9d47b46e2922ca5dfb0de1e65566c7bf691d7e7c332954a5c0216811af2911",
     "runtime/device_config_store.py": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
     "runtime/device_naming.py": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
@@ -1646,7 +1646,7 @@
     "tests/test_vtx_recovery.py": "fea8c3d79585099ee307d472f7c99db1cf275573f203df040dd4dc7fb8605223",
     "tests/test_widget_catalog.py": "7d1edf6b6b1b1b7506601ec8c2ec5a741c9a03553330f79c78cdc929d15b0182",
     "tests/test_widget_catalog_host.py": "e63971fb464e288d4f8993ee1d9731547b480d3dd272667aebe7791c9e6199b4",
-    "tests/test_widget_catalog_http.py": "edc6c31dcbf46413a163c6b92d671f451f07278472335d3cdb26ae38ea300aaf",
+    "tests/test_widget_catalog_http.py": "3168ad0eac0453004bee6b99d3bb4d114a52506f29a670c6b4204e457e314c78",
     "tests/test_widget_catalog_packaging.py": "4e93189a7ffb319ab2f052dd8414250f79222f7bae110ce7bbe275730583f723",
     "tests/test_widget_catalog_ui.py": "dce568f869f840f9432c4ac1295c2bd64e7413b0db01140693b9bc8f3d100c15",
     "tests/test_widget_catalog_windows.py": "74a9a0e6219ea8beed6bd4b9a84d24814aa69798689344e2fc9dac31a428d21c",
@@ -2183,7 +2183,7 @@
     "tools/verify_public_build.py": "72a4a8cb8dd16704e3e8eea828da617f52f74e737238f06389a6b7ff2591c4ee",
     "tools/widget_sdk.py": "16059ebb7419f7fe5d3ed29356c96e194028fc3d9b48b22ae86e69d2f284bef4",
     "tests/test_enrolled_receiver.py": "b132909c016452134ff418a55e82836189cd63415e1138c5ef852bb3a1226b67",
-    "ascent_core/mapster_status.py": "65a38013071925924a49d6beed15407c959763d04946332d3f81aa4a73aaa1ed",
+    "ascent_core/mapster_status.py": "d3f8b0d6afcb5eb91432ecc02ba48e9ae4a6ad66f464a7cbca7db04a368157ee",
     "ascent_core/picker_unload.py": "4a93e71b33c37e0ae415a78e04eb3c00be8375ea0774066738d6e7d1bbf15c92",
     "ascent_core/reviewed_receiver_program.py": "94351f2e66007753d1d3f75cda1a42e4105e2637c20eede4639467124137eaae"
   },

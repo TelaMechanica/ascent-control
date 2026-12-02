@@ -711,11 +711,22 @@ def netrunner_widget_status():
                     if inventory.get('ok') is True and inventory.get('installed_version') == '1.2.5':
                         mapster = {'ok': True, 'files_present': True, 'installed_version': '1.2.5',
                                    'runtime_verified': False}
-                        if inventory.get('state') == 'loaded':
+                        if inventory.get('state') == 'stock_loaded':
+                            mapster.update(stock=True, unload_available=inventory.get('stock_kit_verified') is True)
+                        elif inventory.get('state') == 'loaded':
                             mapster['unload_available'] = mapster_classic_packages_available(library, unloading=True)
                         if inventory.get('runtime_active') is True:
                             service.mapster_renderer_status(reviewed_target=mapster_binding)
                             mapster['runtime_verified'] = True
+                    elif (inventory.get('ok') is True and inventory.get('stock_kit_verified') is True
+                          and inventory.get('state') == 'stock_staged'):
+                        mapster = {'ok': True, 'files_present': True, 'installed_version': '1.2.5',
+                                   'runtime_verified': False, 'load_available': True, 'stock': True}
+                    elif (inventory.get('ok') is True and inventory.get('stock_kit_verified') is True
+                          and inventory.get('state') in ('stock_absent', 'stock_unloaded')):
+                        mapster = {'ok': True, 'files_present': False, 'load_available': True, 'stock': True}
+                        if inventory['state'] == 'stock_unloaded':
+                            mapster['unloaded_version'] = '1.2.5'
                     elif inventory.get('ok') is True and inventory.get('state') == 'unloaded':
                         mapster = {'ok': True, 'files_present': False, 'unloaded_version': '1.2.5',
                                    'load_available': mapster_classic_packages_available(library)}

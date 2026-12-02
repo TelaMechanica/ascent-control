@@ -402,6 +402,20 @@ def verify_mapster_classic_stock_kit(archives):
     return payload
 
 
+def mapster_classic_stock_kit_available(library):
+    from .widget_catalog_io import open_folder
+    from .widget_sdk import MAX_ARCHIVE_BYTES
+
+    try:
+        with open_folder(library) as folder:
+            names = (*_CLASSIC_STOCK_WORKERS, CLASSIC_STOCK_PAYLOAD)
+            archives = {name: folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES) for name in names}
+        verify_mapster_classic_stock_kit(archives)
+    except (OSError, AccessDenied):
+        return False
+    return True
+
+
 def run_mapster_classic_stock_action(status, archives, execute, stage, *, action):
     payload = verify_mapster_classic_stock_kit(archives)
     reload_transfer = build_mapster_classic_stock_transfer(payload, reload=True)
