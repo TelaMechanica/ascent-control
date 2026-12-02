@@ -3073,6 +3073,17 @@ function localServicePanel(){
       else body+='<div class="notice warn">The receiver’s state could not be confirmed — it may or may not have been changed. Inspect it before retrying; do not assume it was left unchanged.</div>';
     }
   }
+  const classic=receiverSelected&&ident()?.device_name==='Ascent_VRX'&&
+    (ident()?.hardware||'').startsWith('FPV-Ascent-Gnd-485-');
+  if(classic&&label!=='ACTIVE'&&!advanced){
+    const observing=w.verifyReceiver===vendorRfIdentity();
+    body+=`<div class="actions"><button id="serviceVerifyExisting" ${w.busy?'disabled':''}>VERIFY EXISTING KEY</button></div>`;
+    if(observing&&w.observation){
+      body+=kv('SSH host fingerprint',w.observation.host_fingerprint)
+        +'<p>Compare this fingerprint with a trusted reference for the connected receiver.</p>'
+        +`<div class="actions"><button id="serviceReceiverVerify" ${w.busy?'disabled':''}>CONFIRM FINGERPRINT AND CHECK SSH</button></div>`;
+    }
+  }
   if(advanced){
     const credential=w.doc?.local_credential,checked=credential?.credential_present;
     body+='<h3>Manual enrollment and SSH checks</h3>';
@@ -3141,9 +3152,23 @@ async function receiverServiceRequest(action){
     const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const doc=await response.json();
     if(!response.ok||!doc.ok)throw new Error(humanError(doc));
-    if(action==='inspect')w.observation=doc;else{w.receiverResult=doc;w.observation=null;}
+    if(action==='inspect')w.observation=doc;else{w.receiverResult=doc;w.observation=null;w.activation=null;w.verifyReceiver=null;}
   }catch(error){w.observation=null;w.error=humanError(error.message||error);}
   finally{w.busy=false;w.phase=null;render();}
+}
+
+async function verifyExistingClassicKey(){
+  const w=localServiceState(), selected=vendorRfIdentity();
+  if(w.busy||!selected)return;
+  w.verifyReceiver=selected;w.keyType='ecdsa';w.observation=null;w.receiverResult=null;w.doc=null;
+  await localServiceRequest('status');
+  if(selected!==vendorRfIdentity()||state.view!=='device')return;
+  if(w.doc?.local_credential?.credential_present!==true){
+    if(!w.error)w.error='There is no existing ECDSA credential on this PC.';
+    render();return;
+  }
+  await receiverServiceRequest('inspect');
+  if(selected!==vendorRfIdentity())w.observation=null;
 }
 
 async function localServiceActivate(acknowledge){
@@ -3192,6 +3217,7 @@ function bindLocalServicePanel(){
     const w=localServiceState();if(w.busy)return;
     w.keyType=event.target.value;w.doc=null;w.observation=null;w.receiverResult=null;w.error=null;render();
   });
+  $('#serviceVerifyExisting')?.addEventListener('click',verifyExistingClassicKey);
   $('#serviceReceiverInspect')?.addEventListener('click',()=>receiverServiceRequest('inspect'));
   $('#serviceReceiverVerify')?.addEventListener('click',()=>receiverServiceRequest('verify'));
   $('#serviceActivate')?.addEventListener('click',()=>localServiceActivate());
