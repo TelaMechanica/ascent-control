@@ -50,5 +50,12 @@ jobs:
           gh release download "$RECEIVER_RELEASE" --repo "TelaMechanica/ascent-$WIDGET" --pattern "$RECEIVER_BUNDLE" --dir "$RUNNER_TEMP"
           python tools/check_widget_distribution.py "$PACKAGE" --source widget-source --receiver-bundle "$RUNNER_TEMP/$RECEIVER_BUNDLE"
       - run: python -m pip install -r requirements-dev.txt
+      - name: Test the pinned widget source
+        working-directory: widget-source
+        run: python -m pytest -q tests
+      - name: Test NetRunner controls with missing Wi-Fi bindings
+        if: matrix.widget == 'netrunner'
+        working-directory: widget-source
+        run: node tests/netrunner_setup_render.cjs
       - run: python -m pytest -q tests/test_widget_catalog_host.py tests/test_tracker_package_lifecycle.py
       - run: node tests/widget_catalog_render.cjs
