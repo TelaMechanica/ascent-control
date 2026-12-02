@@ -1351,3 +1351,18 @@ def test_classic_rsa_is_scoped_and_still_requires_the_exact_pin(tmp_path):
     with pytest.raises(AccessDenied, match='HOST_KEY_UNSUPPORTED'):
         with transport._authenticated_args(other, host_key, synthetic(), lambda: None):
             pytest.fail('Enabled the Classic legacy host algorithm on a MAX')
+
+
+@pytest.mark.parametrize('renderer,valid', [
+    ('ACTIVE', True), ('IDLE', True), ('unknown', False), ('', False), (None, False),
+])
+def test_mapster_renderer_accepts_only_reviewed_bridge_states(monkeypatch, renderer, valid):
+    from ascent_core import mapster_status
+
+    report = {'renderer': renderer}
+    monkeypatch.setattr(mapster_status, '_bridge_request', lambda *args, **kwargs: report)
+    if valid:
+        assert mapster_status.read_mapster_renderer(object(), lambda: None) is report
+    else:
+        with pytest.raises(AccessDenied, match='MAPSTER_BRIDGE_REPLY_INVALID'):
+            mapster_status.read_mapster_renderer(object(), lambda: None)
