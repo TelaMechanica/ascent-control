@@ -503,19 +503,26 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
         'observed_wifi_mode': None, 'observed_wifi': {}}
     assert reads == [True]
     boot_id = '12345678-1234-1234-1234-123456789abc'
+    fallback_boot = '87654321-1234-1234-1234-123456789abc'
+
     def wifi_status(_enrollment, command, _timeout):
+        assert 'BOOT_ID' in command
         if 'iw dev wlan0 info' in command:
-            assert 'BOOT_ID' in command
             return {'rc': 0, 'stdout': f'__WIFI__\n__WIFI_END__\nBOOT_ID {boot_id}\n'}
-        if command.endswith('wlan0 status'):
-            return {'rc': 0, 'stdout': 'wpa_state=INACTIVE\n'}
-        return {'rc': 1}
+        assert 'wlan0 status' in command
+        return {'rc': 0, 'stdout': f'wpa_state=INACTIVE\nBOOT_ID {fallback_boot}\n'}
 
     transport._run_reviewed_widget_command = wifi_status
+    with pytest.raises(AccessDenied, match='NETRUNNER_RECEIVER_BOOT_CHANGED'):
+        service.netrunner_view_network(selected, pins)
+    fallback_boot = boot_id
     observation = service.netrunner_view_network(selected, pins)
     assert observation['receiver_session']['boot_id'] == boot_id
     assert observation['observed_wifi_mode'] == 'CLIENT'
     assert observation['observed_wifi'] == {'associated': False}
+    fallback_boot = 'unavailable'
+    observation = service.netrunner_view_network(selected, pins)
+    assert observation['receiver_session']['boot_id'] is None
 
     def scan_reply(_enrollment, command, timeout):
         assert 'scan_results' in command and 'scan freq=2412,2417' in command
