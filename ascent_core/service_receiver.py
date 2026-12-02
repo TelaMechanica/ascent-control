@@ -75,6 +75,14 @@ _PICKER_MAX_INVENTORY = r"""set -e
 
 _PICKER_RUNTIME_STATUS = 'if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then (cd /usrdata/ascent/native-widgets-v1 && sha256sum -c payload.sha256 >/dev/null 2>&1) || exit 8; printf \'%s\\n\' STATUS | /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client; else for tool in timeout bash; do command -v "$tool" >/dev/null 2>&1 || { printf \'PICKER_IPC_UNAVAILABLE missing=%s\\n\' "$tool"; exit 0; }; done; timeout 3 bash -c \'exec 3<>/dev/tcp/127.0.0.1/50126 || exit 7; printf \'"\'"\'%s\\n\'"\'"\' STATUS >&3; cat <&3\'; fi'
 
+_PICKER_CLASSIC_IPC_CHECK = r"""
+client=/usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client
+if [ -e "$client" ] || [ -L "$client" ]; then
+    [ -f "$client" ] && [ ! -L "$client" ] || exit 8
+    digest=$(sha256sum "$client") || exit 8
+    [ "${digest%% *}" = 88972c8684f66cd860fc30bd0f271686e44e1e8b0597df8615cae6eea1c99302 ] || exit 8
+fi
+"""
 _PICKER_CLASSIC_OWNER_SHA256 = '52a7c762d95dc13da22810e6c2b2c745a9d4dc7df02de8d77f38de11541a1ced'
 _PICKER_CLASSIC_OWNER_STATUS = r"""
 pids=$(pidof ascent_picker_rt 2>/dev/null) || exit 0
@@ -746,6 +754,82 @@ class ReceiverService:
             raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
         return target.binding, self._widget_target_document(target)
 
+    def _classic_picker_step(self, reviewed_target, boot_id, kit, action):
+        self._require()
+        target = self._selector.capture()
+        if self._widget_target_document(target) != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if ((target.device_name, target.hardware) != ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0')
+                or not target.serial_number):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._classic_picker_step(enrollment, kit, action, boot_id)
+            enrollment.check()
+        if reply.get('rc') == 70:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if reply.get('rc') == 3 and action == 'status':
+            return None
+        if reply.get('rc') != 0:
+            raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
+        return reply['stdout'].rstrip('\n')
+
+    def picker_classic_inventory(self, *, reviewed_target, boot_id, library):
+        from .picker_unload import read_classic_picker_kit
+
+        try:
+            kit = read_classic_picker_kit(library)
+        except (FileNotFoundError, NotADirectoryError):
+            return self.picker_classic_runtime(reviewed_target=reviewed_target)
+        state = self._classic_picker_step(reviewed_target, boot_id, kit, 'status')
+        if state is None:
+            return self.picker_classic_runtime(reviewed_target=reviewed_target)
+        if state == 'PICKER_CLASSIC_ABSENT':
+            return {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True}
+        if state not in ('PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL'):
+            raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
+        report = {'state': 'Runtime unavailable', 'shared_layout_verified': True, 'unload_available': True}
+        if state == 'PICKER_CLASSIC_PARTIAL':
+            return {**report, 'load_available': True}
+        try:
+            runtime = self.picker_classic_runtime(reviewed_target=reviewed_target)
+        except AccessDenied as error:
+            if str(error) != 'PICKER_RUNTIME_UNAVAILABLE':
+                raise
+            runtime = None
+        if runtime and runtime.get('version') == '1.2.0':
+            report.update(runtime)
+        return report
+
+    def apply_picker_classic_action(self, *, reviewed_target, library, boot_id, action):
+        from .picker_unload import read_classic_picker_kit
+
+        if action not in ('install', 'unload'):
+            raise AccessDenied('WIDGET_REQUEST_INVALID')
+        try:
+            kit = read_classic_picker_kit(library)
+        except OSError:
+            raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
+        loading = action == 'install'
+        inventory = self.picker_classic_inventory(reviewed_target=reviewed_target, boot_id=boot_id, library=library)
+        offer = 'load_available' if loading else 'unload_available'
+        if not inventory or inventory.get(offer) is not True or not inventory.get('shared_layout_verified'):
+            raise AccessDenied('PICKER_CLASSIC_LAYOUT_UNVERIFIED')
+        result = self._classic_picker_step(reviewed_target, boot_id, kit, 'load' if loading else 'unload')
+        if result != ('PICKER_CLASSIC_LOAD_STAGED' if loading else 'PICKER_CLASSIC_UNLOADED'):
+            raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
+        deadline = time.monotonic() + (10 if loading else 0)
+        while True:
+            observed = self.picker_classic_inventory(reviewed_target=reviewed_target, boot_id=boot_id, library=library)
+            if observed and observed.get('shared_layout_verified') is True:
+                if loading and (observed.get('state'), observed.get('version')) == ('Loaded', '1.2.0'):
+                    return
+                if not loading and observed.get('state') == 'Absent':
+                    return
+            if time.monotonic() >= deadline:
+                raise AccessDenied('PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED')
+            time.sleep(0.5)
+
     def picker_classic_runtime(self, *, reviewed_target):
         binding = self.picker_view_binding()
         identity = binding[1]
@@ -790,6 +874,8 @@ class ReceiverService:
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         command = _PICKER_RUNTIME_STATUS
+        if target.device_name == 'Ascent_VRX':
+            command = _PICKER_CLASSIC_IPC_CHECK + command
         if classic_owner:
             command = f'(\n{command}\n) && (\n{_PICKER_CLASSIC_OWNER_STATUS}\n)'
         with self.enrolled(target, key_type=None) as enrollment:
@@ -835,6 +921,8 @@ class ReceiverService:
             "{ printf 'PICKER_IPC_UNAVAILABLE missing=%s\\n' \"$tool\"; exit 0; }; done; "
             "timeout 45 bash -c " + shlex.quote(script) + "; fi"
         )
+        if target.device_name == 'Ascent_VRX':
+            command = _PICKER_CLASSIC_IPC_CHECK + command
         with self.enrolled(target, key_type=None) as enrollment:
             check_view()
             enrollment.check()
