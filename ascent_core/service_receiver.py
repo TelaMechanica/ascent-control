@@ -462,9 +462,10 @@ class ReceiverService:
             if observed.get('ok') is not True or observed.get('installed_version') != '1.2.2':
                 raise AccessDenied('MAPSTER_ACTIVATION_UNCONFIRMED')
 
-    def mapster_classic_inventory(self, *, reviewed_target, library, action='status'):
+    def mapster_classic_inventory(self, *, reviewed_target, library, action='status', stock=False):
         from .mapster_status import (
             CLASSIC_LOAD_ARCHIVE, CLASSIC_RESTORE_ARCHIVE, CLASSIC_STATUS_ARCHIVE, CLASSIC_UNLOAD_ARCHIVE,
+            CLASSIC_STOCK_PAYLOAD, _CLASSIC_STOCK_WORKERS, run_mapster_classic_stock_action,
             run_mapster_classic_industrial_reload, run_mapster_classic_industrial_unload, run_mapster_classic_inventory,
         )
         from .widget_catalog_io import open_folder
@@ -480,9 +481,11 @@ class ReceiverService:
         if action not in ('status', 'install', 'unload'):
             raise AccessDenied('MAPSTER_ACTION_INVALID')
         names = [CLASSIC_STATUS_ARCHIVE]
-        if action != 'status':
+        if stock and action != 'status':
+            names.extend((*_CLASSIC_STOCK_WORKERS, CLASSIC_STOCK_PAYLOAD))
+        elif action != 'status':
             names.extend((CLASSIC_LOAD_ARCHIVE, CLASSIC_RESTORE_ARCHIVE))
-        if action == 'unload':
+        if not stock and action == 'unload':
             names.append(CLASSIC_UNLOAD_ARCHIVE)
         try:
             with open_folder(library) as folder:
@@ -499,6 +502,14 @@ class ReceiverService:
             status = archives[CLASSIC_STATUS_ARCHIVE]
             if action == 'status':
                 return run_mapster_classic_inventory(status, execute)
+            if stock:
+                def stock_stage(program, transfer, command, timeout):
+                    enrollment.check()
+                    reply = self._transport._stage_stock_classic_mapster(enrollment, program, transfer, command, timeout)
+                    enrollment.check()
+                    return reply
+
+                return run_mapster_classic_stock_action(status, archives, execute, stock_stage, action=action)
             load, restore = archives[CLASSIC_LOAD_ARCHIVE], archives[CLASSIC_RESTORE_ARCHIVE]
             if action == 'unload':
                 return run_mapster_classic_industrial_unload(status, archives[CLASSIC_UNLOAD_ARCHIVE],

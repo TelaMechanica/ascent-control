@@ -758,7 +758,7 @@ def netrunner_widget_action(body):
     if body['widget_id'] != 'picker' and body['action'] in ('show', 'hide'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if body['widget_id'] == 'mapster' and (body['action'] not in ('install', 'unload')
-                                           or body.get('release_id') not in ('mapster-max-1.2.2', 'mapster-classic-1.2.5')):
+                                           or body.get('release_id') not in ('mapster-max-1.2.2', 'mapster-classic-1.2.5', 'mapster-classic-stock-1.2.5')):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
@@ -780,12 +780,13 @@ def netrunner_widget_action(body):
             return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
         if body['widget_id'] == 'mapster':
             library = local_settings.widget_library_root()
-            if body['release_id'] == 'mapster-classic-1.2.5':
+            if body['release_id'] in ('mapster-classic-1.2.5', 'mapster-classic-stock-1.2.5'):
                 binding = service.capture_mapster_view()
                 if binding[1] != body['expected_target']:
                     raise AccessDenied('RECEIVER_BINDING_CHANGED')
                 service.mapster_classic_inventory(reviewed_target=binding, action=body['action'],
-                    library=_mapster_widget_package_root(library, classic=True))
+                    library=_mapster_widget_package_root(library, classic=True),
+                    stock=body['release_id'] == 'mapster-classic-stock-1.2.5')
             else:
                 service.mapster_max_widget(reviewed_target=body['expected_target'],
                     library=_mapster_widget_package_root(library), payload_library=library, action=body['action'])

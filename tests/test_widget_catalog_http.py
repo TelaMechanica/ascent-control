@@ -65,6 +65,36 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
             assert report['lifecycle']['widgets']['mapster']['receiver_state'] == 'absent'
 
 
+@pytest.mark.parametrize('stock', [False, True])
+def test_classic_mapster_manager_action_dispatch(server, monkeypatch, tmp_path, stock):
+    from types import SimpleNamespace
+
+    target = {'device_name': 'Ascent_VRX', 'serial_number': 'fixture'}
+    binding = ('fixture-binding', target)
+    boot = '12345678-1234-1234-1234-123456789abc'
+    dispatched = []
+    service = SimpleNamespace(
+        widget_manager_session=lambda **_: (binding[0], {'boot_id': boot}),
+        capture_mapster_view=lambda: binding,
+        mapster_classic_inventory=lambda **kwargs: dispatched.append(kwargs),
+    )
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
+    body = {'widget_id': 'mapster', 'action': 'install', 'confirm': True,
+            'expected_target': target, 'expected_boot_id': boot,
+            'release_id': 'mapster-classic-stock-1.2.5' if stock else 'mapster-classic-1.2.5'}
+    endpoint = '/api/widgets/manager/action'
+    wrong_boot = '87654321-1234-1234-1234-123456789abc'
+
+    assert request(server, 'POST', endpoint, token=TOKEN,
+                   body={**body, 'expected_boot_id': wrong_boot}) == (
+        409, {'ok': False, 'error': 'WIDGET_BOOT_CHANGED'})
+    assert dispatched == []
+    assert request(server, 'POST', endpoint, token=TOKEN, body=body)[0] == 200
+    assert dispatched == [{'reviewed_target': binding, 'action': 'install',
+                           'library': tmp_path, 'stock': stock}]
+
+
 def complete(instance):
     end = time.monotonic() + 2
     while time.monotonic() < end:

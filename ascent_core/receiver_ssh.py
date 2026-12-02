@@ -666,21 +666,44 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
         return {'remote_path': path}
 
     def _restore_reviewed_classic_mapster(self, enrollment, transfer, command, timeout):
-        from .mapster_status import CLASSIC_RESTORE_TRANSFER_DIGEST, _CLASSIC_LOAD_PROGRAM
+        from .mapster_status import CLASSIC_RESTORE_TRANSFER_DIGEST, _CLASSIC_LOAD_PROGRAM, _CLASSIC_RESTORE_FILES
 
-        if (not isinstance(transfer, bytes) or not 0 < len(transfer) <= 2 * 1024 * 1024
-                or hashlib.sha256(transfer).hexdigest() != CLASSIC_RESTORE_TRANSFER_DIGEST
-                or _CLASSIC_LOAD_PROGRAM.command_timeouts.get(hashlib.sha256(command.encode()).hexdigest()) != timeout):
+        return self._stage_reviewed_classic_mapster(
+            enrollment, transfer, command, timeout, _CLASSIC_LOAD_PROGRAM,
+            CLASSIC_RESTORE_TRANSFER_DIGEST, '.mapster-classic-load', _CLASSIC_RESTORE_FILES)
+
+    def _stage_stock_classic_mapster(self, enrollment, program, transfer, command, timeout):
+        from .mapster_status import (
+            CLASSIC_STOCK_FILES, _CLASSIC_RESTORE_FILES,
+            _CLASSIC_STOCK_INSTALL_PROGRAM, _CLASSIC_STOCK_RELOAD_PROGRAM,
+            _CLASSIC_STOCK_TRANSFER_DIGEST, _CLASSIC_STOCK_RELOAD_TRANSFER_DIGEST,
+        )
+
+        if program is _CLASSIC_STOCK_INSTALL_PROGRAM:
+            selection = (_CLASSIC_STOCK_TRANSFER_DIGEST, '.mapster-classic-stock', CLASSIC_STOCK_FILES)
+        elif program is _CLASSIC_STOCK_RELOAD_PROGRAM:
+            selection = (_CLASSIC_STOCK_RELOAD_TRANSFER_DIGEST, '.mapster-classic-load', _CLASSIC_RESTORE_FILES)
+        else:
             raise AccessDenied('MAPSTER_CLASSIC_TRANSFER_UNVERIFIED')
+        return self._stage_reviewed_classic_mapster(enrollment, transfer, command, timeout, program, *selection)
+
+    def _stage_reviewed_classic_mapster(
+        self, enrollment, transfer, command, timeout, program, digest, directory, files,
+    ):
+        if (not isinstance(transfer, bytes) or not 0 < len(transfer) <= 2 * 1024 * 1024
+                or hashlib.sha256(transfer).hexdigest() != digest
+                or program.command_timeouts.get(hashlib.sha256(command.encode()).hexdigest()) != timeout):
+            raise AccessDenied('MAPSTER_CLASSIC_TRANSFER_UNVERIFIED')
+        cleanup_paths = ' '.join(f'"$stage/{name}"' for name in files)
         staged_command = f"""set -eu
 umask 077
-stage=/usrdata/ascent/.mapster-classic-load
+stage=/usrdata/ascent/{directory}
 test -d /usrdata/ascent
 test ! -L /usrdata/ascent
 test "$(readlink -f /usrdata/ascent)" = /usrdata/ascent
 mkdir "$stage"
 cleanup() {{
-    rm -f "$stage/ascent_map_engine" "$stage/manifest.json" "$stage/payload.sha256"
+    rm -f {cleanup_paths}
     rmdir "$stage"
 }}
 trap cleanup EXIT
