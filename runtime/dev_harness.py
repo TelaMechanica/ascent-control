@@ -666,6 +666,7 @@ def netrunner_widget_status():
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         service = _receiver_service()
+        binding, initial_session = service.widget_manager_session()
         report = service.netrunner_widget_status(library=local_settings.widget_library_root(), release_pins=pins)
         try:
             target = report['receiver']
@@ -722,6 +723,12 @@ def netrunner_widget_status():
         report = {**report, 'picker_inventory': picker, 'mapster_inventory': mapster}
         from ascent_core import tracker_bench
         packages = tracker_bench.discover({'library': local_settings.widget_library_root()}, pins)
+        current_binding, session = service.widget_manager_session()
+        if current_binding != binding or report['receiver'].get('device_id') != session['receiver_id']:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if session['boot_id'] != initial_session['boot_id']:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        report['receiver_session'] = session
         return {'ok': True, **report, 'lifecycle': tracker_bench.receiver_lifecycle(report, packages)}
     except (AccessDenied, CredentialError) as error:
         return {'ok': False, 'error': str(error)}
