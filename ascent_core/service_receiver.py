@@ -75,6 +75,20 @@ _PICKER_MAX_INVENTORY = r"""set -e
 
 _PICKER_RUNTIME_STATUS = 'if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then (cd /usrdata/ascent/native-widgets-v1 && sha256sum -c payload.sha256 >/dev/null 2>&1) || exit 8; printf \'%s\\n\' STATUS | /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client; else for tool in timeout bash; do command -v "$tool" >/dev/null 2>&1 || { printf \'PICKER_IPC_UNAVAILABLE missing=%s\\n\' "$tool"; exit 0; }; done; timeout 3 bash -c \'exec 3<>/dev/tcp/127.0.0.1/50126 || exit 7; printf \'"\'"\'%s\\n\'"\'"\' STATUS >&3; cat <&3\'; fi'
 
+_PICKER_CLASSIC_OWNER_SHA256 = '52a7c762d95dc13da22810e6c2b2c745a9d4dc7df02de8d77f38de11541a1ced'
+_PICKER_CLASSIC_OWNER_STATUS = r"""
+pids=$(pidof ascent_picker_rt 2>/dev/null) || exit 0
+set -- $pids
+[ "$#" -eq 1 ] || exit 0
+case "$1" in *[!0-9]*) exit 0;; esac
+executable="/proc/$1/exe"
+expected=/usrdata/ascent/native-widgets-v1/ascent_picker_rt
+[ "$(readlink "$executable")" = "$expected" ] || exit 0
+digest=$(sha256sum "$executable") || exit 0
+[ "$(readlink "$executable")" = "$expected" ] || exit 0
+printf 'PICKER_CLASSIC_OWNER %s\n' "${digest%% *}"
+"""
+
 _NETRUNNER_RTSP_ENCODER_SHA256 = '313102f1bfdf3be77a90e2b6bb17eacd94431aeb40ccf54cdcf8c349038e0bef'
 _NETRUNNER_CLASSIC_HANDOFF = r"""printf '\n__CLASSIC_SD__\n';
 awk '$1=="/dev/mmcblk2p1" && $2=="/usrdata/record" {
@@ -735,7 +749,8 @@ class ReceiverService:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if (identity['device_name'], identity['hardware']) != ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0'):
             return None
-        raw = self.picker_view_runtime(reviewed_target=binding)['runtime_text']
+        result = self.picker_view_runtime(reviewed_target=binding, classic_owner=True)
+        raw = result['runtime_text']
         words = raw.rstrip('\n').split()
         pairs = [word.split('=', 1) for word in words[1:]]
         if (not raw.endswith('\n') or len(raw.splitlines()) != 1 or words[:1] != ['STATUS']
@@ -746,7 +761,10 @@ class ReceiverService:
                 or fields.get('busy') not in ('0', '1') or fields.get('faulted') != '0'
                 or ('lifecycle' in fields and (fields['lifecycle'], fields.get('loaded')) != ('1', '1'))):
             return None
-        return {'state': 'Loaded'}
+        report = {'state': 'Loaded'}
+        if result.get('owner_digest') == _PICKER_CLASSIC_OWNER_SHA256:
+            report['version'] = '1.2.0'
+        return report
 
     def _read_widget_session(self, enrollment, target, command, timeout):
         reply = self._transport._run_reviewed_widget_command(
@@ -762,19 +780,27 @@ class ReceiverService:
                    'observed_at_unix_ms': int(time.time() * 1000)}
         return reply, session
 
-    def picker_view_runtime(self, *, reviewed_target):
+    def picker_view_runtime(self, *, reviewed_target, classic_owner=False):
         self._require()
         target = self._selector.capture()
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        command = _PICKER_RUNTIME_STATUS
+        if classic_owner:
+            command = f'(\n{command}\n) && (\n{_PICKER_CLASSIC_OWNER_STATUS}\n)'
         with self.enrolled(target, key_type=None) as enrollment:
             enrollment.check()
-            reply, session = self._read_widget_session(enrollment, target, _PICKER_RUNTIME_STATUS, 5)
+            reply, session = self._read_widget_session(enrollment, target, command, 5)
             enrollment.check()
         output = reply.get('stdout')
         if reply.get('rc') != 0 or not isinstance(output, str) or not 0 < len(output) <= 4096:
             raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
-        return {'runtime_text': output, 'receiver_session': session}
+        result = {'runtime_text': output, 'receiver_session': session}
+        if classic_owner:
+            owner = re.search(r'(?m)^PICKER_CLASSIC_OWNER ([0-9a-f]{64})\n\Z', output)
+            if owner:
+                result.update(runtime_text=output[:owner.start()], owner_digest=owner[1])
+        return result
 
     def picker_view_select(self, *, reviewed_target, check_view, change):
         """Send one exact switch request to the receiver-owned Picker engine."""
