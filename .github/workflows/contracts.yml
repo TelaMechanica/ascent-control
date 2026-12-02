@@ -14,7 +14,10 @@ jobs:
       - run: python -m pip install --require-hashes -r firmware/mode_a/requirements-builder.txt
       - run: sudo apt-get update && sudo apt-get install -y binutils-arm-none-eabi
       - run: python tools/check_camera_source.py
-      - run: python docs/sdk/runtime_reference.py
+      - name: Exercise the generated Widget SDK demo
+        run: |
+          python docs/sdk/runtime_reference.py --html "$RUNNER_TEMP/widget-capability-demo.html"
+          node tests/widget_sdk_demo.cjs "$RUNNER_TEMP/widget-capability-demo.html"
       - run: python -m pytest tests -q
         env:
           ASCENT_ARM_TOOLCHAIN_DIR: /usr/bin
