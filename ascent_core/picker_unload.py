@@ -110,13 +110,25 @@ def picker_max_load_available(library):
 CLASSIC_PICKER_KIT = 'ascent-picker-classic-lifecycle.zip'
 CLASSIC_PICKER_DIGEST = 'c8a5177967e1eee1bcc40026cc855ef17e239aacfea015bde47100f222195902'
 CLASSIC_PICKER_RELEASE = 'picker-classic-1.2.0'
+CLASSIC_PICKER_KITS = {
+    'ascent-picker-classic-lifecycle-1.2.9.zip': 'c5434a01e1b5b769f06c3f447f0cd6acc03da47329bca0b91e3d3696a72ab547',
+    CLASSIC_PICKER_KIT: CLASSIC_PICKER_DIGEST,
+}
+CLASSIC_STARTUP_KIT = 'classic-widget-startup.zip'
+CLASSIC_STARTUP_DIGEST = 'e33b89381a76d9b51512477cc862fa8160bb230c3cc71541bce07dd5cbc8fcd9'
 
 
 def read_classic_picker_kit(library):
     from .widget_catalog_io import open_folder
 
     with open_folder(library) as folder:
-        data = folder.read(CLASSIC_PICKER_KIT, folder.stat(CLASSIC_PICKER_KIT), 256 * 1024)
-    if sha256(data).hexdigest() != CLASSIC_PICKER_DIGEST:
-        raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
-    return data
+        for name, digest in CLASSIC_PICKER_KITS.items():
+            try:
+                entry = folder.stat(name)
+            except FileNotFoundError:
+                continue
+            data = folder.read(name, entry, 256 * 1024)
+            if sha256(data).hexdigest() != digest:
+                raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+            return data
+    raise FileNotFoundError(CLASSIC_PICKER_KIT)

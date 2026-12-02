@@ -89,6 +89,7 @@ _UNIFIED_LEGACY = {
                             'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE),
 }
 _UNIFIED_RELEASES = {
+    'ascent-picker-1.2.9.zip': ('ascent-picker.zip', '1.2.9', reviewed_views.FLEET_PREVIEW_PICKER),
     'ascent-picker-1.2.8.zip': ('ascent-picker.zip', '1.2.8', reviewed_views.FLEET_PREVIEW_PICKER),
     'ascent-picker-1.2.7.zip': ('ascent-picker.zip', '1.2.7', reviewed_views.FLEET_PREVIEW_PICKER),
     'ascent-picker-1.2.6.zip': ('ascent-picker.zip', '1.2.6', reviewed_views.CAPABILITIES_PICKER),
@@ -128,6 +129,11 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
         version = release[1]
         manifest = {'schema': 'ascent.widget.package.v1', 'id': widget, 'version': version}
         expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+    if widget == 'picker' and version == '1.2.9':
+        from .picker_unload import CLASSIC_PICKER_KITS, CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_DIGEST
+        name = 'ascent-picker-classic-lifecycle-1.2.9.zip'
+        expected.update({name: CLASSIC_PICKER_KITS[name], CLASSIC_STARTUP_KIT: CLASSIC_STARTUP_DIGEST,
+                         'classic-widget-stage-1.2.9.zip': 'b7b39a3fd157384606c12120c286cc317460150c9ba9964e66068dcf0e750aff'})
     if widget == 'picker' and version == '1.2.8':
         from .picker_unload import CLASSIC_PICKER_KIT, CLASSIC_PICKER_DIGEST
         expected[CLASSIC_PICKER_KIT] = CLASSIC_PICKER_DIGEST
