@@ -48,20 +48,31 @@ See the [public transition status](docs/PUBLIC_TRANSITION_STATUS.md) and
 
 ## Widget SDK and standalone widgets
 
-ASCENT Control scans its **Widgets** folder at startup. In **Widget
-Manager**, select **Open Widgets folder**, copy in a supported ZIP package and
-select **Rescan**. The manager validates and lists package metadata. This preview
-supports discovery and inspection only.
+Open **Widget Manager** and select **Scan for widgets** to find ZIPs in
+Downloads and the app's widget folders. Import a ZIP to add it to the local
+library. With a receiver selected, use that receiver's widget actions to
+Load, Update, or Unload a supported payload. The manager shows the desktop
+package version and the verified receiver payload version separately.
 
-| Widget | Standalone repository status |
-|---|---|
-| [Picker](https://github.com/TelaMechanica/ascent-picker) | Public source subset and host checks. Installable release pending. |
-| [Netrunner](https://github.com/TelaMechanica/ascent-netrunner) | Public source subset and host checks. Installable release pending. |
+NetRunner Wi-Fi setup and Picker controls use the selected receiver's reported
+capabilities. The host reports unavailable operations and their reasons, and
+ties each observation to a receiver and boot session.
 
-For a sample package and the manifest format, see the
-[Widget SDK quick start](docs/sdk/README.md). The
-[confinement proposal](docs/SDK_CONFINEMENT_PROPOSAL.md) tracks the isolation work
-needed before third-party execution.
+| Widget | Published receiver release | Capability-aware desktop candidate |
+|---|---|---|
+| [Picker](https://github.com/TelaMechanica/ascent-picker) | [1.2.1](https://github.com/TelaMechanica/ascent-picker/releases/tag/v1.2.1) | 1.2.6 |
+| [NetRunner](https://github.com/TelaMechanica/ascent-netrunner) | [2.10.2](https://github.com/TelaMechanica/ascent-netrunner/releases/tag/v2.10.2) | 2.10.9 |
+
+The desktop candidate ZIPs are available as artifacts from the
+[widget distribution checks](https://github.com/TelaMechanica/ascent-control/actions/workflows/widget-distributions.yml).
+CI rebuilds each desktop component from its pinned source and verifies the
+combined ZIP through a clean library import. Use these candidates with a host
+build that includes the shared capability contract.
+
+The [Widget SDK quick start](docs/sdk/README.md) covers the manifest, an example
+ZIP, and a browser demo that runs with simulated receiver responses and no
+hardware. The [confinement proposal](docs/SDK_CONFINEMENT_PROPOSAL.md) tracks
+isolation for third-party execution.
 
 ## Download and test
 
