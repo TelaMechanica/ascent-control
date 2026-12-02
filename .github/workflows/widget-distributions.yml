@@ -57,6 +57,9 @@ jobs:
         if: matrix.widget == 'netrunner'
         working-directory: widget-source
         run: node tests/netrunner_setup_render.cjs
+      - name: Test late NetRunner receiver replies
+        if: matrix.widget == 'netrunner'
+        run: node tests/widget_netrunner_session.cjs widget-source
       - run: python -m pytest -q tests/test_widget_catalog_host.py tests/test_tracker_package_lifecycle.py
       - run: node tests/widget_catalog_render.cjs
       - name: Retain the verified widget ZIP

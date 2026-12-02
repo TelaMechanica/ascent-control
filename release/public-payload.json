@@ -1302,7 +1302,7 @@
     }
   },
   "source_files": {
-    ".github/workflows/widget-distributions.yml": "e524b5ed34a16b5534ca2849b6d1c84c0e1a96b47051e9c312155fa43f79b198",
+    ".github/workflows/widget-distributions.yml": "0c21e393754a989a65109270b3731929df12ee6dafaf585b67053d8a12961f27",
     ".config/dotnet-tools.json": "af573fc0b0f33af85fff921ae9f9697fbfe120bd02706331d3d0582b31b7fdb2",
     ".gitattributes": "42ff49e68707892d1eaa495347f8bc03e1555bbf3c037536a26b3139bad4d1bd",
     ".github/ISSUE_TEMPLATE/task.yml": "0f5481014431e47898bb2011c031fb7b71f5f135aeec1c095e42d7ead775e114",
@@ -2165,6 +2165,7 @@
     "tools/Stage-PythonRuntime.ps1": "a59f170e595a8824242d114ac702afc28c7d599628f47feca1ee59e29233b643",
     "tools/Test-GStreamerPayload.ps1": "81249b363384445e701a96b7feb192f68da180346a0b7591553e91c28c54c2b4",
     "tools/Verify-PairedInstallerRelease.ps1": "37f7db18b4f28d555027260d0f8d791afc94170da39549544cfef28f6af6b3e8",
+    "tests/widget_netrunner_session.cjs": "84db6464ecdb667e9ae6b10d77084f42849dee45959f2c224f71cab903eb8c87",
     "tools/check_camera_source.py": "11f21a9bb55dd2862e4a6f3867e83c1e0ddc7f562dea7d315049359207c7ce9f",
     "tools/check_public_runtime.py": "9f627cccfeefec4dfb7a5257db7b89c31c11a5a149bdd3634e9517e3fa36b756",
     "tools/check_widget_distribution.py": "4d7ba93efd0d8f37fbd4c7af0763b5119531639c1f243b2bf078d12f59404e10",
