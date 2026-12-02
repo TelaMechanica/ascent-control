@@ -89,3 +89,29 @@ def test_example_round_trips_through_validator(tmp_path):
     validated = run_sdk("validate", archive)
     assert validated.returncode == 0, validated.stderr
     assert json.loads(example.stdout) == json.loads(validated.stdout)
+
+
+def test_documented_starter_builds_and_loads_from_a_clean_library(tmp_path):
+    from ascent_core.tracker_bench import discover, import_candidate
+    from ascent_core.widget_catalog_host import DeclarativeViews
+
+    guide = CLI.parents[1] / "docs" / "sdk" / "README.md"
+    recipe = guide.read_text(encoding="utf-8").split("```python\n", 1)[1].split("```", 1)[0]
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    builder = downloads / "build_widget.py"
+    builder.write_text(recipe, encoding="utf-8")
+    subprocess.run([sys.executable, str(builder)], cwd=downloads, check=True)
+
+    roots = {"downloads": downloads}
+    library = tmp_path / "Widgets"
+    [candidate] = discover(roots, {})
+    assert candidate["id"] == "field-notes"
+    assert import_candidate(roots, library, "downloads", candidate["name"], {})
+    [imported] = discover({"library": library}, {})
+    view = DeclarativeViews()
+    view.load(library, imported["name"], imported["sha256"])
+    [loaded] = view.status()
+    assert loaded["text"] == "Hello from Field Notes"
+    view.unload(loaded["id"], loaded["sha256"])
+    assert view.status() == []
