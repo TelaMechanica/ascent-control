@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from ascent_core import reviewed_views, tracker_bench
 
-PACKAGE = 'ascent-mapster-1.2.8.zip'
-REVIEW = reviewed_views.FRESH_CAPABILITIES_MAPSTER
+PACKAGE = 'ascent-mapster-1.2.9.zip'
+REVIEW = reviewed_views.LIBRARY_ACTIONS_MAPSTER
 
 
 def check(source, release_archive, *, output_directory=None):
