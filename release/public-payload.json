@@ -612,8 +612,8 @@
     {
       "source": "runtime/www/app.js",
       "target": "runtime/www/app.js",
-      "sha256": "3857a470386bed753dc237ade251bd8061336431b83771a8dead0fa7db36ba98",
-      "bytes": 357263
+      "sha256": "942c229609b47377a0d5def06533a40fb6de5b9fa736c7332bee88badcbabe3e",
+      "bytes": 358702
     },
     {
       "source": "runtime/www/assets/ascent_skull.png",
@@ -1513,7 +1513,7 @@
     "runtime/windows_device_inventory.py": "2de7f8ab7904613aece0b9bec7c3021a2ead5fd8a71637f73235710b486d0f12",
     "runtime/windows_driver_repair.py": "4ae8a03dc9023b0136a3f57d8e991ac31d28b2fe6776739c23b403ee25f77ba3",
     "runtime/www/app.css": "d67baecf420e06af883d416212fa6453b2d2746f78e93d8b1af2b5a7de293aaf",
-    "runtime/www/app.js": "3857a470386bed753dc237ade251bd8061336431b83771a8dead0fa7db36ba98",
+    "runtime/www/app.js": "942c229609b47377a0d5def06533a40fb6de5b9fa736c7332bee88badcbabe3e",
     "runtime/www/assets/ascent_skull.png": "d79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02",
     "runtime/www/assets/devices/Ascent_CamHub.png": "d64ab39a6567f2bb6e948098f89a7b6970d8f9ea41c60e01778b5a0b5d735acf",
     "runtime/www/assets/devices/Ascent_GT.png": "45a704c782577b4c909898672a4b2ca9c51b9220e51bdfd87447b519d2dc62a0",
@@ -1590,7 +1590,7 @@
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "a31f81097e21a33956f3e9532f159c728c1bbcf9319cdde1bb0b92a25df11bbd",
+    "tests/locked_ui.py": "a5f9d2ec4d425ba50d1d790cdef8a957b75108e343694b27b24668b6e424a840",
     "tests/max_ethernet_ui_check.cjs": "d58d83ae3ec16c0a616d6c54786a3b906ceb4aca225eefb51e9d36faea27f316",
     "tests/public_diagnostics_flow.cjs": "b1c40b704ebefe6f73544fd8eb20d8797e5e8418f5094247227fab2e1ff28c0b",
     "tests/public_live_interaction.cjs": "56a71f9bb168ab0af163cde6c0bed1e26e1102dcf9bb2ad95b026630f71b51ae",
