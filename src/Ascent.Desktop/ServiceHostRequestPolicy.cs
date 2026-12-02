@@ -22,6 +22,7 @@ internal static class ServiceHostRequestPolicy
             ("GET", "/api/acplus/background/review") => true,
             ("POST", "/api/acplus/background/stage") => true,
             ("POST", "/api/wallpaper/prepare") => true,
+            ("POST", "/api/fleet/aircraft-identity") => true,
             ("GET", "/api/vtx-recovery") => true,
             ("POST", "/api/vtx-recovery/action") => true,
             ("GET", "/api/widgets/packages/discover") => true,

@@ -402,3 +402,27 @@ with ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler) as server:
         assert response.read() == b'Reviewed test GUI'
     assert request(server, 'POST', paths + 'unload', token=TOKEN, body={'name': name})[0] == 200
     assert discover()['monitors'] == []
+
+
+def test_enroll_aircraft_requires_verified_selected_usb_and_reads_own_id(server, monkeypatch):
+    bb_id = ":".join(("01", "23", "45", "67"))
+    identity = {"device_name": "Ascent_GT", "serial_number": "fixture", "hardware": "fixture", "firmware": "fixture"}
+    target = {"port": "COM7", "identity": identity}
+    monkeypatch.setattr(app, "_device_config_target", lambda: target)
+    monkeypatch.setattr(app, "_sky_candidate_count", lambda: 1)
+    monkeypatch.setattr(app, "serial_identity", lambda port: identity)
+    switches = []
+    monkeypatch.setattr(app, "switch_fleet_aircraft_usb_mode", switches.append)
+    monkeypatch.setattr(app, "_sky_rndis_transport", lambda: (
+        {"state": "resolved", "binding": {"source_ip": "127.0.0.1", "ifindex": 1}}
+        if switches else {"state": "no_adapter"}))
+    monkeypatch.setattr(app, "sky_rndis_identity", lambda **kwargs: {
+        "ok": True, "aircraft_bb_id": bb_id})
+    path = "/api/fleet/aircraft-identity"
+    assert request(server, "POST", path, body={"port": "COM7"})[0] == 403
+    assert request(server, "POST", path, token=TOKEN, body={"port": "COM8"})[0] == 409
+    assert switches == []
+    assert request(server, "POST", path, token=TOKEN, body={"port": "COM7"}) == (
+        200, {"ok": True, "bb_id": bb_id, "model": "Ascent_GT"})
+    assert switches == ["COM7"]
+    assert not app.DEVICE_OPERATION_STATE["active"]
