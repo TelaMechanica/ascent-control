@@ -9,7 +9,13 @@ from tempfile import TemporaryDirectory
 
 from check_mapster_distribution import check as check_mapster, PACKAGE as MAPSTER
 from ascent_core import reviewed_views, tracker_bench
+from ascent_core.mapster_status import (
+    MAPSTER_MAX_PROVIDERS, MAPSTER_MAX_RECEIVER_ARCHIVE,
+    build_mapster_max_transfer, mapster_classic_packages_available,
+)
 from ascent_core.picker_unload import picker_max_load_available
+from ascent_core.reviewed_receiver_program import read_receiver_provider
+from ascent_core.widget_catalog_io import open_folder
 from compose_private_acplus import pinned, read_overlay
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,6 +95,11 @@ def main():
                 raise ValueError(f'The reviewed {widget} desktop view is missing')
         if not picker_max_load_available(library):
             raise ValueError('Imported Picker ZIP does not provide the reviewed MAX lifecycle assets')
+        with open_folder(library) as folder:
+            provider = read_receiver_provider(folder, MAPSTER_MAX_PROVIDERS)
+        build_mapster_max_transfer(provider, (library / MAPSTER_MAX_RECEIVER_ARCHIVE).read_bytes())
+        if not mapster_classic_packages_available(library, unloading=True):
+            raise ValueError('Imported Mapster ZIP does not provide the reviewed Classic lifecycle assets')
         print('All three ZIPs rebuilt and imported into one clean AC+ library')
 
     for widget in ('picker', 'netrunner'):
