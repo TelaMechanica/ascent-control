@@ -189,7 +189,7 @@ function mount(request, options={}){
  assert.equal(navigation.declarative.length,0);
  preview.page.close();
 
- let trackerLoaded=false;
+ let trackerLoaded=false, openedTracker;
  const trackerName='ascent-tracker-standalone-0.1.3.zip';
  const tracker=mount(async(path,method,body)=>{
   const item={name:trackerName,id:'tracker',version:'0.1.3',kind:'host'};
@@ -197,13 +197,15 @@ function mount(request, options={}){
   if(path.endsWith('/packages/unload')){assert.deepEqual(Object.keys(body),[]);trackerLoaded=false;return {ok:true};}
   return {ok:true,packages:[{...item,source:'downloads'},{...item,source:'library'}],
     tracker:{loaded:trackerLoaded,name:trackerName,url:'http://127.0.0.1:43210/'}};
- },{advanced:false,observePackages:true});
+ },{advanced:false,observePackages:true,onOpenMonitor:id=>{openedTracker=id;}});
  await flush();
  const gears=()=>walk(tracker.root).filter(node=>node.attrs['aria-label']==='Actions for Tracker');
  assert.equal(gears().length,1);
  assert(!button(tracker.root,'Import to Widgets'));
  await button(tracker.root,'Start desktop monitor').onclick();
- assert(walk(tracker.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43210/'));
+ assert(!walk(tracker.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43210/'));
+ await button(tracker.root,'Open Tracker').onclick();
+ assert.equal(openedTracker,'tracker');
  assert(tracker.root.textContent.includes('Tracker 0.1.3 Desktop monitor running'));
  await button(tracker.root,'Stop desktop monitor').onclick();
  assert(tracker.root.textContent.includes('Tracker 0.1.3 Not loaded'));
