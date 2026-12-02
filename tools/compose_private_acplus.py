@@ -68,7 +68,11 @@ def read_overlay(root, source):
                     'src/Ascent.Desktop/ServiceHostRequestPolicy.cs'}
     fixed_payload = {'runtime/dev_harness.py', 'runtime/www/app.js',
                      'runtime/acplus_fcc.py', 'runtime/caddx_fcc_unlock.py',
-                     'runtime/acplus_wallpaper.py'}
+                     'runtime/acplus_wallpaper.py',
+                     'ascent_core/mapster_status.py', 'ascent_core/picker_unload.py',
+                     'ascent_core/receiver_ssh.py', 'ascent_core/reviewed_views.py',
+                     'ascent_core/service_channel.py', 'ascent_core/service_receiver.py',
+                     'ascent_core/tracker_bench.py', 'runtime/www/domains/widget_catalog.js'}
     # The overlay is a reviewed file inventory, never a caller-selected module loader.
     if set(overlay['files']) != fixed_source | fixed_payload:
         raise ValueError('Private AC+ inputs differ from the approved inventory')
