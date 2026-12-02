@@ -396,6 +396,10 @@ def wifi_capabilities(network):
     operations = {
         'wifi.client.prepare': operation(prepare_url, mode != 'AP' and not pending, 'access_point_active'),
         'wifi.client.scan': operation(scan_url, mode == 'CLIENT', 'client_mode_required'),
+        'wifi.client.disconnect': operation(disconnect_url, mode == 'CLIENT' and wifi.get('associated') is not False,
+                                            'active_client_required'),
+        'wifi.client.reconnect': operation(reconnect_url, mode == 'CLIENT' and wifi.get('associated') is False,
+                                           'idle_client_required'),
         'wifi.client.join': operation(join_url, mode == 'CLIENT' and wifi.get('associated') is False,
                                       'idle_client_required'),
         'wifi.ap.prepare': operation(prepare_url, wifi.get('associated') is not True and not pending,
