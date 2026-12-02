@@ -37,5 +37,10 @@ jobs:
           gh release download --repo TelaMechanica/ascent-mapster --pattern ascent-mapster-1.2.7.zip --dir "$RUNNER_TEMP" -- "$RELEASE_TAG"
           python tools/check_mapster_distribution.py --source widget-source --release-archive "$RUNNER_TEMP/ascent-mapster-1.2.7.zip"
       - run: python -m pip install -r requirements-dev.txt
+      - name: Test the pinned Mapster host and widget
+        working-directory: widget-source
+        run: |
+          python -m pytest -q tests
+          node --check widget/mapster.js
       - run: python -m pytest -q tests/test_widget_catalog_host.py tests/test_tracker_package_lifecycle.py
       - run: node tests/widget_catalog_render.cjs
