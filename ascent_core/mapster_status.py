@@ -391,11 +391,19 @@ _CLASSIC_STOCK_WORKERS = {
 }
 
 
-def run_mapster_classic_stock_action(status, archives, execute, stage, *, action):
+def verify_mapster_classic_stock_kit(archives):
+    """Check the stock lifecycle archives locally before attempting a receiver operation."""
     for name, program in _CLASSIC_STOCK_WORKERS.items():
         if sha256(archives.get(name, b'')).hexdigest() != program.archive_digest:
             raise AccessDenied('MAPSTER_CLASSIC_STOCK_PROVIDER_UNVERIFIED')
     payload = archives.get(CLASSIC_STOCK_PAYLOAD, b'')
+    if sha256(payload).hexdigest() != _CLASSIC_STOCK_PAYLOAD_DIGEST:
+        raise AccessDenied('MAPSTER_CLASSIC_STOCK_TRANSFER_UNVERIFIED')
+    return payload
+
+
+def run_mapster_classic_stock_action(status, archives, execute, stage, *, action):
+    payload = verify_mapster_classic_stock_kit(archives)
     reload_transfer = build_mapster_classic_stock_transfer(payload, reload=True)
     before = run_mapster_classic_inventory(status, execute)
     state = before.get('state') if before.get('ok') is True else None
