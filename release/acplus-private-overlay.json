@@ -36,8 +36,8 @@
       "publish": true
     },
     "runtime/dev_harness.py": {
-      "private_sha256": "94aa9aba84457e722648381887373d9e903a9c4f8901629d4e03e1a8601868bd",
-      "public_sha256": "f5748fd5e77cc0e7f279429d91c059bf3758ffd77d5a65ddcaf6f449e8b76cf2",
+      "private_sha256": "15f51ab987d0614bac283064ae7ed100b659bfc65af031e32d364f98001e05d3",
+      "public_sha256": "d67ee866fce4424113e887bd6a718a5d0dd353b3bf4be90c13b2d48154bca8bd",
       "publish": true
     },
     "runtime/www/app.js": {
@@ -61,6 +61,6 @@
       "publish": false
     }
   },
-  "public_manifest_sha256": "27e51cda64d29e66c7ce9c7d3befe3b1c9a92056866d15315c4ab4dd1cee00f9",
+  "public_manifest_sha256": "7598f248f9894febcad30be65b16e32325725d7bd86bc31e51f0f5e9637e1899",
   "schema": "ascent.acplus.private_overlay.v1"
 }
