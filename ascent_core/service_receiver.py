@@ -322,31 +322,34 @@ class ReceiverService:
         if target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
             return None
         with self.enrolled(target, key_type=None) as enrollment:
-            reply = self._transport._run_reviewed_widget_command(enrollment, _PICKER_MAX_INVENTORY, 8)
-            enrollment.check()
-            output = reply.get('stdout')
-            if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
-                return None
-            lines = output.splitlines()
-            if (len(lines) != len(_PICKER_MAX_FILES) + 4 or lines[-1] != 'PICKER_INVENTORY_COMPLETE'
-                    or any(line not in (field + ' yes', field + ' no')
-                           for field, line in zip(('running', 'mapped', 'startup'), lines[-4:-1]))):
-                return None
-            files = {}
-            for expected, receipt in zip(_PICKER_MAX_FILES, lines):
-                name, _, value = receipt.partition(' ')
-                if name != expected or not re.fullmatch('absent|[0-9a-f]{64}', value):
-                    return None
-                files[name] = value
-            if files != _PICKER_MAX_FILES:
-                absent = (all(value == 'absent' for value in files.values())
-                          and lines[-4:-1] == ['running no', 'mapped no', 'startup no'])
-                return {'state': 'Absent' if absent else 'Unknown'}
-            if lines[-4] != 'running yes':
-                return {'version': '1.2.1', 'state': 'Runtime unavailable'}
+            return self._picker_max_inventory(enrollment)
 
-            current = self._transport._run_reviewed_widget_command(enrollment, _PICKER_RUNTIME_STATUS, 5)
-            enrollment.check()
+    def _picker_max_inventory(self, enrollment):
+        reply = self._transport._run_reviewed_widget_command(enrollment, _PICKER_MAX_INVENTORY, 8)
+        enrollment.check()
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
+            return None
+        lines = output.splitlines()
+        if (len(lines) != len(_PICKER_MAX_FILES) + 4 or lines[-1] != 'PICKER_INVENTORY_COMPLETE'
+                or any(line not in (field + ' yes', field + ' no')
+                       for field, line in zip(('running', 'mapped', 'startup'), lines[-4:-1]))):
+            return None
+        files = {}
+        for expected, receipt in zip(_PICKER_MAX_FILES, lines):
+            name, _, value = receipt.partition(' ')
+            if name != expected or not re.fullmatch('absent|[0-9a-f]{64}', value):
+                return None
+            files[name] = value
+        if files != _PICKER_MAX_FILES:
+            absent = (all(value == 'absent' for value in files.values())
+                      and lines[-4:-1] == ['running no', 'mapped no', 'startup no'])
+            return {'state': 'Absent' if absent else 'Unknown'}
+        if lines[-4] != 'running yes':
+            return {'version': '1.2.1', 'state': 'Runtime unavailable'}
+
+        current = self._transport._run_reviewed_widget_command(enrollment, _PICKER_RUNTIME_STATUS, 5)
+        enrollment.check()
 
         raw = current.get('stdout')
         state = 'Runtime unavailable'
@@ -435,8 +438,13 @@ class ReceiverService:
             else:
                 outcome = run_receiver_program(archive, program, execute)
             enrollment.check()
-        if outcome.get('ok') is not True or outcome.get('effects') != ('LOADED' if loading else 'REMOVED'):
-            raise AccessDenied('PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED')
+            error = 'PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED'
+            if outcome.get('ok') is not True or outcome.get('effects') != ('LOADED' if loading else 'REMOVED'):
+                raise AccessDenied(error)
+            observed = self._picker_max_inventory(enrollment)
+            expected = {'version': '1.2.1', 'state': 'Loaded'} if loading else {'state': 'Absent'}
+            if observed != expected:
+                raise AccessDenied(error)
 
     def picker_view_binding(self):
         self._require()

@@ -929,6 +929,58 @@ def test_picker_upload_requires_a_pinned_asset_and_exact_receiver_receipt(monkey
     assert len(calls) == 2
 
 
+@pytest.mark.parametrize('action, verified', [('install', True), ('install', False),
+                                                ('unload', True), ('unload', False)])
+def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, tmp_path, action, verified):
+    from contextlib import nullcontext
+    from ascent_core import picker_unload, reviewed_receiver_program
+    from ascent_core.service_receiver import _PICKER_MAX_FILES, _PICKER_MAX_INVENTORY, _PICKER_RUNTIME_STATUS
+
+    loading = action == 'install'
+    (tmp_path / picker_unload.PICKER_MAX_BUNDLE).write_bytes(b'fixture')
+    monkeypatch.setattr(reviewed_receiver_program, 'read_receiver_provider', lambda *_: b'fixture')
+    monkeypatch.setattr(picker_unload, 'picker_max_program', lambda *_, **__: object())
+    monkeypatch.setattr(picker_unload, 'picker_max_load_assets', lambda _: {})
+    calls = []
+    lease = SimpleNamespace(check=lambda: None)
+
+    def worker(*_, **__):
+        calls.append('provider')
+        return {'ok': True, 'effects': 'LOADED' if loading else 'REMOVED'}
+
+    def command(enrollment, name, _timeout):
+        assert enrollment is lease
+        calls.append(name)
+        if name == _PICKER_RUNTIME_STATUS:
+            return {'rc': 0, 'stdout': f'STATUS result=status lifecycle=1 loaded={int(verified)} faulted=0\n'}
+        assert name == _PICKER_MAX_INVENTORY
+        files = _PICKER_MAX_FILES if loading or not verified else dict.fromkeys(_PICKER_MAX_FILES, 'absent')
+        active = 'yes' if loading or not verified else 'no'
+        lines = [*(f'{key} {value}' for key, value in files.items()),
+                 f'running {active}', f'mapped {active}', f'startup {active}', 'PICKER_INVENTORY_COMPLETE']
+        return {'rc': 0, 'stdout': '\n'.join(lines) + '\n'}
+
+    monkeypatch.setattr(reviewed_receiver_program, 'run_receiver_program', worker)
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(_run_reviewed_widget_command=command),
+                              enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(lease))
+    request = dict(reviewed_target=service._widget_target_document(target), library=tmp_path, action=action)
+    if verified:
+        service.apply_picker_max_action(**request)
+    else:
+        error = 'PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED'
+        with pytest.raises(AccessDenied, match=error):
+            service.apply_picker_max_action(**request)
+    expected = ['provider', _PICKER_MAX_INVENTORY]
+    if loading or not verified:
+        expected.append(_PICKER_RUNTIME_STATUS)
+    assert calls == expected
+
+
 def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_path):
     from contextlib import nullcontext
 
