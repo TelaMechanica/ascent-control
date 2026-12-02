@@ -107,7 +107,12 @@ def test_documented_starter_builds_and_loads_from_a_clean_library(tmp_path):
     library = tmp_path / "Widgets"
     [candidate] = discover(roots, {})
     assert candidate["id"] == "field-notes"
+    check = run_sdk("check", downloads / candidate["name"], "--sha256", candidate["sha256"])
+    assert check.returncode == 0, check.stderr
+    assert json.loads(check.stdout)["archive_sha256"] == candidate["sha256"]
+
     assert import_candidate(roots, library, "downloads", candidate["name"], {})
+    assert not import_candidate(roots, library, "downloads", candidate["name"], {})
     [imported] = discover({"library": library}, {})
     view = DeclarativeViews()
     view.load(library, imported["name"], imported["sha256"])
