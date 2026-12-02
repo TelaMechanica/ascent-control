@@ -814,13 +814,17 @@ echo __WIFI_END__
                         f'test "$(sha256sum "$tool" | cut -d " " -f 1)" = {digest}; '
                         '"$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status'
                     )
-                    status = self._transport._run_reviewed_widget_command(enrollment, command, 6)
+                    status, fallback_session = self._read_widget_session(enrollment, target, command, 6)
                     enrollment.check()
                     output = status.get('stdout')
                     if status.get('rc') == 0 and isinstance(output, str) and len(output) <= 4096:
                         states = re.findall(r'^wpa_state=(DISCONNECTED|INACTIVE|COMPLETED)$',
                                             output, re.MULTILINE)
                         if len(states) == 1:
+                            if (session['boot_id'] and fallback_session['boot_id']
+                                    and session['boot_id'] != fallback_session['boot_id']):
+                                raise AccessDenied('NETRUNNER_RECEIVER_BOOT_CHANGED')
+                            session = fallback_session
                             mode, observed = 'CLIENT', {'associated': states[0] == 'COMPLETED'}
         if not isinstance(interfaces, str) or not 0 < len(interfaces) <= 8192:
             raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
