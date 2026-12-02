@@ -647,10 +647,67 @@ function knownDevicesPanel(){
       : ''));
 }
 
+function fleetAircraftEnrollmentPanel(){
+  const enroll=state.enroll;
+  const port=ident()?.port;
+  const canRead=!!port&&['air','camera_hub'].includes(state.capabilities?.role);
+  let body='';
+  if(enroll?.busy)body=notice('Reading the aircraft BB ID over USB…');
+  else if(enroll?.result){
+    const {bb_id}=enroll.result;
+    body=kv('Aircraft BB ID',bb_id,false)
+      +`<div class="toolbar"><input id="fleetAircraftName" class="text-input" maxlength="32" placeholder="Aircraft name" value="${esc(nicknameFor(bb_id,'aircraft_vtx')||'')}" aria-label="Aircraft name"><button class="action" id="fleetAircraftSave">SAVE AIRCRAFT</button></div>`
+      +'<p class="muted">Power-cycle the aircraft to restore its USB serial port.</p>';
+  }else if(canRead){
+    body='<p class="muted">Disconnect other Ascent USB devices first. Reading the BB ID switches the aircraft to USB network mode until it is power-cycled.</p>'
+      +'<button class="action" id="fleetAircraftRead">READ AIRCRAFT ID</button>';
+  }else{
+    body='<p class="muted">Connect the aircraft over USB and select it in Device Info.</p>';
+  }
+  if(enroll?.error)body+=notice(esc(enroll.error),'error');
+  if(enroll?.saved)body+=notice('AIRCRAFT SAVED. Power-cycle it to restore its USB serial port.');
+  return panel('ENROLL AIRCRAFT',body);
+}
+
+async function readFleetAircraft(){
+  const port=ident()?.port;
+  if(!port||state.enroll?.busy)return;
+  const enrollment={busy:true};
+  state.enroll=enrollment;
+  render();
+  try{
+    const doc=await fetchJson('/api/fleet/aircraft-identity',true,55000,
+      'Aircraft identity could not be confirmed. Check its USB mode before retrying.',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({port})
+      });
+    if(doc?.ok!==true)throw Error(doc?.message||'Could not read the aircraft identity.');
+    enrollment.result={bb_id:normalizeMac(doc.bb_id)};
+  }catch(error){enrollment.error=safeErr(error.message||error);}
+  finally{enrollment.busy=false;if(state.view==='fleet')render();}
+}
+
+async function saveFleetAircraft(){
+  const enrollment=state.enroll;
+  const nickname=$('#fleetAircraftName')?.value.trim();
+  if(!enrollment?.result||enrollment.saving)return;
+  if(!nickname){enrollment.error='Enter an aircraft name.';render();return;}
+  enrollment.saving=true;
+  try{
+    const {ok,data}=await rfPost('/api/vtx-nicknames',{
+      bb_id:enrollment.result.bb_id,nickname,identity:'aircraft_vtx'
+    });
+    if(!ok||data?.ok!==true)throw Error(data?.message||'Could not save the aircraft.');
+    state.nicknames=data.store;enrollment.result=null;enrollment.saved=true;enrollment.error=null;
+  }catch(error){enrollment.error=safeErr(error.message||error);}
+  finally{enrollment.saving=false;if(state.view==='fleet')render();}
+}
+
 function renderFleet(){
  let out=pageHead('MANAGE FLEET','KNOWN DEVICES — THIS PC');
  out+='<p class="muted">Names and identities saved on this PC. Receiver fleet membership and Picker switching require AC+.</p>';
- out+=knownDevicesPanel();$('#content').innerHTML=out;bindFleetEditors();
+ out+=fleetAircraftEnrollmentPanel()+knownDevicesPanel();$('#content').innerHTML=out;bindFleetEditors();
+ $('#fleetAircraftRead')?.addEventListener('click',readFleetAircraft);
+ $('#fleetAircraftSave')?.addEventListener('click',saveFleetAircraft);
 }
 
 async function saveNickname(bb, value, identity){

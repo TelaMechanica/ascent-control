@@ -4426,6 +4426,71 @@ def _sky_rndis_session(transport: dict) -> SkyRndisSession:
     return SkyRndisSession(host=SKY_RNDIS_DEVICE_ADDR, port=SKY_RNDIS_PORT,
                            source_ip=b["source_ip"], if_index=b["ifindex"])
 
+def read_fleet_aircraft_identity(body: dict) -> dict:
+    """Read the selected aircraft's own BB ID over the stock USB path."""
+    if set(body) != {"port"} or not isinstance(body["port"], str):
+        raise ValueError("Select the aircraft USB port.")
+    port = body["port"].upper()
+    if not re.fullmatch(r"COM[1-9][0-9]{0,4}", port):
+        raise ValueError("Select the aircraft USB port.")
+    if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+        raise ValueError("Another device operation is active.")
+    DEVICE_OPERATION_STATE.update(active=True, operation_id="aircraft_enrollment", started_at=utc_now())
+    try:
+        with SERIAL_GATE.hold("aircraft_enrollment", timeout=SERIAL_GATE_TIMEOUT):
+            target = _device_config_target()
+            selected = target["identity"]
+            if target["port"] != port or device_capability.classify(
+                selected.get("device_name") or ""
+            ).get("role") not in ("air", "camera_hub"):
+                raise ValueError("Select the connected aircraft in Device Info first.")
+            if _sky_candidate_count() != 1 or _sky_rndis_transport()["state"] != "no_adapter":
+                raise ValueError("Disconnect other Ascent USB devices before enrolling this aircraft.")
+            observed = serial_identity(port)
+            if (target != _device_config_target()
+                    or any(observed.get(key) != value for key, value in selected.items())):
+                raise ValueError("The selected aircraft changed. Refresh Device and try again.")
+            switch_fleet_aircraft_usb_mode(port)
+
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            transport = _sky_rndis_transport()
+            if transport["state"] == "ambiguous":
+                raise ValueError("Multiple Ascent USB network adapters appeared.")
+            if transport["state"] == "resolved":
+                binding = transport["binding"]
+                identity = sky_rndis_identity(
+                    host=SKY_RNDIS_DEVICE_ADDR, source_ip=binding["source_ip"], if_index=binding["ifindex"])
+                bb_id = identity.get("aircraft_bb_id")
+                if identity.get("ok") and bb_id:
+                    bb_id = vtx_nicknames.normalize_bb_id(bb_id)
+                    return {"ok": True, "bb_id": bb_id, "model": observed["device_name"]}
+            time.sleep(0.5)
+        raise ValueError("The aircraft USB network did not return its BB ID. Power-cycle the aircraft and check its USB cable.")
+    finally:
+        DEVICE_OPERATION_STATE.update(active=False, operation_id=None, started_at=None)
+        DEVICE_MUTATION_LOCK.release()
+
+
+def switch_fleet_aircraft_usb_mode(port: str) -> None:
+    """Send the stock bare USB-network switch used by Industrial enrollment."""
+    from zlib import crc32
+    import serial
+
+    frame = bytearray(36)
+    struct.pack_into("<I", frame, 0, 0x4152544F)
+    struct.pack_into("<I", frame, 12, 0x3A)
+    struct.pack_into("<I", frame, 24, 1)
+    struct.pack_into("<I", frame, 32, crc32(frame[:32]))
+    with serial.Serial(port, 115200, timeout=1.5, write_timeout=2.5) as link:
+        link.reset_input_buffer()
+        link.write(frame)
+        link.flush()
+        reply = link.read(36)
+    if reply[:4] != frame[:4]:
+        raise ValueError("The aircraft did not acknowledge the USB mode change. Power-cycle it and try again.")
+
+
 def sky_rndis_probe() -> dict:
     """Read-only: what is reachable over USB-C right now, and which unit is it.
 
@@ -7207,6 +7272,15 @@ class Handler(SimpleHTTPRequestHandler):
             finally:
                 NETWORK_SESSION_LOCK.release()
             self.json_response(response, response_status)
+            return
+        if p == "/api/fleet/aircraft-identity":
+            if not self._require_host_session():
+                return
+            try:
+                self.json_response(read_fleet_aircraft_identity(self._read_json_body()))
+            except (ValueError, OSError, RuntimeError) as exc:
+                self.json_response({"ok": False, "error": "AIRCRAFT_IDENTITY_UNAVAILABLE",
+                                    "message": sanitize_error(str(exc))}, 409)
             return
         if p == "/api/vtx-nicknames":
             # Local metadata only. This never reaches a device, so it takes no device
