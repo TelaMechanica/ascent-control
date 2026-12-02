@@ -281,7 +281,9 @@ def test_catalog_preview_at_pinned_release_path_cannot_authorize_deployment(
     assert entry['package']['executable'] is False
     assert entry['package']['publisher_verified'] is False
 
-    action = {'widget_id': 'netrunner', 'action': 'install', 'confirm': True,
+    boot_id = '12345678-1234-1234-1234-123456789abc'
+    monkeypatch.setattr(service, 'widget_manager_session', lambda **_: (target.binding, {'boot_id': boot_id}))
+    action = {'widget_id': 'netrunner', 'action': 'install', 'confirm': True, 'expected_boot_id': boot_id,
               'expected_target': service._widget_target_document(target),
               'release_id': release_id}
     endpoint = '/api/widgets/manager/action'

@@ -99,7 +99,13 @@ def test_netrunner_widget_install_requires_native_host_and_explicit_confirmation
     monkeypatch.setattr(app, '_HOST_SESSION_TOKEN', token)
     calls = []
 
+    boot_id = '12345678-1234-1234-1234-123456789abc'
+
     class Receiver:
+        def widget_manager_session(self, *, reviewed_target):
+            assert reviewed_target == body['expected_target']
+            return None, {'boot_id': boot_id}
+
         def apply_netrunner_widget_action(self, **kwargs):
             calls.append(kwargs)
             return 'synthetic-transaction'
@@ -107,11 +113,15 @@ def test_netrunner_widget_install_requires_native_host_and_explicit_confirmation
     monkeypatch.setattr(app, '_receiver_service', lambda: Receiver())
     path = '/api/widgets/manager/action'
     body = {'widget_id': 'netrunner', 'action': 'install', 'confirm': True,
-            'expected_target': {'serial_number': '1234'}}
+            'expected_target': {'serial_number': '1234'}, 'expected_boot_id': boot_id}
     headers = {'X-Ascent-Host-Token': token}
     assert request(server, 'POST', path, body)[0] == 403
     assert request(server, 'POST', path, {**body, 'confirm': False}, headers)[0] == 409
     assert request(server, 'POST', path + '?path=alternate', body, headers)[0] == 409
+    stale = {**body, 'expected_boot_id': '87654321-1234-1234-1234-123456789abc'}
+    assert request(server, 'POST', path, stale, headers) == (409, {'ok': False, 'error': 'WIDGET_BOOT_CHANGED'})
+    assert request(server, 'POST', path, {key: val for key, val in body.items() if key != 'expected_boot_id'},
+                   headers) == (409, {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'})
     assert not calls
     status, result = request(server, 'POST', path, body, headers)
     assert status == 200 and result['transaction_id'] == 'synthetic-transaction'
