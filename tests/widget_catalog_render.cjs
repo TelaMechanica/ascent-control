@@ -301,6 +301,15 @@ function mount(request, options={}){
   widgets.page.close();
  }
 
+ const classicPickerTarget={...receiver,device_name:'Ascent_VRX'};
+ const classicPicker=mount(async()=>({ok:true,receiver_session,receiver:classicPickerTarget,
+  lifecycle:{widgets:{picker:{operations:{load:{reason:'classic_picker_lifecycle_unavailable'}}}}}
+ }),{advanced:false,selectedTarget:classicPickerTarget});
+ await flush();
+ assert(classicPicker.root.textContent.includes('Picker load and unload are unavailable for this Classic VRX.'));
+ assert(!button(classicPicker.root,'Load'));
+ classicPicker.page.close();
+
  for(const state of ['Loaded','Runtime unavailable','Unknown']){
   const pickerWidgets=mount(async()=>({ok:true,receiver_session,receiver,
    picker_inventory:{state,version:'1.2.1'}}),{advanced:false,selectedTarget:receiver});

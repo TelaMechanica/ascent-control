@@ -1104,8 +1104,8 @@
     {
       "source": "runtime/www/domains/widget_catalog.js",
       "target": "runtime/www/domains/widget_catalog.js",
-      "sha256": "fccca0a7628560a67c2309d50b4304f84bcccd733f87edfc585c078d367f34a2",
-      "bytes": 31011
+      "sha256": "91a56a9ed85546739f5a9ac0a647c7936deed958904a327131578304afa7e5e5",
+      "bytes": 31367
     },
     {
       "source": "ascent_core/service_key_policy.py",
@@ -1182,8 +1182,8 @@
     {
       "source": "ascent_core/tracker_bench.py",
       "target": "ascent_core/tracker_bench.py",
-      "sha256": "4251e591c7767e28da8d26544938f77afe50010e281ec048cd78a515bd735bf4",
-      "bytes": 29707
+      "sha256": "728214cc82ba6254d2da2156298ea01a98fa4c78db3f5d51a4236d82abc85320",
+      "bytes": 29931
     },
     {
       "source": "ascent_core/reviewed_views.py",
@@ -1344,7 +1344,7 @@
     "ascent_core/service_receiver.py": "cfad5a9178a827f2cad8aa59ced92d86c822357ced715bc0d16825641452f1f6",
     "ascent_core/service_records.py": "f820aa940a69f4d3167d941995180f569fa4c9242ce32bea7526973f85f47960",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
-    "ascent_core/tracker_bench.py": "4251e591c7767e28da8d26544938f77afe50010e281ec048cd78a515bd735bf4",
+    "ascent_core/tracker_bench.py": "728214cc82ba6254d2da2156298ea01a98fa4c78db3f5d51a4236d82abc85320",
     "ascent_core/widget_catalog.py": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
     "ascent_core/widget_catalog_host.py": "b6bf44287722aba066dd19316cf254b30bdfc78f4f4c921c78644701556cc1ce",
     "ascent_core/widget_catalog_io.py": "a24c29c7d98150e39786b86bc10c96781eb814fe750efe87b5e89959c2fcf4f9",
@@ -1559,7 +1559,7 @@
     "runtime/www/assets/rc/svg/tbs_tango_2.svg": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
     "runtime/www/domains/rc_source.js": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
     "runtime/www/domains/rf_diagnostics.js": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-    "runtime/www/domains/widget_catalog.js": "fccca0a7628560a67c2309d50b4304f84bcccd733f87edfc585c078d367f34a2",
+    "runtime/www/domains/widget_catalog.js": "91a56a9ed85546739f5a9ac0a647c7936deed958904a327131578304afa7e5e5",
     "runtime/www/i18n.js": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
     "runtime/www/i18n/en.json": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
     "runtime/www/i18n/ru.json": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",
@@ -1645,7 +1645,7 @@
     "tests/test_tracker_package_lifecycle.py": "a4965c642fcef905697f3a9c2a7f55bc370faeb7f00209afe14b8f5d11b700e5",
     "tests/test_vtx_recovery.py": "fea8c3d79585099ee307d472f7c99db1cf275573f203df040dd4dc7fb8605223",
     "tests/test_widget_catalog.py": "7d1edf6b6b1b1b7506601ec8c2ec5a741c9a03553330f79c78cdc929d15b0182",
-    "tests/test_widget_catalog_host.py": "e166467bdb36a2c34c6d160498f42e685092e834d55ab075d290f4f8b7daac31",
+    "tests/test_widget_catalog_host.py": "e63971fb464e288d4f8993ee1d9731547b480d3dd272667aebe7791c9e6199b4",
     "tests/test_widget_catalog_http.py": "de357348a95c8c697889007c0ca7e9f5977b40e80ecd9e1cfaeb0b1d642bdb61",
     "tests/test_widget_catalog_packaging.py": "4e93189a7ffb319ab2f052dd8414250f79222f7bae110ce7bbe275730583f723",
     "tests/test_widget_catalog_ui.py": "dce568f869f840f9432c4ac1295c2bd64e7413b0db01140693b9bc8f3d100c15",
@@ -1654,7 +1654,7 @@
     "tests/test_widget_layout_store.py": "ffafdaa377cfb9ac5823ce8bd5635c92a2fa218e92ef6b45367c1bf6003649b3",
     "tests/test_widget_source_inventory.py": "6dd9c1ba464ab766d6a80ee5365ab46a3f67c58bb58ba27f3796ef9bb69aad80",
     "tests/test_windows_device_inventory_native.py": "88ecfa16d21a59dd343b181c545fee2e0e6ada5752dbc6d478d0803feba1997d",
-    "tests/widget_catalog_render.cjs": "bfda56f824ac45986a4c3d78b1ca1a3bf8a8dc30a99319521e330285c7bdfe8d",
+    "tests/widget_catalog_render.cjs": "a25afee8aa509949de8cd521497df556c66d13b478987996873e2843624b440e",
     "third_party/licenses/LGPL-2.1.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
     "third_party/licenses/NOTICE-GStreamer.txt": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
     "third_party/licenses/Python-3.12.7-LICENSE.txt": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419",

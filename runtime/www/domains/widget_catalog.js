@@ -275,7 +275,10 @@
           packageRow('Mapster',version,lastMapsterUnload||mapster.unloaded_version?'Unloaded':'Imported',lifecycleActions('mapster'),null,receiverRows);
         }
         if(operation?.widget_id==='mapster'&&!actionProblem)void refreshPackages();
-        receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
+        const classicPickerUnavailable=report.lifecycle?.widgets?.picker?.operations?.load?.reason==='classic_picker_lifecycle_unavailable';
+        const classicPickerNotice=classicPickerUnavailable?'Picker load and unload are unavailable for this Classic VRX.':'';
+        const statusNotice=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
+        receiverNotice.textContent=[statusNotice,classicPickerNotice].filter(Boolean).join(' ');
       }catch(problem){
         if(!closed){
           onReceiverReport?.(null);
