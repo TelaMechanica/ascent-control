@@ -15,10 +15,13 @@ contains only a text view.
    development version. Edit the message in the recipe below and save it as
    `build_widget.py` in your own project. The script writes both package
    files and derives the SHA-256 digest from the exact bytes in the ZIP.
-4. Place your ZIP in Downloads, choose **Widget Manager → Scan for widgets → Import
-   to Widgets**, then choose **Load preview** in the library row. Open the
-   widget from the sidebar. **Unload preview** closes it. Use the CLI catalog
-   when a desktop build is unavailable.
+4. Place your ZIP in Downloads and choose **Scan for widgets** in Widget
+   Manager. Click the down arrow labeled **Import to Widgets** next to the ZIP.
+   In the library row, open the gear menu and choose **Load preview**. Open the
+   widget from the sidebar. **Unload preview** closes it.
+5. To try receiver-aware controls with simulated data, [run the offline
+   reference](#run-the-offline-reference). It opens in a browser and needs
+   no private source or receiver.
 
 The public third-party preview accepts declarative text views. If the requested
 widget needs executable code, live receiver data, or receiver writes, prototype
@@ -78,12 +81,9 @@ A read-only [local folder catalog preview](LOCAL_CATALOG.md) is also available:
 python tools/widget_sdk.py catalog ./Widgets
 ```
 
-It lists supported declarative ZIP packages without extraction, registration or
-execution. ASCENT Control 0.43.63 scans the app-owned Widgets folder at boot. Open **WIDGET MANAGER**, choose **Open Widgets folder**, place supported ZIPs
-there and choose **Rescan**. Folder opening is a Windows host action; it does not
-open a package. This workflow discovers and validates packages only. It supplies
-no registration, installation, activation or third-party execution. Receiver
-widget deployment requires AC+ and an authorized receiver session.
+The CLI catalog lists supported declarative ZIP packages in a folder without
+extracting or loading them. Use it to check discovery when the desktop app is
+unavailable. Widget Manager handles import and preview loading separately.
 
 The example command creates a new file and refuses to overwrite one. It produces
 identical bytes on repeat builds with the same source. Keep generated archives
