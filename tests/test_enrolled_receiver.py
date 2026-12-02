@@ -135,10 +135,19 @@ def test_complete_netrunner_package_is_staged_through_one_enrollment(monkeypatch
         assert {item['filename']: item['expected_digest'] for item in calls} == data['expected_files']
         assert {item['transaction'] for item in calls} == {data['transaction']}
 
-    transport = SimpleNamespace(inspect_netrunner_tools=lambda current: {name: None for name in files},
+    installed = {}
+    publish_activation = True
+
+    def activate(enrollment, expected_current, **data):
+        assert expected_current is None
+        verify(enrollment, **data)
+        if publish_activation:
+            installed.update(data['expected_files'])
+
+    transport = SimpleNamespace(inspect_netrunner_tools=lambda current: {name: installed.get(name) for name in files},
                                 prepare_netrunner_stage=lambda current: None,
                                 stage_netrunner_tool=stage, verify_netrunner_stage=verify,
-                                activate_netrunner_stage=lambda enrollment, expected_current, **data: verify(enrollment, **data))
+                                activate_netrunner_stage=activate)
     service = ReceiverService(selector=None, credentials=None, enrollments=None,
                               transport=transport, enabled=lambda: True)
     binding = SimpleNamespace(check=lambda: None)
@@ -166,6 +175,15 @@ def test_complete_netrunner_package_is_staged_through_one_enrollment(monkeypatch
     for step in calls:
         assert step['transaction'] == tx
         assert step['expected_digest'] == hashlib.sha256(step['payload']).hexdigest()
+
+    installed.clear()
+    calls.clear()
+    publish_activation = False
+    with pytest.raises(AccessDenied, match='NETRUNNER_ACTIVATION_UNCONFIRMED'):
+        service.apply_netrunner_download(target, key_type='ed25519', archive=archive,
+            archive_digest=hashlib.sha256(archive.read_bytes()).hexdigest(), version='2.10.1',
+            approved_versions=versions, action='install')
+    assert len(calls) == 3
 
 
 @pytest.mark.parametrize('failure', [None, 'stale', 'interrupted'])
