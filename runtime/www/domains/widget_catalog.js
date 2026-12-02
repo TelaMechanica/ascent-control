@@ -204,16 +204,12 @@
           }else actionProblem='The receiver did not verify the requested version.';
         }
         const labels={install:'Load',update:'Update',rollback:'Roll back',unload:'Unload'};
-        const releases=Array.isArray(report.available_releases)?report.available_releases:[];
-        const actions=releases.filter(item=>typeof item?.id==='string'&&typeof item.version==='string'&&
-          Object.hasOwn(labels,item.action)).map(item=>({
-          label:item.action==='unload'?'Unload':labels[item.action]+' '+item.version,
-          run:()=>refreshReceiver({widget_id:'netrunner',action:item.action,confirm:true,
-            ...receiverActionTarget,release_id:item.id,version:item.version})
-        }));
-        function lifecycleActions(widgetId, fallback){
-          if(!report.lifecycle)return fallback;
-          if(report.lifecycle.schema!=='ascent.widget.lifecycle.v1'||!sameReceiver(report.lifecycle.receiver))return [];
+        function lifecycleActions(widgetId){
+          const lifecycle=report.lifecycle;
+          if(lifecycle?.schema!=='ascent.widget.lifecycle.v1'||!sameReceiver(lifecycle.receiver)||
+             lifecycle.receiver?.device_id!==report.receiver.device_id||
+             lifecycle.receiver_session?.receiver_id!==report.receiver.device_id||
+             lifecycle.receiver_session?.boot_id!==bootId)return [];
           const operations=report.lifecycle.widgets?.[widgetId]?.operations;
           return [['load','install'],['update','update'],['rollback','rollback'],['unload','unload']].flatMap(([name,action])=>{
             const entry=operations?.[name];
@@ -232,14 +228,10 @@
         if(installed||classicLoaded||lastUnload||imported||report.files_present)
           packageRow('NetRunner',installed??lastUnload??imported?.version??'—',
             installed||classicLoaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':'Imported',
-            lifecycleActions('netrunner',actions),null,receiverRows);
+            lifecycleActions('netrunner'),null,receiverRows);
         const picker=report.picker_inventory;
         if(picker&&['Loaded','Runtime unavailable','Unknown'].includes(picker.state)){
-          const pickerActions=lifecycleActions('picker',picker.version==='1.2.1'?[{
-            label:'Unload',
-            run:()=>refreshReceiver({widget_id:'picker',action:'unload',confirm:true,
-              ...receiverActionTarget,release_id:'picker-max-1.2.1',version:picker.version})
-          }]:[]);
+          const pickerActions=lifecycleActions('picker');
           if(picker.state==='Loaded'&&picker.version==='1.2.1'&&typeof picker.visible==='boolean'){
             pickerActions.unshift({
               label:picker.visible?'Hide overlay':'Show overlay',
@@ -249,35 +241,18 @@
           }
           packageRow('Picker',picker.version??'—',picker.state,pickerActions,null,receiverRows);
         }else if(picker?.state==='Absent'&&(lastPickerUnload||picker.load_available===true)){
-          const load=picker.load_available===true?[{label:'Load',run:()=>refreshReceiver({
-            widget_id:'picker',action:'install',confirm:true,...receiverActionTarget,
-            release_id:'picker-max-1.2.1',version:'1.2.1'
-          })}]:[];
-          packageRow('Picker','1.2.1',lastPickerUnload?'Unloaded':'Imported',lifecycleActions('picker',load),null,receiverRows);
+          packageRow('Picker','1.2.1',lastPickerUnload?'Unloaded':'Imported',lifecycleActions('picker'),null,receiverRows);
         }
         const mapster=report.mapster_inventory;
-        if(mapster?.ok===true&&mapster.files_present===true&&mapster.installed_version==='1.2.2'){
-          packageRow('Mapster',mapster.installed_version,mapster.runtime_verified===true?'Loaded':'Runtime unavailable',lifecycleActions('mapster',[
-            {label:'Unload',run:()=>refreshReceiver({widget_id:'mapster',action:'unload',confirm:true,
-              ...receiverActionTarget,release_id:'mapster-max-1.2.2',version:mapster.installed_version})}
-          ]),null,receiverRows);
-        }else if(report.receiver.device_name==='Ascent_VRX'&&mapster?.ok===true&&
-          mapster.files_present===true&&mapster.installed_version==='1.2.5'){
-          const unload=mapster.unload_available===true?[{label:'Unload',run:()=>refreshReceiver({
-            widget_id:'mapster',action:'unload',confirm:true,...receiverActionTarget,
-            release_id:'mapster-classic-1.2.5',version:'1.2.5'
-          })}]:[];
+        if(mapster?.ok===true&&mapster.files_present===true&&
+          mapster.installed_version===(report.receiver.device_name==='Ascent_VRX'?'1.2.5':'1.2.2')){
           packageRow('Mapster',mapster.installed_version,mapster.runtime_verified===true?'Loaded':'Runtime unavailable',
-            lifecycleActions('mapster',unload),null,receiverRows);
+            lifecycleActions('mapster'),null,receiverRows);
         }else if(mapster?.ok===true&&mapster.files_present===false&&
           (lastMapsterUnload||mapster.unloaded_version||mapster.load_available===true)){
           const classic=report.receiver.device_name==='Ascent_VRX';
           const version=classic?'1.2.5':'1.2.2';
-          const load=mapster.load_available===true?[{label:'Load',run:()=>refreshReceiver({
-            widget_id:'mapster',action:'install',confirm:true,...receiverActionTarget,
-            release_id:classic?'mapster-classic-1.2.5':'mapster-max-1.2.2',version
-          })}]:[];
-          packageRow('Mapster',version,lastMapsterUnload||mapster.unloaded_version?'Unloaded':'Imported',lifecycleActions('mapster',load),null,receiverRows);
+          packageRow('Mapster',version,lastMapsterUnload||mapster.unloaded_version?'Unloaded':'Imported',lifecycleActions('mapster'),null,receiverRows);
         }
         if(operation?.widget_id==='mapster'&&!actionProblem)void refreshPackages();
         receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
