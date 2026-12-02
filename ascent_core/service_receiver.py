@@ -465,7 +465,7 @@ class ReceiverService:
     def mapster_classic_inventory(self, *, reviewed_target, library, action='status', stock=False):
         from .mapster_status import (
             CLASSIC_LOAD_ARCHIVE, CLASSIC_RESTORE_ARCHIVE, CLASSIC_STATUS_ARCHIVE, CLASSIC_UNLOAD_ARCHIVE,
-            CLASSIC_STOCK_PAYLOAD, _CLASSIC_STOCK_WORKERS, run_mapster_classic_stock_action,
+            CLASSIC_STOCK_ABSENCE_COMMAND, mapster_classic_stock_kit_available, CLASSIC_STOCK_PAYLOAD, _CLASSIC_STOCK_WORKERS, run_mapster_classic_stock_action,
             run_mapster_classic_industrial_reload, run_mapster_classic_industrial_unload, run_mapster_classic_inventory,
         )
         from .widget_catalog_io import open_folder
@@ -501,7 +501,16 @@ class ReceiverService:
 
             status = archives[CLASSIC_STATUS_ARCHIVE]
             if action == 'status':
-                return run_mapster_classic_inventory(status, execute)
+                report = run_mapster_classic_inventory(status, execute)
+                if not mapster_classic_stock_kit_available(library):
+                    return report
+                if report.get('ok') is True and report.get('state') in ('stock_loaded', 'stock_unloaded', 'stock_staged'):
+                    return {**report, 'stock_kit_verified': True}
+                if report.get('error') == 'MAPSTER_CLASSIC_INVENTORY_UNVERIFIED':
+                    absent = execute(CLASSIC_STOCK_ABSENCE_COMMAND, 10)
+                    if absent.get('rc') == 0 and absent.get('stdout') == 'MAPSTER_CLASSIC_RUNTIME_ABSENT\n':
+                        return {'ok': True, 'state': 'stock_absent', 'stock_kit_verified': True}
+                return report
             if stock:
                 def stock_stage(program, transfer, command, timeout):
                     enrollment.check()

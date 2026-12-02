@@ -272,7 +272,9 @@ def receiver_lifecycle(report, packages):
         mapster = report['mapster_inventory'] or {}
         classic = report['receiver']['device_name'] == 'Ascent_VRX'
         version = '1.2.5' if classic else '1.2.2'
-        release = 'mapster-classic-1.2.5' if classic else 'mapster-max-1.2.2'
+        release = 'mapster-max-1.2.2'
+        if classic:
+            release = 'mapster-classic-stock-1.2.5' if mapster.get('stock') is True else 'mapster-classic-1.2.5'
         installed = mapster.get('installed_version')
         mapster_state = 'unknown'
         offers = []
@@ -285,6 +287,8 @@ def receiver_lifecycle(report, packages):
                 mapster_state = 'running' if mapster.get('runtime_verified') is True else 'runtime_unavailable'
                 if not classic or mapster.get('unload_available') is True:
                     offers.append({'action': 'unload', 'id': release, 'version': version})
+                if classic and mapster.get('stock') is True and mapster.get('load_available') is True:
+                    offers.append({'action': 'install', 'id': release, 'version': version})
         widget('mapster', mapster_state, installed, offers)
     return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
             'receiver_session': report.get('receiver_session'), 'widgets': widgets}
