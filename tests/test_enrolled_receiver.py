@@ -1266,7 +1266,8 @@ def test_picker_select_dispatches_once_and_refuses_unpowered_or_changed_fleet(mo
     assert len(calls) == 2
 
 
-def test_picker_max_visibility_changes_only_display_and_normal_apply_preserves_it(monkeypatch):
+@pytest.mark.parametrize('stored_eol', ['\n', '\r\n'])
+def test_picker_max_visibility_changes_only_display_and_normal_apply_preserves_it(monkeypatch, stored_eol):
     from contextlib import nullcontext
     from hashlib import sha256
     from ascent_core.service_receiver import _CONFIG_READ_COMMAND, picker_config_command
@@ -1276,6 +1277,7 @@ def test_picker_max_visibility_changes_only_display_and_normal_apply_preserves_i
                              hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
     original = ('ascent_picker_rt v1\nhold_ms 0\nrc_channel 1\nrc_enabled 0\n'
                 'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden 0\n')
+    original = original.replace('\n', stored_eol)
     hidden = original.replace('display_hidden 0', 'display_hidden 1')
     original_digest = sha256(original.encode()).hexdigest()
     hidden_digest = sha256(hidden.encode()).hexdigest()
@@ -1299,7 +1301,7 @@ def test_picker_max_visibility_changes_only_display_and_normal_apply_preserves_i
     assert service.picker_max_visibility(reviewed_target=binding[1], visible=False) == {'visible': False}
     state['text'] = hidden
     state['expected'] = picker_config_command(applied, hidden_digest)
-    change = {'configuration': original.replace('rc_channel 1', 'rc_channel 5'), 'expected_digest': hidden_digest}
+    change = {'configuration': original.replace('\r\n', '\n').replace('rc_channel 1', 'rc_channel 5'), 'expected_digest': hidden_digest}
     assert service.picker_view_config(reviewed_target=binding, change=change) == {
         'ok': True, 'sha256': sha256(applied.encode()).hexdigest(),
     }
@@ -1428,7 +1430,8 @@ def test_classic_picker_stock_probe_and_supervisor_resume(tmp_path):
     assert invoke(resume).returncode == 0 and not started.exists()
 
 
-def test_classic_picker_configuration_uses_running_industrial_owner(tmp_path):
+@pytest.mark.parametrize('stored_eol', ['\n', '\r\n'])
+def test_classic_picker_configuration_uses_running_industrial_owner(tmp_path, stored_eol):
     from hashlib import sha256
     from subprocess import Popen, run
     import shutil
@@ -1442,6 +1445,11 @@ def test_classic_picker_configuration_uses_running_industrial_owner(tmp_path):
     shutil.copy2(shutil.which('sleep'), owner)
     text = ('ascent_picker_rt v1\nhold_ms 400\nrc_channel 12\nrc_enabled 0\n'
             'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden 0\n')
+    from ascent_core.service_receiver import picker_configuration_candidates
+    text = text.replace('\n', stored_eol)
+    assert picker_configuration_candidates(text) == set()
+    with pytest.raises(AccessDenied, match='PICKER_CONFIG_INVALID'):
+        picker_configuration_candidates(text.replace('rc_channel', 'rc\r_channel'))
     digest_command = _CONFIG_DIGEST_COMMAND.replace(_OWNED_CONFIG_ROOT, _CLASSIC_CONFIG_GUARD)
     read_command = _CONFIG_READ_COMMAND.replace(_OWNED_CONFIG_ROOT, _CLASSIC_CONFIG_GUARD)
     process = Popen([str(owner), '45'])
@@ -1451,7 +1459,8 @@ def test_classic_picker_configuration_uses_running_industrial_owner(tmp_path):
             script = script.replace(_PICKER_CLASSIC_OWNER_SHA256, sha256(owner.read_bytes()).hexdigest())
             # Use this fixture's process explicitly even when other suites run concurrently.
             script = script.replace('$(pidof ascent_picker_rt)', str(process.pid))
-            return run(['sh', '-c', script], capture_output=True, text=True)
+            result = run(['sh', '-c', script], capture_output=True)
+            return SimpleNamespace(returncode=result.returncode, stdout=result.stdout.decode('ascii'))
         assert evaluate(digest_command).stdout == 'absent\n'
         assert not (parent / 'widgets').exists()
         assert evaluate(picker_config_command(text, None, classic=True)).stdout == 'PICKER_CONFIG_OK\n'
