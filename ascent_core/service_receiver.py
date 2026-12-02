@@ -2200,9 +2200,10 @@ echo NETRUNNER_STARTUP_SAVED
                     approved_backups=[entry['files'] for entry in supported.values()],
                     startup_hashes=[entry['startup_sha256'] for entry in supported.values() if 'startup_sha256' in entry])
                 enrollment.check()
-                if any(digest is not None for digest in self._transport.inspect_netrunner_tools(enrollment).values()):
-                    raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
+                remaining = self._transport.inspect_netrunner_tools(enrollment)
                 enrollment.check()
+                if remaining != dict.fromkeys(pin['files']):
+                    raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
             return transaction
         return self.apply_selected_netrunner_download(expected_binding=target.binding, key_type=None,
             library=library, release_id=release_id, release_pins=release_pins, action=action)
