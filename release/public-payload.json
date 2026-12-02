@@ -1302,7 +1302,7 @@
     }
   },
   "source_files": {
-    ".github/workflows/widget-distributions.yml": "0cdcb5ef7f922cf11902f183e2564379e1cbb44cfa55126ecf3035da5ef480ef",
+    ".github/workflows/widget-distributions.yml": "43e69c6eb97ca2d68c750dac43d294d828750bc86066aaf93ea97dce2ea17d1a",
     ".config/dotnet-tools.json": "af573fc0b0f33af85fff921ae9f9697fbfe120bd02706331d3d0582b31b7fdb2",
     ".gitattributes": "42ff49e68707892d1eaa495347f8bc03e1555bbf3c037536a26b3139bad4d1bd",
     ".github/ISSUE_TEMPLATE/task.yml": "0f5481014431e47898bb2011c031fb7b71f5f135aeec1c095e42d7ead775e114",

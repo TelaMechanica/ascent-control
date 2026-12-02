@@ -1,5 +1,9 @@
 name: Widget distribution conformance
-on: workflow_dispatch
+on:
+  push:
+    branches: [main, fix/public-widget-release-review]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
