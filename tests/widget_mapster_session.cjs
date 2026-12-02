@@ -41,6 +41,12 @@ async function main() {
   pending[3](report('receiver-b', 'boot-c', offered));
   await verified;
   assert.equal(run("receiverAction('aircraft')"), true);
+  const failed = run('reloadMaps()');
+  assert.equal(run("receiverAction('aircraft')"), false);
+  pending[4]({ok: false});
+  await failed;
+  assert.equal(run("receiverAction('aircraft')"), false);
+  assert.equal(run('mapsState().doc.runtime_capabilities.receiver_session.boot_id'), 'boot-c');
   console.log('Mapster discarded stale capabilities and required a bound boot and operation');
 }
 
