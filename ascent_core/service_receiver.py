@@ -882,65 +882,6 @@ class ReceiverService:
                 raise AccessDenied('PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED')
             time.sleep(0.5)
 
-    def _classic_widget_host_step(self, reviewed_target, boot_id, startup):
-        self._require()
-        target = self._selector.capture()
-        if self._widget_target_document(target) != reviewed_target:
-            raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        if ((target.device_name, target.hardware) != ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0')
-                or not target.serial_number):
-            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
-        with self.enrolled(target, key_type=None) as enrollment:
-            enrollment.check()
-            reply = self._transport._stage_classic_widget_host(enrollment, startup, boot_id)
-            enrollment.check()
-        if reply.get('rc') == 70:
-            raise AccessDenied('WIDGET_BOOT_CHANGED')
-        if reply.get('rc') != 0:
-            raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
-        return reply['stdout'].rstrip('\n')
-
-    def provision_widget_host(self, *, library):
-        """Establish the shared widget-host scaffolding a receiver needs before any
-        native widget can load. Part of Service Mode, done once per receiver and
-        dispatched by platform; idempotent and non-destructive.
-
-        Classic (Gnd485) is shell-supervised: the common native-widgets-v1 layout
-        (startup files, Qt overlay, UART-tap) is staged via the package's own
-        reviewed stage-classic-startup.sh, and ONLY when the receiver is stock (no
-        layout yet). A receiver that already has it is left exactly as found.
-        MAX/Pro (RK3568, GlassesUI) host widgets natively, so there is nothing to
-        stage; readiness is reported without touching the receiver.
-        """
-        self._require()
-        target = self._selector.capture()
-        reviewed_target = self._widget_target_document(target)
-        device, hardware = target.device_name, target.hardware
-        if (device, hardware) == ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0'):
-            from .picker_unload import read_classic_picker_startup
-            _, session = self.widget_manager_session(reviewed_target=reviewed_target)
-            boot_id = session['boot_id']
-            inventory = self.picker_classic_inventory(
-                reviewed_target=reviewed_target, boot_id=boot_id, library=library)
-            if inventory.get('lifecycle_reason') != 'classic_picker_factory_setup_required':
-                # Already provisioned (ABSENT/ENABLED/PARTIAL) or indeterminate: never
-                # overwrite a layout we did not just find to be stock.
-                present = bool(inventory.get('shared_layout_verified'))
-                return {'platform': 'classic', 'widget_host': 'present' if present else 'unknown',
-                        'staged': False}
-            try:
-                startup = read_classic_picker_startup(library)
-            except (FileNotFoundError, NotADirectoryError):
-                return {'platform': 'classic', 'widget_host': 'package_unavailable', 'staged': False}
-            result = self._classic_widget_host_step(reviewed_target, boot_id, startup)
-            if result != 'CLASSIC_WIDGET_STARTUP_STAGED':
-                raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
-            return {'platform': 'classic', 'widget_host': 'staged', 'staged': True}
-        if device.lower() in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf',
-                              'ascent_vrx_pro'):
-            return {'platform': 'rk3568', 'widget_host': 'native', 'staged': False}
-        return {'platform': None, 'widget_host': 'unsupported', 'staged': False}
-
     def picker_classic_runtime(self, *, reviewed_target):
         binding = self.picker_view_binding()
         identity = binding[1]
