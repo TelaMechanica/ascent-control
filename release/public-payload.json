@@ -1074,8 +1074,8 @@
     {
       "source": "ascent_core/service_receiver.py",
       "target": "ascent_core/service_receiver.py",
-      "sha256": "6ba7a96fbf2b0b986819f00fc45a350a5738de8c4d36a257688749ef6745a8bb",
-      "bytes": 112671
+      "sha256": "779b427d0b770deb41953331c32bd31bb1424617b483b1598ec28ec0fa12bc0b",
+      "bytes": 112868
     },
     {
       "source": "ascent_core/widget_sdk.py",
@@ -1338,7 +1338,7 @@
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "40ca0f4127adab1b9b6cafd2796f7db1fe221303eee26728d879ef9acdb6d6d2",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "6ba7a96fbf2b0b986819f00fc45a350a5738de8c4d36a257688749ef6745a8bb",
+    "ascent_core/service_receiver.py": "779b427d0b770deb41953331c32bd31bb1424617b483b1598ec28ec0fa12bc0b",
     "ascent_core/service_records.py": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
     "ascent_core/tracker_bench.py": "fbc18fc559687606848be5fc09211bc177bb9c8eb55251a8ed03d5b5a1b55577",
@@ -2185,7 +2185,7 @@
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
     "tools/verify_public_build.py": "ba0166df917476f8cfc46cf2b34e33f7a31ace9a2b7f187b4aa27db41e26cff4",
     "tools/widget_sdk.py": "16059ebb7419f7fe5d3ed29356c96e194028fc3d9b48b22ae86e69d2f284bef4",
-    "tests/test_enrolled_receiver.py": "fc72b6aaf9f1ecd99b532da3772792f84a989005613cdf3f9dc6a9c28d5c5a0a"
+    "tests/test_enrolled_receiver.py": "2f29bb2de35abf304d43af835e3d1a08c461e43ce11670c8beaf0828a5658e55"
   },
   "release_channel": "public"
 }

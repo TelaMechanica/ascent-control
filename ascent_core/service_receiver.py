@@ -2153,6 +2153,10 @@ echo NETRUNNER_AP_STOPPED
         self._transport.activate_netrunner_stage(enrollment, transaction=transaction,
             expected_files=digests, expected_current=expected_current)
         enrollment.check()
+        observed = self._transport.inspect_netrunner_tools(enrollment)
+        enrollment.check()
+        if observed != digests:
+            raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
         return transaction
 
     def verify(self, observation_id, confirmed_fingerprint, *, confirmed, key_type='ed25519'):
