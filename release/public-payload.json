@@ -612,8 +612,8 @@
     {
       "source": "runtime/www/app.js",
       "target": "runtime/www/app.js",
-      "sha256": "68f9b4478431553d95f2e72f361dd5e544b6cb40ceff9e6a5bec7302bad840ae",
-      "bytes": 353765
+      "sha256": "0735fc98d54e0c2bdbae1b694518d33b3271a2e60f3b5a430bffc49c33e453ee",
+      "bytes": 354313
     },
     {
       "source": "runtime/www/assets/ascent_skull.png",
@@ -1104,8 +1104,8 @@
     {
       "source": "runtime/www/domains/widget_catalog.js",
       "target": "runtime/www/domains/widget_catalog.js",
-      "sha256": "6dddb66ff54b2c92c3224af849ce5b99269fb065fb78ebce4670c8b9285d530e",
-      "bytes": 29914
+      "sha256": "fccca0a7628560a67c2309d50b4304f84bcccd733f87edfc585c078d367f34a2",
+      "bytes": 31011
     },
     {
       "source": "ascent_core/service_key_policy.py",
@@ -1513,7 +1513,7 @@
     "runtime/windows_device_inventory.py": "2de7f8ab7904613aece0b9bec7c3021a2ead5fd8a71637f73235710b486d0f12",
     "runtime/windows_driver_repair.py": "4ae8a03dc9023b0136a3f57d8e991ac31d28b2fe6776739c23b403ee25f77ba3",
     "runtime/www/app.css": "d67baecf420e06af883d416212fa6453b2d2746f78e93d8b1af2b5a7de293aaf",
-    "runtime/www/app.js": "68f9b4478431553d95f2e72f361dd5e544b6cb40ceff9e6a5bec7302bad840ae",
+    "runtime/www/app.js": "0735fc98d54e0c2bdbae1b694518d33b3271a2e60f3b5a430bffc49c33e453ee",
     "runtime/www/assets/ascent_skull.png": "d79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02",
     "runtime/www/assets/devices/Ascent_CamHub.png": "d64ab39a6567f2bb6e948098f89a7b6970d8f9ea41c60e01778b5a0b5d735acf",
     "runtime/www/assets/devices/Ascent_GT.png": "45a704c782577b4c909898672a4b2ca9c51b9220e51bdfd87447b519d2dc62a0",
@@ -1559,7 +1559,7 @@
     "runtime/www/assets/rc/svg/tbs_tango_2.svg": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
     "runtime/www/domains/rc_source.js": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
     "runtime/www/domains/rf_diagnostics.js": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-    "runtime/www/domains/widget_catalog.js": "6dddb66ff54b2c92c3224af849ce5b99269fb065fb78ebce4670c8b9285d530e",
+    "runtime/www/domains/widget_catalog.js": "fccca0a7628560a67c2309d50b4304f84bcccd733f87edfc585c078d367f34a2",
     "runtime/www/i18n.js": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
     "runtime/www/i18n/en.json": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
     "runtime/www/i18n/ru.json": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",
@@ -1590,11 +1590,11 @@
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "706fa71ef541f8a5112ef8da8a769732c08c64c7769d1d5ec849f3e1910133b7",
+    "tests/locked_ui.py": "6fd726d72b5c3318477718b87faac556207735d3fe418d0ba5e32a90ce72fc2d",
     "tests/max_ethernet_ui_check.cjs": "d58d83ae3ec16c0a616d6c54786a3b906ceb4aca225eefb51e9d36faea27f316",
     "tests/public_diagnostics_flow.cjs": "b1c40b704ebefe6f73544fd8eb20d8797e5e8418f5094247227fab2e1ff28c0b",
     "tests/public_live_interaction.cjs": "56a71f9bb168ab0af163cde6c0bed1e26e1102dcf9bb2ad95b026630f71b51ae",
-    "tests/public_ui_render_check.cjs": "75aa6391abbacf01db028cb24eb3fbcb329cce860938499de6e499a318f7d06e",
+    "tests/public_ui_render_check.cjs": "3be1596cc5b8546dbcd647ba6c3e7c41d67990040a84827d7dd2246ac52ff0af",
     "tests/service_local_preparation_render.cjs": "8369f54a2a0b551b4b08e1ed47325efad6c5a5d217ee81cc214a67214cd1ead4",
     "tests/test_caddx_cgc.py": "bd99a26982177365f7cc0e61143f74aa25f6ffca0e141d665178811cb2ca7250",
     "tests/test_camera_identity_hooks.py": "1ecf5b194904d17c2f0f0cbf3b3a669c118dd2043316caee460989c066a40887",
@@ -1654,7 +1654,7 @@
     "tests/test_widget_layout_store.py": "ffafdaa377cfb9ac5823ce8bd5635c92a2fa218e92ef6b45367c1bf6003649b3",
     "tests/test_widget_source_inventory.py": "6dd9c1ba464ab766d6a80ee5365ab46a3f67c58bb58ba27f3796ef9bb69aad80",
     "tests/test_windows_device_inventory_native.py": "88ecfa16d21a59dd343b181c545fee2e0e6ada5752dbc6d478d0803feba1997d",
-    "tests/widget_catalog_render.cjs": "3bd927495f957894d20bdbb612a4149c23da0c49ad96e849b1e0b899793a7589",
+    "tests/widget_catalog_render.cjs": "bfda56f824ac45986a4c3d78b1ca1a3bf8a8dc30a99319521e330285c7bdfe8d",
     "third_party/licenses/LGPL-2.1.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
     "third_party/licenses/NOTICE-GStreamer.txt": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
     "third_party/licenses/Python-3.12.7-LICENSE.txt": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419",

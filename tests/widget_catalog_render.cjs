@@ -199,16 +199,13 @@ function mount(request, options={}){
     tracker:{loaded:trackerLoaded,name:trackerName,url:'http://127.0.0.1:43210/'}};
  },{advanced:false,observePackages:true,onOpenMonitor:id=>{openedTracker=id;}});
  await flush();
- const gears=()=>walk(tracker.root).filter(node=>node.attrs['aria-label']==='Actions for Tracker');
- assert.equal(gears().length,1);
+ assert(!walk(tracker.root).some(node=>node.attrs['aria-label']==='Actions for Tracker'));
  assert(!button(tracker.root,'Import to Widgets'));
- await button(tracker.root,'Start desktop monitor').onclick();
- assert(!walk(tracker.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43210/'));
+ assert(tracker.root.textContent.includes('Tracker 0.1.3 Imported'));
+ assert(tracker.root.textContent.includes('Tracker 0.1.3 Ready'));
  await button(tracker.root,'Open Tracker').onclick();
  assert.equal(openedTracker,'tracker');
- assert(tracker.root.textContent.includes('Tracker 0.1.3 Desktop monitor running'));
- await button(tracker.root,'Stop desktop monitor').onclick();
- assert(tracker.root.textContent.includes('Tracker 0.1.3 Not loaded'));
+ trackerLoaded=true;
  tracker.page.close();
 
 
