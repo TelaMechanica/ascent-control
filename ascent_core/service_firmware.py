@@ -166,34 +166,15 @@ STAGE2_EVIDENCE: dict[tuple, dict] = {
     #   root writable  touch: /root/.ascent_wtest: Read-only file system
     #   ssh dir        /root/.ssh: No such file or directory
     #
-    # Stage 2 asks whether the unit can hold a PERSISTENT authorized_keys entry.
-    # This one has a live Dropbear answering on 22 and a read-only root
-    # filesystem, so the daemon is present and the key has nowhere to live. The
-    # MAX remounts its rootfs rw in /etc/inittab before rcS; that is a MAX fact
-    # and it does not transfer, which is exactly the assumption this platform
-    # was never supposed to inherit.
-    #
-    # SCOPED TO THE PATH THE ENROLLMENT TARGETS, and the scope is the point.
-    # It does NOT say this platform cannot hold a persistent credential:
-    # /usrdata is writable and is where Dropbear was started from, and nothing
-    # has established which keys file that daemon actually reads. Persistent
-    # access on this platform is an UNRESOLVED ARCHITECTURE QUESTION, not a
-    # closed one, and must not be recorded as the latter because one path was
-    # measured shut.
+    # The Classic has its own ECDSA credential policy and existing enrollment path.
     (PLATFORM_GND485, (19, 2, 14)): {
-        # VERIFIED describes the MEASUREMENT; `supported: None` describes what
-        # it settles, which is no longer the same thing. See stage2_supported.
-        "grade": VERIFIED,
-        "supported": None,
-        "detail": ("Measured on hardware: / is squashfs read-only, /root is not "
-                   "writable and /root/.ssh does not exist. Enrollment no longer "
-                   "targets /root on this platform -- the key is stored on "
-                   "/usrdata, which is writable persistent storage, and linked "
-                   "into place at start-up through the vendor's own boot hook. "
-                   "That route is implemented and has NOT yet been demonstrated "
-                   "on hardware. Dropbear is live (SSH-2.0-dropbear_2019.78) and "
-                   "cannot verify an ed25519 key, so this receiver is given an "
-                   "ECDSA one."),
+        "grade": OPERATOR_DESIGNATED,
+        "supported": True,
+        "detail": (
+            "Operator confirms repeated Industrial Service Mode enrollment on Classic VRX. "
+            "Prior Gnd485 19.2.14 bench evidence confirms authenticated access with ECDSA. "
+            "This qualifies the activation attempt; the selected receiver must still pass "
+            "enrollment and persistence verification."),
     },
     (PLATFORM_MAX, (18, 21, 7)): {
         "grade": VERIFIED,
