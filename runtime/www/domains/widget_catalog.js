@@ -293,6 +293,7 @@
         }
         if(operation?.widget_id==='mapster'&&!actionProblem)void refreshPackages();
         const pickerLoadReasons={
+          classic_picker_factory_setup_required:'Picker is absent on this Classic. This build needs the Classic startup service for first-time installation.',
           classic_picker_package_missing:'The imported Picker package has no Classic receiver installer.',
           classic_picker_startup_package_missing:'The imported Picker package has no Classic startup files for first-time setup.',
           classic_picker_startup_unverified:'The Classic startup files are on this PC. AC+ could not verify Picker startup on the receiver.',
