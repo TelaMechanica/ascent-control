@@ -303,11 +303,13 @@ function mount(request, options={}){
 
  const classicPickerTarget={...receiver,device_name:'Ascent_VRX'};
  const classicPicker=mount(async()=>({ok:true,receiver_session,receiver:classicPickerTarget,
-  lifecycle:{widgets:{picker:{operations:{load:{reason:'classic_picker_lifecycle_unavailable'}}}}}
+  lifecycle:{widgets:{picker:{desktop_package_versions:['1.2.6'],operations:{load:{reason:'classic_picker_lifecycle_unavailable'}}}}}
  }),{advanced:false,selectedTarget:classicPickerTarget});
  await flush();
  assert(classicPicker.root.textContent.includes('Picker load and unload are unavailable for this Classic VRX.'));
  assert(!button(classicPicker.root,'Load'));
+ assert(classicPicker.root.textContent.includes('Imported'));
+ assert(!classicPicker.root.textContent.includes('No receiver widgets found.'));
  classicPicker.page.close();
 
  for(const state of ['Loaded','Runtime unavailable','Unknown']){

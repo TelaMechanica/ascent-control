@@ -251,6 +251,9 @@
             installed||classicLoaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':'Imported',
             lifecycleActions('netrunner'),null,receiverRows);
         const picker=report.picker_inventory;
+        const pickerLifecycle=report.lifecycle?.widgets?.picker;
+        const importedClassicPicker=report.receiver.device_name==='Ascent_VRX'&&
+          Array.isArray(pickerLifecycle?.desktop_package_versions)&&pickerLifecycle.desktop_package_versions.length>0;
         if(picker&&['Loaded','Runtime unavailable','Unknown'].includes(picker.state)){
           const pickerActions=lifecycleActions('picker');
           if(picker.state==='Loaded'&&picker.version==='1.2.1'&&typeof picker.visible==='boolean'){
@@ -264,6 +267,8 @@
         }else if(picker?.state==='Absent'&&(lastPickerUnload||picker.load_available===true)){
           const version=report.lifecycle?.widgets?.picker?.operations?.load?.offers?.[0]?.receiver_payload_version;
           packageRow('Picker',lastPickerUnload||version||'—',lastPickerUnload?'Unloaded':'Imported',lifecycleActions('picker'),null,receiverRows);
+        }else if(importedClassicPicker){
+          packageRow('Picker','—','Imported',lifecycleActions('picker'),null,receiverRows);
         }
         const mapster=report.mapster_inventory;
         if(mapster?.ok===true&&mapster.files_present===true&&
