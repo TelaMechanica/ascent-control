@@ -312,6 +312,20 @@ function mount(request, options={}){
  assert(!classicPicker.root.textContent.includes('No receiver widgets found.'));
  classicPicker.page.close();
 
+ for(const [reason,expected] of [
+  ['classic_picker_package_missing','no Classic receiver installer'],
+  ['classic_picker_startup_package_missing','no Classic startup files'],
+  ['classic_picker_startup_unverified','could not verify Picker startup on the receiver']
+ ]){
+  const view=mount(async()=>({ok:true,receiver_session,receiver:classicPickerTarget,picker_inventory:{state:'Unknown'},
+   lifecycle:{widgets:{picker:{desktop_package_versions:['1.2.6'],operations:{load:{available:false,reason}}}}}
+  }),{advanced:false,selectedTarget:classicPickerTarget});
+  await flush();
+  assert(view.root.textContent.includes(expected));
+  assert(!view.root.textContent.includes('No receiver widgets found.'));
+  view.page.close();
+ }
+
  for(const state of ['Loaded','Runtime unavailable','Unknown']){
   const pickerWidgets=mount(async()=>({ok:true,receiver_session,receiver,
    picker_inventory:{state,version:'1.2.1'}}),{advanced:false,selectedTarget:receiver});

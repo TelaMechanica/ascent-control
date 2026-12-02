@@ -775,15 +775,29 @@ class ReceiverService:
         return reply['stdout'].rstrip('\n')
 
     def picker_classic_inventory(self, *, reviewed_target, boot_id, library):
-        from .picker_unload import read_classic_picker_kit
+        from .picker_unload import read_classic_picker_kit, read_classic_picker_startup
 
         try:
             kit = read_classic_picker_kit(library)
         except (FileNotFoundError, NotADirectoryError):
-            return self.picker_classic_runtime(reviewed_target=reviewed_target)
-        state = self._classic_picker_step(reviewed_target, boot_id, kit, 'status')
+            kit = None
+        state = self._classic_picker_step(reviewed_target, boot_id, kit, 'status') if kit else None
         if state is None:
-            return self.picker_classic_runtime(reviewed_target=reviewed_target)
+            reason = 'classic_picker_package_missing'
+            if kit:
+                try:
+                    read_classic_picker_startup(library)
+                except (FileNotFoundError, NotADirectoryError):
+                    reason = 'classic_picker_startup_package_missing'
+                else:
+                    reason = 'classic_picker_startup_unverified'
+            try:
+                runtime = self.picker_classic_runtime(reviewed_target=reviewed_target)
+            except AccessDenied as error:
+                if str(error) != 'PICKER_RUNTIME_UNAVAILABLE':
+                    raise
+                runtime = None
+            return {**(runtime or {'state': 'Unknown'}), 'lifecycle_reason': reason}
         if state == 'PICKER_CLASSIC_ABSENT':
             return {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True}
         if state not in ('PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL'):

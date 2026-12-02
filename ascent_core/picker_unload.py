@@ -114,6 +114,8 @@ CLASSIC_PICKER_KITS = {
     'ascent-picker-classic-lifecycle-1.2.9.zip': 'c5434a01e1b5b769f06c3f447f0cd6acc03da47329bca0b91e3d3696a72ab547',
     CLASSIC_PICKER_KIT: CLASSIC_PICKER_DIGEST,
 }
+CLASSIC_STARTUP_WORKER = 'classic-widget-stage-1.2.9.zip'
+CLASSIC_STARTUP_WORKER_DIGEST = 'b7b39a3fd157384606c12120c286cc317460150c9ba9964e66068dcf0e750aff'
 CLASSIC_STARTUP_KIT = 'classic-widget-startup.zip'
 CLASSIC_STARTUP_DIGEST = 'e33b89381a76d9b51512477cc862fa8160bb230c3cc71541bce07dd5cbc8fcd9'
 
@@ -132,3 +134,17 @@ def read_classic_picker_kit(library):
                 raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
             return data
     raise FileNotFoundError(CLASSIC_PICKER_KIT)
+
+
+def read_classic_picker_startup(library):
+    from .widget_catalog_io import open_folder
+
+    with open_folder(library) as folder:
+        result = []
+        for name, digest in ((CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_DIGEST),
+                             (CLASSIC_STARTUP_WORKER, CLASSIC_STARTUP_WORKER_DIGEST)):
+            data = folder.read(name, folder.stat(name), 256 * 1024)
+            if sha256(data).hexdigest() != digest:
+                raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+            result.append(data)
+        return tuple(result)
