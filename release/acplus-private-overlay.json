@@ -41,8 +41,8 @@
       "publish": true
     },
     "runtime/www/app.js": {
-      "private_sha256": "942c229609b47377a0d5def06533a40fb6de5b9fa736c7332bee88badcbabe3e",
-      "public_sha256": "7d52acad06323f768170f4368bd68f196ad9b2ed1b3f86f2817c776d9a8a5a14",
+      "private_sha256": "984855a005f7c922d988ec693c1661f3c3263409ffbc8bb01266c491551af389",
+      "public_sha256": "16b3d1bc01b86375c15051123dfae0f18e620710ec50ae4d0ed75fcdc27e4af0",
       "publish": true
     },
     "runtime/www/domains/widget_catalog.js": {
@@ -61,6 +61,6 @@
       "publish": false
     }
   },
-  "public_manifest_sha256": "4a1cbe88c28de1b80ed57e8a02a6e76ecfc1b80200029182e788cceef6f35e2d",
+  "public_manifest_sha256": "ffc10251481cc79b329c36613ab3942cfe58276a9abe87bd5f712d3b5307c941",
   "schema": "ascent.acplus.private_overlay.v1"
 }
