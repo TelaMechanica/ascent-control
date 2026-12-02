@@ -67,8 +67,6 @@ def read_overlay(root, source):
     fixed_source = {'src/Ascent.Desktop/Ascent.Desktop.csproj',
                     'src/Ascent.Desktop/ServiceHostRequestPolicy.cs'}
     fixed_payload = {'runtime/dev_harness.py', 'runtime/www/app.js',
-                     'runtime/acplus_fcc.py', 'runtime/caddx_fcc_unlock.py',
-                     'runtime/acplus_wallpaper.py',
                      'ascent_core/mapster_status.py', 'ascent_core/picker_unload.py',
                      'ascent_core/receiver_ssh.py', 'ascent_core/reviewed_views.py',
                      'ascent_core/service_channel.py', 'ascent_core/service_receiver.py',
