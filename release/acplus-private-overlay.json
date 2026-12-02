@@ -36,7 +36,7 @@
       "publish": true
     },
     "runtime/dev_harness.py": {
-      "private_sha256": "79ba905ca89c4bc3c45f931cbbdc3a7f994fca97add429421c51ca6897e6791f",
+      "private_sha256": "7f11019371aaab5954515032ed95d1ca4424b54a14bf9a7f5da91f4b7343d0c7",
       "public_sha256": "213630254178d1cbff1937df68d2af9620a995b4d7098cda2f7142492be5804d",
       "publish": true
     },
@@ -46,7 +46,7 @@
       "publish": true
     },
     "runtime/www/domains/widget_catalog.js": {
-      "private_sha256": "91a56a9ed85546739f5a9ac0a647c7936deed958904a327131578304afa7e5e5",
+      "private_sha256": "b40115a628a869219e3df17006614e33599aa220d1b036f645b1aa3a13c930db",
       "public_sha256": "671dc11744d3d14487c0f9b3b991f1a4b7260b5d5e3a054db829396edd1b44b0",
       "publish": true
     },

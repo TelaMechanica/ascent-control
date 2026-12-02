@@ -89,7 +89,7 @@ def test_classic_mapster_manager_action_dispatch(server, monkeypatch, tmp_path, 
     service = SimpleNamespace(
         widget_manager_session=lambda **_: (binding[0], {'boot_id': boot}),
         capture_mapster_view=lambda: binding,
-        mapster_classic_inventory=lambda **kwargs: dispatched.append(kwargs),
+        mapster_classic_inventory=lambda **kwargs: dispatched.append(kwargs) or {'reboot_required': stock},
     )
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
@@ -103,7 +103,8 @@ def test_classic_mapster_manager_action_dispatch(server, monkeypatch, tmp_path, 
                    body={**body, 'expected_boot_id': wrong_boot}) == (
         409, {'ok': False, 'error': 'WIDGET_BOOT_CHANGED'})
     assert dispatched == []
-    assert request(server, 'POST', endpoint, token=TOKEN, body=body)[0] == 200
+    assert request(server, 'POST', endpoint, token=TOKEN, body=body) == (
+        200, {'ok': True, 'widget_id': 'mapster', 'action': 'install', 'reboot_required': stock})
     assert dispatched == [{'reviewed_target': binding, 'action': 'install',
                            'library': tmp_path, 'stock': stock}]
 

@@ -181,6 +181,15 @@ def _service_mode_key_type(target):
     return kinds[0] if kinds else 'ed25519'
 
 
+#: How many times INITIAL_ACCESS re-runs the operator's first-access tool when it
+#: returns an inconclusive silence (NO_RESPONSE). The cmd 114 handshake inside that
+#: sealed tool is intermittent on a receiver that nonetheless accepts it -- bench
+#: unit 0272 needed three attempts before it passed -- so the one-touch flow mirrors
+#: the operator's proven manual recovery instead of giving up on the first silence.
+#: Only NO_RESPONSE is retried; a device refusal or host-side block stops at once.
+_FIRST_ACCESS_ATTEMPTS = 3
+
+
 def _build_activation_orchestrator(body=None):
     """Wire the bench-proven Service Mode orchestrator to the public primitives.
 
@@ -250,7 +259,8 @@ def _build_activation_orchestrator(body=None):
                         'firmware': target.get('firmware')},
                 public_key=public_key, tool_path=str(ROOT / 'first_access_tool.py'),
                 serial_port=candidate.get('serial_com'),
-                listen_addr=HOST_CFG.get('host_rndis_ip'))
+                listen_addr=HOST_CFG.get('host_rndis_ip'),
+                attempts=_FIRST_ACCESS_ATTEMPTS)
             state['first_access'] = {'detail': access.get('detail') or access.get('stage'),
                                      'stage': access.get('stage')}
             return {'ok': bool(access.get('ok')),
@@ -791,17 +801,19 @@ def netrunner_widget_action(body):
             return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
         if body['widget_id'] == 'mapster':
             library = local_settings.widget_library_root()
+            result = {}
             if body['release_id'] in ('mapster-classic-1.2.5', 'mapster-classic-stock-1.2.5'):
                 binding = service.capture_mapster_view()
                 if binding[1] != body['expected_target']:
                     raise AccessDenied('RECEIVER_BINDING_CHANGED')
-                service.mapster_classic_inventory(reviewed_target=binding, action=body['action'],
+                result = service.mapster_classic_inventory(reviewed_target=binding, action=body['action'],
                     library=_mapster_widget_package_root(library, classic=True),
                     stock=body['release_id'] == 'mapster-classic-stock-1.2.5')
             else:
                 service.mapster_max_widget(reviewed_target=body['expected_target'],
                     library=_mapster_widget_package_root(library), payload_library=library, action=body['action'])
-            return {'ok': True, 'widget_id': 'mapster', 'action': body['action']}
+            return {'ok': True, 'widget_id': 'mapster', 'action': body['action'],
+                    'reboot_required': result.get('reboot_required') is True}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         transaction = service.apply_netrunner_widget_action(
             reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
