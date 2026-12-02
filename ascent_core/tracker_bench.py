@@ -142,7 +142,10 @@ def _unified_widget(data, name, pins):
     files.pop('widget-package.json', None)
     if widget == 'netrunner':
         files.update(_netrunner_flat_archives(files[receiver], pins))
-    return {'id': widget, 'version': version, 'kind': 'unified', 'desktop_name': desktop}, files
+    item = {'id': widget, 'version': version, 'kind': 'unified', 'desktop_name': desktop}
+    if review is reviewed_views.FRESH_CAPABILITIES_MAPSTER:
+        item['refresh_scoped_capabilities'] = True
+    return item, files
 
 
 def _package(folder, name, pins, budget):
