@@ -61,6 +61,6 @@
       "publish": false
     }
   },
-  "public_manifest_sha256": "e9e6366213cf858b0a2b2c11548ea97e10e4036e5a383cee00b4084eeb37ed46",
+  "public_manifest_sha256": "0b8e5c46725c2f6e73ad13959c4339898b55ee7bf84515391f3bce1b7dbab306",
   "schema": "ascent.acplus.private_overlay.v1"
 }
