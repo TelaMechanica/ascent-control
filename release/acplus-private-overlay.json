@@ -26,8 +26,8 @@
       "publish": true
     },
     "ascent_core/service_receiver.py": {
-      "private_sha256": "9b3af6048ce5e1fb9d3dcf816492d3eb81e96921aec8ff20d35e833aab9ac3c5",
-      "public_sha256": "022c39de27f693565bcf67c44e8162c862a2d34513769c6ca0f8e240c3062330",
+      "private_sha256": "9c317680d75480eafa855c931105e21af315442fea64e41764be90a24cd70db5",
+      "public_sha256": "1ff8b39b5914c681d1455b537e4f488cf05901fb0755f3219a3a582c34b5575c",
       "publish": true
     },
     "ascent_core/tracker_bench.py": {
@@ -61,6 +61,6 @@
       "publish": false
     }
   },
-  "public_manifest_sha256": "0deabd28dbc8db51087624ede891cbcb933b5a3a61d647998e76a9b7545c0fe5",
+  "public_manifest_sha256": "7c9a04ef5e760e0bbcc381c5f53a96fc110dacbe4eaf14b07e7f583a6a12e13c",
   "schema": "ascent.acplus.private_overlay.v1"
 }
