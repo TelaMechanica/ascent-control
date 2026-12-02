@@ -1302,7 +1302,7 @@
     }
   },
   "source_files": {
-    ".github/workflows/widget-distributions.yml": "f3554b5f02dcb0ffc742287ee57bd32c3a2e44014c9855b2951a3b15f8db105a",
+    ".github/workflows/widget-distributions.yml": "b5d6291a555b7d320a580ddea9087c9b0068528c963eb0912282eea9af5cab56",
     ".config/dotnet-tools.json": "af573fc0b0f33af85fff921ae9f9697fbfe120bd02706331d3d0582b31b7fdb2",
     ".gitattributes": "42ff49e68707892d1eaa495347f8bc03e1555bbf3c037536a26b3139bad4d1bd",
     ".github/ISSUE_TEMPLATE/task.yml": "0f5481014431e47898bb2011c031fb7b71f5f135aeec1c095e42d7ead775e114",
@@ -1317,7 +1317,7 @@
     "FIRMWARE-LINKING-PERMISSION.txt": "4e36a241313818e923ab2f661141760b7397b449481294f9f9a1ae232ed8e943",
     "LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
     "PROJECT_LICENSE_SCOPE.json": "31ee1660007bcc31c0148e802b237231eecc8b229a7a38d6be0cd8486cde4523",
-    "README.md": "406a2f169ba1d233311e013b067b859d2fd9fff009327fb3d9376d821f05cc3f",
+    "README.md": "6b33524ce7c5b8b6d27b31413cc13ca3b28abf788c53791cd611d20c875b72ec",
     "THIRD-PARTY-NOTICES.md": "ac6135111a101013434aacd9e763965ef4a15a40273ba0db62b995478a3cfc0f",
     "THIRD-PARTY-SOURCES.json": "3c3d43dd128bfe194a65b8360be6001fb4b25d5a5a00bd7b8f7118eba0c2b03c",
     "ascent_core/__init__.py": "b5e396cc9012ed81e60d6e2b4a0e72e995c46e5a73abde3ab3c973cf540c4cdc",
@@ -2166,6 +2166,7 @@
     "tools/Test-GStreamerPayload.ps1": "81249b363384445e701a96b7feb192f68da180346a0b7591553e91c28c54c2b4",
     "tools/Verify-PairedInstallerRelease.ps1": "37f7db18b4f28d555027260d0f8d791afc94170da39549544cfef28f6af6b3e8",
     "tests/widget_netrunner_session.cjs": "84db6464ecdb667e9ae6b10d77084f42849dee45959f2c224f71cab903eb8c87",
+    "tests/widget_picker_session.cjs": "5a855f91c71281caeba0002b2b925c19f9973fc5d9ba0246fdc40ed3ed83892b",
     "tests/widget_sdk_demo.cjs": "e60cbc215fe8b8153d1d3c3ca395d8b151ee889ea7e50afb5cda4660bd4fa0b4",
     "tools/check_camera_source.py": "11f21a9bb55dd2862e4a6f3867e83c1e0ddc7f562dea7d315049359207c7ce9f",
     "tools/check_public_runtime.py": "9f627cccfeefec4dfb7a5257db7b89c31c11a5a149bdd3634e9517e3fa36b756",

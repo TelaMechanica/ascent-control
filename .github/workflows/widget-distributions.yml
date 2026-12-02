@@ -57,6 +57,9 @@ jobs:
         if: matrix.widget == 'netrunner'
         working-directory: widget-source
         run: node tests/netrunner_setup_render.cjs
+      - name: Test Picker receiver session changes
+        if: matrix.widget == 'picker'
+        run: node tests/widget_picker_session.cjs widget-source
       - name: Test late NetRunner receiver replies
         if: matrix.widget == 'netrunner'
         run: node tests/widget_netrunner_session.cjs widget-source

@@ -67,7 +67,7 @@ ties each observation to a receiver and boot session.
 | Widget | Published receiver release | Capability-aware desktop candidate |
 |---|---|---|
 | [Picker](https://github.com/TelaMechanica/ascent-picker) | [1.2.1](https://github.com/TelaMechanica/ascent-picker/releases/tag/v1.2.1) | 1.2.6 |
-| [NetRunner](https://github.com/TelaMechanica/ascent-netrunner) | [2.10.2](https://github.com/TelaMechanica/ascent-netrunner/releases/tag/v2.10.2) | 2.10.9 |
+| [NetRunner](https://github.com/TelaMechanica/ascent-netrunner) | [2.10.2](https://github.com/TelaMechanica/ascent-netrunner/releases/tag/v2.10.2) | 2.10.10 |
 
 The desktop candidate ZIPs are available as artifacts from the
 [widget distribution checks](https://github.com/TelaMechanica/ascent-control/actions/workflows/widget-distributions.yml).
