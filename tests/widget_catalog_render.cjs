@@ -21,11 +21,37 @@ const doc=(phase='COMPLETE',result=blank(),generation=1)=>({schema:'ascent.widge
 const walk=root=>[root,...root.children.flatMap(walk)];
 const button=(root,text)=>walk(root).find(node=>node.tagName==='button'&&node.textContent===text);
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
+function managerReport(report){
+ if(!report?.receiver_session)return report;
+ if(Object.hasOwn(report,'lifecycle')){
+  if(!report.lifecycle)return report;
+  return {...report,lifecycle:{receiver_session:report.receiver_session,...report.lifecycle}};
+ }
+ const widgets={};
+ function offer(widget,action,release_id,receiver_payload_version){
+  widgets[widget]??={operations:{}};
+  widgets[widget].operations[action]={available:true,offers:[{release_id,receiver_payload_version}]};
+ }
+ for(const item of report.available_releases??[])
+  offer('netrunner',item.action==='install'?'load':item.action,item.id,item.version);
+ const picker=report.picker_inventory;
+ if(picker?.state==='Absent'&&picker.load_available)offer('picker','load','picker-max-1.2.1','1.2.1');
+ if(['Loaded','Runtime unavailable'].includes(picker?.state)&&picker.version==='1.2.1')
+  offer('picker','unload','picker-max-1.2.1',picker.version);
+ const mapster=report.mapster_inventory,classic=report.receiver.device_name==='Ascent_VRX';
+ const version=classic?'1.2.5':'1.2.2',release=classic?'mapster-classic-1.2.5':'mapster-max-1.2.2';
+ if(mapster?.ok&&mapster.files_present===false&&mapster.load_available)offer('mapster','load',release,version);
+ if(mapster?.ok&&mapster.files_present&&mapster.installed_version===version&&(!classic||mapster.unload_available))
+  offer('mapster','unload',release,version);
+ return {...report,lifecycle:{schema:'ascent.widget.lifecycle.v1',receiver:report.receiver,receiver_session:report.receiver_session,widgets}};
+}
 function mount(request, options={}){
  const root=new Element('section'),timers=new Map();let id=0;
  const requestWithPackages=(path,method,body)=>path.endsWith('/packages/discover')&&!options.observePackages
      ? Promise.resolve({ok:true,packages:[]})
-     : request(path,method,body);
+     : path.endsWith('/widgets/manager')
+       ? Promise.resolve(request(path,method,body)).then(managerReport)
+       : request(path,method,body);
  const page=ctx.AscentWidgetCatalog.mount({root,document,request:requestWithPackages,advanced:true,...options,
    schedule:callback=>{const token=++id;timers.set(token,callback);return token;},cancel:token=>timers.delete(token)});
  return {root,timers,page};
@@ -208,6 +234,16 @@ function mount(request, options={}){
  assert(!button(lifecycleWidgets.root,'Unload'));
  assert(button(lifecycleWidgets.root,'Update 2.10.3'));
  lifecycleWidgets.page.close();
+ for(const lifecycle of [null,{schema:'ascent.widget.lifecycle.v1',receiver,
+  receiver_session:{...receiver_session,boot_id:'87654321-1234-1234-1234-123456789abc'},
+  widgets:{netrunner:{operations:{unload:{available:true,offers:[
+   {release_id:'netrunner-max-2.10.2',receiver_payload_version:'2.10.2'}]}}}}}]){
+  const view=mount(async()=>({ok:true,receiver,receiver_session,lifecycle,installed_version:'2.10.2',
+   available_releases:[{id:'netrunner-max-2.10.2',version:'2.10.2',action:'unload'}]}),
+   {advanced:false,selectedTarget:receiver});
+  await flush();assert(!button(view.root,'Unload'));view.page.close();
+ }
+
 
  for(const scenario of ['removed','unconfirmed','wrong receiver','restarted']){
   let action,removed=false;
@@ -285,7 +321,7 @@ function mount(request, options={}){
   },{advanced:false,selectedTarget:receiver});
   await flush();
   assert(manager.root.textContent.includes('Imported'));
-  await button(manager.root,'Load').onclick();
+  await button(manager.root,'Load 1.2.1').onclick();
   assert.equal(action.widget_id,'picker');
   assert.equal(action.action,'install');
   assert.equal(action.expected_target.serial_number,receiver.serial_number);
