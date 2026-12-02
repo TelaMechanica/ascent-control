@@ -72,7 +72,7 @@
         button.title=entry.label;
         button.onclick=()=>refreshPackages(entry.action,entry.body);
         actions.appendChild(button);
-      }else if(entries.length||filename){
+      }else if(entries.length){
         const menu=node('div',undefined,'widget-package-menu-items');
         menu.id=(destination===packageRows?'widget-package-menu-':'receiver-widget-menu-')+destination.children.length;
         menu.setAttribute('popover','auto');
@@ -252,7 +252,7 @@
           if(!packages.has(key)||item.source==='library')packages.set(key,item);
         }
         const activeTracker=result.tracker?.loaded===true?result.tracker:null;
-        const trackerActions=activeTracker?[{label:'Unload',action:'unload',body:{}}]:[];
+        const trackerActions=activeTracker?[{label:'Stop desktop monitor',action:'unload',body:{}}]:[];
         if(typeof activeTracker?.url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(activeTracker.url))
           trackerActions.unshift({label:'Open Tracker',url:activeTracker.url});
         let trackerListed=false;
@@ -275,9 +275,9 @@
           let state=inLibrary?'Not loaded':'Available in '+sources[item.source];
           if(!inLibrary)actions.push({label:'Import to Widgets',action:'import',body:{source:item.source,name:item.name}});
           else if(tracker){
-            state='Loaded';trackerListed=true;actions.push(...trackerActions);
+            state='Desktop monitor running';trackerListed=true;actions.push(...trackerActions);
           }else if(item.kind==='host'){
-            actions.push({label:'Load',action:'load',body:{name:item.name}});
+            actions.push({label:'Start desktop monitor',action:'load',body:{name:item.name}});
           }else if(monitor){
             state='Desktop view loaded';listedMonitors.add(monitor);actions.push(...monitorActions(monitor));
           }else if(item.kind==='monitor'&&item.id!=='netrunner'){
@@ -295,7 +295,7 @@
           }
           packageRow(preview?.display_name||(Object.hasOwn(titles,item.id)?titles[item.id]:item.id),item.version,state,actions,item.name);
         }
-        if(activeTracker&&!trackerListed)packageRow('Tracker','','Loaded',trackerActions,activeTracker.name);
+        if(activeTracker&&!trackerListed)packageRow('Tracker','','Desktop monitor running',trackerActions,activeTracker.name);
         for(const view of monitors){
           if(view&&Object.hasOwn(titles,view.id)&&!listedMonitors.has(view)&&!unifiedIds.has(view.id))
             packageRow(titles[view.id],view.build,'Desktop view loaded',monitorActions(view),view.name);
