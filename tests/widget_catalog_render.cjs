@@ -467,6 +467,24 @@ function mount(request, options={}){
  assert(!button(classicWidgets.root,'Unload'));
  classicWidgets.page.close();
 
+ for(const [storage,assets,message] of [
+  [{mounted:false},null,'needs a mounted microSD'],
+  [{mounted:true,writable:false},'absent','microSD card is read-only'],
+  [{mounted:true,writable:true},'absent','cannot install them on Classic'],
+  [null,null,'could not verify the NetRunner files'],
+  [{mounted:true,writable:true},'unverified','could not verify the NetRunner files']
+ ]){
+  const manager=mount(async()=>({ok:true,receiver_session,receiver:classic,classic_handoff_storage:storage,
+   classic_handoff_assets:assets,lifecycle:{widgets:{netrunner:{desktop_package_versions:['2.10.10']}}}}),
+   {advanced:false,selectedTarget:classic});
+  await flush();
+  assert(manager.root.textContent.includes(message));
+  assert(manager.root.textContent.includes('Imported'));
+  assert(!manager.root.textContent.includes('No receiver widgets found.'));
+  assert(!button(manager.root,'Load'));
+  manager.page.close();
+ }
+
  for(const runtimeVerified of [true,false]){
   const classicMap=mount(async()=>({ok:true,receiver_session,receiver:classic,mapster_inventory:{
    ok:true,files_present:true,installed_version:'1.2.5',runtime_verified:runtimeVerified

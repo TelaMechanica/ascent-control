@@ -2313,6 +2313,8 @@ echo NETRUNNER_STARTUP_SAVED
                 handoff = self._read_netrunner_classic_handoff(enrollment)
             return {'receiver': self._widget_target_document(target), 'installed_version': None,
                     'classic_handoff_verified': handoff.get('wifi_assets') == 'verified',
+                    'classic_handoff_storage': handoff['sd'],
+                    'classic_handoff_assets': handoff.get('wifi_assets'),
                     'available_releases': [], 'release_archives': []}
         _, supported = self._netrunner_releases(target, release_pins)
         root = Path(library)

@@ -245,8 +245,18 @@
         }
         const archives=Array.isArray(report.release_archives)?report.release_archives:[];
         const imported=archives.find(item=>item?.state==='verified'&&typeof item.version==='string');
-        const classicLoaded=report.receiver.device_name==='Ascent_VRX'&&report.classic_handoff_verified===true;
-        if(installed||classicLoaded||lastUnload||imported||report.files_present)
+        const classicReceiver=report.receiver.device_name==='Ascent_VRX';
+        const classicLoaded=classicReceiver&&report.classic_handoff_verified===true;
+        const importedNetRunner=classicReceiver&&report.lifecycle?.widgets?.netrunner?.desktop_package_versions?.length>0;
+        let netrunnerNotice='';
+        if(importedNetRunner&&!classicLoaded){
+          const card=report.classic_handoff_storage;
+          if(card?.mounted===false)netrunnerNotice='NetRunner needs a mounted microSD card on Classic.';
+          else if(card?.mounted===true&&card.writable===false)netrunnerNotice='The NetRunner microSD card is read-only.';
+          else if(report.classic_handoff_assets==='absent')netrunnerNotice='The NetRunner files are missing from the microSD card. This build cannot install them on Classic.';
+          else netrunnerNotice='AC+ could not verify the NetRunner files on the microSD card.';
+        }
+        if(installed||classicLoaded||lastUnload||imported||importedNetRunner||report.files_present)
           packageRow('NetRunner',installed??lastUnload??imported?.version??'—',
             installed||classicLoaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':'Imported',
             lifecycleActions('netrunner'),null,receiverRows);
@@ -292,7 +302,7 @@
         const classicPickerNotice=importedClassicPicker&&Object.hasOwn(pickerLoadReasons,reason)?pickerLoadReasons[reason]:'';
         const statusNotice=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
         const rebootNotice=mapsterRebootRequired&&!actionProblem?'Restart the receiver to finish applying the Mapster startup change.':'';
-        receiverNotice.textContent=[statusNotice,rebootNotice,classicPickerNotice].filter(Boolean).join(' ');
+        receiverNotice.textContent=[statusNotice,rebootNotice,netrunnerNotice,classicPickerNotice].filter(Boolean).join(' ');
       }catch(problem){
         if(!closed){
           onReceiverReport?.(null);

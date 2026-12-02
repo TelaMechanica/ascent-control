@@ -26,7 +26,7 @@
       "publish": true
     },
     "ascent_core/service_receiver.py": {
-      "private_sha256": "d838efa44726bef63f045a66cd33d3b1615c064e41b4f12b7dabeff37cf43609",
+      "private_sha256": "eff8dc70f9372ac64b0227a3db170a88c662b00b15629870ddcd0bf65bcdbd74",
       "public_sha256": "b860a2e9190f35bc27ea8c9a18e84806a340db905a01d2c5d5312ed67625b0bd",
       "publish": true
     },
@@ -46,7 +46,7 @@
       "publish": true
     },
     "runtime/www/domains/widget_catalog.js": {
-      "private_sha256": "da89505c2ac8e5bd640fa64fe49c458a3733f908fce95b6ccb7e9a000b6a5ac1",
+      "private_sha256": "8b20f5ba19bff603ee38ae158efe716323c6c8679463bd4fd086e75366bbcae9",
       "public_sha256": "671dc11744d3d14487c0f9b3b991f1a4b7260b5d5e3a054db829396edd1b44b0",
       "publish": true
     },
