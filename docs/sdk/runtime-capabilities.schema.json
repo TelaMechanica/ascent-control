@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ASCENT Widget Runtime Capabilities v1",
+  "description": "Read-only host observations. Availability describes the current host binding and grants no permission to execute an operation.",
+  "type": "object",
+  "required": ["schema", "receiver_session", "operations"],
+  "properties": {
+    "schema": { "const": "ascent.widget.runtime-capabilities.v1" },
+    "receiver_session": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["receiver_id", "boot_id", "observed_at_unix_ms"],
+          "properties": {
+            "receiver_id": { "type": "string", "minLength": 1 },
+            "boot_id": {
+              "oneOf": [
+                { "type": "null" },
+                { "type": "string", "minLength": 1 }
+              ]
+            },
+            "observed_at_unix_ms": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    },
+    "operations": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/operation" }
+    }
+  },
+  "$defs": {
+    "operation": {
+      "type": "object",
+      "required": ["available", "reason"],
+      "oneOf": [
+        { "properties": { "available": { "const": true }, "reason": { "type": "null" } } },
+        { "properties": { "available": { "const": false }, "reason": { "type": "string", "minLength": 1 } } }
+      ]
+    }
+  },
+  "if": {
+    "properties": {
+      "receiver_session": {
+        "anyOf": [
+          { "type": "null" },
+          { "properties": { "boot_id": { "type": "null" } } }
+        ]
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "operations": {
+        "additionalProperties": { "properties": { "available": { "const": false } } }
+      }
+    }
+  }
+}

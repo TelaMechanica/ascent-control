@@ -214,6 +214,13 @@ package validation. It confers no runtime access.
 
 ## Runtime capability observations
 
+Use the [runtime capability JSON Schema](runtime-capabilities.schema.json) to
+validate read-only status fixtures. It covers the response envelope, session
+identity, and per-operation reason. A null boot ID or receiver session requires
+all operations to be unavailable. The ZIP inspection command describes the
+separate package contract.
+
+
 Reviewed NetRunner and Picker views expose `runtime_capabilities` in their
 read-only status responses. Use `GET /status` for NetRunner and
 `GET /api/picker/runtime` for Picker. Picker reports `picker.select` and
