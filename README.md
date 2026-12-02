@@ -48,6 +48,12 @@ See the [public transition status](docs/PUBLIC_TRANSITION_STATUS.md) and
 
 ## Widget SDK and standalone widgets
 
+**Building a third-party widget?** Start with the
+[widget author quick start](docs/sdk/README.md#build-your-first-widget).
+It includes a complete starter package recipe, validation commands, and how
+to preview it in AC or AC+ without a receiver.
+
+
 Open **Widget Manager** and select **Scan for widgets** to find ZIPs in
 Downloads and the app's widget folders. Import a ZIP to add it to the local
 library. With a receiver selected, use that receiver's widget actions to

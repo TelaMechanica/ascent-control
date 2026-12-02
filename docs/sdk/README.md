@@ -4,11 +4,72 @@ The provisional SDK 0.1 describes declarative widget previews. Its package
 inspection tool runs offline using Python's standard library. The example
 contains only a text view.
 
-From the repository root:
+## Build your first widget
+
+1. Clone the public Ascent Control repository and choose the host revision your
+   widget targets. Run the commands from that checkout with Python 3.12.
+2. Build the example below and validate it. The contract command reports what
+   this checkout accepts. Use its schema, SDK version, and view types when
+   authoring for a different host revision.
+3. Choose a stable lowercase package ID, a display name, and a three-part
+   development version. Edit the message in the recipe below and save it as
+   `build_widget.py` in your own project. The script writes both package
+   files and derives the SHA-256 digest from the exact bytes in the ZIP.
+4. Place your ZIP in Downloads, choose **Widget Manager → Scan for widgets → Import
+   to Widgets**, then choose **Load preview** in the library row. Open the
+   widget from the sidebar. **Unload preview** closes it. Use the CLI catalog
+   when a desktop build is unavailable.
+
+The public third-party preview accepts declarative text views. If the requested
+widget needs executable code, live receiver data, or receiver writes, prototype
+its presentation with the offline reference and describe the exact host
+operation it needs. Reviewed executable widgets use separate host admission.
+Keep receiver credentials and commands on the host.
+
+From the Ascent Control checkout:
 
 ```sh
+python tools/widget_sdk.py contract
 python tools/widget_sdk.py example hello-widget.zip
 python tools/widget_sdk.py validate hello-widget.zip
+```
+
+Save this recipe in your own project:
+
+```python
+from hashlib import sha256
+import json
+from pathlib import Path
+from zipfile import ZipFile, ZipInfo
+
+def encode(value):
+    return json.dumps(value, sort_keys=True).encode("utf-8")
+
+view = encode({"type": "text", "text": "Hello from Field Notes"})
+manifest = {
+    "schema": "ascent.widget.v0",
+    "sdk": "0.1",
+    "id": "field-notes",
+    "version": "0.1.0",
+    "display_name": "Field Notes",
+    "capabilities": [],
+    "files": {"view.json": sha256(view).hexdigest()},
+    "view": "view.json",
+}
+with Path("field-notes.zip").open("xb") as destination, ZipFile(destination, "w") as archive:
+    for name, content in (("widget.json", encode(manifest)), ("view.json", view)):
+        entry = ZipInfo(name)
+        entry.external_attr = 0o100644 << 16
+        archive.writestr(entry, content)
+```
+
+Run the recipe in your project, then use the SDK from the public checkout to
+validate the output. For a handoff, send the ZIP, the target AC revision,
+the digest printed by `check`, and any required host operation.
+
+```sh
+python build_widget.py
+python /path/to/ascent-control/tools/widget_sdk.py check field-notes.zip
 ```
 
 A read-only [local folder catalog preview](LOCAL_CATALOG.md) is also available:
