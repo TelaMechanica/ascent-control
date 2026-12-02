@@ -1302,7 +1302,7 @@
     }
   },
   "source_files": {
-    ".github/workflows/widget-distributions.yml": "f960805df14864fceaa9e5da7b05238a7f4da166d8cf4957ffe1f54a4bd4536c",
+    ".github/workflows/widget-distributions.yml": "e524b5ed34a16b5534ca2849b6d1c84c0e1a96b47051e9c312155fa43f79b198",
     ".config/dotnet-tools.json": "af573fc0b0f33af85fff921ae9f9697fbfe120bd02706331d3d0582b31b7fdb2",
     ".gitattributes": "42ff49e68707892d1eaa495347f8bc03e1555bbf3c037536a26b3139bad4d1bd",
     ".github/ISSUE_TEMPLATE/task.yml": "0f5481014431e47898bb2011c031fb7b71f5f135aeec1c095e42d7ead775e114",
@@ -2167,7 +2167,7 @@
     "tools/Verify-PairedInstallerRelease.ps1": "37f7db18b4f28d555027260d0f8d791afc94170da39549544cfef28f6af6b3e8",
     "tools/check_camera_source.py": "11f21a9bb55dd2862e4a6f3867e83c1e0ddc7f562dea7d315049359207c7ce9f",
     "tools/check_public_runtime.py": "9f627cccfeefec4dfb7a5257db7b89c31c11a5a149bdd3634e9517e3fa36b756",
-    "tools/check_widget_distribution.py": "7d03d67a2ebbee9d4651e7168c63d8ac0e73a35cc2c9da899710e34c0ef33fdd",
+    "tools/check_widget_distribution.py": "4d7ba93efd0d8f37fbd4c7af0763b5119531639c1f243b2bf078d12f59404e10",
     "tools/check_tree.py": "a6ebf4b947530b76345fccc453ff19c0730df7102cadd69e97b0cc678c6d73c0",
     "tools/hdpro_port_assets.json": "02125930eb46334d11619d0f51d75505fa6c6560438ca8b790add20307a10645",
     "tools/inspect_local.py": "abfc8c82a21918505049b3b2da1b0cf24108161a2a480b7f79de4723802205f6",

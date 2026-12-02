@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+from shutil import copyfileobj
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -14,7 +15,7 @@ from ascent_core import tracker_bench
 PACKAGES = ('ascent-picker-1.2.6.zip', 'ascent-netrunner-2.10.9.zip')
 
 
-def check(package, source, receiver_bundle):
+def check(package, source, receiver_bundle, *, output_directory=None):
     widget, version, review, desktop, receiver = tracker_bench.UNIFIED_WIDGET_SPECS[package]
     source = source.resolve()
     pins_path = Path(__file__).resolve().parents[1] / "runtime" / "netrunner-download-pins.json"
@@ -51,6 +52,10 @@ def check(package, source, receiver_bundle):
         for name in (desktop, receiver):
             if (library / name).read_bytes() != components[name]:
                 raise ValueError(f'Imported component differs from {name}')
+        if output_directory:
+            output_directory.mkdir(parents=True, exist_ok=True)
+            with (library / package).open('rb') as verified, (output_directory / package).open('xb') as output:
+                copyfileobj(verified, output)
         print(f'Imported {package} from {review.revision} with receiver component {receiver}')
 
 
@@ -59,12 +64,13 @@ def main():
     parser.add_argument('package', choices=PACKAGES)
     parser.add_argument('--source', type=Path)
     parser.add_argument('--receiver-bundle', type=Path)
+    parser.add_argument('--output-directory', type=Path)
     parser.add_argument('--pin', action='store_true')
     args = parser.parse_args()
     if args.pin:
         print(tracker_bench.UNIFIED_WIDGET_SPECS[args.package][2].revision)
     elif args.source and args.receiver_bundle:
-        check(args.package, args.source, args.receiver_bundle)
+        check(args.package, args.source, args.receiver_bundle, output_directory=args.output_directory)
     else:
         parser.error('provide --source and --receiver-bundle to verify import')
 
