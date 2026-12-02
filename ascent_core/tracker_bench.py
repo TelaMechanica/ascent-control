@@ -163,8 +163,8 @@ def _package(folder, name, pins, budget):
     limit = MAX_CONSOLIDATED_BYTES if name == MAX_BUNDLE else MAX_ARCHIVE_BYTES
     if name in UNIFIED_WIDGETS:
         data = folder.read(name, folder.stat(name), min(MAX_CONSOLIDATED_BYTES, budget))
-        item, _ = _unified_widget(data, name, pins)
-        return data, item
+        item, components = _unified_widget(data, name, pins)
+        return data, item, components
     receiver = RECEIVER_BUNDLES.get(name)
     if release or receiver:
         limit = MAX_CONSOLIDATED_BYTES
@@ -205,7 +205,7 @@ def _package(folder, name, pins, budget):
         package = _inspect(data)
         item = {'id': package['id'], 'version': package['version'], 'kind': 'preview',
                 'sha256': sha256(data).hexdigest()}
-    return data, item
+    return data, item, None
 
 
 def receiver_lifecycle(report, packages):
@@ -286,7 +286,7 @@ def discover(roots, pins):
                         if not 0 < size <= min(limit, budget):
                             continue
                         budget -= size
-                        _, item = _package(folder, name, pins, size)
+                        _, item, _ = _package(folder, name, pins, size)
                     except (OSError, ValueError, PackageInvalid):
                         continue
                     rows.append({'source': source, 'name': name, **item})
@@ -347,9 +347,9 @@ def import_candidate(roots, library, source, name, pins):
     if source not in ('downloads', 'application', 'application_widgets'):
         raise ValueError('Unknown widget source')
     with open_folder(roots[source]) as folder:
-        data, _ = _package(folder, name, pins, MAX_CONSOLIDATED_BYTES)
-    unified = _unified_widget(data, name, pins)
-    derived = unified[1] if unified else _netrunner_flat_archives(data, pins) if name == NETRUNNER_BUNDLE else {}
+        data, _, derived = _package(folder, name, pins, MAX_CONSOLIDATED_BYTES)
+    if derived is None and name == NETRUNNER_BUNDLE:
+        derived = _netrunner_flat_archives(data, pins)
     if not derived:
         return _store(library, name, data)
     library.mkdir(parents=True, exist_ok=True)
