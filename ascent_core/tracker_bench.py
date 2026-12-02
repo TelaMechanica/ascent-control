@@ -1,5 +1,6 @@
 """Discovery and retention of the reviewed standalone Tracker bench bundle."""
 import json
+from functools import lru_cache
 from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
@@ -121,7 +122,7 @@ UNIFIED_WIDGET_SPECS = {
 UNIFIED_WIDGETS = frozenset(UNIFIED_WIDGET_SPECS)
 
 
-def _unified_widget(data, name, pins):
+def _unified_widget(data, name, pins, *, prepare_netrunner=None):
     identity = UNIFIED_WIDGET_SPECS.get(name)
     if identity is None:
         return None
@@ -150,11 +151,13 @@ def _unified_widget(data, name, pins):
         raise ValueError('Widget package component digest differs')
     files.pop('widget-package.json', None)
     if widget == 'netrunner':
-        files.update(_netrunner_flat_archives(files[receiver], pins))
+        prepared = (prepare_netrunner(files[receiver]) if prepare_netrunner is not None
+                    else _netrunner_flat_archives(files[receiver], pins))
+        files.update(prepared)
     return {'id': widget, 'version': version, 'kind': 'unified', 'desktop_name': desktop}, files
 
 
-def _package(folder, name, pins, budget):
+def _package(folder, name, pins, budget, *, prepare_netrunner=None):
     if not isinstance(name, str) or not _safe_name(name) or not name.lower().endswith('.zip'):
         raise ValueError('Invalid widget ZIP name')
     release = pins.get(name[:-4])
@@ -163,7 +166,7 @@ def _package(folder, name, pins, budget):
     limit = MAX_CONSOLIDATED_BYTES if name == MAX_BUNDLE else MAX_ARCHIVE_BYTES
     if name in UNIFIED_WIDGETS:
         data = folder.read(name, folder.stat(name), min(MAX_CONSOLIDATED_BYTES, budget))
-        item, components = _unified_widget(data, name, pins)
+        item, components = _unified_widget(data, name, pins, prepare_netrunner=prepare_netrunner)
         return data, item, components
     receiver = RECEIVER_BUNDLES.get(name)
     if release or receiver:
@@ -271,6 +274,12 @@ def receiver_lifecycle(report, packages):
 
 
 def discover(roots, pins):
+    # Each desktop release still checks its complete outer inventory and hashes.
+    # Multiple releases can carry identical, already reviewed receiver bytes.
+    @lru_cache(maxsize=1)
+    def prepare_netrunner(bundle):
+        return _netrunner_flat_archives(bundle, pins)
+
     rows = []
     reviewed = set(BUNDLES) | set(RECEIVER_BUNDLES) | UNIFIED_WIDGETS | set(reviewed_views.REVIEWS) | {key + '.zip' for key in pins}
     for source, path in roots.items():
@@ -286,7 +295,7 @@ def discover(roots, pins):
                         if not 0 < size <= min(limit, budget):
                             continue
                         budget -= size
-                        _, item, _ = _package(folder, name, pins, size)
+                        _, item, _ = _package(folder, name, pins, size, prepare_netrunner=prepare_netrunner)
                     except (OSError, ValueError, PackageInvalid):
                         continue
                     rows.append({'source': source, 'name': name, **item})
