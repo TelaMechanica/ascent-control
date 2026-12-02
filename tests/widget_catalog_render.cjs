@@ -308,9 +308,17 @@ function mount(request, options={}){
  await flush();
  assert(classicPicker.root.textContent.includes('Picker load and unload are unavailable for this Classic VRX.'));
  assert(!button(classicPicker.root,'Load'));
- assert(classicPicker.root.textContent.includes('Imported'));
+ assert(classicPicker.root.textContent.includes('Unknown'));
  assert(!classicPicker.root.textContent.includes('No receiver widgets found.'));
  classicPicker.page.close();
+
+ const absentPicker=mount(async()=>({ok:true,receiver_session,receiver:classicPickerTarget,picker_inventory:{state:'Absent'},
+  lifecycle:{widgets:{picker:{desktop_package_versions:['1.2.9'],operations:{load:{reason:'classic_picker_factory_setup_required'}}}}}
+ }),{advanced:false,selectedTarget:classicPickerTarget});
+ await flush();
+ assert(absentPicker.root.textContent.includes('Not installed'));
+ assert(absentPicker.root.textContent.includes('cannot install Picker on this Classic yet'));
+ absentPicker.page.close();
 
  for(const [reason,expected] of [
   ['classic_picker_package_missing','no Classic receiver installer'],
@@ -479,7 +487,7 @@ function mount(request, options={}){
    {advanced:false,selectedTarget:classic});
   await flush();
   assert(manager.root.textContent.includes(message));
-  assert(manager.root.textContent.includes('Imported'));
+  assert(manager.root.textContent.includes(assets==='absent'?'Not installed':'Unknown'));
   assert(!manager.root.textContent.includes('No receiver widgets found.'));
   assert(!button(manager.root,'Load'));
   manager.page.close();
