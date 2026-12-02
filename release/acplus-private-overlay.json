@@ -26,18 +26,18 @@
       "publish": true
     },
     "ascent_core/service_receiver.py": {
-      "private_sha256": "9c317680d75480eafa855c931105e21af315442fea64e41764be90a24cd70db5",
-      "public_sha256": "1ff8b39b5914c681d1455b537e4f488cf05901fb0755f3219a3a582c34b5575c",
+      "private_sha256": "ed472209884222da0cb4468da47d21ade83bbc4a7a2e71358bd12616c184b1e1",
+      "public_sha256": "3cad87dd6ddfdce9e8bea580700725600064d83a3fe705f21919209b610b7d05",
       "publish": true
     },
     "ascent_core/tracker_bench.py": {
-      "private_sha256": "d57fca3b81205071dbb1e4f9c87cae67d2402cdc3a374beca75cb7ae4ee94e2d",
-      "public_sha256": "fbc18fc559687606848be5fc09211bc177bb9c8eb55251a8ed03d5b5a1b55577",
+      "private_sha256": "760c1c2f4ba04a97d13339d090081e1387538e554c838de56686dab19d41b3e4",
+      "public_sha256": "f37177fc444c3df92522b05fe7962f47f7c2d76fe49bc4464d80d79c79ab88cd",
       "publish": true
     },
     "runtime/dev_harness.py": {
-      "private_sha256": "8738f3682ef0892d2ad4d55ce34f982687237c8463aa6a8ddf69a1b0fdf39f72",
-      "public_sha256": "10e87920594a77969588a6dbd6b918a756fc1c774d7dab256168fb87847cb598",
+      "private_sha256": "97cf9fb307632ede4daafb4fd320d0b282c8b372cfdd93c02fdb3a51d962fb27",
+      "public_sha256": "45f3652ed09e92283bebf1060c2c6d907e6ae416f1073aa827fb9a6b52da7391",
       "publish": true
     },
     "runtime/www/app.js": {
@@ -61,6 +61,6 @@
       "publish": false
     }
   },
-  "public_manifest_sha256": "7c9a04ef5e760e0bbcc381c5f53a96fc110dacbe4eaf14b07e7f583a6a12e13c",
+  "public_manifest_sha256": "cac1c5c38f04a43e840dba4c42fa6f975f4c42be758d590cc78bc8b20ae0a9ca",
   "schema": "ascent.acplus.private_overlay.v1"
 }

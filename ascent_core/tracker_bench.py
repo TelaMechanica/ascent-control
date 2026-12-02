@@ -270,7 +270,8 @@ def receiver_lifecycle(report, packages):
                 if not classic or mapster.get('unload_available') is True:
                     offers.append({'action': 'unload', 'id': release, 'version': version})
         widget('mapster', mapster_state, installed, offers)
-    return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'], 'widgets': widgets}
+    return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
+            'receiver_session': report.get('receiver_session'), 'widgets': widgets}
 
 
 def discover(roots, pins):
