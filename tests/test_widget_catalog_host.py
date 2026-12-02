@@ -324,3 +324,18 @@ def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
     assert widgets['mapster']['operations']['load']['offers'][0]['receiver_payload_version'] == '1.2.2'
     report['picker_inventory'] = {'state': 'Unknown', 'version': '1.2.1'}
     assert all(not offer['available'] for offer in receiver_lifecycle(report, [])['widgets']['picker']['operations'].values())
+
+
+
+def test_classic_picker_does_not_offer_the_max_payload():
+    from ascent_core.tracker_bench import receiver_lifecycle
+
+    receiver = {'device_name': 'Ascent_VRX', 'serial_number': 'fixture'}
+    for inventory in (
+        {'state': 'Absent', 'load_available': True},
+        {'state': 'Loaded', 'version': '1.2.1'},
+    ):
+        report = receiver_lifecycle({'receiver': receiver, 'picker_inventory': inventory}, [])
+        actions = report['widgets']['picker']['operations']
+        assert not actions['load']['available']
+        assert not actions['unload']['available']
