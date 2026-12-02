@@ -96,6 +96,7 @@ _UNIFIED_RELEASES = {
     'ascent-picker-1.2.2.zip': ('ascent-picker.zip', '1.2.2', None),
     'ascent-netrunner-2.10.3.zip': ('ascent-netrunner.zip', '2.10.3', None),
     'ascent-mapster-1.2.9.zip': ('ascent-mapster.zip', '1.2.9', reviewed_views.LIBRARY_ACTIONS_MAPSTER),
+    'ascent-mapster-1.2.10.zip': ('ascent-mapster.zip', '1.2.10', reviewed_views.LIBRARY_ACTIONS_MAPSTER),
     'ascent-mapster-1.2.8.zip': ('ascent-mapster.zip', '1.2.8', reviewed_views.FRESH_CAPABILITIES_MAPSTER),
     'ascent-mapster-1.2.7.zip': ('ascent-mapster.zip', '1.2.7', reviewed_views.CAPABILITIES_MAPSTER),
     'ascent-mapster-1.2.6.zip': ('ascent-mapster.zip', '1.2.6', reviewed_views.RECEIVER_MAPSTER),
@@ -133,6 +134,10 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
                          CLASSIC_LOAD_ARCHIVE: _CLASSIC_LOAD_PROGRAM.archive_digest,
                          CLASSIC_UNLOAD_ARCHIVE: _CLASSIC_UNLOAD_PROGRAM.archive_digest,
                          CLASSIC_RESTORE_ARCHIVE: _CLASSIC_RESTORE_DIGEST})
+        if version == '1.2.10':
+            from .mapster_status import CLASSIC_STOCK_PAYLOAD, _CLASSIC_STOCK_PAYLOAD_DIGEST, _CLASSIC_STOCK_WORKERS
+            expected.update({name: program.archive_digest for name, program in _CLASSIC_STOCK_WORKERS.items()})
+            expected[CLASSIC_STOCK_PAYLOAD] = _CLASSIC_STOCK_PAYLOAD_DIGEST
     try:
         with ZipFile(BytesIO(data)) as archive:
             entries = archive.infolist()
