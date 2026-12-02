@@ -282,8 +282,14 @@
           packageRow('Mapster',version,lastMapsterUnload||mapster.unloaded_version?'Unloaded':'Imported',lifecycleActions('mapster'),null,receiverRows);
         }
         if(operation?.widget_id==='mapster'&&!actionProblem)void refreshPackages();
-        const classicPickerUnavailable=report.lifecycle?.widgets?.picker?.operations?.load?.reason==='classic_picker_lifecycle_unavailable';
-        const classicPickerNotice=classicPickerUnavailable?'Picker load and unload are unavailable for this Classic VRX.':'';
+        const pickerLoadReasons={
+          classic_picker_package_missing:'The imported Picker package has no Classic receiver installer.',
+          classic_picker_startup_package_missing:'The imported Picker package has no Classic startup files for first-time setup.',
+          classic_picker_startup_unverified:'The Classic startup files are on this PC. AC+ could not verify Picker startup on the receiver.',
+          classic_picker_lifecycle_unavailable:'Picker load and unload are unavailable for this Classic VRX.'
+        };
+        const reason=pickerLifecycle?.operations?.load?.reason;
+        const classicPickerNotice=importedClassicPicker&&Object.hasOwn(pickerLoadReasons,reason)?pickerLoadReasons[reason]:'';
         const statusNotice=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
         const rebootNotice=mapsterRebootRequired&&!actionProblem?'Restart the receiver to finish applying the Mapster startup change.':'';
         receiverNotice.textContent=[statusNotice,rebootNotice,classicPickerNotice].filter(Boolean).join(' ');
