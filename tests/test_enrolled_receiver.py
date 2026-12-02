@@ -1302,3 +1302,46 @@ def test_picker_max_visibility_changes_only_display_and_normal_apply_preserves_i
     target.serial_number = 'other'
     with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
         service.picker_max_visibility(reviewed_target=binding[1], visible=True)
+
+
+def test_classic_rsa_is_scoped_and_still_requires_the_exact_pin(tmp_path):
+    from base64 import b64encode
+    from contextlib import contextmanager
+    from struct import pack
+    from ascent_core.receiver_ssh import ReadinessSsh
+
+    fields = (b'ssh-rsa', b'\x01\x00\x01', b'\x00\x80' + b'\x01' * 255)
+    host_key = 'ssh-rsa ' + b64encode(b''.join(pack('>I', len(field)) + field for field in fields)).decode()
+    classic = SimpleNamespace(device_name='Ascent_VRX', hardware='FPV-Ascent-Gnd-485-fixture',
+                              firmware='Ascent_G_Gnd_19_2_14', binding=ReceiverBinding(1, 'fixture', 'attached'))
+    other = SimpleNamespace(**{**vars(classic), 'device_name': 'Ascent_VRX_max_WF'})
+    scans = []
+
+    @contextmanager
+    def channel(_target, check):
+        check()
+        yield '127.0.0.1', 1234
+
+    @contextmanager
+    def directory(*args):
+        yield (tmp_path / 'key' if args else tmp_path), {}, tmp_path
+
+    def capture(args, _env):
+        scans.append(args[args.index('-t') + 1])
+        return (0, ('fixture ' + host_key + '\n').encode()) if scans[-1] == 'rsa' else (1, b'')
+
+    transport = ReadinessSsh(channel=SimpleNamespace(open=channel), key_directory=directory,
+                             materializer=directory, capture=capture)
+    assert transport.observe(classic, lambda: None) == host_key
+    assert scans == ['ecdsa', 'ed25519', 'rsa']
+    with transport._authenticated_args(classic, host_key, synthetic(), lambda: None) as (args, _):
+        assert 'StrictHostKeyChecking=yes' in args
+        assert 'HostKeyAlgorithms=ssh-rsa' in args
+        assert (tmp_path / 'known').read_text().endswith(host_key + '\n')
+    scans.clear()
+    with pytest.raises(AccessDenied, match='SSH_HOST_IDENTITY_UNOBSERVED'):
+        transport.observe(other, lambda: None)
+    assert scans == ['ecdsa', 'ed25519']
+    with pytest.raises(AccessDenied, match='HOST_KEY_UNSUPPORTED'):
+        with transport._authenticated_args(other, host_key, synthetic(), lambda: None):
+            pytest.fail('Enabled the Classic legacy host algorithm on a MAX')
