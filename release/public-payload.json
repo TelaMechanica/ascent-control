@@ -2170,7 +2170,7 @@
     "tests/widget_sdk_demo.cjs": "e60cbc215fe8b8153d1d3c3ca395d8b151ee889ea7e50afb5cda4660bd4fa0b4",
     "tools/check_camera_source.py": "11f21a9bb55dd2862e4a6f3867e83c1e0ddc7f562dea7d315049359207c7ce9f",
     "tools/check_public_runtime.py": "9f627cccfeefec4dfb7a5257db7b89c31c11a5a149bdd3634e9517e3fa36b756",
-    "tools/check_widget_distribution.py": "cef32dd9d802147927acb94e61a4a39ec7d32c2a584d7cc60adb4b9426346246",
+    "tools/check_widget_distribution.py": "d33cb915e7292cdb6248fef21c96dfd53de75bb61b2dc61b7d2794bf27e6234f",
     "tools/check_tree.py": "a6ebf4b947530b76345fccc453ff19c0730df7102cadd69e97b0cc678c6d73c0",
     "tools/hdpro_port_assets.json": "02125930eb46334d11619d0f51d75505fa6c6560438ca8b790add20307a10645",
     "tools/inspect_local.py": "abfc8c82a21918505049b3b2da1b0cf24108161a2a480b7f79de4723802205f6",

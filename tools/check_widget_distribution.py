@@ -1,6 +1,7 @@
 """Rebuild a reviewed widget and verify its import into a fresh AC library."""
 
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 from shutil import copyfileobj
@@ -52,6 +53,18 @@ def check(package, source, receiver_bundle, *, output_directory=None):
         for name in (desktop, receiver):
             if (library / name).read_bytes() != components[name]:
                 raise ValueError(f'Imported component differs from {name}')
+        if widget == 'netrunner':
+            release = pins[tracker_bench.NETRUNNER_VARIANTS['max']]
+            helper_digest = release['files']['ascent_wifi_channels']
+            script = subprocess.check_output(
+                [sys.executable, '-c',
+                 'from netrunner_persist import build_boot_script; import sys; '
+                 'sys.stdout.buffer.write(build_boot_script(channel_digest=sys.argv[1]).encode())',
+                 helper_digest],
+                cwd=source / 'host',
+            )
+            if sha256(script).hexdigest() != release['startup_sha256']:
+                raise ValueError('Generated NetRunner startup script differs from the receiver release pin')
         if output_directory:
             output_directory.mkdir(parents=True, exist_ok=True)
             with (library / package).open('rb') as verified, (output_directory / package).open('xb') as output:
