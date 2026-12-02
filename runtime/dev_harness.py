@@ -676,9 +676,10 @@ def netrunner_widget_status():
                 picker = service.picker_max_inventory(reviewed_target=target)
         except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
             picker = None
-        if picker and picker.get('state') == 'Absent':
+        if picker and target['device_name'] != 'Ascent_VRX' and picker.get('state') == 'Absent':
             picker['load_available'] = picker_max_load_available(local_settings.widget_library_root())
-        elif picker and picker.get('state') == 'Loaded' and picker.get('version') == '1.2.1':
+        elif (picker and target['device_name'] != 'Ascent_VRX'
+              and picker.get('state') == 'Loaded' and picker.get('version') == '1.2.1'):
             try:
                 picker.update(service.picker_max_visibility(reviewed_target=target))
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
