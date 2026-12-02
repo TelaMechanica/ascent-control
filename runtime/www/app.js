@@ -337,7 +337,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       (widgetReceiverReport.receiver.device_name==='Ascent_VRX'&&widgetReceiverReport.classic_handoff_verified===true));
   const netrunnerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='netrunner'&&item.kind==='monitor'&&item.source==='library'&&typeof item.name==='string');
-  const netrunnerPackage=netrunnerPackages.find(item=>item.ap_defaults===true)||
+  const netrunnerPackage=netrunnerPackages.find(item=>item.runtime_capabilities===true)||
+    netrunnerPackages.find(item=>item.ap_defaults===true)||
     netrunnerPackages.find(item=>item.wifi_setup===true)||
     netrunnerPackages.find(item=>item.shell_typography===true)||
     netrunnerPackages.find(item=>item.presentation===true)||netrunnerPackages.find(item=>item.preferred===true);
@@ -349,7 +350,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const pickerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='picker'&&item.kind==='monitor'&&item.source==='library'&&
     item.preferred===true&&typeof item.name==='string');
-  const pickerPackage=pickerPackages.find(item=>item.live_picker===true)||
+  const pickerPackage=pickerPackages.find(item=>item.runtime_capabilities===true)||
+    pickerPackages.find(item=>item.live_picker===true)||
     pickerPackages.find(item=>item.presentation===true)||pickerPackages[0];
   const mapsterInventory=widgetReceiverReport?.mapster_inventory;
   const mapsterVerified=!!key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
