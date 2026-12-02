@@ -654,21 +654,42 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
             raise AccessDenied('PICKER_TRANSFER_UNCONFIRMED')
         return {'remote_path': path}
 
+    _WIDGET_RC_SENTINEL = '__AC_WIDGET_RC__'
+
     def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
-        """Execute one step already verified by the host-owned program registry."""
+        """Execute one step already verified by the host-owned program registry.
+
+        The reviewed command runs in a subshell whose exit status is emitted as a
+        trailing sentinel. Some receiver dropbear builds reset the TCP connection at
+        teardown (Windows reports WSAECONNRESET / 10054), which can corrupt ssh's own
+        exit code to non-zero AFTER the command completed and its output -- including the
+        sentinel -- was already received. The sentinel is therefore the authoritative
+        exit status; ssh's exit code is used only when the command did not complete (no
+        sentinel), which is a genuine failure. A forking subshell ( ... ) is used so a
+        command that `exec`s still returns to emit the sentinel.
+        """
+        wrapped = ('( ' + command + '\n)\n__ac_rc=$?\n'
+                   'printf "\\n%s%d\\n" ' + "'" + self._WIDGET_RC_SENTINEL + "'" + ' "$__ac_rc"\n')
         with self._authenticated_args(
             enrollment.target, enrollment.host_public_key, enrollment.credential,
             enrollment.check, stdin=source_data is not None, channel_timeout=timeout + 5
         ) as (args, env):
             if source_data is None:
-                code, output = self._capture([*args, command], env, timeout=timeout)
+                code, output = self._capture([*args, wrapped], env, timeout=timeout)
             else:
                 if not isinstance(source_data, bytes) or not 0 < len(source_data) <= 8192:
                     raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
                 with TemporaryFile() as source:
                     source.write(source_data)
                     source.seek(0)
-                    code, output = self._capture([*args, command], env, source=source, timeout=timeout)
+                    code, output = self._capture([*args, wrapped], env, source=source, timeout=timeout)
+        match = re.search(re.escape(self._WIDGET_RC_SENTINEL).encode() + rb'(\d+)', output)
+        if match:
+            code = int(match.group(1))
+            end = match.start()
+            if end > 0 and output[end - 1:end] == b'\n':
+                end -= 1
+            output = output[:end]
         try:
             return {'exit': code, 'rc': code, 'stdout': output.decode('utf-8')}
         except UnicodeDecodeError:

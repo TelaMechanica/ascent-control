@@ -1,1265 +1,5 @@
 {
-  "schema": "ascent.public.payload.v1",
-  "version": "0.50.4",
-  "licensor": "TelaMechanica",
-  "files": [
-    {
-      "source": "LICENSE",
-      "target": "LICENSE",
-      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
-      "bytes": 35147
-    },
-    {
-      "source": "PROJECT_LICENSE_SCOPE.json",
-      "target": "PROJECT_LICENSE_SCOPE.json",
-      "sha256": "31ee1660007bcc31c0148e802b237231eecc8b229a7a38d6be0cd8486cde4523",
-      "bytes": 11780
-    },
-    {
-      "source": "THIRD-PARTY-NOTICES.md",
-      "target": "THIRD-PARTY-NOTICES.md",
-      "sha256": "ac6135111a101013434aacd9e763965ef4a15a40273ba0db62b995478a3cfc0f",
-      "bytes": 3178
-    },
-    {
-      "source": "THIRD-PARTY-SOURCES.json",
-      "target": "THIRD-PARTY-SOURCES.json",
-      "sha256": "3c3d43dd128bfe194a65b8360be6001fb4b25d5a5a00bd7b8f7118eba0c2b03c",
-      "bytes": 1878
-    },
-    {
-      "source": "firmware/hdpro/README.md",
-      "target": "firmware/hdpro/README.md",
-      "sha256": "2137ae7da86a6f723765d08549495585f3a93ac4bbdd16dca7a8b13b806f0b0c",
-      "bytes": 1012
-    },
-    {
-      "source": "firmware/hdpro/assets.json",
-      "target": "firmware/hdpro/assets.json",
-      "sha256": "02125930eb46334d11619d0f51d75505fa6c6560438ca8b790add20307a10645",
-      "bytes": 2111
-    },
-    {
-      "source": "firmware/hdpro/hdpro_build.py",
-      "target": "firmware/hdpro/hdpro_build.py",
-      "sha256": "4b56721cff332920774dfad4db1031626d64b01da7dc3da2b09d33bb86aeb071",
-      "bytes": 6195
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_capture.py",
-      "target": "firmware/hdpro/legacy_pro_capture.py",
-      "sha256": "b291c8d45a3c9fa402af575c0dc72559a68057c00a418a744c8b6e58f1e71ef1",
-      "bytes": 3678
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_clock.c",
-      "target": "firmware/hdpro/legacy_pro_clock.c",
-      "sha256": "4bb4647fbf63bcbcaaf9a74c8af8bad4c7b2db412ca9da5ee67a233944d6a005",
-      "bytes": 1427
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_clock.h",
-      "target": "firmware/hdpro/legacy_pro_clock.h",
-      "sha256": "add5e48df192766e278ec10617f875e314fcf5041a9f19b73ec5f3356fbaa173",
-      "bytes": 488
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_core.c",
-      "target": "firmware/hdpro/legacy_pro_core.c",
-      "sha256": "405b9ea889cdb7bb681562342a02faff6d65478bbdb19de2a7bb26f0950bbf64",
-      "bytes": 3710
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_core.h",
-      "target": "firmware/hdpro/legacy_pro_core.h",
-      "sha256": "8917ccf43040dcb3647fe1c131142b7a9e6624b26cf2e2ffda1c4898439e5082",
-      "bytes": 1790
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_cv610_regs.c",
-      "target": "firmware/hdpro/legacy_pro_cv610_regs.c",
-      "sha256": "6893e4e1a321364240e196ee718483dd724401053333a90ad5070110104b5228",
-      "bytes": 2343
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_cv610_regs.h",
-      "target": "firmware/hdpro/legacy_pro_cv610_regs.h",
-      "sha256": "43c5935ff2696928c2324da289720ceca8c250835b4d8906b477a1cea67b49a7",
-      "bytes": 862
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_cv610_sensor.c",
-      "target": "firmware/hdpro/legacy_pro_cv610_sensor.c",
-      "sha256": "0345187af3d9e7596a78e33adb481e146ac07415c70d6eb45e6e4da1932f2e44",
-      "bytes": 15568
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_cv610_sensor.h",
-      "target": "firmware/hdpro/legacy_pro_cv610_sensor.h",
-      "sha256": "cf8b47d7ede2b026170a8ed9dcf96ea176c1b4f39d112ebc74ba562c7bb44410",
-      "bytes": 470
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_gain_q10.inc",
-      "target": "firmware/hdpro/legacy_pro_gain_q10.inc",
-      "sha256": "c523f788dc309987416e49ba699597e48172b158b854dbb60ea1ce9138fa5c2f",
-      "bytes": 4985
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_linux_io.c",
-      "target": "firmware/hdpro/legacy_pro_linux_io.c",
-      "sha256": "645e00ff8f4469c8729728ea0fc876d91b05345a5070f6f749f31770de9ab72f",
-      "bytes": 1900
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_linux_io.h",
-      "target": "firmware/hdpro/legacy_pro_linux_io.h",
-      "sha256": "85349519e97df322c7479b778f9cc4ffca9150ada5feb6ab1f27054946dabbba",
-      "bytes": 356
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_patch.py",
-      "target": "firmware/hdpro/legacy_pro_patch.py",
-      "sha256": "421ba2312b864c5784136bb5d04d9cd5f1abc92d62bb1d654fa93b7fc1484ea0",
-      "bytes": 3768
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_programs.inc",
-      "target": "firmware/hdpro/legacy_pro_programs.inc",
-      "sha256": "b7912b7319e74b372b1b1ef3f2b156269ffb4653fe918beacbfb69d099c12b60",
-      "bytes": 3527
-    },
-    {
-      "source": "firmware/hdpro/legacy_pro_startup.py",
-      "target": "firmware/hdpro/legacy_pro_startup.py",
-      "sha256": "db338f6f156cb5f2acb04c0c336f4fdef36939291f8099779e7885be4831b107",
-      "bytes": 5736
-    },
-    {
-      "source": "firmware/hdpro/portable_patch/hdpro-19.2.14-extension.bin",
-      "target": "firmware/hdpro/portable_patch/hdpro-19.2.14-extension.bin",
-      "sha256": "2c00799bdecb4abf74320bda5935704516315ff8d07f8c68054ee646e66a5a4f",
-      "bytes": 15192
-    },
-    {
-      "source": "firmware/hdpro/portable_patch/hdpro-19.2.14-patch.json",
-      "target": "firmware/hdpro/portable_patch/hdpro-19.2.14-patch.json",
-      "sha256": "8601be60d43e9db6a1832faeaec4101421097fe58afabff8f426f915c813da42",
-      "bytes": 10070
-    },
-    {
-      "source": "firmware/mode_a/arm_tools.py",
-      "target": "runtime/device_tools/mode_a/arm_tools.py",
-      "sha256": "be8cd0f96dfadedd10a437842d617963535e820d43a10f01f7e2afd4e876632f",
-      "bytes": 846
-    },
-    {
-      "source": "firmware/mode_a/ascent_g_sky_image_tool.py",
-      "target": "runtime/device_tools/mode_a/ascent_g_sky_image_tool.py",
-      "sha256": "a3ebfdf109e5adbf6a870fc5ff456b475512b7779d0a57a83d03d879e94e0965",
-      "bytes": 33447
-    },
-    {
-      "source": "firmware/mode_a/deflate_distance.py",
-      "target": "runtime/device_tools/mode_a/deflate_distance.py",
-      "sha256": "0f6fa8e686f799d44ceedf76623525d0c80e75c45d092e2cfc2d3507f21f0013",
-      "bytes": 4693
-    },
-    {
-      "source": "firmware/mode_a/direct_camera.py",
-      "target": "runtime/device_tools/mode_a/direct_camera.py",
-      "sha256": "3cbe359127ec8aaea0002a616c639f33793dc8939a120ea7e0871603d9fb8452",
-      "bytes": 22062
-    },
-    {
-      "source": "firmware/mode_a/emu.py",
-      "target": "runtime/device_tools/mode_a/emu.py",
-      "sha256": "ab49ec4887d9f7ae144082734db4bf5177f50ed020a245867e66c310b19e6445",
-      "bytes": 24173
-    },
-    {
-      "source": "firmware/mode_a/extract.py",
-      "target": "runtime/device_tools/mode_a/extract.py",
-      "sha256": "4a12a4612d440424aa6d26075ecb5dc918d82056e304515aab42b4abad0ef6c6",
-      "bytes": 1062
-    },
-    {
-      "source": "firmware/mode_a/fextent.py",
-      "target": "runtime/device_tools/mode_a/fextent.py",
-      "sha256": "e734937652c894e1ffe464c704a7ce7b4bbff93b8c15af0632527ac47b1ebfb3",
-      "bytes": 17792
-    },
-    {
-      "source": "firmware/mode_a/fs_backend.py",
-      "target": "runtime/device_tools/mode_a/fs_backend.py",
-      "sha256": "21f79bc4cd6510d0f5fb56e58163baddf4a313750b838a5eee110d170e2bfc69",
-      "bytes": 4594
-    },
-    {
-      "source": "firmware/mode_a/hub_build.py",
-      "target": "runtime/device_tools/mode_a/hub_build.py",
-      "sha256": "af92820235b524a61fd0a07dace051ef2c0666bed5038b40222eeb219527ef90",
-      "bytes": 36401
-    },
-    {
-      "source": "firmware/mode_a/hub_gate2.py",
-      "target": "runtime/device_tools/mode_a/hub_gate2.py",
-      "sha256": "9fb71cf21fc0036a16357089240559051b9a0edc27ec6fa85d3ebbce36ce3e34",
-      "bytes": 6266
-    },
-    {
-      "source": "firmware/mode_a/mode_a_build.py",
-      "target": "runtime/device_tools/mode_a/mode_a_build.py",
-      "sha256": "ef226a52d84796af884b260f2d853b67c041549898bad5468d0883fa1bfbe9a6",
-      "bytes": 41236
-    },
-    {
-      "source": "firmware/mode_a/rc_displayport.py",
-      "target": "runtime/device_tools/mode_a/rc_displayport.py",
-      "sha256": "8f763eebaf2b7e8a18c82b719cdcf91b7f423bc355e6891d7a48624e201db69d",
-      "bytes": 4930
-    },
-    {
-      "source": "firmware/mode_a/rc_displayport_transport.py",
-      "target": "runtime/device_tools/mode_a/rc_displayport_transport.py",
-      "sha256": "879ca4923a6ea433f5ffa41d947bdcfb559820293f67ad8c0241dfa26345d8e0",
-      "bytes": 4101
-    },
-    {
-      "source": "firmware/mode_a/sensor_lifecycle.py",
-      "target": "runtime/device_tools/mode_a/sensor_lifecycle.py",
-      "sha256": "7defddb45955fccf19e506e322ddec402e716eb809bb340d21ccf3c7b0240216",
-      "bytes": 5007
-    },
-    {
-      "source": "firmware/mode_a/ubifs_inventory.py",
-      "target": "runtime/device_tools/mode_a/ubifs_inventory.py",
-      "sha256": "74819a67447400df7460d108992b55b96a339b6044ea888fb5dc48b176e22316",
-      "bytes": 8760
-    },
-    {
-      "source": "firmware/mode_a/variant_identity.py",
-      "target": "runtime/device_tools/mode_a/variant_identity.py",
-      "sha256": "698465cd34cf5c02b2b3fa254d62a33c88df8c061f3262aaf52db4d2e2de427f",
-      "bytes": 4741
-    },
-    {
-      "source": "firmware/mode_a/verify_hub_app.py",
-      "target": "runtime/device_tools/mode_a/verify_hub_app.py",
-      "sha256": "c1aa926d9bca3736eeeae82a559ea79eb7a4e1b43c874b3ad80424f388fc78f0",
-      "bytes": 18047
-    },
-    {
-      "source": "firmware/mode_a/verify_hub_config.py",
-      "target": "runtime/device_tools/mode_a/verify_hub_config.py",
-      "sha256": "933f4c617ee7fb1aa8a6c9bc1878604deab545cd597b7fae610665add7038454",
-      "bytes": 4707
-    },
-    {
-      "source": "firmware/mode_a/verify_variant_identity.py",
-      "target": "runtime/device_tools/mode_a/verify_variant_identity.py",
-      "sha256": "40d063e3ec6fcca1525f73c281d3bef8b3fbae722680bf8a3fc9f6c055c2d3ec",
-      "bytes": 3989
-    },
-    {
-      "source": "firmware/mode_a/verify_z40_app.py",
-      "target": "runtime/device_tools/mode_a/verify_z40_app.py",
-      "sha256": "ad6d590fc3a2c6f5cb784b969339594a98c8f3a61dc235052907b4ae102b789c",
-      "bytes": 25759
-    },
-    {
-      "source": "firmware/mode_a/verify_z8_app.py",
-      "target": "runtime/device_tools/mode_a/verify_z8_app.py",
-      "sha256": "186d7a365ade5567c103593f6f1d067ce02768fed91ae743a5886319628e9315",
-      "bytes": 19391
-    },
-    {
-      "source": "firmware/mode_a/z40_build.py",
-      "target": "runtime/device_tools/mode_a/z40_build.py",
-      "sha256": "e2119cc622894729ee13d07616192f2b1873a2924b38959819097bd8277d6e1d",
-      "bytes": 57501
-    },
-    {
-      "source": "firmware/mode_a/z8_build.py",
-      "target": "runtime/device_tools/mode_a/z8_build.py",
-      "sha256": "ccd10a7f6a25d15edf435d901c30052ba11d68e50d900ebdeee393b9b27ccc9c",
-      "bytes": 31391
-    },
-    {
-      "source": "firmware/mode_a/z8_gate2.py",
-      "target": "runtime/device_tools/mode_a/z8_gate2.py",
-      "sha256": "cf23c5942791be6071db5e65013c70d71ff2bf08d3a45e31cf7d82f51cb460d3",
-      "bytes": 2483
-    },
-    {
-      "source": "runtime/Configure-AscentRNDIS.ps1",
-      "target": "runtime/Configure-AscentRNDIS.ps1",
-      "sha256": "7d966358e078213ed1ea4c6f964f78f24ecca59620af98c505c31584affc905e",
-      "bytes": 4622
-    },
-    {
-      "source": "runtime/caddx_cgc.py",
-      "target": "runtime/caddx_cgc.py",
-      "sha256": "6fc6db75959d0ef37619f0ed8439cfb9ae384f0250235969237e001198a4eece",
-      "bytes": 29538
-    },
-    {
-      "source": "runtime/caddx_crsf.py",
-      "target": "runtime/caddx_crsf.py",
-      "sha256": "3bbec22a6ef766c54a17f6d6b3ec3e57da29c49ec97f8be51122aa5d2421b1c0",
-      "bytes": 5906
-    },
-    {
-      "source": "runtime/caddx_device_config.py",
-      "target": "runtime/caddx_device_config.py",
-      "sha256": "589119f2fe51ce40943f3454bf5e5e48f081dad33b13cc411b7ecb85bb9c5101",
-      "bytes": 28713
-    },
-    {
-      "source": "runtime/caddx_firmware_upgrade.py",
-      "target": "runtime/caddx_firmware_upgrade.py",
-      "sha256": "2e3b7d625b57f9b8825ee9bfe29e566831b95004f02a384448fef537abfa9ccc",
-      "bytes": 90627
-    },
-    {
-      "source": "runtime/caddx_firmware_variant.py",
-      "target": "runtime/caddx_firmware_variant.py",
-      "sha256": "73ef7810a78812221db0e89fbf0e5a366d688ebe1c64e24ec5fd35a6b171a93a",
-      "bytes": 44489
-    },
-    {
-      "source": "runtime/caddx_fw_version.py",
-      "target": "runtime/caddx_fw_version.py",
-      "sha256": "d85c61227e2543f4a5eafa55a1ed4d9461effa850185ec2bd58ca1a4563ec820",
-      "bytes": 5537
-    },
-    {
-      "source": "runtime/caddx_hid.py",
-      "target": "runtime/caddx_hid.py",
-      "sha256": "65d9aea364c692cf583645471d8fcbe45f2aa286b1919cb9c96240a3387dba4d",
-      "bytes": 42889
-    },
-    {
-      "source": "runtime/caddx_legacy_serial.py",
-      "target": "runtime/caddx_legacy_serial.py",
-      "sha256": "9306d277a3c20d05762e54ee6d3eba793566dca60058160a34f83eeda60aa746",
-      "bytes": 19797
-    },
-    {
-      "source": "runtime/caddx_mgrs.py",
-      "target": "runtime/caddx_mgrs.py",
-      "sha256": "2af9c14ce8246c7cebedf14bb91dd4c7c12abe9335b5fa3f0ca83cdcca429c7e",
-      "bytes": 8586
-    },
-    {
-      "source": "runtime/caddx_msp.py",
-      "target": "runtime/caddx_msp.py",
-      "sha256": "a357886345a2dd76b88efce8eeaa9b96484a78f795675f389b8190845387795f",
-      "bytes": 11605
-    },
-    {
-      "source": "runtime/caddx_msp_osd.py",
-      "target": "runtime/caddx_msp_osd.py",
-      "sha256": "59219ab0eef22d4c70927c3937fd3091e0bea1c394682e28ec0f61017bdd4bc8",
-      "bytes": 10967
-    },
-    {
-      "source": "runtime/caddx_read_bundle.py",
-      "target": "runtime/caddx_read_bundle.py",
-      "sha256": "9c9e43be2c63a9b8b75d0bbbf6a09fd9b5341c48d44bfc2ab9e69e4827099efc",
-      "bytes": 34914
-    },
-    {
-      "source": "runtime/caddx_relay_factory.py",
-      "target": "runtime/caddx_relay_factory.py",
-      "sha256": "f6705f930d3b65967fbdaa0594dbf3f01e4dd4348a1ba0652885b9443222219a",
-      "bytes": 3102
-    },
-    {
-      "source": "runtime/caddx_relay_network_control.py",
-      "target": "runtime/caddx_relay_network_control.py",
-      "sha256": "d6ecb4106417eee6f0231fda7bd70b4040037f2185d73107482ff58f35b44629",
-      "bytes": 6875
-    },
-    {
-      "source": "runtime/caddx_relay_press.py",
-      "target": "runtime/caddx_relay_press.py",
-      "sha256": "8eefca957ab1eca483dec13ee6874a8f136e08c5bcb58868e6af48ff92b457c8",
-      "bytes": 17139
-    },
-    {
-      "source": "runtime/caddx_relay_qos.py",
-      "target": "runtime/caddx_relay_qos.py",
-      "sha256": "b19780c06a853d0e8bf517bdbbc0c3493dc98b4a3c9a42e750b0a2de0baca973",
-      "bytes": 16394
-    },
-    {
-      "source": "runtime/caddx_repeater.py",
-      "target": "runtime/caddx_repeater.py",
-      "sha256": "4a085856c15bd562e64cadc69b9473e197be015ac7163bde9f55fa70f78989e9",
-      "bytes": 11689
-    },
-    {
-      "source": "runtime/caddx_sky_rndis_provision.py",
-      "target": "runtime/caddx_sky_rndis_provision.py",
-      "sha256": "f20ab3e8ca8417b1e062dd943e25383a13f5e06a08fd2ab6d500b6384860cc81",
-      "bytes": 26931
-    },
-    {
-      "source": "runtime/caddx_sky_user_cfg.py",
-      "target": "runtime/caddx_sky_user_cfg.py",
-      "sha256": "ae564e925856ccb8a483c9df477bfbf2c50472ff75af51af8a588c6b935352f4",
-      "bytes": 31736
-    },
-    {
-      "source": "runtime/caddx_tile_image.py",
-      "target": "runtime/caddx_tile_image.py",
-      "sha256": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
-      "bytes": 6753
-    },
-    {
-      "source": "runtime/caddx_vendor_write.py",
-      "target": "runtime/caddx_vendor_write.py",
-      "sha256": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
-      "bytes": 46726
-    },
-    {
-      "source": "runtime/dev_harness.py",
-      "target": "runtime/dev_harness.py",
-      "sha256": "d67ee866fce4424113e887bd6a718a5d0dd353b3bf4be90c13b2d48154bca8bd",
-      "bytes": 405649
-    },
-    {
-      "source": "runtime/device_capability.py",
-      "target": "runtime/device_capability.py",
-      "sha256": "fa9d47b46e2922ca5dfb0de1e65566c7bf691d7e7c332954a5c0216811af2911",
-      "bytes": 35900
-    },
-    {
-      "source": "runtime/device_config_store.py",
-      "target": "runtime/device_config_store.py",
-      "sha256": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
-      "bytes": 9749
-    },
-    {
-      "source": "runtime/device_naming.py",
-      "target": "runtime/device_naming.py",
-      "sha256": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
-      "bytes": 8852
-    },
-    {
-      "source": "runtime/device_session.py",
-      "target": "runtime/device_session.py",
-      "sha256": "8d03524330eeeab8edebe3157109d488bcc4b44be4de0ccc3f586edeb0ef5b0d",
-      "bytes": 44767
-    },
-    {
-      "source": "runtime/experimental.py",
-      "target": "runtime/experimental.py",
-      "sha256": "dff62541dee4f57327ca1c7d50149b39a89b8ef336cadfdfe4820b3c8e41c16e",
-      "bytes": 9464
-    },
-    {
-      "source": "runtime/firmware_builder.py",
-      "target": "runtime/firmware_builder.py",
-      "sha256": "aaa1295617238ee11103aec4c003a7e16341d275f39a1b82f7ad2650946b4cd6",
-      "bytes": 60497
-    },
-    {
-      "source": "runtime/firmware_camera_support.py",
-      "target": "runtime/firmware_camera_support.py",
-      "sha256": "f138340e2c53567fa595f1849d4224900eb7d664973add75fdbb2115e9d5f4e4",
-      "bytes": 15424
-    },
-    {
-      "source": "runtime/firmware_native_backend.py",
-      "target": "runtime/firmware_native_backend.py",
-      "sha256": "31d1eee7d268b7c88d197b53367c8420c643102773ab903a3b67c6908737539b",
-      "bytes": 7076
-    },
-    {
-      "source": "runtime/first_run.py",
-      "target": "runtime/first_run.py",
-      "sha256": "dc5c6309a975b1872ecc6d212309c3ed733e59443250e264d59e0513ce041cee",
-      "bytes": 19188
-    },
-    {
-      "source": "runtime/hid_source.py",
-      "target": "runtime/hid_source.py",
-      "sha256": "1a00fd0842bf8560c14a55b4c5d4fa3e34dff921b5c5b43c57f2208df2e93779",
-      "bytes": 9198
-    },
-    {
-      "source": "runtime/known_receivers.py",
-      "target": "runtime/known_receivers.py",
-      "sha256": "4ae0f0273687fc53852eb6dbfc8f557c4e7d9080895f97d01a6ea597e4766fa9",
-      "bytes": 33196
-    },
-    {
-      "source": "runtime/local_settings.py",
-      "target": "runtime/local_settings.py",
-      "sha256": "3dd6afcc4e9df38c594d63a465a39793d64d4c80a7b2427b6536e158982ccd72",
-      "bytes": 27315
-    },
-    {
-      "source": "runtime/log_redaction.py",
-      "target": "runtime/log_redaction.py",
-      "sha256": "ba8d4ae2cc848efca461fd4c71d20c1067527069191d2495ab2df7bd61b36c28",
-      "bytes": 762
-    },
-    {
-      "source": "runtime/max_19_2_14.py",
-      "target": "runtime/max_19_2_14.py",
-      "sha256": "30f8c951f7b330d409870eb46b849d06aa77ace17f3db173fa914ee977a2c763",
-      "bytes": 18003
-    },
-    {
-      "source": "runtime/operation_audit.py",
-      "target": "runtime/operation_audit.py",
-      "sha256": "1686c3fc4f9c210aeedc61038ae780b66ec3061e4d267af21e0ae7d8d211a5a7",
-      "bytes": 7222
-    },
-    {
-      "source": "runtime/receiver_capabilities.py",
-      "target": "runtime/receiver_capabilities.py",
-      "sha256": "aaed8e7597b336df45e0a942b18c458c0a11cd1579c1e1ec14aa49c4ed409b1e",
-      "bytes": 3719
-    },
-    {
-      "source": "runtime/receiver_identity.py",
-      "target": "runtime/receiver_identity.py",
-      "sha256": "b30d1893bfe0b2607b0d2ff0c7e016c3dcb92567003b2bc8777b730d9a9c9efc",
-      "bytes": 5236
-    },
-    {
-      "source": "runtime/regional_rf_mode.py",
-      "target": "runtime/regional_rf_mode.py",
-      "sha256": "a992243f42fbc9ab804dfcfe2bfb8a84d830c656fc6ca10f905a166e6d7c66b5",
-      "bytes": 22115
-    },
-    {
-      "source": "runtime/rf_band_plans.py",
-      "target": "runtime/rf_band_plans.py",
-      "sha256": "f6e1ee2ffb2ef6efc5a03f87fb59406f1270cb328fc5adb02ae0f3f2530727e2",
-      "bytes": 24631
-    },
-    {
-      "source": "runtime/rf_plan_api.py",
-      "target": "runtime/rf_plan_api.py",
-      "sha256": "cd1efb91f7792fa73b07509c0782b8f25052b3bfbd9544e1f0d2548d1d869390",
-      "bytes": 4418
-    },
-    {
-      "source": "runtime/vendor_rf_telemetry.py",
-      "target": "runtime/vendor_rf_telemetry.py",
-      "sha256": "95cef866b930123f8e199c155f9eedc05cf1d06e5558502864cfe3ac6b959b24",
-      "bytes": 4902
-    },
-    {
-      "source": "runtime/vendor_templates/fpv_bb_freq.json",
-      "target": "runtime/vendor_templates/fpv_bb_freq.json",
-      "sha256": "c7603e8b3e3178f6e3610663934e8a0a2d28125f72e29c3ba99e354f874d2fbb",
-      "bytes": 1554
-    },
-    {
-      "source": "runtime/vendor_templates/mipi_hub.json",
-      "target": "runtime/vendor_templates/mipi_hub.json",
-      "sha256": "3eee126ec70341e497142d1586ffbfa76571b9a80b998683e8e06f53396cd648",
-      "bytes": 490
-    },
-    {
-      "source": "runtime/vendor_templates/msp_rc_cfg.json",
-      "target": "runtime/vendor_templates/msp_rc_cfg.json",
-      "sha256": "af1902ff00855299a63b4316d0a8537814c11a0b9f55accfc266423b104445c2",
-      "bytes": 226
-    },
-    {
-      "source": "runtime/vtx_nicknames.py",
-      "target": "runtime/vtx_nicknames.py",
-      "sha256": "46357d40b4802375ebdfc00798ed4fe88253cb17c772a74bded6980cc0bca81f",
-      "bytes": 25283
-    },
-    {
-      "source": "runtime/vtx_recovery.py",
-      "target": "runtime/vtx_recovery.py",
-      "sha256": "27178474ed7244731363f634da5e35a9bd1c00e5be6b630dc6708d910f4891f7",
-      "bytes": 16072
-    },
-    {
-      "source": "runtime/wallpaper_image.py",
-      "target": "runtime/wallpaper_image.py",
-      "sha256": "c4b370aade518859e2795daf062bff4458287bc68ba9a9203cc72789be86415e",
-      "bytes": 5739
-    },
-    {
-      "source": "runtime/windows_device_inventory.py",
-      "target": "runtime/windows_device_inventory.py",
-      "sha256": "2de7f8ab7904613aece0b9bec7c3021a2ead5fd8a71637f73235710b486d0f12",
-      "bytes": 11186
-    },
-    {
-      "source": "runtime/windows_driver_repair.py",
-      "target": "runtime/windows_driver_repair.py",
-      "sha256": "4ae8a03dc9023b0136a3f57d8e991ac31d28b2fe6776739c23b403ee25f77ba3",
-      "bytes": 32237
-    },
-    {
-      "source": "runtime/www/app.css",
-      "target": "runtime/www/app.css",
-      "sha256": "d67baecf420e06af883d416212fa6453b2d2746f78e93d8b1af2b5a7de293aaf",
-      "bytes": 25629
-    },
-    {
-      "source": "runtime/www/app.js",
-      "target": "runtime/www/app.js",
-      "sha256": "1b3a9b77a5fef02f0c29292d01956aabeff8d03bbd3062469822a8113470ad6e",
-      "bytes": 350791
-    },
-    {
-      "source": "runtime/www/assets/ascent_skull.png",
-      "target": "runtime/www/assets/ascent_skull.png",
-      "sha256": "d79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02",
-      "bytes": 118811
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_CamHub.png",
-      "target": "runtime/www/assets/devices/Ascent_CamHub.png",
-      "sha256": "d64ab39a6567f2bb6e948098f89a7b6970d8f9ea41c60e01778b5a0b5d735acf",
-      "bytes": 3544986
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_GT.png",
-      "target": "runtime/www/assets/devices/Ascent_GT.png",
-      "sha256": "45a704c782577b4c909898672a4b2ca9c51b9220e51bdfd87447b519d2dc62a0",
-      "bytes": 1073044
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_GTPro.png",
-      "target": "runtime/www/assets/devices/Ascent_GTPro.png",
-      "sha256": "213a500f69390c2c190a0c0b453ae9aaaf10dfbe60456d9842ad196dabe1870e",
-      "bytes": 3461971
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_GTProZ40.png",
-      "target": "runtime/www/assets/devices/Ascent_GTProZ40.png",
-      "sha256": "a4144c25cae72194421aa39156f01f316e8aa880f68f3705271264567f7dd5df",
-      "bytes": 825432
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_GTProZ8.png",
-      "target": "runtime/www/assets/devices/Ascent_GTProZ8.png",
-      "sha256": "071b2035d5bd2696d72d538078b701d3e4b88d72503b90da5a70bc4aa6618b3a",
-      "bytes": 1079790
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_GT_Max_HF_Z40.png",
-      "target": "runtime/www/assets/devices/Ascent_GT_Max_HF_Z40.png",
-      "sha256": "fbf70fc4b31381e641726df421355c7b21b45e34cba4503bd45b035c5096bcc4",
-      "bytes": 1725256
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_GT_Max_HF_Z8.png",
-      "target": "runtime/www/assets/devices/Ascent_GT_Max_HF_Z8.png",
-      "sha256": "2c40299e35a8217297d1de4f6749ac546e9175b7784efb1dc4af82b72253e5a3",
-      "bytes": 1606197
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_GT_Max_Hub.png",
-      "target": "runtime/www/assets/devices/Ascent_GT_Max_Hub.png",
-      "sha256": "72fde79edc81592c875c4bb71ed330c282273ededa2d40e4d69ec6f94d9072bf",
-      "bytes": 1349382
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_GT_Max_WF.png",
-      "target": "runtime/www/assets/devices/Ascent_GT_Max_WF.png",
-      "sha256": "f0c0034946abe4b8aa52ab3997e2f797e2f4e258ff7a150315bf9c686bab4253",
-      "bytes": 1080265
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_GT_Max_WF_Z40.png",
-      "target": "runtime/www/assets/devices/Ascent_GT_Max_WF_Z40.png",
-      "sha256": "35a1931aeeecfc5b1e816da5ea7419cbc50b17fcac6343e11d8e13c4ce121cf7",
-      "bytes": 1713025
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_GT_Max_WF_Z8.png",
-      "target": "runtime/www/assets/devices/Ascent_GT_Max_WF_Z8.png",
-      "sha256": "b9ee133ff31b06a0927f6b62198cf5fc54aae6dad83510cb72432059ee1936ab",
-      "bytes": 1384433
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_Goggles.png",
-      "target": "runtime/www/assets/devices/Ascent_Goggles.png",
-      "sha256": "1dba10e5d7a07b898501b37c4fea1f4b2164f72fc7fe48d8cec2dc821f4c24e0",
-      "bytes": 754748
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_LitePlus.png",
-      "target": "runtime/www/assets/devices/Ascent_LitePlus.png",
-      "sha256": "9ffb0ed674dc086e608538d50376a7d5bb86423eb47e8637923c76b3ccf189c6",
-      "bytes": 821521
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_Lite_VTX.png",
-      "target": "runtime/www/assets/devices/Ascent_Lite_VTX.png",
-      "sha256": "9d1f1353a8961affc99a689818c3ab92cb4fe513b64751a022727864f197aebd",
-      "bytes": 1914079
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_RC.png",
-      "target": "runtime/www/assets/devices/Ascent_RC.png",
-      "sha256": "b1ace5fb27895db63614121b7d413691b6def1bc5ecb5bb9e27461b7cdf7fdc7",
-      "bytes": 1448253
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_Relay.png",
-      "target": "runtime/www/assets/devices/Ascent_Relay.png",
-      "sha256": "e0236c4f18ff8c4e6568790ab7224a8e185772a67527a53254caf6cc464ac1e9",
-      "bytes": 3623470
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_VRX.png",
-      "target": "runtime/www/assets/devices/Ascent_VRX.png",
-      "sha256": "82bc186da998e9c9b7ef228812cea08b7aebfec1eefc08e6c7763a2c5acc4583",
-      "bytes": 1574734
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_VRXMAX.png",
-      "target": "runtime/www/assets/devices/Ascent_VRXMAX.png",
-      "sha256": "f57b46dfbfbf18375b040f77f0cd917dbf4b2668b01c3d655b6bcabd30d1629a",
-      "bytes": 5446688
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_VRXPro.png",
-      "target": "runtime/www/assets/devices/Ascent_VRXPro.png",
-      "sha256": "bfcff81c2e4c34529244dfc9294abcd2e45295ecab7a9a5b5fd8bdc6e4c5544c",
-      "bytes": 1066801
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_VRX_Cine.png",
-      "target": "runtime/www/assets/devices/Ascent_VRX_Cine.png",
-      "sha256": "8110f5d09920fbff04fdad42f3f5cecfa5744931b9bf3a2fdbfd797ff3a2b0b5",
-      "bytes": 2738996
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_VRX_MAX_HF.png",
-      "target": "runtime/www/assets/devices/Ascent_VRX_MAX_HF.png",
-      "sha256": "6fc80094d717e0e6c9132311e2e95727225fd02aac14e7e413988039becc09fe",
-      "bytes": 94631
-    },
-    {
-      "source": "runtime/www/assets/devices/Ascent_VRX_MAX_WF.png",
-      "target": "runtime/www/assets/devices/Ascent_VRX_MAX_WF.png",
-      "sha256": "9f49702ecaf0addbe6657443bda4afd0d9e749ab945f582436a769cd79e0e23f",
-      "bytes": 5394842
-    },
-    {
-      "source": "runtime/www/assets/devices/ascent_repeater.png",
-      "target": "runtime/www/assets/devices/ascent_repeater.png",
-      "sha256": "f807cdb88f4468912d2f32900921a795de32d1f8466c73c77cb96aef3f67bd14",
-      "bytes": 3283542
-    },
-    {
-      "source": "runtime/www/assets/rc/PROVENANCE.json",
-      "target": "runtime/www/assets/rc/PROVENANCE.json",
-      "sha256": "3aaa1e8feb84fbc7afd3966d62144b2c352af7feda1d790b71294ab4377c5bb2",
-      "bytes": 3481
-    },
-    {
-      "source": "runtime/www/assets/rc/README.md",
-      "target": "runtime/www/assets/rc/README.md",
-      "sha256": "2335a394d10c3b633c5bbd09e41e293c266a9ff265ed89b63a37398cfee03260",
-      "bytes": 779
-    },
-    {
-      "source": "runtime/www/assets/rc/SOURCE_README.txt",
-      "target": "runtime/www/assets/rc/SOURCE_README.txt",
-      "sha256": "9e39c6bacadde28af67ab91290f084c245d0acebd9f7b40f012a3faf452d2dd3",
-      "bytes": 463
-    },
-    {
-      "source": "runtime/www/assets/rc/png/radiomaster_ax12.png",
-      "target": "runtime/www/assets/rc/png/radiomaster_ax12.png",
-      "sha256": "fcbccfc52bd6135a5f40db708b10ceadfee599057777101936a57c71ea3be77b",
-      "bytes": 1251321
-    },
-    {
-      "source": "runtime/www/assets/rc/png/radiomaster_boxer.png",
-      "target": "runtime/www/assets/rc/png/radiomaster_boxer.png",
-      "sha256": "e9e71ec998d637485af484de41e175dc746ec8a67e49fc9d5084e53d8ff8b8ae",
-      "bytes": 1084165
-    },
-    {
-      "source": "runtime/www/assets/rc/png/radiomaster_gx12.png",
-      "target": "runtime/www/assets/rc/png/radiomaster_gx12.png",
-      "sha256": "8db7e25fad80bad54e8986131473ac830a0463fed5312cdff7027ceeceb93fc5",
-      "bytes": 1233353
-    },
-    {
-      "source": "runtime/www/assets/rc/png/radiomaster_pocket.png",
-      "target": "runtime/www/assets/rc/png/radiomaster_pocket.png",
-      "sha256": "9b4159f4512bf0de660fc3b84af8f0474b8569cf7e9bd252e1d9ab3138a3139d",
-      "bytes": 875683
-    },
-    {
-      "source": "runtime/www/assets/rc/png/radiomaster_tx16s.png",
-      "target": "runtime/www/assets/rc/png/radiomaster_tx16s.png",
-      "sha256": "40a305975c1b14e5b6b168a9f1b096c3da270eef957f0fbdc7d5b978219848de",
-      "bytes": 1045153
-    },
-    {
-      "source": "runtime/www/assets/rc/png/radiomaster_zorro.png",
-      "target": "runtime/www/assets/rc/png/radiomaster_zorro.png",
-      "sha256": "b86e5f1e2eb996100a9356c5a045700dbc69f5ad87f13c6dbee3b855e89924da",
-      "bytes": 1006467
-    },
-    {
-      "source": "runtime/www/assets/rc/png/rog_ally.png",
-      "target": "runtime/www/assets/rc/png/rog_ally.png",
-      "sha256": "0ed82535b6ce4a3ed411a744b3c3536cc44b29537b12dcfd2cfcd66725cfe5c4",
-      "bytes": 731321
-    },
-    {
-      "source": "runtime/www/assets/rc/png/tbs_tango_2.png",
-      "target": "runtime/www/assets/rc/png/tbs_tango_2.png",
-      "sha256": "ab1396d1f64a97e9d0b421f577a8310d6980ca54d2343262c3abb3d16b816ce5",
-      "bytes": 818539
-    },
-    {
-      "source": "runtime/www/assets/rc/svg/radiomaster_ax12.svg",
-      "target": "runtime/www/assets/rc/svg/radiomaster_ax12.svg",
-      "sha256": "91297d7fa5ce421e4a02d943515fec4c9864d2444af9d8511bed4a6c6773046d",
-      "bytes": 255034
-    },
-    {
-      "source": "runtime/www/assets/rc/svg/radiomaster_boxer.svg",
-      "target": "runtime/www/assets/rc/svg/radiomaster_boxer.svg",
-      "sha256": "462eabf966216e739eccb696c242365c912b96af79d30be75fdaf2448e3f80cf",
-      "bytes": 208312
-    },
-    {
-      "source": "runtime/www/assets/rc/svg/radiomaster_gx12.svg",
-      "target": "runtime/www/assets/rc/svg/radiomaster_gx12.svg",
-      "sha256": "dc0019dff1bb826e0f1f88bc78d96289a88edbf51e4fa7cf3903d3977c85f2fc",
-      "bytes": 271554
-    },
-    {
-      "source": "runtime/www/assets/rc/svg/radiomaster_pocket.svg",
-      "target": "runtime/www/assets/rc/svg/radiomaster_pocket.svg",
-      "sha256": "7934f7a5616ffc5f0bdd22a41f95785871473b06d6cb611cf885537242c60cf1",
-      "bytes": 145188
-    },
-    {
-      "source": "runtime/www/assets/rc/svg/radiomaster_tx16s.svg",
-      "target": "runtime/www/assets/rc/svg/radiomaster_tx16s.svg",
-      "sha256": "8b32af34a0c769ce7f210d5248efc23ebeaa2477727ced51eb1276f43840ed88",
-      "bytes": 178877
-    },
-    {
-      "source": "runtime/www/assets/rc/svg/radiomaster_zorro.svg",
-      "target": "runtime/www/assets/rc/svg/radiomaster_zorro.svg",
-      "sha256": "bd2ab73a6dca746849eb620e8f638a2f30f3e5d853b0c6119bf3cb839adc547a",
-      "bytes": 206344
-    },
-    {
-      "source": "runtime/www/assets/rc/svg/rog_ally.svg",
-      "target": "runtime/www/assets/rc/svg/rog_ally.svg",
-      "sha256": "c42786cf529217daf7352621265b9198f3e5a517e1cac01d04d45f53b75a4fbf",
-      "bytes": 109648
-    },
-    {
-      "source": "runtime/www/assets/rc/svg/tbs_tango_2.svg",
-      "target": "runtime/www/assets/rc/svg/tbs_tango_2.svg",
-      "sha256": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
-      "bytes": 164090
-    },
-    {
-      "source": "runtime/www/domains/rc_source.js",
-      "target": "runtime/www/domains/rc_source.js",
-      "sha256": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
-      "bytes": 2695
-    },
-    {
-      "source": "runtime/www/domains/rf_diagnostics.js",
-      "target": "runtime/www/domains/rf_diagnostics.js",
-      "sha256": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-      "bytes": 4143
-    },
-    {
-      "source": "runtime/www/i18n/en.json",
-      "target": "runtime/www/i18n/en.json",
-      "sha256": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
-      "bytes": 283
-    },
-    {
-      "source": "runtime/www/i18n/ru.json",
-      "target": "runtime/www/i18n/ru.json",
-      "sha256": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",
-      "bytes": 32267
-    },
-    {
-      "source": "runtime/www/i18n/uk.json",
-      "target": "runtime/www/i18n/uk.json",
-      "sha256": "f8840811035d8d8b38a6aa2f9ae2b8f505c2695eb4fe6d38042ecbe5b354afa3",
-      "bytes": 31456
-    },
-    {
-      "source": "runtime/www/i18n/zh-Hans.json",
-      "target": "runtime/www/i18n/zh-Hans.json",
-      "sha256": "a857b9512c7439110d4219b4739dd899aeffa269feb294b0a87f9c80a986c59e",
-      "bytes": 21910
-    },
-    {
-      "source": "runtime/www/i18n.js",
-      "target": "runtime/www/i18n.js",
-      "sha256": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
-      "bytes": 3731
-    },
-    {
-      "source": "runtime/www/index.html",
-      "target": "runtime/www/index.html",
-      "sha256": "d13a63f5bee259be56a8a2ee634d30438612492eb703b124d87e279172611bfc",
-      "bytes": 5084
-    },
-    {
-      "source": "third_party/licenses/LGPL-2.1.txt",
-      "target": "third_party/licenses/LGPL-2.1.txt",
-      "sha256": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
-      "bytes": 26001
-    },
-    {
-      "source": "third_party/licenses/NOTICE-GStreamer.txt",
-      "target": "third_party/licenses/NOTICE-GStreamer.txt",
-      "sha256": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
-      "bytes": 1347
-    },
-    {
-      "source": "third_party/licenses/Python-3.12.7-LICENSE.txt",
-      "target": "third_party/licenses/Python-3.12.7-LICENSE.txt",
-      "sha256": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419",
-      "bytes": 36874
-    },
-    {
-      "source": "third_party/licenses/WebView2-LICENSE.txt",
-      "target": "third_party/licenses/WebView2-LICENSE.txt",
-      "sha256": "0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55",
-      "bytes": 1487
-    },
-    {
-      "source": "third_party/licenses/WebView2-NOTICE.txt",
-      "target": "third_party/licenses/WebView2-NOTICE.txt",
-      "sha256": "106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90",
-      "bytes": 3894
-    },
-    {
-      "source": "third_party/licenses/arm/license.txt",
-      "target": "third_party/licenses/arm/license.txt",
-      "sha256": "9b47c67a1d2421fa5724e2bfd9e2be03f399ade15273b6e38a8f2a3c9bfe31d6",
-      "bytes": 553129
-    },
-    {
-      "source": "third_party/licenses/native-ubifs/LICENSE.GPL-2.0.txt",
-      "target": "third_party/licenses/native-ubifs/LICENSE.GPL-2.0.txt",
-      "sha256": "dcc100d4161cc0b7177545ab6e47216f84857cda3843847c792a25289852dcaa",
-      "bytes": 18007
-    },
-    {
-      "source": "third_party/licenses/native-ubifs/notices/GCC-RUNTIME-EXCEPTION.txt",
-      "target": "third_party/licenses/native-ubifs/notices/GCC-RUNTIME-EXCEPTION.txt",
-      "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
-      "bytes": 3324
-    },
-    {
-      "source": "third_party/licenses/native-ubifs/notices/GPL-3.0.txt",
-      "target": "third_party/licenses/native-ubifs/notices/GPL-3.0.txt",
-      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
-      "bytes": 35147
-    },
-    {
-      "source": "third_party/licenses/native-ubifs/notices/ZLIB-LICENSE.txt",
-      "target": "third_party/licenses/native-ubifs/notices/ZLIB-LICENSE.txt",
-      "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243",
-      "bytes": 1002
-    },
-    {
-      "source": "third_party/licenses/plugin-licenses.json",
-      "target": "third_party/licenses/plugin-licenses.json",
-      "sha256": "ad6a3c526ab3481ecee5499a2d6fc576a3533b68d0a6a8b70c6516c29136aa13",
-      "bytes": 1428
-    },
-    {
-      "source": "COPYRIGHT",
-      "target": "COPYRIGHT",
-      "sha256": "3b79bf9894429d47d2071e14f3a71e82fd9d0616af2a900b53186dce0a91f688",
-      "bytes": 925
-    },
-    {
-      "source": "FIRMWARE-LINKING-PERMISSION.txt",
-      "target": "FIRMWARE-LINKING-PERMISSION.txt",
-      "sha256": "4e36a241313818e923ab2f661141760b7397b449481294f9f9a1ae232ed8e943",
-      "bytes": 1214
-    },
-    {
-      "source": "runtime/max_ethernet.py",
-      "target": "runtime/max_ethernet.py",
-      "sha256": "387d64d6eac14e312514839f9db75b3886aacca386c192110799f9309356e415",
-      "bytes": 10828
-    },
-    {
-      "source": "docs/MAX_ETHERNET.md",
-      "target": "docs/MAX_ETHERNET.md",
-      "sha256": "c943276aca855c6de135ce2ab8fc4b6999f5e837b7f2d9b703ec48b581255cb7",
-      "bytes": 1860
-    },
-    {
-      "source": "ascent_core/__init__.py",
-      "target": "ascent_core/__init__.py",
-      "sha256": "b5e396cc9012ed81e60d6e2b4a0e72e995c46e5a73abde3ab3c973cf540c4cdc",
-      "bytes": 80
-    },
-    {
-      "source": "ascent_core/service_access.py",
-      "target": "ascent_core/service_access.py",
-      "sha256": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
-      "bytes": 2590
-    },
-    {
-      "source": "ascent_core/service_records.py",
-      "target": "ascent_core/service_records.py",
-      "sha256": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
-      "bytes": 8165
-    },
-    {
-      "source": "ascent_core/service_credentials.py",
-      "target": "ascent_core/service_credentials.py",
-      "sha256": "aefa8092d90e2eee7ec8773b6d21c03a8d4accb1eea3ec576a8acef644692c3e",
-      "bytes": 16067
-    },
-    {
-      "source": "ascent_core/windows_tools.py",
-      "target": "ascent_core/windows_tools.py",
-      "sha256": "ad398d48e036aac7cff2fdd49d95cbeecde9d69a490245b858a38480be45d969",
-      "bytes": 1807
-    },
-    {
-      "source": "ascent_core/windows_key_material.py",
-      "target": "ascent_core/windows_key_material.py",
-      "sha256": "b6e828d7bfa7bb02eef7df4216ecaa10f1b8f9bc7d9a3cfec5c6f2f12859399d",
-      "bytes": 3111
-    },
-    {
-      "source": "ascent_core/service_target.py",
-      "target": "ascent_core/service_target.py",
-      "sha256": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
-      "bytes": 5272
-    },
-    {
-      "source": "ascent_core/service_channel.py",
-      "target": "ascent_core/service_channel.py",
-      "sha256": "d8c4abf9170daf0f0826614098527b98f34e03f7a42111facce004dd23781902",
-      "bytes": 5977
-    },
-    {
-      "source": "ascent_core/receiver_ssh.py",
-      "target": "ascent_core/receiver_ssh.py",
-      "sha256": "a2abcf40b8ea988a3f1d16354d168e1b118e2d2cd428c3202ba2c0b9c51715f1",
-      "bytes": 34633
-    },
-    {
-      "source": "ascent_core/service_enrollment.py",
-      "target": "ascent_core/service_enrollment.py",
-      "sha256": "ed2a7c5800f05a0ef1caaf5e32c166761f0d09c3e50f0004f7e66f5ae83c1485",
-      "bytes": 4776
-    },
-    {
-      "source": "ascent_core/service_receiver.py",
-      "target": "ascent_core/service_receiver.py",
-      "sha256": "dba886a4fe4d5e2c4be55b32f5909fb4ee38bfb17f04059ecd88812a31a89062",
-      "bytes": 113889
-    },
-    {
-      "source": "ascent_core/widget_sdk.py",
-      "target": "ascent_core/widget_sdk.py",
-      "sha256": "b4fecc42e47044b3e6e5383ee6a817f6a5a06c22a47a7b7216bf1fa671d40477",
-      "bytes": 9930
-    },
-    {
-      "source": "ascent_core/widget_catalog.py",
-      "target": "ascent_core/widget_catalog.py",
-      "sha256": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
-      "bytes": 7546
-    },
-    {
-      "source": "ascent_core/widget_catalog_io.py",
-      "target": "ascent_core/widget_catalog_io.py",
-      "sha256": "a24c29c7d98150e39786b86bc10c96781eb814fe750efe87b5e89959c2fcf4f9",
-      "bytes": 11980
-    },
-    {
-      "source": "ascent_core/widget_catalog_host.py",
-      "target": "ascent_core/widget_catalog_host.py",
-      "sha256": "b6bf44287722aba066dd19316cf254b30bdfc78f4f4c921c78644701556cc1ce",
-      "bytes": 8238
-    },
-    {
-      "source": "runtime/www/domains/widget_catalog.js",
-      "target": "runtime/www/domains/widget_catalog.js",
-      "sha256": "671dc11744d3d14487c0f9b3b991f1a4b7260b5d5e3a054db829396edd1b44b0",
-      "bytes": 27397
-    },
-    {
-      "source": "ascent_core/service_key_policy.py",
-      "target": "ascent_core/service_key_policy.py",
-      "sha256": "40ca0f4127adab1b9b6cafd2796f7db1fe221303eee26728d879ef9acdb6d6d2",
-      "bytes": 1636
-    },
-    {
-      "source": "runtime/netrunner-download-pins.json",
-      "target": "runtime/netrunner-download-pins.json",
-      "sha256": "2985a5c575b3f68dd529d9ea1603d4cd826a192ed0547e4950fdae1caf77a065",
-      "bytes": 1699
-    },
-    {
-      "source": "runtime/first_access_tool.py",
-      "target": "runtime/first_access_tool.py",
-      "sha256": "d08009cd7a2df81067f6c79546f63c8ab2eebaf664294e6fc79ed662389a8e07",
-      "bytes": 16806
-    },
-    {
-      "source": "ascent_core/first_access.py",
-      "target": "ascent_core/first_access.py",
-      "sha256": "855a37ab080a257edc68271de3db401d906a92ace7667904e26f7f894dc69d30",
-      "bytes": 7553
-    },
-    {
-      "source": "ascent_core/activation_orchestrator.py",
-      "target": "ascent_core/activation_orchestrator.py",
-      "sha256": "1a1978a08c4eff0199146a6f6540889111689646077146560e9d99d91011a649",
-      "bytes": 32004
-    },
-    {
-      "source": "ascent_core/first_access_session.py",
-      "target": "ascent_core/first_access_session.py",
-      "sha256": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
-      "bytes": 30261
-    },
-    {
-      "source": "ascent_core/enrollment_commands.py",
-      "target": "ascent_core/enrollment_commands.py",
-      "sha256": "e13a939f264bf890c876fc02f34d4ec6ee18da8232d1cff795b6d4054320b64b",
-      "bytes": 18560
-    },
-    {
-      "source": "ascent_core/service_firmware.py",
-      "target": "ascent_core/service_firmware.py",
-      "sha256": "c37b21bcda5bb9e53ea00fd82a1341fa8401226322dc05a3f1ae14b09e63033a",
-      "bytes": 28359
-    },
-    {
-      "source": "ascent_core/service_gate2.py",
-      "target": "ascent_core/service_gate2.py",
-      "sha256": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
-      "bytes": 13547
-    },
-    {
-      "source": "runtime/caddx_layout_store.py",
-      "target": "runtime/caddx_layout_store.py",
-      "sha256": "4f59ddde3474d68058ee2f1340a579eb77e317f374edd200ac84fc2da0684862",
-      "bytes": 12670
-    },
-    {
-      "source": "runtime/caddx_widget_config.py",
-      "target": "runtime/caddx_widget_config.py",
-      "sha256": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
-      "bytes": 16378
-    },
-    {
-      "source": "runtime/caddx_display_profiles.py",
-      "target": "runtime/caddx_display_profiles.py",
-      "sha256": "78027a6b6854ba9281a44dc9f38a15361da24e8e233509fbe27b4bddb5b26044",
-      "bytes": 25456
-    },
-    {
-      "source": "ascent_core/tracker_bench.py",
-      "target": "ascent_core/tracker_bench.py",
-      "sha256": "a65cfd0b2f62b0062cc11c272b3ef85eda374144afa22425da47c5b6f5243874",
-      "bytes": 27707
-    },
-    {
-      "source": "ascent_core/reviewed_views.py",
-      "target": "ascent_core/reviewed_views.py",
-      "sha256": "6dcd13b8275dab7ca083a60a679b37992cb0b7a5c81c29e79a943b8d0fa39d08",
-      "bytes": 50680
-    },
-    {
-      "source": "runtime/acplus_fcc.py",
-      "target": "runtime/acplus_fcc.py",
-      "sha256": "33cfe4b3a588945296f37ca0aec6e673c8abd94b45222ca90ca334872d2c909f",
-      "bytes": 7498
-    },
-    {
-      "source": "runtime/acplus_wallpaper.py",
-      "target": "runtime/acplus_wallpaper.py",
-      "sha256": "fe9c46263ec7030723e29803ba1132bf62337f57ef72ea07110e610c341a0c34",
-      "bytes": 4172
-    },
-    {
-      "source": "runtime/caddx_fcc_unlock.py",
-      "target": "runtime/caddx_fcc_unlock.py",
-      "sha256": "6cc9282658114fe779da3500cbd5b3653e26ad9d30b4a2ff6a0b38117cf9b78a",
-      "bytes": 4097
-    },
-    {
-      "source": "ascent_core/picker_unload.py",
-      "target": "ascent_core/picker_unload.py",
-      "sha256": "4dc97e1b3e777059ff129245781a6bddd93eafa213fe3e1cec781a754af7c747",
-      "bytes": 5083
-    },
-    {
-      "source": "ascent_core/reviewed_receiver_program.py",
-      "target": "ascent_core/reviewed_receiver_program.py",
-      "sha256": "94351f2e66007753d1d3f75cda1a42e4105e2637c20eede4639467124137eaae",
-      "bytes": 7101
-    }
-  ],
   "dependencies": {
-    "pyembed": {
-      "LICENSE.txt": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419",
-      "_asyncio.pyd": "184fc13677c7856e7a8b31dfe79ce68dcea10cdf83a205de2b0d5497fb0ffdf3",
-      "_bz2.pyd": "160b5218c2035cccbaab9dc4ca26d099f433dcb86dbbd96425c933dc796090df",
-      "_ctypes.pyd": "8250b4c102abd1dba49fc5b52030caa93ca34e00b86cee6547cc0a7f22326807",
-      "_decimal.pyd": "b7f9603f98ef232a2c5bce7001d842c01d76ed35171afbd898e6d17facf38b56",
-      "_elementtree.pyd": "c07f2827542a392fde5fa9fe4d079c41d108c2b36c53c4035d1209f67c73e8d2",
-      "_hashlib.pyd": "b4cec162b985d34ab768f66e8fa41ed28dc2f273fde6670eeace1d695789b137",
-      "_lzma.pyd": "b095fa2eac97496b515031fbea5737988b18deee86a11f2784f5a551732ddc0c",
-      "_msi.pyd": "81ee4aae8e3e4da95c58a02b8cae89c25e44c72b09f58059c99f2d0bb72ec3eb",
-      "_multiprocessing.pyd": "a197f3485bbe30b3a1612ea2198cef121af440ba799fd6cbf0ad3493150df3ca",
-      "_overlapped.pyd": "2af91c5ab6f05c4be357b93673920eccf3ebcad5e5ec6b0a7b53ef94a5feaad7",
-      "_queue.pyd": "bbe7736caed8c17c97e2b156f686521a788c25f2004aae34ab0c282c24d57da7",
-      "_socket.pyd": "ce3090fff8575b21287df5fc69ae98806646fc302eefadf85e369ad3debad92b",
-      "_sqlite3.pyd": "fef8e9f427b47e7758658a876ff1f2d718119af54dbb0498e14c8234571942df",
-      "_ssl.pyd": "61f00b0543464bba61e0bd1128118326c9bd0cdc592854dd1a31c3d6d8df2b83",
-      "_uuid.pyd": "869361adf2be930e5c8b492fa2116dc0d0edccbf2c231d39c859ce320be27b31",
-      "_wmi.pyd": "b0ed1c62b73b291a1b57e3d8882cc269b2fcbb1253f2947da18d9036e0c985d9",
-      "_zoneinfo.pyd": "a18b40f60f5a3b41a618fbbac652d3847348063081c6bf56752ff23e973c7790",
-      "libcrypto-3.dll": "4e5d5d20d6d31e72ab341c81e97b89e514326c4c861b48638243bdf0918cfa43",
-      "libffi-8.dll": "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a",
-      "libssl-3.dll": "2e4d35b681a172d3298caf7dc670451be7a8ba27c26446efc67470742497a950",
-      "pyexpat.pyd": "b6670d91a76e9f00609752ab19aae0b1ebe00d24d9d8d22068989bbb24d0aa44",
-      "python.cat": "041c82f904258d22c9db72c2e08aef82b8ba54de94c63a478e18936ae667305d",
-      "python.exe": "ca60cf785b2314a6d6599eced15bdf094e6db171bec996b97a70b995942c3c37",
-      "python3.dll": "d52baca085f88b40f30c855e6c55791e5375c80f60f94057061e77e33f4cad7a",
-      "python312._pth": "13dc336237d61f41da9a993d20e43a48cce24bfc68f5e084c66e890fbf77baf8",
-      "python312.dll": "93488fa7e631cc0a2bd808b9eee8617280ee9b6ff499ab424a1a1cbf24d77dc7",
-      "python312.zip": "b321b802f5c37d2b45a5d2a79645f223143ffa778666135148871b7b8cbb7fe4",
-      "pythonw.exe": "d1ac257d433defc5516ae5b9ba837922d417164c0cb2fb1c57119ff1c7650524",
-      "select.pyd": "dca5e6d39c5094ce599143cb82f6d8470f0c2a4ce4443499e73f32ed13333fd0",
-      "sqlite3.dll": "2f9c9940e87840ff1b5c4922d8b73c7302d1b12badc860990dfebdf77b4140ee",
-      "unicodedata.pyd": "64a162d6b11ba10cb11509f3cc445f17beb7acfd064f030b4d59faa1c9894b29",
-      "vcruntime140.dll": "36585912e5eaf83ba9fea0631534f690ccdc2d7ba91537166fe53e56c221e153",
-      "vcruntime140_1.dll": "82a2f9ae1e6146ae3cb0f4bc5a62b7227e0384209d9b1aef86bbcc105912f7cd",
-      "winsound.pyd": "4289c991ae42673c43b4b455b6883e4d2583a145813856727fb4bd5bb3e9019e"
-    },
     "gstreamer": {
       "bin/ffi-7.dll": "7d38c1319a2209a6293703bc605172cc64f24bece7f67e115520079b4b3b2058",
       "bin/gio-2.0-0.dll": "54a725774a57a19cfeaf98cde26d9ec8783aa396caec1b058718de4190acca32",
@@ -1299,15 +39,1275 @@
       "licenses/LGPL-2.1.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
       "licenses/NOTICE-GStreamer.txt": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
       "licenses/plugin-licenses.json": "ad6a3c526ab3481ecee5499a2d6fc576a3533b68d0a6a8b70c6516c29136aa13"
+    },
+    "pyembed": {
+      "LICENSE.txt": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419",
+      "_asyncio.pyd": "184fc13677c7856e7a8b31dfe79ce68dcea10cdf83a205de2b0d5497fb0ffdf3",
+      "_bz2.pyd": "160b5218c2035cccbaab9dc4ca26d099f433dcb86dbbd96425c933dc796090df",
+      "_ctypes.pyd": "8250b4c102abd1dba49fc5b52030caa93ca34e00b86cee6547cc0a7f22326807",
+      "_decimal.pyd": "b7f9603f98ef232a2c5bce7001d842c01d76ed35171afbd898e6d17facf38b56",
+      "_elementtree.pyd": "c07f2827542a392fde5fa9fe4d079c41d108c2b36c53c4035d1209f67c73e8d2",
+      "_hashlib.pyd": "b4cec162b985d34ab768f66e8fa41ed28dc2f273fde6670eeace1d695789b137",
+      "_lzma.pyd": "b095fa2eac97496b515031fbea5737988b18deee86a11f2784f5a551732ddc0c",
+      "_msi.pyd": "81ee4aae8e3e4da95c58a02b8cae89c25e44c72b09f58059c99f2d0bb72ec3eb",
+      "_multiprocessing.pyd": "a197f3485bbe30b3a1612ea2198cef121af440ba799fd6cbf0ad3493150df3ca",
+      "_overlapped.pyd": "2af91c5ab6f05c4be357b93673920eccf3ebcad5e5ec6b0a7b53ef94a5feaad7",
+      "_queue.pyd": "bbe7736caed8c17c97e2b156f686521a788c25f2004aae34ab0c282c24d57da7",
+      "_socket.pyd": "ce3090fff8575b21287df5fc69ae98806646fc302eefadf85e369ad3debad92b",
+      "_sqlite3.pyd": "fef8e9f427b47e7758658a876ff1f2d718119af54dbb0498e14c8234571942df",
+      "_ssl.pyd": "61f00b0543464bba61e0bd1128118326c9bd0cdc592854dd1a31c3d6d8df2b83",
+      "_uuid.pyd": "869361adf2be930e5c8b492fa2116dc0d0edccbf2c231d39c859ce320be27b31",
+      "_wmi.pyd": "b0ed1c62b73b291a1b57e3d8882cc269b2fcbb1253f2947da18d9036e0c985d9",
+      "_zoneinfo.pyd": "a18b40f60f5a3b41a618fbbac652d3847348063081c6bf56752ff23e973c7790",
+      "libcrypto-3.dll": "4e5d5d20d6d31e72ab341c81e97b89e514326c4c861b48638243bdf0918cfa43",
+      "libffi-8.dll": "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a",
+      "libssl-3.dll": "2e4d35b681a172d3298caf7dc670451be7a8ba27c26446efc67470742497a950",
+      "pyexpat.pyd": "b6670d91a76e9f00609752ab19aae0b1ebe00d24d9d8d22068989bbb24d0aa44",
+      "python.cat": "041c82f904258d22c9db72c2e08aef82b8ba54de94c63a478e18936ae667305d",
+      "python.exe": "ca60cf785b2314a6d6599eced15bdf094e6db171bec996b97a70b995942c3c37",
+      "python3.dll": "d52baca085f88b40f30c855e6c55791e5375c80f60f94057061e77e33f4cad7a",
+      "python312._pth": "13dc336237d61f41da9a993d20e43a48cce24bfc68f5e084c66e890fbf77baf8",
+      "python312.dll": "93488fa7e631cc0a2bd808b9eee8617280ee9b6ff499ab424a1a1cbf24d77dc7",
+      "python312.zip": "b321b802f5c37d2b45a5d2a79645f223143ffa778666135148871b7b8cbb7fe4",
+      "pythonw.exe": "d1ac257d433defc5516ae5b9ba837922d417164c0cb2fb1c57119ff1c7650524",
+      "select.pyd": "dca5e6d39c5094ce599143cb82f6d8470f0c2a4ce4443499e73f32ed13333fd0",
+      "sqlite3.dll": "2f9c9940e87840ff1b5c4922d8b73c7302d1b12badc860990dfebdf77b4140ee",
+      "unicodedata.pyd": "64a162d6b11ba10cb11509f3cc445f17beb7acfd064f030b4d59faa1c9894b29",
+      "vcruntime140.dll": "36585912e5eaf83ba9fea0631534f690ccdc2d7ba91537166fe53e56c221e153",
+      "vcruntime140_1.dll": "82a2f9ae1e6146ae3cb0f4bc5a62b7227e0384209d9b1aef86bbcc105912f7cd",
+      "winsound.pyd": "4289c991ae42673c43b4b455b6883e4d2583a145813856727fb4bd5bb3e9019e"
     }
   },
+  "files": [
+    {
+      "bytes": 35147,
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "source": "LICENSE",
+      "target": "LICENSE"
+    },
+    {
+      "bytes": 11780,
+      "sha256": "31ee1660007bcc31c0148e802b237231eecc8b229a7a38d6be0cd8486cde4523",
+      "source": "PROJECT_LICENSE_SCOPE.json",
+      "target": "PROJECT_LICENSE_SCOPE.json"
+    },
+    {
+      "bytes": 3178,
+      "sha256": "ac6135111a101013434aacd9e763965ef4a15a40273ba0db62b995478a3cfc0f",
+      "source": "THIRD-PARTY-NOTICES.md",
+      "target": "THIRD-PARTY-NOTICES.md"
+    },
+    {
+      "bytes": 1878,
+      "sha256": "3c3d43dd128bfe194a65b8360be6001fb4b25d5a5a00bd7b8f7118eba0c2b03c",
+      "source": "THIRD-PARTY-SOURCES.json",
+      "target": "THIRD-PARTY-SOURCES.json"
+    },
+    {
+      "bytes": 1012,
+      "sha256": "2137ae7da86a6f723765d08549495585f3a93ac4bbdd16dca7a8b13b806f0b0c",
+      "source": "firmware/hdpro/README.md",
+      "target": "firmware/hdpro/README.md"
+    },
+    {
+      "bytes": 2111,
+      "sha256": "02125930eb46334d11619d0f51d75505fa6c6560438ca8b790add20307a10645",
+      "source": "firmware/hdpro/assets.json",
+      "target": "firmware/hdpro/assets.json"
+    },
+    {
+      "bytes": 6195,
+      "sha256": "4b56721cff332920774dfad4db1031626d64b01da7dc3da2b09d33bb86aeb071",
+      "source": "firmware/hdpro/hdpro_build.py",
+      "target": "firmware/hdpro/hdpro_build.py"
+    },
+    {
+      "bytes": 3678,
+      "sha256": "b291c8d45a3c9fa402af575c0dc72559a68057c00a418a744c8b6e58f1e71ef1",
+      "source": "firmware/hdpro/legacy_pro_capture.py",
+      "target": "firmware/hdpro/legacy_pro_capture.py"
+    },
+    {
+      "bytes": 1427,
+      "sha256": "4bb4647fbf63bcbcaaf9a74c8af8bad4c7b2db412ca9da5ee67a233944d6a005",
+      "source": "firmware/hdpro/legacy_pro_clock.c",
+      "target": "firmware/hdpro/legacy_pro_clock.c"
+    },
+    {
+      "bytes": 488,
+      "sha256": "add5e48df192766e278ec10617f875e314fcf5041a9f19b73ec5f3356fbaa173",
+      "source": "firmware/hdpro/legacy_pro_clock.h",
+      "target": "firmware/hdpro/legacy_pro_clock.h"
+    },
+    {
+      "bytes": 3710,
+      "sha256": "405b9ea889cdb7bb681562342a02faff6d65478bbdb19de2a7bb26f0950bbf64",
+      "source": "firmware/hdpro/legacy_pro_core.c",
+      "target": "firmware/hdpro/legacy_pro_core.c"
+    },
+    {
+      "bytes": 1790,
+      "sha256": "8917ccf43040dcb3647fe1c131142b7a9e6624b26cf2e2ffda1c4898439e5082",
+      "source": "firmware/hdpro/legacy_pro_core.h",
+      "target": "firmware/hdpro/legacy_pro_core.h"
+    },
+    {
+      "bytes": 2343,
+      "sha256": "6893e4e1a321364240e196ee718483dd724401053333a90ad5070110104b5228",
+      "source": "firmware/hdpro/legacy_pro_cv610_regs.c",
+      "target": "firmware/hdpro/legacy_pro_cv610_regs.c"
+    },
+    {
+      "bytes": 862,
+      "sha256": "43c5935ff2696928c2324da289720ceca8c250835b4d8906b477a1cea67b49a7",
+      "source": "firmware/hdpro/legacy_pro_cv610_regs.h",
+      "target": "firmware/hdpro/legacy_pro_cv610_regs.h"
+    },
+    {
+      "bytes": 15568,
+      "sha256": "0345187af3d9e7596a78e33adb481e146ac07415c70d6eb45e6e4da1932f2e44",
+      "source": "firmware/hdpro/legacy_pro_cv610_sensor.c",
+      "target": "firmware/hdpro/legacy_pro_cv610_sensor.c"
+    },
+    {
+      "bytes": 470,
+      "sha256": "cf8b47d7ede2b026170a8ed9dcf96ea176c1b4f39d112ebc74ba562c7bb44410",
+      "source": "firmware/hdpro/legacy_pro_cv610_sensor.h",
+      "target": "firmware/hdpro/legacy_pro_cv610_sensor.h"
+    },
+    {
+      "bytes": 4985,
+      "sha256": "c523f788dc309987416e49ba699597e48172b158b854dbb60ea1ce9138fa5c2f",
+      "source": "firmware/hdpro/legacy_pro_gain_q10.inc",
+      "target": "firmware/hdpro/legacy_pro_gain_q10.inc"
+    },
+    {
+      "bytes": 1900,
+      "sha256": "645e00ff8f4469c8729728ea0fc876d91b05345a5070f6f749f31770de9ab72f",
+      "source": "firmware/hdpro/legacy_pro_linux_io.c",
+      "target": "firmware/hdpro/legacy_pro_linux_io.c"
+    },
+    {
+      "bytes": 356,
+      "sha256": "85349519e97df322c7479b778f9cc4ffca9150ada5feb6ab1f27054946dabbba",
+      "source": "firmware/hdpro/legacy_pro_linux_io.h",
+      "target": "firmware/hdpro/legacy_pro_linux_io.h"
+    },
+    {
+      "bytes": 3768,
+      "sha256": "421ba2312b864c5784136bb5d04d9cd5f1abc92d62bb1d654fa93b7fc1484ea0",
+      "source": "firmware/hdpro/legacy_pro_patch.py",
+      "target": "firmware/hdpro/legacy_pro_patch.py"
+    },
+    {
+      "bytes": 3527,
+      "sha256": "b7912b7319e74b372b1b1ef3f2b156269ffb4653fe918beacbfb69d099c12b60",
+      "source": "firmware/hdpro/legacy_pro_programs.inc",
+      "target": "firmware/hdpro/legacy_pro_programs.inc"
+    },
+    {
+      "bytes": 5736,
+      "sha256": "db338f6f156cb5f2acb04c0c336f4fdef36939291f8099779e7885be4831b107",
+      "source": "firmware/hdpro/legacy_pro_startup.py",
+      "target": "firmware/hdpro/legacy_pro_startup.py"
+    },
+    {
+      "bytes": 15192,
+      "sha256": "2c00799bdecb4abf74320bda5935704516315ff8d07f8c68054ee646e66a5a4f",
+      "source": "firmware/hdpro/portable_patch/hdpro-19.2.14-extension.bin",
+      "target": "firmware/hdpro/portable_patch/hdpro-19.2.14-extension.bin"
+    },
+    {
+      "bytes": 10070,
+      "sha256": "8601be60d43e9db6a1832faeaec4101421097fe58afabff8f426f915c813da42",
+      "source": "firmware/hdpro/portable_patch/hdpro-19.2.14-patch.json",
+      "target": "firmware/hdpro/portable_patch/hdpro-19.2.14-patch.json"
+    },
+    {
+      "bytes": 846,
+      "sha256": "be8cd0f96dfadedd10a437842d617963535e820d43a10f01f7e2afd4e876632f",
+      "source": "firmware/mode_a/arm_tools.py",
+      "target": "runtime/device_tools/mode_a/arm_tools.py"
+    },
+    {
+      "bytes": 33447,
+      "sha256": "a3ebfdf109e5adbf6a870fc5ff456b475512b7779d0a57a83d03d879e94e0965",
+      "source": "firmware/mode_a/ascent_g_sky_image_tool.py",
+      "target": "runtime/device_tools/mode_a/ascent_g_sky_image_tool.py"
+    },
+    {
+      "bytes": 4693,
+      "sha256": "0f6fa8e686f799d44ceedf76623525d0c80e75c45d092e2cfc2d3507f21f0013",
+      "source": "firmware/mode_a/deflate_distance.py",
+      "target": "runtime/device_tools/mode_a/deflate_distance.py"
+    },
+    {
+      "bytes": 22062,
+      "sha256": "3cbe359127ec8aaea0002a616c639f33793dc8939a120ea7e0871603d9fb8452",
+      "source": "firmware/mode_a/direct_camera.py",
+      "target": "runtime/device_tools/mode_a/direct_camera.py"
+    },
+    {
+      "bytes": 24173,
+      "sha256": "ab49ec4887d9f7ae144082734db4bf5177f50ed020a245867e66c310b19e6445",
+      "source": "firmware/mode_a/emu.py",
+      "target": "runtime/device_tools/mode_a/emu.py"
+    },
+    {
+      "bytes": 1062,
+      "sha256": "4a12a4612d440424aa6d26075ecb5dc918d82056e304515aab42b4abad0ef6c6",
+      "source": "firmware/mode_a/extract.py",
+      "target": "runtime/device_tools/mode_a/extract.py"
+    },
+    {
+      "bytes": 17792,
+      "sha256": "e734937652c894e1ffe464c704a7ce7b4bbff93b8c15af0632527ac47b1ebfb3",
+      "source": "firmware/mode_a/fextent.py",
+      "target": "runtime/device_tools/mode_a/fextent.py"
+    },
+    {
+      "bytes": 4594,
+      "sha256": "21f79bc4cd6510d0f5fb56e58163baddf4a313750b838a5eee110d170e2bfc69",
+      "source": "firmware/mode_a/fs_backend.py",
+      "target": "runtime/device_tools/mode_a/fs_backend.py"
+    },
+    {
+      "bytes": 36401,
+      "sha256": "af92820235b524a61fd0a07dace051ef2c0666bed5038b40222eeb219527ef90",
+      "source": "firmware/mode_a/hub_build.py",
+      "target": "runtime/device_tools/mode_a/hub_build.py"
+    },
+    {
+      "bytes": 6266,
+      "sha256": "9fb71cf21fc0036a16357089240559051b9a0edc27ec6fa85d3ebbce36ce3e34",
+      "source": "firmware/mode_a/hub_gate2.py",
+      "target": "runtime/device_tools/mode_a/hub_gate2.py"
+    },
+    {
+      "bytes": 41236,
+      "sha256": "ef226a52d84796af884b260f2d853b67c041549898bad5468d0883fa1bfbe9a6",
+      "source": "firmware/mode_a/mode_a_build.py",
+      "target": "runtime/device_tools/mode_a/mode_a_build.py"
+    },
+    {
+      "bytes": 4930,
+      "sha256": "8f763eebaf2b7e8a18c82b719cdcf91b7f423bc355e6891d7a48624e201db69d",
+      "source": "firmware/mode_a/rc_displayport.py",
+      "target": "runtime/device_tools/mode_a/rc_displayport.py"
+    },
+    {
+      "bytes": 4101,
+      "sha256": "879ca4923a6ea433f5ffa41d947bdcfb559820293f67ad8c0241dfa26345d8e0",
+      "source": "firmware/mode_a/rc_displayport_transport.py",
+      "target": "runtime/device_tools/mode_a/rc_displayport_transport.py"
+    },
+    {
+      "bytes": 5007,
+      "sha256": "7defddb45955fccf19e506e322ddec402e716eb809bb340d21ccf3c7b0240216",
+      "source": "firmware/mode_a/sensor_lifecycle.py",
+      "target": "runtime/device_tools/mode_a/sensor_lifecycle.py"
+    },
+    {
+      "bytes": 8760,
+      "sha256": "74819a67447400df7460d108992b55b96a339b6044ea888fb5dc48b176e22316",
+      "source": "firmware/mode_a/ubifs_inventory.py",
+      "target": "runtime/device_tools/mode_a/ubifs_inventory.py"
+    },
+    {
+      "bytes": 4741,
+      "sha256": "698465cd34cf5c02b2b3fa254d62a33c88df8c061f3262aaf52db4d2e2de427f",
+      "source": "firmware/mode_a/variant_identity.py",
+      "target": "runtime/device_tools/mode_a/variant_identity.py"
+    },
+    {
+      "bytes": 18047,
+      "sha256": "c1aa926d9bca3736eeeae82a559ea79eb7a4e1b43c874b3ad80424f388fc78f0",
+      "source": "firmware/mode_a/verify_hub_app.py",
+      "target": "runtime/device_tools/mode_a/verify_hub_app.py"
+    },
+    {
+      "bytes": 4707,
+      "sha256": "933f4c617ee7fb1aa8a6c9bc1878604deab545cd597b7fae610665add7038454",
+      "source": "firmware/mode_a/verify_hub_config.py",
+      "target": "runtime/device_tools/mode_a/verify_hub_config.py"
+    },
+    {
+      "bytes": 3989,
+      "sha256": "40d063e3ec6fcca1525f73c281d3bef8b3fbae722680bf8a3fc9f6c055c2d3ec",
+      "source": "firmware/mode_a/verify_variant_identity.py",
+      "target": "runtime/device_tools/mode_a/verify_variant_identity.py"
+    },
+    {
+      "bytes": 25759,
+      "sha256": "ad6d590fc3a2c6f5cb784b969339594a98c8f3a61dc235052907b4ae102b789c",
+      "source": "firmware/mode_a/verify_z40_app.py",
+      "target": "runtime/device_tools/mode_a/verify_z40_app.py"
+    },
+    {
+      "bytes": 19391,
+      "sha256": "186d7a365ade5567c103593f6f1d067ce02768fed91ae743a5886319628e9315",
+      "source": "firmware/mode_a/verify_z8_app.py",
+      "target": "runtime/device_tools/mode_a/verify_z8_app.py"
+    },
+    {
+      "bytes": 57501,
+      "sha256": "e2119cc622894729ee13d07616192f2b1873a2924b38959819097bd8277d6e1d",
+      "source": "firmware/mode_a/z40_build.py",
+      "target": "runtime/device_tools/mode_a/z40_build.py"
+    },
+    {
+      "bytes": 31391,
+      "sha256": "ccd10a7f6a25d15edf435d901c30052ba11d68e50d900ebdeee393b9b27ccc9c",
+      "source": "firmware/mode_a/z8_build.py",
+      "target": "runtime/device_tools/mode_a/z8_build.py"
+    },
+    {
+      "bytes": 2483,
+      "sha256": "cf23c5942791be6071db5e65013c70d71ff2bf08d3a45e31cf7d82f51cb460d3",
+      "source": "firmware/mode_a/z8_gate2.py",
+      "target": "runtime/device_tools/mode_a/z8_gate2.py"
+    },
+    {
+      "bytes": 4622,
+      "sha256": "7d966358e078213ed1ea4c6f964f78f24ecca59620af98c505c31584affc905e",
+      "source": "runtime/Configure-AscentRNDIS.ps1",
+      "target": "runtime/Configure-AscentRNDIS.ps1"
+    },
+    {
+      "bytes": 29538,
+      "sha256": "6fc6db75959d0ef37619f0ed8439cfb9ae384f0250235969237e001198a4eece",
+      "source": "runtime/caddx_cgc.py",
+      "target": "runtime/caddx_cgc.py"
+    },
+    {
+      "bytes": 5906,
+      "sha256": "3bbec22a6ef766c54a17f6d6b3ec3e57da29c49ec97f8be51122aa5d2421b1c0",
+      "source": "runtime/caddx_crsf.py",
+      "target": "runtime/caddx_crsf.py"
+    },
+    {
+      "bytes": 28713,
+      "sha256": "589119f2fe51ce40943f3454bf5e5e48f081dad33b13cc411b7ecb85bb9c5101",
+      "source": "runtime/caddx_device_config.py",
+      "target": "runtime/caddx_device_config.py"
+    },
+    {
+      "bytes": 90627,
+      "sha256": "2e3b7d625b57f9b8825ee9bfe29e566831b95004f02a384448fef537abfa9ccc",
+      "source": "runtime/caddx_firmware_upgrade.py",
+      "target": "runtime/caddx_firmware_upgrade.py"
+    },
+    {
+      "bytes": 44489,
+      "sha256": "73ef7810a78812221db0e89fbf0e5a366d688ebe1c64e24ec5fd35a6b171a93a",
+      "source": "runtime/caddx_firmware_variant.py",
+      "target": "runtime/caddx_firmware_variant.py"
+    },
+    {
+      "bytes": 5537,
+      "sha256": "d85c61227e2543f4a5eafa55a1ed4d9461effa850185ec2bd58ca1a4563ec820",
+      "source": "runtime/caddx_fw_version.py",
+      "target": "runtime/caddx_fw_version.py"
+    },
+    {
+      "bytes": 42889,
+      "sha256": "65d9aea364c692cf583645471d8fcbe45f2aa286b1919cb9c96240a3387dba4d",
+      "source": "runtime/caddx_hid.py",
+      "target": "runtime/caddx_hid.py"
+    },
+    {
+      "bytes": 19797,
+      "sha256": "9306d277a3c20d05762e54ee6d3eba793566dca60058160a34f83eeda60aa746",
+      "source": "runtime/caddx_legacy_serial.py",
+      "target": "runtime/caddx_legacy_serial.py"
+    },
+    {
+      "bytes": 8586,
+      "sha256": "2af9c14ce8246c7cebedf14bb91dd4c7c12abe9335b5fa3f0ca83cdcca429c7e",
+      "source": "runtime/caddx_mgrs.py",
+      "target": "runtime/caddx_mgrs.py"
+    },
+    {
+      "bytes": 11605,
+      "sha256": "a357886345a2dd76b88efce8eeaa9b96484a78f795675f389b8190845387795f",
+      "source": "runtime/caddx_msp.py",
+      "target": "runtime/caddx_msp.py"
+    },
+    {
+      "bytes": 10967,
+      "sha256": "59219ab0eef22d4c70927c3937fd3091e0bea1c394682e28ec0f61017bdd4bc8",
+      "source": "runtime/caddx_msp_osd.py",
+      "target": "runtime/caddx_msp_osd.py"
+    },
+    {
+      "bytes": 34914,
+      "sha256": "9c9e43be2c63a9b8b75d0bbbf6a09fd9b5341c48d44bfc2ab9e69e4827099efc",
+      "source": "runtime/caddx_read_bundle.py",
+      "target": "runtime/caddx_read_bundle.py"
+    },
+    {
+      "bytes": 3102,
+      "sha256": "f6705f930d3b65967fbdaa0594dbf3f01e4dd4348a1ba0652885b9443222219a",
+      "source": "runtime/caddx_relay_factory.py",
+      "target": "runtime/caddx_relay_factory.py"
+    },
+    {
+      "bytes": 6875,
+      "sha256": "d6ecb4106417eee6f0231fda7bd70b4040037f2185d73107482ff58f35b44629",
+      "source": "runtime/caddx_relay_network_control.py",
+      "target": "runtime/caddx_relay_network_control.py"
+    },
+    {
+      "bytes": 17139,
+      "sha256": "8eefca957ab1eca483dec13ee6874a8f136e08c5bcb58868e6af48ff92b457c8",
+      "source": "runtime/caddx_relay_press.py",
+      "target": "runtime/caddx_relay_press.py"
+    },
+    {
+      "bytes": 16394,
+      "sha256": "b19780c06a853d0e8bf517bdbbc0c3493dc98b4a3c9a42e750b0a2de0baca973",
+      "source": "runtime/caddx_relay_qos.py",
+      "target": "runtime/caddx_relay_qos.py"
+    },
+    {
+      "bytes": 11689,
+      "sha256": "4a085856c15bd562e64cadc69b9473e197be015ac7163bde9f55fa70f78989e9",
+      "source": "runtime/caddx_repeater.py",
+      "target": "runtime/caddx_repeater.py"
+    },
+    {
+      "bytes": 26931,
+      "sha256": "f20ab3e8ca8417b1e062dd943e25383a13f5e06a08fd2ab6d500b6384860cc81",
+      "source": "runtime/caddx_sky_rndis_provision.py",
+      "target": "runtime/caddx_sky_rndis_provision.py"
+    },
+    {
+      "bytes": 31736,
+      "sha256": "ae564e925856ccb8a483c9df477bfbf2c50472ff75af51af8a588c6b935352f4",
+      "source": "runtime/caddx_sky_user_cfg.py",
+      "target": "runtime/caddx_sky_user_cfg.py"
+    },
+    {
+      "bytes": 6753,
+      "sha256": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
+      "source": "runtime/caddx_tile_image.py",
+      "target": "runtime/caddx_tile_image.py"
+    },
+    {
+      "bytes": 46726,
+      "sha256": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
+      "source": "runtime/caddx_vendor_write.py",
+      "target": "runtime/caddx_vendor_write.py"
+    },
+    {
+      "bytes": 406084,
+      "sha256": "adaa3aeafa5946a3c28c8085c32ccfc05f53fe5a7911d98343c947a04646413e",
+      "source": "runtime/dev_harness.py",
+      "target": "runtime/dev_harness.py"
+    },
+    {
+      "bytes": 35900,
+      "sha256": "fa9d47b46e2922ca5dfb0de1e65566c7bf691d7e7c332954a5c0216811af2911",
+      "source": "runtime/device_capability.py",
+      "target": "runtime/device_capability.py"
+    },
+    {
+      "bytes": 9749,
+      "sha256": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
+      "source": "runtime/device_config_store.py",
+      "target": "runtime/device_config_store.py"
+    },
+    {
+      "bytes": 8852,
+      "sha256": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
+      "source": "runtime/device_naming.py",
+      "target": "runtime/device_naming.py"
+    },
+    {
+      "bytes": 44767,
+      "sha256": "8d03524330eeeab8edebe3157109d488bcc4b44be4de0ccc3f586edeb0ef5b0d",
+      "source": "runtime/device_session.py",
+      "target": "runtime/device_session.py"
+    },
+    {
+      "bytes": 9464,
+      "sha256": "dff62541dee4f57327ca1c7d50149b39a89b8ef336cadfdfe4820b3c8e41c16e",
+      "source": "runtime/experimental.py",
+      "target": "runtime/experimental.py"
+    },
+    {
+      "bytes": 60497,
+      "sha256": "aaa1295617238ee11103aec4c003a7e16341d275f39a1b82f7ad2650946b4cd6",
+      "source": "runtime/firmware_builder.py",
+      "target": "runtime/firmware_builder.py"
+    },
+    {
+      "bytes": 15424,
+      "sha256": "f138340e2c53567fa595f1849d4224900eb7d664973add75fdbb2115e9d5f4e4",
+      "source": "runtime/firmware_camera_support.py",
+      "target": "runtime/firmware_camera_support.py"
+    },
+    {
+      "bytes": 7076,
+      "sha256": "31d1eee7d268b7c88d197b53367c8420c643102773ab903a3b67c6908737539b",
+      "source": "runtime/firmware_native_backend.py",
+      "target": "runtime/firmware_native_backend.py"
+    },
+    {
+      "bytes": 19188,
+      "sha256": "dc5c6309a975b1872ecc6d212309c3ed733e59443250e264d59e0513ce041cee",
+      "source": "runtime/first_run.py",
+      "target": "runtime/first_run.py"
+    },
+    {
+      "bytes": 9198,
+      "sha256": "1a00fd0842bf8560c14a55b4c5d4fa3e34dff921b5c5b43c57f2208df2e93779",
+      "source": "runtime/hid_source.py",
+      "target": "runtime/hid_source.py"
+    },
+    {
+      "bytes": 33196,
+      "sha256": "4ae0f0273687fc53852eb6dbfc8f557c4e7d9080895f97d01a6ea597e4766fa9",
+      "source": "runtime/known_receivers.py",
+      "target": "runtime/known_receivers.py"
+    },
+    {
+      "bytes": 27315,
+      "sha256": "3dd6afcc4e9df38c594d63a465a39793d64d4c80a7b2427b6536e158982ccd72",
+      "source": "runtime/local_settings.py",
+      "target": "runtime/local_settings.py"
+    },
+    {
+      "bytes": 762,
+      "sha256": "ba8d4ae2cc848efca461fd4c71d20c1067527069191d2495ab2df7bd61b36c28",
+      "source": "runtime/log_redaction.py",
+      "target": "runtime/log_redaction.py"
+    },
+    {
+      "bytes": 18003,
+      "sha256": "30f8c951f7b330d409870eb46b849d06aa77ace17f3db173fa914ee977a2c763",
+      "source": "runtime/max_19_2_14.py",
+      "target": "runtime/max_19_2_14.py"
+    },
+    {
+      "bytes": 7222,
+      "sha256": "1686c3fc4f9c210aeedc61038ae780b66ec3061e4d267af21e0ae7d8d211a5a7",
+      "source": "runtime/operation_audit.py",
+      "target": "runtime/operation_audit.py"
+    },
+    {
+      "bytes": 3719,
+      "sha256": "aaed8e7597b336df45e0a942b18c458c0a11cd1579c1e1ec14aa49c4ed409b1e",
+      "source": "runtime/receiver_capabilities.py",
+      "target": "runtime/receiver_capabilities.py"
+    },
+    {
+      "bytes": 5236,
+      "sha256": "b30d1893bfe0b2607b0d2ff0c7e016c3dcb92567003b2bc8777b730d9a9c9efc",
+      "source": "runtime/receiver_identity.py",
+      "target": "runtime/receiver_identity.py"
+    },
+    {
+      "bytes": 22115,
+      "sha256": "a992243f42fbc9ab804dfcfe2bfb8a84d830c656fc6ca10f905a166e6d7c66b5",
+      "source": "runtime/regional_rf_mode.py",
+      "target": "runtime/regional_rf_mode.py"
+    },
+    {
+      "bytes": 24631,
+      "sha256": "f6e1ee2ffb2ef6efc5a03f87fb59406f1270cb328fc5adb02ae0f3f2530727e2",
+      "source": "runtime/rf_band_plans.py",
+      "target": "runtime/rf_band_plans.py"
+    },
+    {
+      "bytes": 4418,
+      "sha256": "cd1efb91f7792fa73b07509c0782b8f25052b3bfbd9544e1f0d2548d1d869390",
+      "source": "runtime/rf_plan_api.py",
+      "target": "runtime/rf_plan_api.py"
+    },
+    {
+      "bytes": 4902,
+      "sha256": "95cef866b930123f8e199c155f9eedc05cf1d06e5558502864cfe3ac6b959b24",
+      "source": "runtime/vendor_rf_telemetry.py",
+      "target": "runtime/vendor_rf_telemetry.py"
+    },
+    {
+      "bytes": 1554,
+      "sha256": "c7603e8b3e3178f6e3610663934e8a0a2d28125f72e29c3ba99e354f874d2fbb",
+      "source": "runtime/vendor_templates/fpv_bb_freq.json",
+      "target": "runtime/vendor_templates/fpv_bb_freq.json"
+    },
+    {
+      "bytes": 490,
+      "sha256": "3eee126ec70341e497142d1586ffbfa76571b9a80b998683e8e06f53396cd648",
+      "source": "runtime/vendor_templates/mipi_hub.json",
+      "target": "runtime/vendor_templates/mipi_hub.json"
+    },
+    {
+      "bytes": 226,
+      "sha256": "af1902ff00855299a63b4316d0a8537814c11a0b9f55accfc266423b104445c2",
+      "source": "runtime/vendor_templates/msp_rc_cfg.json",
+      "target": "runtime/vendor_templates/msp_rc_cfg.json"
+    },
+    {
+      "bytes": 25283,
+      "sha256": "46357d40b4802375ebdfc00798ed4fe88253cb17c772a74bded6980cc0bca81f",
+      "source": "runtime/vtx_nicknames.py",
+      "target": "runtime/vtx_nicknames.py"
+    },
+    {
+      "bytes": 16072,
+      "sha256": "27178474ed7244731363f634da5e35a9bd1c00e5be6b630dc6708d910f4891f7",
+      "source": "runtime/vtx_recovery.py",
+      "target": "runtime/vtx_recovery.py"
+    },
+    {
+      "bytes": 5739,
+      "sha256": "c4b370aade518859e2795daf062bff4458287bc68ba9a9203cc72789be86415e",
+      "source": "runtime/wallpaper_image.py",
+      "target": "runtime/wallpaper_image.py"
+    },
+    {
+      "bytes": 11186,
+      "sha256": "2de7f8ab7904613aece0b9bec7c3021a2ead5fd8a71637f73235710b486d0f12",
+      "source": "runtime/windows_device_inventory.py",
+      "target": "runtime/windows_device_inventory.py"
+    },
+    {
+      "bytes": 32237,
+      "sha256": "4ae8a03dc9023b0136a3f57d8e991ac31d28b2fe6776739c23b403ee25f77ba3",
+      "source": "runtime/windows_driver_repair.py",
+      "target": "runtime/windows_driver_repair.py"
+    },
+    {
+      "bytes": 25629,
+      "sha256": "d67baecf420e06af883d416212fa6453b2d2746f78e93d8b1af2b5a7de293aaf",
+      "source": "runtime/www/app.css",
+      "target": "runtime/www/app.css"
+    },
+    {
+      "bytes": 350791,
+      "sha256": "1b3a9b77a5fef02f0c29292d01956aabeff8d03bbd3062469822a8113470ad6e",
+      "source": "runtime/www/app.js",
+      "target": "runtime/www/app.js"
+    },
+    {
+      "bytes": 118811,
+      "sha256": "d79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02",
+      "source": "runtime/www/assets/ascent_skull.png",
+      "target": "runtime/www/assets/ascent_skull.png"
+    },
+    {
+      "bytes": 3544986,
+      "sha256": "d64ab39a6567f2bb6e948098f89a7b6970d8f9ea41c60e01778b5a0b5d735acf",
+      "source": "runtime/www/assets/devices/Ascent_CamHub.png",
+      "target": "runtime/www/assets/devices/Ascent_CamHub.png"
+    },
+    {
+      "bytes": 1073044,
+      "sha256": "45a704c782577b4c909898672a4b2ca9c51b9220e51bdfd87447b519d2dc62a0",
+      "source": "runtime/www/assets/devices/Ascent_GT.png",
+      "target": "runtime/www/assets/devices/Ascent_GT.png"
+    },
+    {
+      "bytes": 3461971,
+      "sha256": "213a500f69390c2c190a0c0b453ae9aaaf10dfbe60456d9842ad196dabe1870e",
+      "source": "runtime/www/assets/devices/Ascent_GTPro.png",
+      "target": "runtime/www/assets/devices/Ascent_GTPro.png"
+    },
+    {
+      "bytes": 825432,
+      "sha256": "a4144c25cae72194421aa39156f01f316e8aa880f68f3705271264567f7dd5df",
+      "source": "runtime/www/assets/devices/Ascent_GTProZ40.png",
+      "target": "runtime/www/assets/devices/Ascent_GTProZ40.png"
+    },
+    {
+      "bytes": 1079790,
+      "sha256": "071b2035d5bd2696d72d538078b701d3e4b88d72503b90da5a70bc4aa6618b3a",
+      "source": "runtime/www/assets/devices/Ascent_GTProZ8.png",
+      "target": "runtime/www/assets/devices/Ascent_GTProZ8.png"
+    },
+    {
+      "bytes": 1725256,
+      "sha256": "fbf70fc4b31381e641726df421355c7b21b45e34cba4503bd45b035c5096bcc4",
+      "source": "runtime/www/assets/devices/Ascent_GT_Max_HF_Z40.png",
+      "target": "runtime/www/assets/devices/Ascent_GT_Max_HF_Z40.png"
+    },
+    {
+      "bytes": 1606197,
+      "sha256": "2c40299e35a8217297d1de4f6749ac546e9175b7784efb1dc4af82b72253e5a3",
+      "source": "runtime/www/assets/devices/Ascent_GT_Max_HF_Z8.png",
+      "target": "runtime/www/assets/devices/Ascent_GT_Max_HF_Z8.png"
+    },
+    {
+      "bytes": 1349382,
+      "sha256": "72fde79edc81592c875c4bb71ed330c282273ededa2d40e4d69ec6f94d9072bf",
+      "source": "runtime/www/assets/devices/Ascent_GT_Max_Hub.png",
+      "target": "runtime/www/assets/devices/Ascent_GT_Max_Hub.png"
+    },
+    {
+      "bytes": 1080265,
+      "sha256": "f0c0034946abe4b8aa52ab3997e2f797e2f4e258ff7a150315bf9c686bab4253",
+      "source": "runtime/www/assets/devices/Ascent_GT_Max_WF.png",
+      "target": "runtime/www/assets/devices/Ascent_GT_Max_WF.png"
+    },
+    {
+      "bytes": 1713025,
+      "sha256": "35a1931aeeecfc5b1e816da5ea7419cbc50b17fcac6343e11d8e13c4ce121cf7",
+      "source": "runtime/www/assets/devices/Ascent_GT_Max_WF_Z40.png",
+      "target": "runtime/www/assets/devices/Ascent_GT_Max_WF_Z40.png"
+    },
+    {
+      "bytes": 1384433,
+      "sha256": "b9ee133ff31b06a0927f6b62198cf5fc54aae6dad83510cb72432059ee1936ab",
+      "source": "runtime/www/assets/devices/Ascent_GT_Max_WF_Z8.png",
+      "target": "runtime/www/assets/devices/Ascent_GT_Max_WF_Z8.png"
+    },
+    {
+      "bytes": 754748,
+      "sha256": "1dba10e5d7a07b898501b37c4fea1f4b2164f72fc7fe48d8cec2dc821f4c24e0",
+      "source": "runtime/www/assets/devices/Ascent_Goggles.png",
+      "target": "runtime/www/assets/devices/Ascent_Goggles.png"
+    },
+    {
+      "bytes": 821521,
+      "sha256": "9ffb0ed674dc086e608538d50376a7d5bb86423eb47e8637923c76b3ccf189c6",
+      "source": "runtime/www/assets/devices/Ascent_LitePlus.png",
+      "target": "runtime/www/assets/devices/Ascent_LitePlus.png"
+    },
+    {
+      "bytes": 1914079,
+      "sha256": "9d1f1353a8961affc99a689818c3ab92cb4fe513b64751a022727864f197aebd",
+      "source": "runtime/www/assets/devices/Ascent_Lite_VTX.png",
+      "target": "runtime/www/assets/devices/Ascent_Lite_VTX.png"
+    },
+    {
+      "bytes": 1448253,
+      "sha256": "b1ace5fb27895db63614121b7d413691b6def1bc5ecb5bb9e27461b7cdf7fdc7",
+      "source": "runtime/www/assets/devices/Ascent_RC.png",
+      "target": "runtime/www/assets/devices/Ascent_RC.png"
+    },
+    {
+      "bytes": 3623470,
+      "sha256": "e0236c4f18ff8c4e6568790ab7224a8e185772a67527a53254caf6cc464ac1e9",
+      "source": "runtime/www/assets/devices/Ascent_Relay.png",
+      "target": "runtime/www/assets/devices/Ascent_Relay.png"
+    },
+    {
+      "bytes": 1574734,
+      "sha256": "82bc186da998e9c9b7ef228812cea08b7aebfec1eefc08e6c7763a2c5acc4583",
+      "source": "runtime/www/assets/devices/Ascent_VRX.png",
+      "target": "runtime/www/assets/devices/Ascent_VRX.png"
+    },
+    {
+      "bytes": 5446688,
+      "sha256": "f57b46dfbfbf18375b040f77f0cd917dbf4b2668b01c3d655b6bcabd30d1629a",
+      "source": "runtime/www/assets/devices/Ascent_VRXMAX.png",
+      "target": "runtime/www/assets/devices/Ascent_VRXMAX.png"
+    },
+    {
+      "bytes": 1066801,
+      "sha256": "bfcff81c2e4c34529244dfc9294abcd2e45295ecab7a9a5b5fd8bdc6e4c5544c",
+      "source": "runtime/www/assets/devices/Ascent_VRXPro.png",
+      "target": "runtime/www/assets/devices/Ascent_VRXPro.png"
+    },
+    {
+      "bytes": 2738996,
+      "sha256": "8110f5d09920fbff04fdad42f3f5cecfa5744931b9bf3a2fdbfd797ff3a2b0b5",
+      "source": "runtime/www/assets/devices/Ascent_VRX_Cine.png",
+      "target": "runtime/www/assets/devices/Ascent_VRX_Cine.png"
+    },
+    {
+      "bytes": 94631,
+      "sha256": "6fc80094d717e0e6c9132311e2e95727225fd02aac14e7e413988039becc09fe",
+      "source": "runtime/www/assets/devices/Ascent_VRX_MAX_HF.png",
+      "target": "runtime/www/assets/devices/Ascent_VRX_MAX_HF.png"
+    },
+    {
+      "bytes": 5394842,
+      "sha256": "9f49702ecaf0addbe6657443bda4afd0d9e749ab945f582436a769cd79e0e23f",
+      "source": "runtime/www/assets/devices/Ascent_VRX_MAX_WF.png",
+      "target": "runtime/www/assets/devices/Ascent_VRX_MAX_WF.png"
+    },
+    {
+      "bytes": 3283542,
+      "sha256": "f807cdb88f4468912d2f32900921a795de32d1f8466c73c77cb96aef3f67bd14",
+      "source": "runtime/www/assets/devices/ascent_repeater.png",
+      "target": "runtime/www/assets/devices/ascent_repeater.png"
+    },
+    {
+      "bytes": 3481,
+      "sha256": "3aaa1e8feb84fbc7afd3966d62144b2c352af7feda1d790b71294ab4377c5bb2",
+      "source": "runtime/www/assets/rc/PROVENANCE.json",
+      "target": "runtime/www/assets/rc/PROVENANCE.json"
+    },
+    {
+      "bytes": 779,
+      "sha256": "2335a394d10c3b633c5bbd09e41e293c266a9ff265ed89b63a37398cfee03260",
+      "source": "runtime/www/assets/rc/README.md",
+      "target": "runtime/www/assets/rc/README.md"
+    },
+    {
+      "bytes": 463,
+      "sha256": "9e39c6bacadde28af67ab91290f084c245d0acebd9f7b40f012a3faf452d2dd3",
+      "source": "runtime/www/assets/rc/SOURCE_README.txt",
+      "target": "runtime/www/assets/rc/SOURCE_README.txt"
+    },
+    {
+      "bytes": 1251321,
+      "sha256": "fcbccfc52bd6135a5f40db708b10ceadfee599057777101936a57c71ea3be77b",
+      "source": "runtime/www/assets/rc/png/radiomaster_ax12.png",
+      "target": "runtime/www/assets/rc/png/radiomaster_ax12.png"
+    },
+    {
+      "bytes": 1084165,
+      "sha256": "e9e71ec998d637485af484de41e175dc746ec8a67e49fc9d5084e53d8ff8b8ae",
+      "source": "runtime/www/assets/rc/png/radiomaster_boxer.png",
+      "target": "runtime/www/assets/rc/png/radiomaster_boxer.png"
+    },
+    {
+      "bytes": 1233353,
+      "sha256": "8db7e25fad80bad54e8986131473ac830a0463fed5312cdff7027ceeceb93fc5",
+      "source": "runtime/www/assets/rc/png/radiomaster_gx12.png",
+      "target": "runtime/www/assets/rc/png/radiomaster_gx12.png"
+    },
+    {
+      "bytes": 875683,
+      "sha256": "9b4159f4512bf0de660fc3b84af8f0474b8569cf7e9bd252e1d9ab3138a3139d",
+      "source": "runtime/www/assets/rc/png/radiomaster_pocket.png",
+      "target": "runtime/www/assets/rc/png/radiomaster_pocket.png"
+    },
+    {
+      "bytes": 1045153,
+      "sha256": "40a305975c1b14e5b6b168a9f1b096c3da270eef957f0fbdc7d5b978219848de",
+      "source": "runtime/www/assets/rc/png/radiomaster_tx16s.png",
+      "target": "runtime/www/assets/rc/png/radiomaster_tx16s.png"
+    },
+    {
+      "bytes": 1006467,
+      "sha256": "b86e5f1e2eb996100a9356c5a045700dbc69f5ad87f13c6dbee3b855e89924da",
+      "source": "runtime/www/assets/rc/png/radiomaster_zorro.png",
+      "target": "runtime/www/assets/rc/png/radiomaster_zorro.png"
+    },
+    {
+      "bytes": 731321,
+      "sha256": "0ed82535b6ce4a3ed411a744b3c3536cc44b29537b12dcfd2cfcd66725cfe5c4",
+      "source": "runtime/www/assets/rc/png/rog_ally.png",
+      "target": "runtime/www/assets/rc/png/rog_ally.png"
+    },
+    {
+      "bytes": 818539,
+      "sha256": "ab1396d1f64a97e9d0b421f577a8310d6980ca54d2343262c3abb3d16b816ce5",
+      "source": "runtime/www/assets/rc/png/tbs_tango_2.png",
+      "target": "runtime/www/assets/rc/png/tbs_tango_2.png"
+    },
+    {
+      "bytes": 255034,
+      "sha256": "91297d7fa5ce421e4a02d943515fec4c9864d2444af9d8511bed4a6c6773046d",
+      "source": "runtime/www/assets/rc/svg/radiomaster_ax12.svg",
+      "target": "runtime/www/assets/rc/svg/radiomaster_ax12.svg"
+    },
+    {
+      "bytes": 208312,
+      "sha256": "462eabf966216e739eccb696c242365c912b96af79d30be75fdaf2448e3f80cf",
+      "source": "runtime/www/assets/rc/svg/radiomaster_boxer.svg",
+      "target": "runtime/www/assets/rc/svg/radiomaster_boxer.svg"
+    },
+    {
+      "bytes": 271554,
+      "sha256": "dc0019dff1bb826e0f1f88bc78d96289a88edbf51e4fa7cf3903d3977c85f2fc",
+      "source": "runtime/www/assets/rc/svg/radiomaster_gx12.svg",
+      "target": "runtime/www/assets/rc/svg/radiomaster_gx12.svg"
+    },
+    {
+      "bytes": 145188,
+      "sha256": "7934f7a5616ffc5f0bdd22a41f95785871473b06d6cb611cf885537242c60cf1",
+      "source": "runtime/www/assets/rc/svg/radiomaster_pocket.svg",
+      "target": "runtime/www/assets/rc/svg/radiomaster_pocket.svg"
+    },
+    {
+      "bytes": 178877,
+      "sha256": "8b32af34a0c769ce7f210d5248efc23ebeaa2477727ced51eb1276f43840ed88",
+      "source": "runtime/www/assets/rc/svg/radiomaster_tx16s.svg",
+      "target": "runtime/www/assets/rc/svg/radiomaster_tx16s.svg"
+    },
+    {
+      "bytes": 206344,
+      "sha256": "bd2ab73a6dca746849eb620e8f638a2f30f3e5d853b0c6119bf3cb839adc547a",
+      "source": "runtime/www/assets/rc/svg/radiomaster_zorro.svg",
+      "target": "runtime/www/assets/rc/svg/radiomaster_zorro.svg"
+    },
+    {
+      "bytes": 109648,
+      "sha256": "c42786cf529217daf7352621265b9198f3e5a517e1cac01d04d45f53b75a4fbf",
+      "source": "runtime/www/assets/rc/svg/rog_ally.svg",
+      "target": "runtime/www/assets/rc/svg/rog_ally.svg"
+    },
+    {
+      "bytes": 164090,
+      "sha256": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
+      "source": "runtime/www/assets/rc/svg/tbs_tango_2.svg",
+      "target": "runtime/www/assets/rc/svg/tbs_tango_2.svg"
+    },
+    {
+      "bytes": 2695,
+      "sha256": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
+      "source": "runtime/www/domains/rc_source.js",
+      "target": "runtime/www/domains/rc_source.js"
+    },
+    {
+      "bytes": 4143,
+      "sha256": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
+      "source": "runtime/www/domains/rf_diagnostics.js",
+      "target": "runtime/www/domains/rf_diagnostics.js"
+    },
+    {
+      "bytes": 283,
+      "sha256": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
+      "source": "runtime/www/i18n/en.json",
+      "target": "runtime/www/i18n/en.json"
+    },
+    {
+      "bytes": 32267,
+      "sha256": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",
+      "source": "runtime/www/i18n/ru.json",
+      "target": "runtime/www/i18n/ru.json"
+    },
+    {
+      "bytes": 31456,
+      "sha256": "f8840811035d8d8b38a6aa2f9ae2b8f505c2695eb4fe6d38042ecbe5b354afa3",
+      "source": "runtime/www/i18n/uk.json",
+      "target": "runtime/www/i18n/uk.json"
+    },
+    {
+      "bytes": 21910,
+      "sha256": "a857b9512c7439110d4219b4739dd899aeffa269feb294b0a87f9c80a986c59e",
+      "source": "runtime/www/i18n/zh-Hans.json",
+      "target": "runtime/www/i18n/zh-Hans.json"
+    },
+    {
+      "bytes": 3731,
+      "sha256": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
+      "source": "runtime/www/i18n.js",
+      "target": "runtime/www/i18n.js"
+    },
+    {
+      "bytes": 5084,
+      "sha256": "d13a63f5bee259be56a8a2ee634d30438612492eb703b124d87e279172611bfc",
+      "source": "runtime/www/index.html",
+      "target": "runtime/www/index.html"
+    },
+    {
+      "bytes": 26001,
+      "sha256": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
+      "source": "third_party/licenses/LGPL-2.1.txt",
+      "target": "third_party/licenses/LGPL-2.1.txt"
+    },
+    {
+      "bytes": 1347,
+      "sha256": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
+      "source": "third_party/licenses/NOTICE-GStreamer.txt",
+      "target": "third_party/licenses/NOTICE-GStreamer.txt"
+    },
+    {
+      "bytes": 36874,
+      "sha256": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419",
+      "source": "third_party/licenses/Python-3.12.7-LICENSE.txt",
+      "target": "third_party/licenses/Python-3.12.7-LICENSE.txt"
+    },
+    {
+      "bytes": 1487,
+      "sha256": "0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55",
+      "source": "third_party/licenses/WebView2-LICENSE.txt",
+      "target": "third_party/licenses/WebView2-LICENSE.txt"
+    },
+    {
+      "bytes": 3894,
+      "sha256": "106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90",
+      "source": "third_party/licenses/WebView2-NOTICE.txt",
+      "target": "third_party/licenses/WebView2-NOTICE.txt"
+    },
+    {
+      "bytes": 553129,
+      "sha256": "9b47c67a1d2421fa5724e2bfd9e2be03f399ade15273b6e38a8f2a3c9bfe31d6",
+      "source": "third_party/licenses/arm/license.txt",
+      "target": "third_party/licenses/arm/license.txt"
+    },
+    {
+      "bytes": 18007,
+      "sha256": "dcc100d4161cc0b7177545ab6e47216f84857cda3843847c792a25289852dcaa",
+      "source": "third_party/licenses/native-ubifs/LICENSE.GPL-2.0.txt",
+      "target": "third_party/licenses/native-ubifs/LICENSE.GPL-2.0.txt"
+    },
+    {
+      "bytes": 3324,
+      "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+      "source": "third_party/licenses/native-ubifs/notices/GCC-RUNTIME-EXCEPTION.txt",
+      "target": "third_party/licenses/native-ubifs/notices/GCC-RUNTIME-EXCEPTION.txt"
+    },
+    {
+      "bytes": 35147,
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "source": "third_party/licenses/native-ubifs/notices/GPL-3.0.txt",
+      "target": "third_party/licenses/native-ubifs/notices/GPL-3.0.txt"
+    },
+    {
+      "bytes": 1002,
+      "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243",
+      "source": "third_party/licenses/native-ubifs/notices/ZLIB-LICENSE.txt",
+      "target": "third_party/licenses/native-ubifs/notices/ZLIB-LICENSE.txt"
+    },
+    {
+      "bytes": 1428,
+      "sha256": "ad6a3c526ab3481ecee5499a2d6fc576a3533b68d0a6a8b70c6516c29136aa13",
+      "source": "third_party/licenses/plugin-licenses.json",
+      "target": "third_party/licenses/plugin-licenses.json"
+    },
+    {
+      "bytes": 925,
+      "sha256": "3b79bf9894429d47d2071e14f3a71e82fd9d0616af2a900b53186dce0a91f688",
+      "source": "COPYRIGHT",
+      "target": "COPYRIGHT"
+    },
+    {
+      "bytes": 1214,
+      "sha256": "4e36a241313818e923ab2f661141760b7397b449481294f9f9a1ae232ed8e943",
+      "source": "FIRMWARE-LINKING-PERMISSION.txt",
+      "target": "FIRMWARE-LINKING-PERMISSION.txt"
+    },
+    {
+      "bytes": 10828,
+      "sha256": "387d64d6eac14e312514839f9db75b3886aacca386c192110799f9309356e415",
+      "source": "runtime/max_ethernet.py",
+      "target": "runtime/max_ethernet.py"
+    },
+    {
+      "bytes": 1860,
+      "sha256": "c943276aca855c6de135ce2ab8fc4b6999f5e837b7f2d9b703ec48b581255cb7",
+      "source": "docs/MAX_ETHERNET.md",
+      "target": "docs/MAX_ETHERNET.md"
+    },
+    {
+      "bytes": 80,
+      "sha256": "b5e396cc9012ed81e60d6e2b4a0e72e995c46e5a73abde3ab3c973cf540c4cdc",
+      "source": "ascent_core/__init__.py",
+      "target": "ascent_core/__init__.py"
+    },
+    {
+      "bytes": 2590,
+      "sha256": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
+      "source": "ascent_core/service_access.py",
+      "target": "ascent_core/service_access.py"
+    },
+    {
+      "bytes": 8165,
+      "sha256": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
+      "source": "ascent_core/service_records.py",
+      "target": "ascent_core/service_records.py"
+    },
+    {
+      "bytes": 16067,
+      "sha256": "aefa8092d90e2eee7ec8773b6d21c03a8d4accb1eea3ec576a8acef644692c3e",
+      "source": "ascent_core/service_credentials.py",
+      "target": "ascent_core/service_credentials.py"
+    },
+    {
+      "bytes": 1807,
+      "sha256": "ad398d48e036aac7cff2fdd49d95cbeecde9d69a490245b858a38480be45d969",
+      "source": "ascent_core/windows_tools.py",
+      "target": "ascent_core/windows_tools.py"
+    },
+    {
+      "bytes": 3111,
+      "sha256": "b6e828d7bfa7bb02eef7df4216ecaa10f1b8f9bc7d9a3cfec5c6f2f12859399d",
+      "source": "ascent_core/windows_key_material.py",
+      "target": "ascent_core/windows_key_material.py"
+    },
+    {
+      "bytes": 5272,
+      "sha256": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
+      "source": "ascent_core/service_target.py",
+      "target": "ascent_core/service_target.py"
+    },
+    {
+      "bytes": 5977,
+      "sha256": "d8c4abf9170daf0f0826614098527b98f34e03f7a42111facce004dd23781902",
+      "source": "ascent_core/service_channel.py",
+      "target": "ascent_core/service_channel.py"
+    },
+    {
+      "bytes": 36247,
+      "sha256": "7fae121472d44fd0916d14d42fffcf9ab63ec7d8c5e02c09e6f2ddf7dbc524a6",
+      "source": "ascent_core/receiver_ssh.py",
+      "target": "ascent_core/receiver_ssh.py"
+    },
+    {
+      "bytes": 4776,
+      "sha256": "ed2a7c5800f05a0ef1caaf5e32c166761f0d09c3e50f0004f7e66f5ae83c1485",
+      "source": "ascent_core/service_enrollment.py",
+      "target": "ascent_core/service_enrollment.py"
+    },
+    {
+      "bytes": 115993,
+      "sha256": "090620d1c37a77e9aacc68a9403af7ae73f375738a7637b21fb4930ee2b05131",
+      "source": "ascent_core/service_receiver.py",
+      "target": "ascent_core/service_receiver.py"
+    },
+    {
+      "bytes": 9930,
+      "sha256": "b4fecc42e47044b3e6e5383ee6a817f6a5a06c22a47a7b7216bf1fa671d40477",
+      "source": "ascent_core/widget_sdk.py",
+      "target": "ascent_core/widget_sdk.py"
+    },
+    {
+      "bytes": 7546,
+      "sha256": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
+      "source": "ascent_core/widget_catalog.py",
+      "target": "ascent_core/widget_catalog.py"
+    },
+    {
+      "bytes": 11980,
+      "sha256": "a24c29c7d98150e39786b86bc10c96781eb814fe750efe87b5e89959c2fcf4f9",
+      "source": "ascent_core/widget_catalog_io.py",
+      "target": "ascent_core/widget_catalog_io.py"
+    },
+    {
+      "bytes": 8238,
+      "sha256": "b6bf44287722aba066dd19316cf254b30bdfc78f4f4c921c78644701556cc1ce",
+      "source": "ascent_core/widget_catalog_host.py",
+      "target": "ascent_core/widget_catalog_host.py"
+    },
+    {
+      "bytes": 27397,
+      "sha256": "671dc11744d3d14487c0f9b3b991f1a4b7260b5d5e3a054db829396edd1b44b0",
+      "source": "runtime/www/domains/widget_catalog.js",
+      "target": "runtime/www/domains/widget_catalog.js"
+    },
+    {
+      "bytes": 1636,
+      "sha256": "40ca0f4127adab1b9b6cafd2796f7db1fe221303eee26728d879ef9acdb6d6d2",
+      "source": "ascent_core/service_key_policy.py",
+      "target": "ascent_core/service_key_policy.py"
+    },
+    {
+      "bytes": 1699,
+      "sha256": "2985a5c575b3f68dd529d9ea1603d4cd826a192ed0547e4950fdae1caf77a065",
+      "source": "runtime/netrunner-download-pins.json",
+      "target": "runtime/netrunner-download-pins.json"
+    },
+    {
+      "bytes": 16806,
+      "sha256": "d08009cd7a2df81067f6c79546f63c8ab2eebaf664294e6fc79ed662389a8e07",
+      "source": "runtime/first_access_tool.py",
+      "target": "runtime/first_access_tool.py"
+    },
+    {
+      "bytes": 7553,
+      "sha256": "855a37ab080a257edc68271de3db401d906a92ace7667904e26f7f894dc69d30",
+      "source": "ascent_core/first_access.py",
+      "target": "ascent_core/first_access.py"
+    },
+    {
+      "bytes": 32004,
+      "sha256": "1a1978a08c4eff0199146a6f6540889111689646077146560e9d99d91011a649",
+      "source": "ascent_core/activation_orchestrator.py",
+      "target": "ascent_core/activation_orchestrator.py"
+    },
+    {
+      "bytes": 30261,
+      "sha256": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
+      "source": "ascent_core/first_access_session.py",
+      "target": "ascent_core/first_access_session.py"
+    },
+    {
+      "bytes": 18560,
+      "sha256": "e13a939f264bf890c876fc02f34d4ec6ee18da8232d1cff795b6d4054320b64b",
+      "source": "ascent_core/enrollment_commands.py",
+      "target": "ascent_core/enrollment_commands.py"
+    },
+    {
+      "bytes": 28359,
+      "sha256": "c37b21bcda5bb9e53ea00fd82a1341fa8401226322dc05a3f1ae14b09e63033a",
+      "source": "ascent_core/service_firmware.py",
+      "target": "ascent_core/service_firmware.py"
+    },
+    {
+      "bytes": 13547,
+      "sha256": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
+      "source": "ascent_core/service_gate2.py",
+      "target": "ascent_core/service_gate2.py"
+    },
+    {
+      "bytes": 12670,
+      "sha256": "4f59ddde3474d68058ee2f1340a579eb77e317f374edd200ac84fc2da0684862",
+      "source": "runtime/caddx_layout_store.py",
+      "target": "runtime/caddx_layout_store.py"
+    },
+    {
+      "bytes": 16378,
+      "sha256": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
+      "source": "runtime/caddx_widget_config.py",
+      "target": "runtime/caddx_widget_config.py"
+    },
+    {
+      "bytes": 25456,
+      "sha256": "78027a6b6854ba9281a44dc9f38a15361da24e8e233509fbe27b4bddb5b26044",
+      "source": "runtime/caddx_display_profiles.py",
+      "target": "runtime/caddx_display_profiles.py"
+    },
+    {
+      "bytes": 27707,
+      "sha256": "a65cfd0b2f62b0062cc11c272b3ef85eda374144afa22425da47c5b6f5243874",
+      "source": "ascent_core/tracker_bench.py",
+      "target": "ascent_core/tracker_bench.py"
+    },
+    {
+      "bytes": 50680,
+      "sha256": "6dcd13b8275dab7ca083a60a679b37992cb0b7a5c81c29e79a943b8d0fa39d08",
+      "source": "ascent_core/reviewed_views.py",
+      "target": "ascent_core/reviewed_views.py"
+    },
+    {
+      "bytes": 7498,
+      "sha256": "33cfe4b3a588945296f37ca0aec6e673c8abd94b45222ca90ca334872d2c909f",
+      "source": "runtime/acplus_fcc.py",
+      "target": "runtime/acplus_fcc.py"
+    },
+    {
+      "bytes": 4172,
+      "sha256": "fe9c46263ec7030723e29803ba1132bf62337f57ef72ea07110e610c341a0c34",
+      "source": "runtime/acplus_wallpaper.py",
+      "target": "runtime/acplus_wallpaper.py"
+    },
+    {
+      "bytes": 4097,
+      "sha256": "6cc9282658114fe779da3500cbd5b3653e26ad9d30b4a2ff6a0b38117cf9b78a",
+      "source": "runtime/caddx_fcc_unlock.py",
+      "target": "runtime/caddx_fcc_unlock.py"
+    },
+    {
+      "bytes": 5083,
+      "sha256": "4dc97e1b3e777059ff129245781a6bddd93eafa213fe3e1cec781a754af7c747",
+      "source": "ascent_core/picker_unload.py",
+      "target": "ascent_core/picker_unload.py"
+    },
+    {
+      "bytes": 7101,
+      "sha256": "94351f2e66007753d1d3f75cda1a42e4105e2637c20eede4639467124137eaae",
+      "source": "ascent_core/reviewed_receiver_program.py",
+      "target": "ascent_core/reviewed_receiver_program.py"
+    }
+  ],
+  "licensor": "TelaMechanica",
+  "release_channel": "public",
+  "schema": "ascent.public.payload.v1",
   "source_files": {
-    ".github/workflows/widget-distributions.yml": "b5d6291a555b7d320a580ddea9087c9b0068528c963eb0912282eea9af5cab56",
     ".config/dotnet-tools.json": "af573fc0b0f33af85fff921ae9f9697fbfe120bd02706331d3d0582b31b7fdb2",
     ".gitattributes": "42ff49e68707892d1eaa495347f8bc03e1555bbf3c037536a26b3139bad4d1bd",
     ".github/ISSUE_TEMPLATE/task.yml": "0f5481014431e47898bb2011c031fb7b71f5f135aeec1c095e42d7ead775e114",
     ".github/pull_request_template.md": "daf7d4ab194d78ebb4e6f617cfc91a88e02785a2bd2cb16448eaa742578b22cc",
     ".github/workflows/contracts.yml": "4fe41bc29bc09b631403e0d2dfc1098a1ed98dfb652bc302ae3d16a83716d086",
+    ".github/workflows/widget-distributions.yml": "b5d6291a555b7d320a580ddea9087c9b0068528c963eb0912282eea9af5cab56",
     ".github/workflows/windows-msi.yml": "1e383647e46afc4708b783d89c3025fb22fe187e4b43237efc5053e7c31e126e",
     ".github/workflows/windows-publish.yml": "26a6be92040c43657c914789c8098220f2be1dbc458050e60e4696923eff04ad",
     ".gitignore": "646249430452f00fc0f9e4a084c888527b7ede53f1f171c97d0ed844c0f7f7fa",
@@ -1327,7 +1327,7 @@
     "ascent_core/first_access_session.py": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
     "ascent_core/picker_unload.py": "4dc97e1b3e777059ff129245781a6bddd93eafa213fe3e1cec781a754af7c747",
-    "ascent_core/receiver_ssh.py": "a2abcf40b8ea988a3f1d16354d168e1b118e2d2cd428c3202ba2c0b9c51715f1",
+    "ascent_core/receiver_ssh.py": "7fae121472d44fd0916d14d42fffcf9ab63ec7d8c5e02c09e6f2ddf7dbc524a6",
     "ascent_core/reviewed_receiver_program.py": "94351f2e66007753d1d3f75cda1a42e4105e2637c20eede4639467124137eaae",
     "ascent_core/reviewed_views.py": "6dcd13b8275dab7ca083a60a679b37992cb0b7a5c81c29e79a943b8d0fa39d08",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
@@ -1338,7 +1338,7 @@
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "40ca0f4127adab1b9b6cafd2796f7db1fe221303eee26728d879ef9acdb6d6d2",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "dba886a4fe4d5e2c4be55b32f5909fb4ee38bfb17f04059ecd88812a31a89062",
+    "ascent_core/service_receiver.py": "090620d1c37a77e9aacc68a9403af7ae73f375738a7637b21fb4930ee2b05131",
     "ascent_core/service_records.py": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
     "ascent_core/tracker_bench.py": "a65cfd0b2f62b0062cc11c272b3ef85eda374144afa22425da47c5b6f5243874",
@@ -1478,7 +1478,7 @@
     "runtime/caddx_tile_image.py": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
     "runtime/caddx_vendor_write.py": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
     "runtime/caddx_widget_config.py": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
-    "runtime/dev_harness.py": "d67ee866fce4424113e887bd6a718a5d0dd353b3bf4be90c13b2d48154bca8bd",
+    "runtime/dev_harness.py": "adaa3aeafa5946a3c28c8085c32ccfc05f53fe5a7911d98343c947a04646413e",
     "runtime/device_capability.py": "fa9d47b46e2922ca5dfb0de1e65566c7bf691d7e7c332954a5c0216811af2911",
     "runtime/device_config_store.py": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
     "runtime/device_naming.py": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
@@ -1602,6 +1602,7 @@
     "tests/test_desktop_interpreter_probe.py": "799bde3309c6a898fe1c63db54c4ae8d6430ae3067ff5c950da36780646bd40e",
     "tests/test_device_config.py": "31d1c9e3d35f1bc3242566792cd9dc074e7a7d27cd1f691a07785199e6d950ea",
     "tests/test_device_session_integration.py": "10419db5e4acb5c221f56993234e818a08401bd96e7621d0badd3b5d94c5d9fc",
+    "tests/test_enrolled_receiver.py": "03a07bf0f6ad3e7f755b311b3b29244f1ff0865b284498906752580ba25cbecb",
     "tests/test_firmware_upgrade.py": "7eff5391756ee169c89d7465dd6464fb5d6376dd769ab42fc9cf24c879c943af",
     "tests/test_framework_review_followup.py": "32ca385a2f3573f4fd8ebf60a603fb5ffdd2d9ea859da36d29f86301e96b1c39",
     "tests/test_framework_scaffold.py": "e0470cc35a5abcbcb2de221f26687b1424681ea5d2371cd293153f1dd2bc6e34",
@@ -1654,6 +1655,9 @@
     "tests/test_widget_source_inventory.py": "6dd9c1ba464ab766d6a80ee5365ab46a3f67c58bb58ba27f3796ef9bb69aad80",
     "tests/test_windows_device_inventory_native.py": "88ecfa16d21a59dd343b181c545fee2e0e6ada5752dbc6d478d0803feba1997d",
     "tests/widget_catalog_render.cjs": "79cc3cfdffe79ace63a02912cd334725d5e0252c0a7ce55dfe72cb556e31c1e0",
+    "tests/widget_netrunner_session.cjs": "84db6464ecdb667e9ae6b10d77084f42849dee45959f2c224f71cab903eb8c87",
+    "tests/widget_picker_session.cjs": "5a855f91c71281caeba0002b2b925c19f9973fc5d9ba0246fdc40ed3ed83892b",
+    "tests/widget_sdk_demo.cjs": "e60cbc215fe8b8153d1d3c3ca395d8b151ee889ea7e50afb5cda4660bd4fa0b4",
     "third_party/licenses/LGPL-2.1.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
     "third_party/licenses/NOTICE-GStreamer.txt": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
     "third_party/licenses/Python-3.12.7-LICENSE.txt": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419",
@@ -2166,13 +2170,10 @@
     "tools/Stage-PythonRuntime.ps1": "a59f170e595a8824242d114ac702afc28c7d599628f47feca1ee59e29233b643",
     "tools/Test-GStreamerPayload.ps1": "81249b363384445e701a96b7feb192f68da180346a0b7591553e91c28c54c2b4",
     "tools/Verify-PairedInstallerRelease.ps1": "37f7db18b4f28d555027260d0f8d791afc94170da39549544cfef28f6af6b3e8",
-    "tests/widget_netrunner_session.cjs": "84db6464ecdb667e9ae6b10d77084f42849dee45959f2c224f71cab903eb8c87",
-    "tests/widget_picker_session.cjs": "5a855f91c71281caeba0002b2b925c19f9973fc5d9ba0246fdc40ed3ed83892b",
-    "tests/widget_sdk_demo.cjs": "e60cbc215fe8b8153d1d3c3ca395d8b151ee889ea7e50afb5cda4660bd4fa0b4",
     "tools/check_camera_source.py": "11f21a9bb55dd2862e4a6f3867e83c1e0ddc7f562dea7d315049359207c7ce9f",
     "tools/check_public_runtime.py": "9f627cccfeefec4dfb7a5257db7b89c31c11a5a149bdd3634e9517e3fa36b756",
-    "tools/check_widget_distribution.py": "d33cb915e7292cdb6248fef21c96dfd53de75bb61b2dc61b7d2794bf27e6234f",
     "tools/check_tree.py": "a6ebf4b947530b76345fccc453ff19c0730df7102cadd69e97b0cc678c6d73c0",
+    "tools/check_widget_distribution.py": "d33cb915e7292cdb6248fef21c96dfd53de75bb61b2dc61b7d2794bf27e6234f",
     "tools/hdpro_port_assets.json": "02125930eb46334d11619d0f51d75505fa6c6560438ca8b790add20307a10645",
     "tools/inspect_local.py": "abfc8c82a21918505049b3b2da1b0cf24108161a2a480b7f79de4723802205f6",
     "tools/privacy_review.py": "df4fced039d91adcdaa0f73d4a2c75243a9c6e3c60a4000782727b69c974389f",
@@ -2184,8 +2185,7 @@
     "tools/testing/widget_catalog_windows_worker.py": "a17f978e59a2a7779ce734f4999db4235e43fc0115d39f85971c5370062e23de",
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
     "tools/verify_public_build.py": "ba0166df917476f8cfc46cf2b34e33f7a31ace9a2b7f187b4aa27db41e26cff4",
-    "tools/widget_sdk.py": "16059ebb7419f7fe5d3ed29356c96e194028fc3d9b48b22ae86e69d2f284bef4",
-    "tests/test_enrolled_receiver.py": "2a2c91eacc67eeb4e64632ef4ae137d35c12862c78e3e5b39ec061522f62c156"
+    "tools/widget_sdk.py": "16059ebb7419f7fe5d3ed29356c96e194028fc3d9b48b22ae86e69d2f284bef4"
   },
-  "release_channel": "public"
+  "version": "0.50.4"
 }

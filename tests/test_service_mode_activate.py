@@ -61,6 +61,11 @@ class _Service:
                 'receiver_name': 'TestRX', 'firmware': '19.2.14', 'ssh_authenticated': False,
                 'trusted_record_present': self.trusted}
 
+    def enrollment_authenticated(self):
+        # already_verified() now probes real publickey auth instead of a local record;
+        # the double mirrors that with the same trusted flag inspect() reports.
+        return self.trusted
+
     def verify(self, observation_id, fingerprint, *, confirmed, key_type='ed25519'):
         self.verify_token = observation_id
         self._log.append(('verify', observation_id))

@@ -1212,7 +1212,7 @@ def test_reviewed_widget_command_uses_the_real_authenticated_channel_path(tmp_pa
 
         def __init__(self, args, **kwargs):
             assert 'StrictHostKeyChecking=yes' in args
-            assert args[-1] == 'fixture'
+            assert args[-1].startswith('( fixture') and '__AC_WIDGET_RC__' in args[-1]
 
         def __enter__(self):
             return self
