@@ -495,13 +495,25 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
         service.netrunner_view_network(selected, pins)
     assert not reads
     inventory['wpa_cli'] = 'a' * 64
-    assert service.netrunner_view_network(selected, pins) == {
+    status = service.netrunner_view_network(selected, pins)
+    session = status.pop('receiver_session')
+    assert session['receiver_id'] == 'fixture' and session['boot_id'] is None
+    assert status == {
         'interfaces_text': '__LINK__\n', 'device_name': target.device_name, 'serial_number': target.serial_number,
         'observed_wifi_mode': None, 'observed_wifi': {}}
     assert reads == [True]
-    transport._run_reviewed_widget_command = lambda _, cmd, timeout: (
-        {'rc': 0, 'stdout': 'wpa_state=INACTIVE\n'} if cmd.endswith('wlan0 status') else {'rc': 1})
+    boot_id = '12345678-1234-1234-1234-123456789abc'
+    def wifi_status(_enrollment, command, _timeout):
+        if 'iw dev wlan0 info' in command:
+            assert 'BOOT_ID' in command
+            return {'rc': 0, 'stdout': f'__WIFI__\n__WIFI_END__\nBOOT_ID {boot_id}\n'}
+        if command.endswith('wlan0 status'):
+            return {'rc': 0, 'stdout': 'wpa_state=INACTIVE\n'}
+        return {'rc': 1}
+
+    transport._run_reviewed_widget_command = wifi_status
     observation = service.netrunner_view_network(selected, pins)
+    assert observation['receiver_session']['boot_id'] == boot_id
     assert observation['observed_wifi_mode'] == 'CLIENT'
     assert observation['observed_wifi'] == {'associated': False}
 
@@ -764,13 +776,17 @@ def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
                              hardware='fixture', firmware='Ascent_G_Gnd_19_2_14',
                              host='fixture', source_ip=None)
     calls = []
+    boot_id = '12345678-1234-1234-1234-123456789abc'
     transport = SimpleNamespace(_run_reviewed_widget_command=lambda *args: (
-        calls.append(args) or {'rc': 0, 'stdout': 'STATUS fixture\n'}))
+        calls.append(args) or {'rc': 0, 'stdout': f'STATUS fixture\nBOOT_ID {boot_id}\n'}))
     service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
                               enrollments=None, transport=transport, enabled=lambda: True)
     monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
     classic = service.picker_view_binding()
-    assert service.picker_view_runtime(reviewed_target=classic) == {'runtime_text': 'STATUS fixture\n'}
+    runtime = service.picker_view_runtime(reviewed_target=classic)
+    assert runtime['runtime_text'] == 'STATUS fixture\n'
+    assert runtime['receiver_session']['receiver_id'] == 'fixture'
+    assert runtime['receiver_session']['boot_id'] == boot_id
     transport._run_reviewed_widget_command = lambda *_: {
         'rc': 0, 'stdout': (
             '{"bb_mac_addr":["0x0","0x1","0x2","0x3"],"bb_mac_addr_1":"invalid",'
