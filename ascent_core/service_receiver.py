@@ -144,6 +144,26 @@ _OWNED_CONFIG_ROOT = (
     'sum=$(sha256sum "$engine"); test "${sum%% *}" = ' + '34f764af63d5a37e5823b6bd32e8a6ed115d5ec60ad83612f7d135fbb2069f66'
 )
 
+_CLASSIC_CONFIG_OWNER = r"""
+native=/usrdata/ascent/native-widgets-v1
+[ "$(readlink -f "$native")" = "$native" ] && [ -d "$native" ] || exit 1
+engine=$native/ascent_picker_rt
+[ ! -L "$engine" ] && [ -f "$engine" ] || exit 1
+pids=$(pidof ascent_picker_rt) || exit 1
+set -- $pids
+[ "$#" -eq 1 ] && [ "$(readlink "/proc/$1/exe")" = "$engine" ] || exit 1
+sum=$(sha256sum "/proc/$1/exe") || exit 1
+[ "${sum%% *}" = """ + _PICKER_CLASSIC_OWNER_SHA256 + r""" ] || exit 1
+"""
+_CLASSIC_CONFIG_PATH = r"""
+for path in /usrdata/ascent /usrdata/ascent/widgets "$root"; do
+    if [ -e "$path" ] || [ -L "$path" ]; then
+        [ -d "$path" ] && [ "$(readlink -f "$path")" = "$path" ] && [ -x "$path" ] || exit 1
+    fi
+done
+"""
+_CLASSIC_CONFIG_GUARD = (_CLASSIC_CONFIG_OWNER + _CLASSIC_CONFIG_PATH).strip()
+
 _CONFIG_DIGEST_COMMAND = (
     "set -e; root=/usrdata/ascent/widgets/picker; "
     + _OWNED_CONFIG_ROOT + '; '
@@ -158,6 +178,14 @@ _CONFIG_READ_COMMAND = (
     + _OWNED_CONFIG_ROOT + '; '
     'file="$root/config.txt"; test ! -L "$file"; test -f "$file"; head -c 2049 "$file"'
 )
+
+
+def _picker_config_guard(target):
+    if target.device_name == 'Ascent_VRX':
+        if target.hardware != 'FPV-Ascent-Gnd-485-V1.1-1.0':
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        return _CLASSIC_CONFIG_GUARD
+    return _OWNED_CONFIG_ROOT
 
 
 def picker_configuration_candidates(text):
@@ -191,21 +219,26 @@ def picker_configuration_candidates(text):
     return seen
 
 
-def picker_config_command(text, expected_digest):
+def picker_config_command(text, expected_digest, *, classic=False):
     if expected_digest is not None and (
         not isinstance(expected_digest, str) or not re.fullmatch(r'[a-f0-9]{64}', expected_digest)
     ):
         raise AccessDenied('PICKER_CONFIG_DIGEST_INVALID')
     expected = expected_digest or 'absent'
     digest = hashlib.sha256(text.encode('ascii')).hexdigest()
+    guard = _CLASSIC_CONFIG_GUARD if classic else _OWNED_CONFIG_ROOT
+    prepare = ''
+    if classic:
+        prepare = guard + '\numask 077\nmkdir -p "$root"\n' + _CLASSIC_CONFIG_PATH
     return f"""
 set -e
 root=/usrdata/ascent/widgets/picker
+{prepare}
 test "$(readlink -f "$root")" = "$root"
 lock="$root/.install-lock"
 mkdir "$lock" || exit 9
 trap 'rm -f "$lock/config.new"; rmdir "$lock"' EXIT
-{_OWNED_CONFIG_ROOT}
+{guard}
 file="$root/config.txt"
 test ! -L "$file"
 old=absent
@@ -798,6 +831,8 @@ class ReceiverService:
                     raise
                 runtime = None
             return {**(runtime or {'state': 'Unknown'}), 'lifecycle_reason': reason}
+        if state == 'PICKER_CLASSIC_STOCK_ABSENT':
+            return {'state': 'Absent', 'load_available': False, 'lifecycle_reason': 'classic_picker_factory_setup_required'}
         if state == 'PICKER_CLASSIC_ABSENT':
             return {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True}
         if state not in ('PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL'):
@@ -813,6 +848,8 @@ class ReceiverService:
             runtime = None
         if runtime and runtime.get('version') == '1.2.0':
             report.update(runtime)
+        elif runtime is None:
+            report['load_available'] = True
         return report
 
     def apply_picker_classic_action(self, *, reviewed_target, library, boot_id, action):
@@ -951,9 +988,10 @@ class ReceiverService:
             return {'ok': False, 'error': 'PICKER_OUTCOME_UNKNOWN'}
         return {'ok': True, 'runtime_text': output}
 
-    def _read_picker_config(self, enrollment):
+    def _read_picker_config(self, enrollment, *, guard=_OWNED_CONFIG_ROOT):
         enrollment.check()
-        reply = self._transport._run_reviewed_widget_command(enrollment, _CONFIG_READ_COMMAND, 8)
+        command = _CONFIG_READ_COMMAND.replace(_OWNED_CONFIG_ROOT, guard)
+        reply = self._transport._run_reviewed_widget_command(enrollment, command, 8)
         enrollment.check()
         if reply.get('rc') != 0:
             raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
@@ -961,8 +999,8 @@ class ReceiverService:
         picker_configuration_candidates(text)
         return text
 
-    def _write_picker_config(self, enrollment, text, expected):
-        command = picker_config_command(text, expected)
+    def _write_picker_config(self, enrollment, text, expected, *, classic=False):
+        command = picker_config_command(text, expected, classic=classic)
         enrollment.check()
         reply = self._transport._run_reviewed_widget_command(enrollment, command, 15)
         enrollment.check()
@@ -978,6 +1016,8 @@ class ReceiverService:
         target = self._selector.capture()
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        guard = _picker_config_guard(target)
+        classic = target.device_name == 'Ascent_VRX'
         if change is not None:
             if not isinstance(change, dict) or set(change) != {'configuration', 'expected_digest'}:
                 raise AccessDenied('PICKER_CONFIG_INVALID')
@@ -989,17 +1029,26 @@ class ReceiverService:
             selected = self.picker_view_fleet(reviewed_target=reviewed_target)
             if configured - set(selected['candidates']):
                 raise AccessDenied('PICKER_FLEET_CHANGED')
+            if classic and 'rc_enabled 1' in text.splitlines():
+                observed = self.picker_view_runtime(reviewed_target=reviewed_target, classic_owner=True)
+                fields = observed.get('runtime_text', '').split()
+                if (observed.get('owner_digest') != _PICKER_CLASSIC_OWNER_SHA256
+                        or not fields or fields[0] != 'STATUS' or 'result=status' not in fields
+                        or 'faulted=0' not in fields or 'busy=0' not in fields
+                        or 'rc_fresh=1' not in fields or not {'rc_proto=1', 'rc_proto=2'}.intersection(fields)):
+                    raise AccessDenied('PICKER_RC_INPUT_UNVERIFIED')
         with self.enrolled(target, key_type=None) as enrollment:
             if change is None:
                 enrollment.check()
-                reply = self._transport._run_reviewed_widget_command(enrollment, _CONFIG_DIGEST_COMMAND, 15)
+                command = _CONFIG_DIGEST_COMMAND.replace(_OWNED_CONFIG_ROOT, guard)
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, 15)
                 enrollment.check()
                 receipt = reply.get('stdout', '').strip()
                 if reply.get('rc') != 0 or not re.fullmatch(r'absent|[a-f0-9]{64}', receipt):
                     raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
                 return {'digest': None if receipt == 'absent' else receipt}
             if expected is not None:
-                current = self._read_picker_config(enrollment)
+                current = self._read_picker_config(enrollment, guard=guard)
                 if hashlib.sha256(current.encode('ascii')).hexdigest() != expected:
                     raise AccessDenied('PICKER_CONFIG_CONFLICT')
                 # Receiver visibility is owned by the manager. A saved config
@@ -1007,7 +1056,7 @@ class ReceiverService:
                 lines = text.splitlines(keepends=True)
                 lines[8] = current.splitlines(keepends=True)[8]
                 text = ''.join(lines)
-            return self._write_picker_config(enrollment, text, expected)
+            return self._write_picker_config(enrollment, text, expected, classic=classic)
 
     def picker_max_visibility(self, *, reviewed_target, visible=None):
         """Read or change only display visibility on an owned MAX install."""

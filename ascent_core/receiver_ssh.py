@@ -27,6 +27,53 @@ _NETRUNNER_TEMP_FILES = (*_NETRUNNER_AP_CONFIG_FILES, '/tmp/ascent_wpa.log')
 _NETRUNNER_CONTROL_DIR = '/tmp/ascent_wpa_ctrl'
 
 
+# Some Industrial installations leave the common supervisor enabled but stopped.
+# Only restart the reviewed Picker-only layout; a mixed layout has its own lifecycle.
+_CLASSIC_PICKER_RESUME = r"""
+root=/usrdata/ascent/native-widgets-v1
+if [ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ] &&
+   [ -f "$root/native-start.sh" ] && [ ! -L "$root/native-start.sh" ] &&
+   [ ! -e "$root/ascent_map_engine" ] && [ ! -L "$root/ascent_map_engine" ] &&
+   [ ! -e "$root/ascent_runtime_bridge" ] && [ ! -L "$root/ascent_runtime_bridge" ] &&
+   [ ! -e /tmp/ascent-native-supervisor ] && [ ! -L /tmp/ascent-native-supervisor ] &&
+   ! pidof ascent_picker_rt >/dev/null 2>&1 && ! pidof ascent_picker_overlay >/dev/null 2>&1; then
+    manager=$(sha256sum "$root/native-start.sh") || exit 3
+    manifest=$(sha256sum "$root/payload.sha256") || exit 3
+    if [ "${manager%% *}" = 364816ccac19c3e3159178b56210398804f1ed6aa7e5ac9ca30090e53332e503 ] &&
+       [ "${manifest%% *}" = 120078f4e91e3f6aad83bd33a8ea7acf4bb017d464ffa60fed266f04856c782d ]; then
+        /bin/sh "$root/native-start.sh" start >/dev/null || exit 5
+    fi
+fi
+"""
+
+# Confirm the two stock launcher files and the absence of known active widget
+# state independently. An unfamiliar or partially removed layout stays unknown.
+_CLASSIC_PICKER_STOCK_STATUS = r"""
+parent=/usrdata/ascent
+if [ -e "$parent" ] || [ -L "$parent" ]; then
+    [ -d "$parent" ] && [ "$(readlink -f "$parent")" = "$parent" ] && [ -x "$parent" ] || exit 3
+fi
+for path in "$parent/native-widgets-v1" "$parent/.picker-classic-staged" "$parent/.classic-startup-input" "$parent/.classic-startup-lock" /tmp/ascent-native-supervisor; do
+    [ ! -e "$path" ] && [ ! -L "$path" ] || exit 3
+done
+state=$parent/widget_state
+if [ -e "$state" ] || [ -L "$state" ]; then
+    [ -d "$state" ] && [ "$(readlink -f "$state")" = "$state" ] && [ -x "$state" ] || exit 3
+    [ ! -e "$state/picker.enabled" ] && [ ! -L "$state/picker.enabled" ] || exit 3
+fi
+command -v pidof >/dev/null || exit 3
+for name in ascent_picker_rt ascent_picker_overlay; do
+    if pidof "$name" >/dev/null; then exit 3; else [ "$?" -eq 1 ] || exit 3; fi
+done
+(cd /usrdata/fpv && sha256sum -c - >/dev/null 2>&1 <<'PICKER_STOCK'
+d6cba209b085430e7af8493ba19cbd09b6d15c23ae8169acde4a68afaf549de5  gui_run.sh
+4702a8049dfe33956610913d96b6f55386216333a419a991c58ceae3a2c818d7  fpv_gnd_run.sh
+PICKER_STOCK
+) || exit 3
+echo PICKER_CLASSIC_STOCK_ABSENT
+"""
+
+
 def _netrunner_stage_path(filename, transaction):
     if filename not in _NETRUNNER_TOOLS:
         raise AccessDenied('NETRUNNER_TOOL_NOT_ALLOWED')
@@ -771,9 +818,13 @@ sh "$stage/install-max.sh" "$stage"
         worker = 'classic-picker-lifecycle.sh'
         with ZipFile(BytesIO(kit)) as archive:
             if action != 'load':
-                return self._run_reviewed_widget_command(
+                reply = self._run_reviewed_widget_command(
                     enrollment, boot_guard + '\nexec sh -s ' + action, 25 if action == 'unload' else 6,
                     source_data=archive.read(worker))
+                if action == 'status' and reply.get('rc') == 3:
+                    reply = self._run_reviewed_widget_command(
+                        enrollment, boot_guard + '\n' + _CLASSIC_PICKER_STOCK_STATUS, 6)
+                return reply
             # Only names and bytes from the digest-pinned kit enter the transfer.
             with TemporaryFile() as source:
                 with TarFile(fileobj=source, mode='w') as transfer:
@@ -795,6 +846,8 @@ trap cleanup EXIT
 trap 'exit 73' HUP INT TERM
 tar -xf - -C "$stage"
 sh "$stage/{worker}" load
+{boot_guard}
+{_CLASSIC_PICKER_RESUME}
 """
                 with self._authenticated_args(
                     enrollment.target, enrollment.host_public_key, enrollment.credential,

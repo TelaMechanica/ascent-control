@@ -833,6 +833,7 @@ CLIENT_LINK_NETRUNNER = replace(CAPABILITIES_NETRUNNER,
     revision='b61dd8ef72f7bc14cc880548e2dfc3289bacb75e',
     digest='f773cc8798dc7ce7d74650f900433eb81c1625a5a81dbca40a6bb08994566422')
 
+PICKER_RECEIVER_VIEWS = (CURRENT_PICKER, PRESENTATION_PICKER, LIVE_PICKER, CAPABILITIES_PICKER, FLEET_PREVIEW_PICKER)
 PRESENTATION_REVIEWS = (FLEET_PREVIEW_PICKER, LIBRARY_ACTIONS_MAPSTER, FRESH_CAPABILITIES_MAPSTER, CAPABILITIES_PICKER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, CAPABILITIES_MAPSTER, RECEIVER_MAPSTER, AP_DEFAULTS_NETRUNNER, LIVE_PICKER, SETUP_NETRUNNER, TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
 
 REVIEWS = {
@@ -1151,7 +1152,7 @@ class RunningView:
                                                     prepare_wifi=netrunner_prepare_wifi)
                     env.update(self.network.env)
                     bootstrap += _RUNTIME_CAPABILITIES + _NETRUNNER_NETWORK
-                if review in (CURRENT_PICKER, PRESENTATION_PICKER, LIVE_PICKER, CAPABILITIES_PICKER, FLEET_PREVIEW_PICKER) and (picker_aliases is not None or
+                if review in PICKER_RECEIVER_VIEWS and (picker_aliases is not None or
                                                    (binding is not None and picker_runtime is not None)):
                     runtime_enabled = binding is not None and picker_runtime is not None
                     self.network = _NetRunnerNetwork(

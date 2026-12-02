@@ -806,7 +806,7 @@ def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
 
     target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
                              device_name='Ascent_VRX', serial_number='fixture',
-                             hardware='fixture', firmware='Ascent_G_Gnd_19_2_14',
+                             hardware='FPV-Ascent-Gnd-485-V1.1-1.0', firmware='Ascent_G_Gnd_19_2_14',
                              host='fixture', source_ip=None)
     calls = []
     boot_id = '12345678-1234-1234-1234-123456789abc'
@@ -1366,3 +1366,106 @@ def test_mapster_renderer_accepts_only_reviewed_bridge_states(monkeypatch, rende
     else:
         with pytest.raises(AccessDenied, match='MAPSTER_BRIDGE_REPLY_INVALID'):
             mapster_status.read_mapster_renderer(object(), lambda: None)
+
+
+def test_classic_picker_stock_probe_and_supervisor_resume(tmp_path):
+    from hashlib import sha256
+    from subprocess import run
+    from ascent_core.receiver_ssh import _CLASSIC_PICKER_RESUME, _CLASSIC_PICKER_STOCK_STATUS
+
+    fpv = tmp_path / 'usrdata/fpv'
+    fpv.mkdir(parents=True)
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    pidof = bin_dir / 'pidof'
+    pidof.write_text('#!/bin/sh\nexit 1\n')
+    pidof.chmod(0o755)
+    env = {'PATH': str(bin_dir) + ':/usr/bin:/bin'}
+    probe = _CLASSIC_PICKER_STOCK_STATUS
+    for name, digest in (
+        ('gui_run.sh', 'd6cba209b085430e7af8493ba19cbd09b6d15c23ae8169acde4a68afaf549de5'),
+        ('fpv_gnd_run.sh', '4702a8049dfe33956610913d96b6f55386216333a419a991c58ceae3a2c818d7'),
+    ):
+        (fpv / name).write_text(name)
+        probe = probe.replace(digest, sha256(name.encode()).hexdigest())
+
+    def fixture_command(script):
+        # Only substitute fixed absolute paths in the production command.
+        return script.replace('/tmp/ascent-native-supervisor', str(tmp_path / 'supervisor')).replace(
+            '/usrdata', str(tmp_path / 'usrdata'))
+
+    def invoke(script):
+        return run(['sh', '-eu', '-c', fixture_command(script)], env=env, capture_output=True, text=True)
+
+    assert invoke(probe).stdout == 'PICKER_CLASSIC_STOCK_ABSENT\n'
+    (fpv / 'gui_run.sh').write_text('unknown')
+    assert invoke(probe).returncode == 3
+    (fpv / 'gui_run.sh').write_text('gui_run.sh')
+    (tmp_path / 'usrdata/ascent').symlink_to(tmp_path / 'missing')
+    assert invoke(probe).returncode == 3
+    (tmp_path / 'usrdata/ascent').unlink()
+
+    root = tmp_path / 'usrdata/ascent/native-widgets-v1'
+    root.mkdir(parents=True)
+    assert invoke(probe).returncode == 3
+    manager = root / 'native-start.sh'
+    started = tmp_path / 'started'
+    manager.write_text('echo "$1" > ' + str(started) + '\n')
+    manifest = root / 'payload.sha256'
+    manifest.write_text('fixture')
+    resume = _CLASSIC_PICKER_RESUME.replace(
+        '364816ccac19c3e3159178b56210398804f1ed6aa7e5ac9ca30090e53332e503', sha256(manager.read_bytes()).hexdigest()
+    ).replace('120078f4e91e3f6aad83bd33a8ea7acf4bb017d464ffa60fed266f04856c782d', sha256(manifest.read_bytes()).hexdigest())
+    assert invoke(resume).returncode == 0 and not started.exists()
+    (root / '.enabled').touch()
+    for shared in ('ascent_map_engine','ascent_runtime_bridge'):
+        (root / shared).touch()
+        assert invoke(resume).returncode == 0 and not started.exists()
+        (root / shared).unlink()
+    assert invoke(resume).returncode == 0 and started.read_text() == 'start\n'
+    started.unlink()
+    manifest.write_text('changed')
+    assert invoke(resume).returncode == 0 and not started.exists()
+
+
+def test_classic_picker_configuration_uses_running_industrial_owner(tmp_path):
+    from hashlib import sha256
+    from subprocess import Popen, run
+    import shutil
+    from ascent_core.service_receiver import (_CLASSIC_CONFIG_GUARD, _CONFIG_DIGEST_COMMAND, _CONFIG_READ_COMMAND,
+        _OWNED_CONFIG_ROOT, _PICKER_CLASSIC_OWNER_SHA256, picker_config_command)
+
+    parent = tmp_path / 'usrdata/ascent'
+    native = parent / 'native-widgets-v1'
+    native.mkdir(parents=True)
+    owner = native / 'ascent_picker_rt'
+    shutil.copy2(shutil.which('sleep'), owner)
+    text = ('ascent_picker_rt v1\nhold_ms 400\nrc_channel 12\nrc_enabled 0\n'
+            'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden 0\n')
+    digest_command = _CONFIG_DIGEST_COMMAND.replace(_OWNED_CONFIG_ROOT, _CLASSIC_CONFIG_GUARD)
+    read_command = _CONFIG_READ_COMMAND.replace(_OWNED_CONFIG_ROOT, _CLASSIC_CONFIG_GUARD)
+    process = Popen([str(owner), '45'])
+    try:
+        def evaluate(command):
+            script = command.replace('/usrdata', str(tmp_path / 'usrdata'))
+            script = script.replace(_PICKER_CLASSIC_OWNER_SHA256, sha256(owner.read_bytes()).hexdigest())
+            # Use this fixture's process explicitly even when other suites run concurrently.
+            script = script.replace('$(pidof ascent_picker_rt)', str(process.pid))
+            return run(['sh', '-c', script], capture_output=True, text=True)
+        assert evaluate(digest_command).stdout == 'absent\n'
+        assert not (parent / 'widgets').exists()
+        assert evaluate(picker_config_command(text, None, classic=True)).stdout == 'PICKER_CONFIG_OK\n'
+        assert evaluate(read_command).stdout == text
+        assert evaluate(digest_command).stdout.strip() == sha256(text.encode()).hexdigest()
+        assert evaluate(picker_config_command(text, None, classic=True)).returncode == 8
+        (parent / 'widgets/picker/config.txt').unlink()
+        (parent / 'widgets/picker/config.txt').symlink_to(tmp_path / 'other')
+        assert evaluate(picker_config_command(text, None, classic=True)).returncode != 0
+        assert not (tmp_path / 'other').exists()
+        process.terminate()
+        process.wait(timeout=5)
+        assert evaluate(digest_command).returncode != 0
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=5)

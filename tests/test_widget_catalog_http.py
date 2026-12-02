@@ -561,3 +561,29 @@ def test_classic_first_load_reports_missing_prerequisite(monkeypatch, tmp_path, 
     assert inventory == {'state': 'Unknown', 'lifecycle_reason': reason}
     lifecycle = receiver_lifecycle({'receiver': target, 'picker_inventory': inventory}, [])
     assert lifecycle['widgets']['picker']['operations']['load'] == {'available': False, 'reason': reason, 'offers': []}
+
+
+def test_latest_picker_page_receives_selected_receiver_callbacks(server, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from ascent_core import reviewed_views
+    from ascent_core.service_access import ReceiverBinding
+
+    bound = (ReceiverBinding(1, 'fixture', 'attached'), {'device_name': 'Ascent_VRX'})
+    service = SimpleNamespace(picker_view_binding=lambda: bound,
+                              picker_view_fleet=lambda *, reviewed_target: {'candidates': []} if reviewed_target == bound else None)
+    captured = {}
+    monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', True)
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    monkeypatch.setattr(reviewed_views, 'migrate_picker_preferences', lambda _: None)
+    def capture(self, *args, **options):
+        captured.update(options)
+        return {}
+    monkeypatch.setattr(reviewed_views.ReviewedViews, 'load', capture)
+    page = reviewed_views.FLEET_PREVIEW_PICKER
+    name = next(name for name, review in reviewed_views.REVIEWS.items() if review is page)
+    code, reply = request(server, 'POST', '/api/widgets/packages/load', token=TOKEN, body={'name': name})
+    assert code == 200 and reply['ok']
+    assert captured['binding'] == bound
+    assert captured['picker_fleet']() == {'candidates': []}
+    assert all(callable(captured[key]) for key in ('picker_runtime', 'picker_config', 'picker_select', 'picker_aliases'))
