@@ -184,7 +184,7 @@ def _service_mode_key_type(target):
 #: How many times INITIAL_ACCESS re-runs the operator's first-access tool when it
 #: returns an inconclusive silence (NO_RESPONSE). The cmd 114 handshake inside that
 #: sealed tool is intermittent on a receiver that nonetheless accepts it -- bench
-#: a bench unit has needed several attempts before it passed -- so the one-touch flow mirrors
+#: unit 0272 needed three attempts before it passed -- so the one-touch flow mirrors
 #: the operator's proven manual recovery instead of giving up on the first silence.
 #: Only NO_RESPONSE is retried; a device refusal or host-side block stops at once.
 _FIRST_ACCESS_ATTEMPTS = 3
@@ -477,26 +477,15 @@ def local_service_activate(body=None):
                                        'started_at': utc_now()})
         orchestrator, captured = _build_activation_orchestrator(body)
         raw = orchestrator.activate()
-        import ascent_core.activation_orchestrator as smo
-        # SERVICE MODE IS MORE THAN THE KEY: once the receiver is authenticated, lay
-        # down the shared widget-host scaffolding every native widget builds on
-        # (Classic stages the native-widgets-v1 layout from the reviewed package;
-        # MAX/Pro host widgets natively, so nothing is staged). Idempotent and
-        # non-destructive, and it must never un-verify a proven key -- a failure here
-        # is reported alongside the activation, not raised.
-        widget_host = None
-        if raw.get('state') == smo.VERIFIED:
-            try:
-                widget_host = _receiver_service().provision_widget_host(
-                    library=local_settings.widget_library_root())
-            except Exception as error:
-                widget_host = {'ok': False, 'error': str(getattr(error, 'code', error))[:120]}
         try:
-            result = _service_mode_ui_result(raw, captured)
+            return _service_mode_ui_result(raw, captured)
         except Exception:
             # Shaping must never discard a known activation outcome (e.g. a VERIFIED).
-            result = {**dict(raw), 'ok': raw.get('state') == smo.VERIFIED}
-        return {**result, 'widget_host': widget_host} if widget_host is not None else result
+            # Fall back to the raw orchestrator result with a minimal derived `ok`.
+            import ascent_core.activation_orchestrator as smo
+            raw = dict(raw)
+            raw['ok'] = raw.get('state') == smo.VERIFIED
+            return raw
     except CredentialError as error:
         return {'ok': False, 'error': str(getattr(error, 'code', error))}
     except (OSError, subprocess.TimeoutExpired) as error:
