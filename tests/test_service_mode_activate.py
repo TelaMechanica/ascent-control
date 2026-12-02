@@ -268,3 +268,40 @@ def test_unknown_firmware_without_a_reachable_sshd_stays_blocked(monkeypatch):
     result = app.local_service_activate({})
     assert result['ok'] is False and result['state'] == 'BLOCKED'
     assert not any(e[0] == 'install_key' for e in log)   # unproven firmware, exploit withheld
+
+
+def test_activation_auto_provisions_widget_host_on_verified(monkeypatch):
+    # Service Mode is more than the key: a VERIFIED activation also lays down the
+    # shared widget-host scaffolding, and attaches the result.
+    svc, log = _wire(monkeypatch)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: 'lib')
+    calls = []
+    svc.provision_widget_host = lambda **kw: (calls.append(kw) or
+                                              {'platform': 'classic', 'widget_host': 'staged', 'staged': True})
+    result = app.local_service_activate({})
+    assert result['ok'] is True
+    assert result['widget_host'] == {'platform': 'classic', 'widget_host': 'staged', 'staged': True}
+    assert calls == [{'library': 'lib'}]
+
+
+def test_widget_host_failure_never_unverifies_the_key(monkeypatch):
+    svc, log = _wire(monkeypatch)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: 'lib')
+    def boom(**_):
+        raise RuntimeError('WIDGET_HOST_SETUP_UNCONFIRMED')
+    svc.provision_widget_host = boom
+    result = app.local_service_activate({})
+    assert result['ok'] is True                       # the proven key stands
+    assert result['widget_host']['ok'] is False       # provisioning reported, not raised
+    assert 'WIDGET_HOST_SETUP_UNCONFIRMED' in result['widget_host']['error']
+
+
+def test_blocked_activation_does_not_provision_widget_host(monkeypatch):
+    # No VERIFIED -> no scaffolding attempt.
+    svc, log = _wire(monkeypatch, target=UNQUALIFIED)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: 'lib')
+    called = []
+    svc.provision_widget_host = lambda **kw: called.append(kw)
+    result = app.local_service_activate({})
+    assert result['ok'] is False and 'widget_host' not in result
+    assert called == []
