@@ -856,6 +856,87 @@ sh "$stage/{worker}" load
                     code, output = self._capture([*args, command], env, source=source, timeout=30)
                 return {'rc': code, 'stdout': output.decode('ascii', errors='replace')}
 
+    #: The 8 common startup files of the shared Classic widget-host layout.
+    _CLASSIC_WIDGET_HOST_FILES = (
+        'gui_run.native.sh', 'libascent_native_qt_overlay.so',
+        'libascent_native_uart_tap.so', 'manifest.json', 'native-start.sh',
+        'payload.sha256', 'uart-launch.sh', 'ui-launch.sh',
+    )
+
+    def _provision_classic_widget_host(self, enrollment, startup, boot_id):
+        """Bring a STOCK Classic to a loadable widget-host state, independently of
+        any other widget. Runs the package's own reviewed stage-classic-startup.sh to
+        create /usrdata/ascent/native-widgets-v1, then adds the two pieces that script
+        omits but the widget lifecycle requires: the widget_state directory and the
+        native-widgets-v1/.enabled marker. Proven end to end against the packaged
+        workers: after this, lifecycle status reports PICKER_CLASSIC_ABSENT (loadable)
+        and a subsequent load reaches PICKER_CLASSIC_ENABLED.
+
+        Only digest-pinned names/bytes from the reviewed startup archives reach the
+        receiver. Idempotent and non-destructive: an existing layout is left as found
+        by stage-classic-startup.sh, and only this call's own transient input
+        directories are ever removed. Starting the supervisor / attaching a boot hook
+        (the runtime that drives HDMI + RC) is a separate, reboot-gated step.
+        """
+        from io import BytesIO
+        from tarfile import TarFile, TarInfo
+        from zipfile import ZipFile
+        from .picker_unload import CLASSIC_STARTUP_DIGEST, CLASSIC_STARTUP_WORKER_DIGEST
+
+        kit_bytes, worker_bytes = startup
+        worker = 'stage-classic-startup.sh'
+        files = self._CLASSIC_WIDGET_HOST_FILES
+        if (not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
+                or hashlib.sha256(kit_bytes).hexdigest() != CLASSIC_STARTUP_DIGEST
+                or hashlib.sha256(worker_bytes).hexdigest() != CLASSIC_STARTUP_WORKER_DIGEST):
+            raise AccessDenied('WIDGET_HOST_PAYLOAD_UNVERIFIED')
+        boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 70'
+        with ZipFile(BytesIO(kit_bytes)) as kit, ZipFile(BytesIO(worker_bytes)) as work:
+            if set(kit.namelist()) != set(files) or worker not in work.namelist():
+                raise AccessDenied('WIDGET_HOST_PAYLOAD_UNVERIFIED')
+            with TemporaryFile() as source:
+                with TarFile(fileobj=source, mode='w') as transfer:
+                    for name in (*files, worker):
+                        data = kit.read(name) if name in files else work.read(worker)
+                        entry = TarInfo(name)
+                        entry.size = len(data)
+                        transfer.addfile(entry, BytesIO(data))
+                source.seek(0)
+                copies = '; '.join(f'cp "$tmp/{name}" "$input/{name}"' for name in files)
+                # Cleanup removes ONLY the two input directories this call creates, and
+                # only after each is created (created_* flags), so a collision with
+                # another operation can never delete its files.
+                command = f"""set -eu
+{boot_guard}
+umask 077
+mkdir -p /usrdata/ascent
+test "$(readlink -f /usrdata/ascent)" = /usrdata/ascent
+tmp=/usrdata/ascent/.widget-host-input
+input=/usrdata/ascent/.classic-startup-input
+created_tmp=; created_input=
+cleanup() {{ [ -n "$created_input" ] && rm -rf "$input"; [ -n "$created_tmp" ] && rm -rf "$tmp"; }}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+test ! -e "$tmp" && test ! -L "$tmp" && test ! -e "$input" && test ! -L "$input"
+mkdir "$tmp"; created_tmp=1
+mkdir "$input"; created_input=1
+tar -xf - -C "$tmp"
+{copies}
+sh "$tmp/{worker}"
+mkdir -p /usrdata/ascent/widget_state
+test "$(readlink -f /usrdata/ascent/widget_state)" = /usrdata/ascent/widget_state
+[ -e /usrdata/ascent/native-widgets-v1/.enabled ] || (set -C; : > /usrdata/ascent/native-widgets-v1/.enabled)
+sync
+{boot_guard}
+printf '%s\\n' CLASSIC_WIDGET_HOST_READY
+"""
+                with self._authenticated_args(
+                    enrollment.target, enrollment.host_public_key, enrollment.credential,
+                    enrollment.check, stdin=True, channel_timeout=35,
+                ) as (args, env):
+                    code, output = self._capture([*args, command], env, source=source, timeout=30)
+                return {'rc': code, 'stdout': output.decode('ascii', errors='replace')}
+
     def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
         """Execute one step already verified by the host-owned program registry."""
         with self._authenticated_args(
