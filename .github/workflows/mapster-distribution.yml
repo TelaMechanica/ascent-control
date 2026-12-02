@@ -1,7 +1,11 @@
-name: Private Mapster distribution conformance
+name: Private AC+ widget distribution conformance
 on:
   workflow_dispatch:
     inputs:
+      public_revision:
+        description: Exact public AC source commit pinned by this AC+ overlay
+        required: true
+        type: string
       release_tag:
         description: Private Mapster release containing ascent-mapster-1.2.8.zip
         required: true
@@ -20,13 +24,39 @@ jobs:
         with:
           python-version: '3.12'
       - id: pin
+        env:
+          PUBLIC_REVISION: ${{ inputs.public_revision }}
         run: |
-          pin=$(python tools/check_mapster_distribution.py --pin)
-          echo "revision=$pin" >> "$GITHUB_OUTPUT"
+          [[ "$PUBLIC_REVISION" =~ ^[a-f0-9]{40}$ ]]
+          python - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          from ascent_core import reviewed_views
+
+          print(f"mapster={reviewed_views.FRESH_CAPABILITIES_MAPSTER.revision}")
+          print(f"picker={reviewed_views.CAPABILITIES_PICKER.revision}")
+          print(f"netrunner={reviewed_views.CLIENT_LINK_NETRUNNER.revision}")
+          PYTHON
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: TelaMechanica/ascent-control
+          ref: ${{ inputs.public_revision }}
+          path: public-source
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: TelaMechanica/ascent-picker
+          ref: ${{ steps.pin.outputs.picker }}
+          path: picker-source
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: TelaMechanica/ascent-netrunner
+          ref: ${{ steps.pin.outputs.netrunner }}
+          path: netrunner-source
+          persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: TelaMechanica/ascent-mapster
-          ref: ${{ steps.pin.outputs.revision }}
+          ref: ${{ steps.pin.outputs.mapster }}
           path: widget-source
           token: ${{ secrets.MAPSTER_REPOSITORY_READ_TOKEN }}
           persist-credentials: false
@@ -42,7 +72,15 @@ jobs:
         run: |
           python -m pytest -q tests
           node --check widget/mapster.js
-      - run: node tests/widget_mapster_session.cjs widget-source
+      - name: Download pinned public receiver bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.2.1 --repo TelaMechanica/ascent-picker --pattern ascent-picker-1.2.1-bundle.zip --dir "$RUNNER_TEMP"
+          gh release download v2.10.2 --repo TelaMechanica/ascent-netrunner --pattern ascent-netrunner-2.10.2-bundle.zip --dir "$RUNNER_TEMP"
+      - name: Test all three widgets in a clean AC+ library
+        run: |
+          python tools/check_acplus_widget_conformance.py public-source picker-source netrunner-source widget-source "$RUNNER_TEMP"
       - run: python -m pytest -q tests/test_widget_catalog_host.py tests/test_tracker_package_lifecycle.py
       - run: node tests/widget_catalog_render.cjs
       - name: Retain the verified Mapster ZIP
