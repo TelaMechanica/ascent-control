@@ -46,8 +46,8 @@
       "publish": true
     },
     "runtime/www/domains/widget_catalog.js": {
-      "private_sha256": "9fa8b9923548d3758e84180542ede17a91a367a6ad211f1c5c54a728b991cb32",
-      "public_sha256": "69dd114ee7763f5790088b77128a2b8adcfd9f5f636c4ad9874bebd15103cc0a",
+      "private_sha256": "f0811cc0f7f9dcb73afdf223f3c92d0190a6c49a285d186cbf60ff96663c1dd3",
+      "public_sha256": "6f2ee3d010bd90c24406863dcdc930c9a0be2d3f5fa30cd00a221381f3957bfd",
       "publish": true
     },
     "src/Ascent.Desktop/Ascent.Desktop.csproj": {
@@ -61,6 +61,6 @@
       "publish": false
     }
   },
-  "public_manifest_sha256": "5c609f2c600ee49998a4e194d09e4dbe90145a69637bc79fd7712723ca539d80",
+  "public_manifest_sha256": "33ebcadf7dbcaa5f1563e32b67df5a135d3cd70205811c696fed42498253863c",
   "schema": "ascent.acplus.private_overlay.v1"
 }

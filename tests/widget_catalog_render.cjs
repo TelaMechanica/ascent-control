@@ -128,8 +128,13 @@ function mount(request, options={}){
  const uncertain=mount(async()=>noTime);await flush();assert(!uncertain.root.textContent.includes('Last scan completed at'));uncertain.page.close();
 
  const scanPaths=[];
- const netrunner=mount(async path=>{
+ const netrunner=mount(async (path,method,body)=>{
   scanPaths.push(path);
+  if(path.endsWith('/packages/import')){
+   assert.equal(method,'POST');
+   assert.deepEqual({...body},{source:'downloads',name:'ascent-netrunner-2.10.2-bundle.zip'});
+   return {ok:true};
+  }
   if(path.endsWith('/packages/discover'))return {ok:true,packages:[
    {id:'netrunner',version:'2.10.2',source:'downloads',name:'ascent-netrunner-2.10.2-bundle.zip',kind:'receiver',profiles:[
     {profile:'classic',version:'2.10.1',manager_release:null},
@@ -146,9 +151,13 @@ function mount(request, options={}){
  assert(!netrunner.root.textContent.includes('VRX Classic'));
  assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
    ['Name','Package version','Status','']);
- assert(walk(netrunner.root).some(node=>node.tagName==='button'&&node.attrs['aria-label']==='Actions for NetRunner'&&node.attrs.popovertarget));
  assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Available in Downloads'));
- assert(button(netrunner.root,'Import to Widgets'));assert(!button(netrunner.root,'Load'));
+ const importButton=walk(netrunner.root).find(node=>node.attrs['aria-label']==='Import to Widgets');
+ assert.equal(importButton.textContent,'↓');
+ assert(!importButton.attrs.popovertarget);
+ assert(!button(netrunner.root,'Load'));
+ await importButton.onclick();
+ assert.equal(scanPaths.filter(path=>path.endsWith('/packages/import')).length,1);
  netrunner.page.close();
 
  const sha256='a'.repeat(64);

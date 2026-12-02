@@ -65,7 +65,14 @@
       const stateClass=destination===receiverRows?{Loaded:'good',Unloaded:'bad',Imported:'muted'}[state]:undefined;
       row.appendChild(node('td',state,stateClass));
       const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
-      if(entries.length||filename){
+      if(destination===packageRows && entries.length===1 && entries[0].action==='import'){
+        const entry=entries[0];
+        const button=node('button','↓','secondary widget-package-gear');button.type='button';
+        button.setAttribute('aria-label',entry.label);
+        button.title=entry.label;
+        button.onclick=()=>refreshPackages(entry.action,entry.body);
+        actions.appendChild(button);
+      }else if(entries.length||filename){
         const menu=node('div',undefined,'widget-package-menu-items');
         menu.id=(destination===packageRows?'widget-package-menu-':'receiver-widget-menu-')+destination.children.length;
         menu.setAttribute('popover','auto');
