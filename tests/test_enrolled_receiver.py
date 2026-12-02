@@ -117,7 +117,8 @@ def test_netrunner_transfer_accepts_only_pinned_bytes_and_fixed_staging_names(mo
     assert len(calls) == 1
 
 
-def test_complete_netrunner_package_is_staged_through_one_enrollment(monkeypatch, tmp_path):
+@pytest.mark.parametrize('action', ['install', 'update'])
+def test_complete_netrunner_package_is_staged_through_one_enrollment(monkeypatch, tmp_path, action):
     from contextlib import contextmanager
     import hashlib
     import zipfile
@@ -135,11 +136,14 @@ def test_complete_netrunner_package_is_staged_through_one_enrollment(monkeypatch
         assert {item['filename']: item['expected_digest'] for item in calls} == data['expected_files']
         assert {item['transaction'] for item in calls} == {data['transaction']}
 
-    installed = {}
+    previous = {name: hashlib.sha256(('old-' + name).encode()).hexdigest()
+                for name in ('wpa_cli', 'wpa_supplicant', 'ascent_wifi_channels')}
+    starting_inventory = previous if action == 'update' else {}
+    installed = starting_inventory.copy()
     publish_activation = True
 
     def activate(enrollment, expected_current, **data):
-        assert expected_current is None
+        assert expected_current == (previous if action == 'update' else None)
         verify(enrollment, **data)
         if publish_activation:
             installed.update(data['expected_files'])
@@ -159,31 +163,33 @@ def test_complete_netrunner_package_is_staged_through_one_enrollment(monkeypatch
 
     monkeypatch.setattr(service, 'enrolled', enrolled)
     files = {name: name.encode() for name in ('wpa_cli', 'wpa_supplicant', 'ascent_wifi_channels')}
-    versions = {'2.10.1': {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
+    versions = {'2.10.0': previous, '2.10.1': {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
     archive = tmp_path / 'widget.zip'
     with zipfile.ZipFile(archive, 'w') as package:
         for name, data in files.items():
             package.writestr(name, data)
     with pytest.raises(AccessDenied, match='INVENTORY_INVALID'):
         service.manage_netrunner_release(target, key_type='ed25519', version='2.10.1',
-            approved_versions=versions, action='install', verified_files={'wpa_cli': b'partial'})
+            approved_versions=versions, action=action, verified_files={'wpa_cli': b'partial'})
     assert not calls
     tx = service.apply_netrunner_download(target, key_type='ed25519', archive=archive,
         archive_digest=hashlib.sha256(archive.read_bytes()).hexdigest(), version='2.10.1',
-        approved_versions=versions, action='install')
+        approved_versions=versions, action=action)
     assert len(calls) == 3
     for step in calls:
         assert step['transaction'] == tx
         assert step['expected_digest'] == hashlib.sha256(step['payload']).hexdigest()
 
     installed.clear()
+    installed.update(starting_inventory)
     calls.clear()
     publish_activation = False
     with pytest.raises(AccessDenied, match='NETRUNNER_ACTIVATION_UNCONFIRMED'):
         service.apply_netrunner_download(target, key_type='ed25519', archive=archive,
             archive_digest=hashlib.sha256(archive.read_bytes()).hexdigest(), version='2.10.1',
-            approved_versions=versions, action='install')
+            approved_versions=versions, action=action)
     assert len(calls) == 3
+    assert installed == starting_inventory
 
 
 @pytest.mark.parametrize('failure', [None, 'stale', 'interrupted'])

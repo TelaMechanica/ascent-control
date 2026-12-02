@@ -2185,7 +2185,7 @@
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
     "tools/verify_public_build.py": "ba0166df917476f8cfc46cf2b34e33f7a31ace9a2b7f187b4aa27db41e26cff4",
     "tools/widget_sdk.py": "16059ebb7419f7fe5d3ed29356c96e194028fc3d9b48b22ae86e69d2f284bef4",
-    "tests/test_enrolled_receiver.py": "2f29bb2de35abf304d43af835e3d1a08c461e43ce11670c8beaf0828a5658e55"
+    "tests/test_enrolled_receiver.py": "034396416f9178cac0f5b7954f60eabb7efd9cbcfbb1f26e6bd6d7c21a27741b"
   },
   "release_channel": "public"
 }
