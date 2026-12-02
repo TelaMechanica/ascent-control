@@ -4,6 +4,7 @@ import argparse
 from io import BytesIO
 import json
 from pathlib import Path
+from shutil import copyfileobj
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -17,7 +18,7 @@ PACKAGE = 'ascent-mapster-1.2.7.zip'
 REVIEW = reviewed_views.CAPABILITIES_MAPSTER
 
 
-def check(source, release_archive):
+def check(source, release_archive, *, output_directory=None):
     source = source.resolve()
     pins = json.loads((ROOT / 'runtime' / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
     with TemporaryDirectory() as directory:
@@ -58,6 +59,10 @@ def check(source, release_archive):
         for name, data in components.items():
             if (library / name).read_bytes() != data:
                 raise ValueError(f'Imported Mapster component differs from {name}')
+        if output_directory:
+            output_directory.mkdir(parents=True, exist_ok=True)
+            with (library / PACKAGE).open('rb') as verified, (output_directory / PACKAGE).open('xb') as output:
+                copyfileobj(verified, output)
         print(f'Imported {PACKAGE} with the desktop ZIP rebuilt from {REVIEW.revision}')
 
 
@@ -65,12 +70,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path)
     parser.add_argument('--release-archive', type=Path)
+    parser.add_argument('--output-directory', type=Path)
     parser.add_argument('--pin', action='store_true')
     args = parser.parse_args()
     if args.pin:
         print(REVIEW.revision)
     elif args.source and args.release_archive:
-        check(args.source, args.release_archive)
+        check(args.source, args.release_archive, output_directory=args.output_directory)
     else:
         parser.error('provide --source and --release-archive to verify import')
 
