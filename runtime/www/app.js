@@ -329,7 +329,13 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const trackerUrl=tracker?.loaded===true&&typeof tracker.url==='string'&&
     /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(tracker.url)?tracker.url:null;
   loadedWidgetPages.clear();
-  if(trackerUrl)loadedWidgetPages.set('loaded-widget:tracker',{name:'Tracker',url:trackerUrl});
+  const trackerPackage=(Array.isArray(packages)?packages:[]).filter(item=>
+    item?.id==='tracker'&&item.kind==='host'&&item.source==='library'&&typeof item.name==='string')
+    .sort((a,b)=>String(b.version).localeCompare(String(a.version),undefined,{numeric:true}))[0];
+  if(trackerUrl)loadedWidgetPages.set('loaded-widget:tracker',{name:'Tracker',url:trackerUrl,embedded:true});
+  else if(trackerPackage)loadedWidgetPages.set('loaded-widget:tracker',{
+    id:'tracker',name:'Tracker',packageName:trackerPackage.name
+  });
   const monitorNames={picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
   const key=widgetReceiverKey(selectedWidgetTarget());
   const netrunnerInstalled=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&
@@ -475,7 +481,8 @@ function renderLoadedWidget(view){
         if(result?.ok!==true)throw Error('Widget view could not start.');
         const found=await fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.');
         if(view.scope&&view.scope!==widgetReceiverKey(selectedWidgetTarget()))return;
-        if(!found?.monitors?.some(item=>item.id===view.id&&item.name===(view.desktopName||view.packageName)&&
+        const opened=view.id==='tracker'?(found?.tracker?.loaded===true?[{...found.tracker,id:'tracker'}]:[]):found?.monitors;
+        if(!opened?.some(item=>item.id===view.id&&item.name===(view.desktopName||view.packageName)&&
           (!view.scope||widgetReceiverKey(item.receiver)===view.scope)&&
           /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(item.url)))throw Error('Widget view did not provide a local address.');
         syncLoadedWidgetMenu(found);

@@ -121,10 +121,14 @@ ok(items.length===0,'no widget names appear before a view is loaded');
 const widgetText='<img src=x onerror=synthetic()>';
 ui.syncLoadedWidgetMenu({tracker:{loaded:true,url:'http://127.0.0.1:43210/'},
  declarative:[{id:'fixture',display_name:'Fixture',text:widgetText}]});
-ok(items.map(item=>item.textContent).join(',')==='TRACKER,FIXTURE'&&items[0].href==='http://127.0.0.1:43210/',
- 'only the two loaded widget names appear and Tracker opens its own GUI');
+ok(items.map(item=>item.textContent).join(',')==='TRACKER,FIXTURE'&&!items[0].href,
+ 'Tracker uses an in-app navigation button');
 const widgetContent=ctx.document.querySelector('#content');
+widgetContent.querySelector=()=>null;
 widgetContent.replaceChildren=(...children)=>{widgetContent.children=children;};
+items[0].onclick();
+ok(ui.state.view==='loaded-widget:tracker'&&widgetContent.children[0]?.src==='http://127.0.0.1:43210/',
+ 'Running Tracker opens inside the app');
 items[1].onclick();
 ok(ui.state.view==='loaded-widget:fixture'&&widgetContent.children[1].textContent===widgetText,
  'loaded SDK view opens its own page and renders literal text');
@@ -275,6 +279,26 @@ mapster.__ui.syncLoadedWidgetMenu({packages:[
  {...mapsterPackage,name:'fixture-older.zip',source:'library',preferred:false},mapsterPackage]});
 ok(mapsterItems.length===1&&mapsterRequests.length===0,'Application-folder Mapster is offered without launching it');
 mapsterItems[0].onclick();
+const trackerName='ascent-tracker-standalone-0.1.4.zip';
+const trackerPackage={id:'tracker',name:trackerName,source:'library',kind:'host',version:'0.1.4'};
+const trackerRequests=[];
+const trackerHost=boot({fetch:async(path,options)=>{
+ if(!path.startsWith("/api/widgets/packages/"))return new Promise(()=>{});
+ trackerRequests.push([path,options]);
+ const reply=path.endsWith('/discover')?{ok:true,packages:[trackerPackage],
+   tracker:{loaded:true,name:trackerName,url:'http://127.0.0.1:43214/'}}:{ok:true};
+ return {ok:true,json:async()=>reply};
+}});
+const trackerMenu=trackerHost.document.querySelector('#widgetsMenu');
+const trackerItems=[];
+trackerMenu.querySelectorAll=()=>[];
+trackerMenu.appendChild=item=>trackerItems.push(item);
+const trackerContent=trackerHost.document.querySelector('#content');
+trackerContent.querySelector=()=>null;
+trackerContent.replaceChildren=(...children)=>{trackerContent.children=children;};
+trackerHost.__ui.syncLoadedWidgetMenu({packages:[trackerPackage]});
+ok(trackerItems.length===1&&trackerRequests.length===0,'Imported Tracker is available in the sidebar');
+trackerItems[0].onclick();
 setImmediate(()=>{
  const [open]=mapsterRequests;
  ok(open?.[0]==='/api/widgets/packages/load'&&JSON.parse(open[1].body).name===mapsterName&&JSON.parse(open[1].body).source==='application_widgets'&&
@@ -304,6 +328,11 @@ setImmediate(()=>{
  mapsterWindow.onmessage(message);
  ok(mapster.__ui.state.view==='widgetlayout'&&mapster.__ui.state.layout.sel==='map-main',
     'Bound Mapster frame opens Widget Layout with the map selected');
+ const [trackerOpen]=trackerRequests;
+ ok(trackerOpen?.[0]==='/api/widgets/packages/load'&&
+    JSON.stringify(JSON.parse(trackerOpen[1].body))===JSON.stringify({name:trackerName})&&
+    trackerContent.children[0]?.src==='http://127.0.0.1:43214/',
+    'Selecting Tracker starts it once and embeds the pane');
  process.exitCode=failed?1:0;
 });
 
