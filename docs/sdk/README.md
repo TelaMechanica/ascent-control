@@ -187,15 +187,16 @@ From the root of a public AC checkout, use Python 3.12 or later:
 
 ```sh
 python tools/widget_sdk.py contract
-python docs/sdk/runtime_reference.py
+python docs/sdk/runtime_reference.py --html widget-capability-demo.html
 ```
 
 The first command describes which packages the SDK validator accepts. The
-second runs a reference widget's Scan control policy against synthetic host
+second writes a browser demo and runs its Scan control policy against synthetic host
 responses. It shows Scan for the selected receiver's current boot when the
 host offers the action. It hides Scan for a late response, a different
 receiver, a previous boot, or an absent binding. No receiver, private source,
-credentials, or Python dependencies are required.
+credentials, or Python dependencies are required. Open the generated HTML file
+in your browser and choose a host response to see the controls change.
 
 Use the host's current selection and boot observation as the comparison
 values. Capture a request generation when starting a read and invalidate

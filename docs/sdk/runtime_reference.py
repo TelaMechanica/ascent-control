@@ -1,5 +1,9 @@
 """Offline widget consumer for the ASCENT runtime capability document."""
 
+import argparse
+from html import escape
+from pathlib import Path
+
 SCHEMA = 'ascent.widget.runtime-capabilities.v1'
 OPERATION = 'wifi.client.scan'
 
@@ -25,7 +29,7 @@ def scan_control(reply, *, request_generation, current_generation, receiver, boo
     return False, reason if isinstance(reason, str) and reason else 'status_unavailable'
 
 
-def main():
+def fixture_results():
     # Synthetic read-only host response. The example makes no HTTP requests.
     reply = {
         'schema': SCHEMA,
@@ -49,8 +53,63 @@ def main():
                               receiver=receiver, boot=boot)
         if result != expected:
             raise AssertionError((label, result, expected))
-        available, reason = result
+        yield label, *result
+
+
+def write_demo(path, results):
+    options = '\n'.join(
+        f'<option data-available="{str(available).lower()}" data-reason="{escape(reason or "")}">'
+        f'{escape(label)}</option>'
+        for label, available, reason in results
+    )
+    with path.open('x', encoding='utf-8') as output:
+        output.write(f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ASCENT Widget Capability Demo</title>
+  <style>
+    body {{ font: 1rem system-ui, sans-serif; margin: 2rem auto; max-width: 44rem; padding: 0 1rem; }}
+    select, button {{ font: inherit; padding: .35rem; }}
+  </style>
+</head>
+<body>
+  <h1>Widget Capability Demo</h1>
+  <p>Choose a simulated host response to see when the widget offers Scan.</p>
+  <label for="scenario">Host response</label>
+  <select id="scenario">{options}</select>
+  <button id="scan" type="button" hidden>Scan</button>
+  <p id="status" role="status"></p>
+  <script>
+    const scenario = document.querySelector('#scenario');
+    const scan = document.querySelector('#scan');
+    const status = document.querySelector('#status');
+    function render() {{
+      const option = scenario.selectedOptions[0];
+      scan.hidden = option.dataset.available !== 'true';
+      status.textContent = scan.hidden ? option.dataset.reason : 'Scan available';
+    }}
+    scenario.addEventListener('change', render);
+    scan.addEventListener('click', () => {{
+      status.textContent = 'Simulated scan complete';
+    }});
+    render();
+  </script>
+</body>
+</html>
+""")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--html', type=Path, help='write a local browser demo')
+    args = parser.parse_args()
+    results = list(fixture_results())
+    for label, available, reason in results:
         print(f'{label}: ' + ('show Scan' if available else f'hide Scan ({reason})'))
+    if args.html:
+        write_demo(args.html, results)
 
 
 if __name__ == '__main__':
