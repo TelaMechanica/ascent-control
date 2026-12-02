@@ -368,3 +368,31 @@ def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
     assert widgets['mapster']['operations']['load']['offers'][0]['receiver_payload_version'] == '1.2.2'
     report['picker_inventory'] = {'state': 'Unknown', 'version': '1.2.1'}
     assert all(not offer['available'] for offer in receiver_lifecycle(report, [])['widgets']['picker']['operations'].values())
+
+
+def test_wifi_capabilities_require_a_boot_and_actual_operation_binding():
+    from ascent_core.reviewed_views import _NETRUNNER_NETWORK, _RUNTIME_CAPABILITIES
+
+    start = _NETRUNNER_NETWORK.index('def wifi_capabilities(')
+    end = _NETRUNNER_NETWORK.index('def network_document(', start)
+    bindings = dict.fromkeys(('prepare_url', 'scan_url', 'join_url', 'disconnect_url', 'reconnect_url', 'ap_channels_url',
+                              'ap_start_url', 'ap_update_url', 'ap_stop_url'), 'bound')
+    bindings['ap_channels_url'] = ''
+    exec(_RUNTIME_CAPABILITIES + _NETRUNNER_NETWORK[start:end], bindings)
+    capabilities = bindings['wifi_capabilities']
+    assert not any(op['available'] for op in capabilities({})['operations'].values())
+    session = {'receiver_id': 'fixture', 'boot_id': 'fixture-boot', 'observed_at_unix_ms': 42}
+    result = capabilities({'receiver_session': session, 'observed_wifi_mode': 'CLIENT',
+                           'observed_wifi': {'associated': True}})
+    assert result['receiver_session'] == session
+    ops = result['operations']
+    assert ops['wifi.client.scan']['available']
+    assert ops['wifi.client.disconnect']['available']
+    assert ops['wifi.client.reconnect']['reason'] == 'idle_client_required'
+    idle = capabilities({'receiver_session': session, 'observed_wifi_mode': 'CLIENT',
+                         'observed_wifi': {'associated': False}})['operations']
+    assert idle['wifi.client.reconnect']['available']
+    assert idle['wifi.client.disconnect']['reason'] == 'active_client_required'
+    assert ops['wifi.client.join']['reason'] == 'idle_client_required'
+    assert ops['wifi.ap.channels']['reason'] == 'host_binding_unavailable'
+    assert ops['wifi.ap.start']['reason'] == 'wifi_session_active'

@@ -587,6 +587,10 @@ def wifi_capabilities(network):
     operations = {
         'wifi.client.prepare': operation(prepare_url, mode != 'AP' and not pending, 'access_point_active'),
         'wifi.client.scan': operation(scan_url, mode == 'CLIENT', 'client_mode_required'),
+        'wifi.client.disconnect': operation(disconnect_url, mode == 'CLIENT' and wifi.get('associated') is not False,
+                                            'active_client_required'),
+        'wifi.client.reconnect': operation(reconnect_url, mode == 'CLIENT' and wifi.get('associated') is False,
+                                           'idle_client_required'),
         'wifi.client.join': operation(join_url, mode == 'CLIENT' and wifi.get('associated') is False,
                                       'idle_client_required'),
         'wifi.ap.prepare': operation(prepare_url, wifi.get('associated') is not True and not pending,
@@ -819,7 +823,11 @@ FRESH_CAPABILITIES_MAPSTER = replace(CAPABILITIES_MAPSTER,
     revision='700cbd427d86c61e3da6ae2bff03297b4b748c95',
     digest='6c0b298cf668414b34dae378727112d1a497eb42c1aa14c87b3de3fc2fcf00a3')
 
-PRESENTATION_REVIEWS = (FRESH_CAPABILITIES_MAPSTER, CAPABILITIES_PICKER, CAPABILITIES_NETRUNNER, CAPABILITIES_MAPSTER, RECEIVER_MAPSTER, AP_DEFAULTS_NETRUNNER, LIVE_PICKER, SETUP_NETRUNNER, TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
+CLIENT_LINK_NETRUNNER = replace(CAPABILITIES_NETRUNNER,
+    revision='b61dd8ef72f7bc14cc880548e2dfc3289bacb75e',
+    digest='f773cc8798dc7ce7d74650f900433eb81c1625a5a81dbca40a6bb08994566422')
+
+PRESENTATION_REVIEWS = (FRESH_CAPABILITIES_MAPSTER, CAPABILITIES_PICKER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, CAPABILITIES_MAPSTER, RECEIVER_MAPSTER, AP_DEFAULTS_NETRUNNER, LIVE_PICKER, SETUP_NETRUNNER, TYPOGRAPHY_NETRUNNER, INDUSTRIAL_MAPSTER, PRESENTATION_MAPSTER, PRESENTATION_NETRUNNER, PRESENTATION_PICKER)
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
@@ -1128,7 +1136,7 @@ class RunningView:
                     env['ASCENT_MAPSTER_LEGACY_ROOT'] = str(mapster_legacy_root.absolute())
                 bootstrap += _RUNTIME_CAPABILITIES + _MAPSTER_HOST_ONLY
             else:
-                if review in (CURRENT_NETRUNNER, PRESENTATION_NETRUNNER, TYPOGRAPHY_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER) and binding is not None and netrunner_network is not None:
+                if review in (CURRENT_NETRUNNER, PRESENTATION_NETRUNNER, TYPOGRAPHY_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER) and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
                                                     netrunner_startup, netrunner_startup_install,
                                                     netrunner_startup_save, netrunner_ap_channels, netrunner_scan,
