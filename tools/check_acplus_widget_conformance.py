@@ -16,6 +16,7 @@ from ascent_core.mapster_status import (
 from ascent_core.picker_unload import picker_max_load_available
 from ascent_core.reviewed_receiver_program import read_receiver_provider
 from ascent_core.widget_catalog_io import open_folder
+from ascent_core.widget_sdk import read_release_payload
 from compose_private_acplus import pinned, read_overlay
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,12 +88,18 @@ def main():
         for _, package, _ in expected:
             if not tracker_bench.import_candidate(roots, library, 'downloads', package, pins):
                 raise ValueError(f'Clean AC+ import of {package} made no changes')
+            if tracker_bench.import_candidate(roots, library, 'downloads', package, pins):
+                raise ValueError(f'Reimport of {package} changed the AC+ library')
         rows = tracker_bench.discover({'library': library}, pins)
         for widget, package, marker in expected:
             if not any(row['name'] == package and row['kind'] == 'unified' for row in rows):
                 raise ValueError(f'{package} missing from the combined AC+ catalog')
             if not any(row['id'] == widget and row['kind'] == 'monitor' and row.get(marker) for row in rows):
                 raise ValueError(f'The reviewed {widget} desktop view is missing')
+        netrunner_release = 'netrunner-max-2.10.2'
+        netrunner_pin = pins[netrunner_release]
+        read_release_payload(library / (netrunner_release + '.zip'),
+                             archive_digest=netrunner_pin['sha256'], file_digests=netrunner_pin['files'])
         if not picker_max_load_available(library):
             raise ValueError('Imported Picker ZIP does not provide the reviewed MAX lifecycle assets')
         with open_folder(library) as folder:
