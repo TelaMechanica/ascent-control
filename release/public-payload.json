@@ -1074,8 +1074,8 @@
     {
       "source": "ascent_core/service_receiver.py",
       "target": "ascent_core/service_receiver.py",
-      "sha256": "5a31429195652d52056146da285a6f42d412397a59c212dd634298878a5d3119",
-      "bytes": 129144
+      "sha256": "7a2fe38cde331e7f636233164224e38b2678c4b6bee378fe9b4485766213b994",
+      "bytes": 129327
     },
     {
       "source": "ascent_core/widget_sdk.py",
@@ -1341,7 +1341,7 @@
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "40ca0f4127adab1b9b6cafd2796f7db1fe221303eee26728d879ef9acdb6d6d2",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "5a31429195652d52056146da285a6f42d412397a59c212dd634298878a5d3119",
+    "ascent_core/service_receiver.py": "7a2fe38cde331e7f636233164224e38b2678c4b6bee378fe9b4485766213b994",
     "ascent_core/service_records.py": "f820aa940a69f4d3167d941995180f569fa4c9242ce32bea7526973f85f47960",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
     "ascent_core/tracker_bench.py": "f9100e91caeeca0b87d281e39d00137419a161a9f942ae0a5459692911ae7f77",
@@ -1632,7 +1632,7 @@
     "tests/test_service_channel.py": "b3147b3fddce9fca34edab8c92acb77ee8d811509ac7993aabeaa771097209c5",
     "tests/test_service_credentials.py": "be03d1b9048009579f407b1dd17ea977a6c602a172c11eb010cfe5e3723a2929",
     "tests/test_service_enrollment.py": "a2c731afaaafd9bd586c191b722baa275f13f56479c2802cb27d6b8c67c8fe85",
-    "tests/test_service_key_policy.py": "b0d3f0d00ecb68c3683fb7441a5bb6b984249ac73a2173c38ca6ec0563ff5465",
+    "tests/test_service_key_policy.py": "96df3378c559f71e14827894f1591fd3c8baf90a3957f4c38b31a24a21a58e36",
     "tests/test_service_local_http.py": "22ad864c3427c8c9c003f58adfe9f17adc0d32a90a8f2b31a255ab78feae8af9",
     "tests/test_service_loopback_ssh.py": "1dbcdf00260abe92ef26c825cdec8843b6c6cdb9a6fac6ba41951cfb1ea251ee",
     "tests/test_service_p256_keys.py": "3a6e86273fa8fc7819879ab31ee76cba7f2da761696de857e6fe3baf63639c7d",
