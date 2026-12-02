@@ -87,13 +87,8 @@
         };
         if(filename)menu.appendChild(node('bdi',filename,'widget-package-filename'));
         for(const entry of entries){
-          if(entry.url){
-            const link=node('a',entry.label,'secondary');link.href=entry.url;link.target='_blank';
-            link.rel='noopener noreferrer';menu.appendChild(link);
-          }else{
-            const button=node('button',entry.label,'secondary');button.type='button';
-            button.onclick=()=>entry.run?entry.run():refreshPackages(entry.action,entry.body);menu.appendChild(button);
-          }
+          const button=node('button',entry.label,'secondary');button.type='button';
+          button.onclick=()=>entry.run?entry.run():refreshPackages(entry.action,entry.body);menu.appendChild(button);
         }
         actions.appendChild(gear);actions.appendChild(menu);
       }
@@ -303,7 +298,7 @@
         const activeTracker=result.tracker?.loaded===true?result.tracker:null;
         const trackerActions=activeTracker?[{label:'Stop desktop monitor',action:'unload',body:{}}]:[];
         if(typeof activeTracker?.url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(activeTracker.url))
-          trackerActions.unshift({label:'Open Tracker',url:activeTracker.url});
+          trackerActions.unshift({label:'Open Tracker',run:()=>onOpenMonitor?.('tracker')});
         let trackerListed=false;
         const listedPreviews=new Set();
         const listedMonitors=new Set();
