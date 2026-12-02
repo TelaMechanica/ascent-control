@@ -241,6 +241,8 @@ The authenticated Widget Manager status response includes
 `ascent.widget.lifecycle.v1`. It identifies the selected receiver and lists the
 observed state, imported desktop package versions, verified receiver payload
 version, and offered Load, Update, Unload and Rollback operations for each widget.
+Its `receiver_session` identifies the receiver boot and the observation time.
+The host discards the status if the receiver or boot changes during inventory.
 An available operation carries the exact release ID and receiver payload version
 for that offer. An unavailable operation carries a reason code.
 

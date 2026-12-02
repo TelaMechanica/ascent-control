@@ -1911,6 +1911,17 @@ echo NETRUNNER_STARTUP_SAVED
                 'serial_number': target.serial_number, 'hardware': target.hardware,
                 'firmware': target.firmware, 'host': target.host, 'source_ip': target.source_ip}
 
+    def widget_manager_session(self):
+        """Read the selected receiver's boot identity through its existing enrollment."""
+        self._require()
+        target = self._selector.capture()
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply, session = self._read_widget_session(enrollment, target, ':', 5)
+            enrollment.check()
+        if reply.get('rc') != 0 or not session['boot_id']:
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+        return target.binding, session
+
     def netrunner_widget_status(self, *, library, release_pins):
         from .widget_sdk import PackageInvalid, read_release_payload
 
