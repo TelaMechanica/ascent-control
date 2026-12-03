@@ -8,6 +8,9 @@ def test_status_is_read_only():
     s = C.status_command()
     assert '/ar8030soc/GlassesUI' in s
     assert 'picker_overlay=' in s and 'map_engine=' in s
+    # emits the widget binary digests so recognize() can classify installed/legacy
+    assert 'picker_overlay_sha=' in s and 'map_engine_sha=' in s
+    assert PRO_PROFILE['widget_host'] + '/bin/ascent_picker_overlay' in s
     for bad in ('rm ', 'reboot', 'cp -a', '> /etc'):
         assert bad not in s, f'status must be read-only, found {bad!r}'
 

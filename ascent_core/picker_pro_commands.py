@@ -12,11 +12,14 @@ from .pro_profile import PRO_PROFILE
 def status_command():
     """Read-only: report the Pro widget lifecycle facts. Safe to run any time."""
     g = PRO_PROFILE['glassesui_path']
+    binc = PRO_PROFILE['widget_host'] + '/bin'
     return (
         'echo "glassesui_sha=$(sha256sum %s 2>/dev/null | cut -d\\" \\" -f1)"; '
         'echo "picker_overlay=$(pidof ascent_picker_overlay >/dev/null 2>&1 && echo running || echo absent)"; '
         'echo "map_engine=$(pidof ascent_map_engine >/dev/null 2>&1 && echo running || echo absent)"; '
-        'echo "hooks=$(ls /etc/init.d/S99zascent* 2>/dev/null | tr \'\\n\' \' \')"' % g
+        'echo "picker_overlay_sha=$(sha256sum %s/ascent_picker_overlay 2>/dev/null | cut -d\\" \\" -f1)"; '
+        'echo "map_engine_sha=$(sha256sum %s/ascent_map_engine 2>/dev/null | cut -d\\" \\" -f1)"; '
+        'echo "hooks=$(ls /etc/init.d/S99zascent* 2>/dev/null | tr \'\\n\' \' \')"' % (g, binc, binc)
     )
 
 
