@@ -5535,6 +5535,16 @@ async function fetchJson(url, allowError=false, timeoutMs=0, timeoutMessage='Sta
   }finally{if(timer!==null)clearTimeout(timer);}
 }
 
+/* Module-level POST helper alongside fetchJson, for the handful of module-scope
+   callers outside any bind function (ensureMapFeed's feed-engine start/stop,
+   the Regional-RF CHECK STATUS handler). Bind functions keep their own
+   block-scoped `const post`, which shadows this locally -- unchanged. */
+async function post(url, body){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body||{}),cache:'no-store'});
+  const d=await r.json(); if(!r.ok) throw Error(d.message||d.error||`${r.status}`); return d;
+}
+
 function setConnectButton(mode, detail){
   const b=$('#connectBtn'); if(!b) return;
   const spec={
@@ -6012,8 +6022,8 @@ loadAutoConnect();
 
 function bindDeviceHistory(){
  $('#histRetry')?.addEventListener('click',()=>{state.deviceHistory=null;render();});
- const histExport=fmt=>fetch('/api/device-history/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({format:fmt}),cache:'no-store'}).then(r=>r.json()).then(j=>{
- const text=fmt==='csv'?(j.csv||''):JSON.stringify(j.document,null,1);const blob=new Blob([text],{type:fmt==='csv'?'text/csv':'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ascent-device-history.'+fmt;a.click();URL.revokeObjectURL(a.href);
+ const histExport=fmt=>fetch('/api/device-history/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({format:fmt}),cache:'no-store'}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||`${r.status}`);return j;}).then(j=>{
+ const text=fmt==='csv'?(j.csv||''):JSON.stringify(j.document||{},null,1);const blob=new Blob([text],{type:fmt==='csv'?'text/csv':'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ascent-device-history.'+fmt;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
  }).catch(e=>{const st=$('#histState');if(st)st.textContent=safeErr(e);});
  const csv=$('#histCsv'),json=$('#histJson');if(csv)csv.onclick=()=>histExport('csv');if(json)json.onclick=()=>histExport('json');
 }
