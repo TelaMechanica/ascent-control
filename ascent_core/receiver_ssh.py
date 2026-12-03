@@ -825,7 +825,8 @@ sh "$stage/{worker}" load
                     enrollment.target, enrollment.host_public_key, enrollment.credential,
                     enrollment.check, stdin=True, channel_timeout=35,
                 ) as (args, env):
-                    code, output = self._capture([*args, command], env, source=source, timeout=30)
+                    code, output = self._capture([*args, self._sentinel_wrap(command)], env, source=source, timeout=30)
+                code, output = self._recover_sentinel_rc(code, output)
                 return {'rc': code, 'stdout': output.decode('ascii', errors='replace')}
 
     #: The 8 common startup files of the shared Classic widget-host layout.
@@ -906,10 +907,31 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
                     enrollment.target, enrollment.host_public_key, enrollment.credential,
                     enrollment.check, stdin=True, channel_timeout=35,
                 ) as (args, env):
-                    code, output = self._capture([*args, command], env, source=source, timeout=30)
+                    code, output = self._capture([*args, self._sentinel_wrap(command)], env, source=source, timeout=30)
+                code, output = self._recover_sentinel_rc(code, output)
                 return {'rc': code, 'stdout': output.decode('ascii', errors='replace')}
 
     _WIDGET_RC_SENTINEL = '__AC_WIDGET_RC__'
+
+    def _sentinel_wrap(self, command):
+        # A forking subshell so a command that `exec`s still returns to emit the sentinel.
+        return ('( ' + command + '\n)\n__ac_rc=$?\n'
+                'printf "\\n%s%d\\n" ' + "'" + self._WIDGET_RC_SENTINEL + "'" + ' "$__ac_rc"\n')
+
+    def _recover_sentinel_rc(self, code, output):
+        # The final sentinel line is authoritative: a dropbear teardown reset (Windows
+        # 10054) can corrupt ssh's exit code AFTER a complete exchange. Take the LAST
+        # marker (a later footer may report a failure an earlier one did not), and never
+        # report success on a missing footer -- an incomplete reply is unconfirmed, not a
+        # success, so a raw exit 0 with no marker is forced to a failure rc.
+        marks = list(re.finditer(re.escape(self._WIDGET_RC_SENTINEL).encode() + rb'(\d+)', output))
+        if not marks:
+            return (code if code != 0 else 1), output
+        last = marks[-1]
+        end = last.start()
+        if end > 0 and output[end - 1:end] == b'\n':
+            end -= 1
+        return int(last.group(1)), output[:end]
 
     def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
         """Execute one step already verified by the host-owned program registry.
@@ -923,8 +945,7 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
         sentinel), which is a genuine failure. A forking subshell ( ... ) is used so a
         command that `exec`s still returns to emit the sentinel.
         """
-        wrapped = ('( ' + command + '\n)\n__ac_rc=$?\n'
-                   'printf "\\n%s%d\\n" ' + "'" + self._WIDGET_RC_SENTINEL + "'" + ' "$__ac_rc"\n')
+        wrapped = self._sentinel_wrap(command)
         with self._authenticated_args(
             enrollment.target, enrollment.host_public_key, enrollment.credential,
             enrollment.check, stdin=source_data is not None, channel_timeout=timeout + 5
@@ -938,13 +959,7 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
                     source.write(source_data)
                     source.seek(0)
                     code, output = self._capture([*args, wrapped], env, source=source, timeout=timeout)
-        match = re.search(re.escape(self._WIDGET_RC_SENTINEL).encode() + rb'(\d+)', output)
-        if match:
-            code = int(match.group(1))
-            end = match.start()
-            if end > 0 and output[end - 1:end] == b'\n':
-                end -= 1
-            output = output[:end]
+        code, output = self._recover_sentinel_rc(code, output)
         try:
             return {'exit': code, 'rc': code, 'stdout': output.decode('utf-8')}
         except UnicodeDecodeError:
