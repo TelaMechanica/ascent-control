@@ -256,10 +256,19 @@ def test_selected_pro_never_uses_max_download_or_unrelated_board(tmp_path, monke
     assert not selected
     service.apply_selected_netrunner_download(**args)
     assert selected[0]['archive'].name == 'netrunner-pro-2.10.1.zip'
+    # A different point revision of the same Pro V3.0 board + firmware also qualifies
+    # (e.g. V3.0-6.0 / 0363), not just the bench V3.0-1.0 / 1828.
+    target.hardware = 'Ascent-VRX-Pro-V3.0-6.0'
+    service.apply_selected_netrunner_download(**args)
+    assert selected[1]['archive'].name == 'netrunner-pro-2.10.1.zip'
+    # ...but a non-V3.0 board, or mismatched firmware, still fails closed.
     target.hardware = 'unqualified board'
     with pytest.raises(AccessDenied, match='PROFILE_UNSUPPORTED'):
         service.apply_selected_netrunner_download(**args)
-    assert len(selected) == 1
+    target.hardware, target.firmware = 'Ascent-VRX-Pro-V3.0-6.0', 'Ascent_VRX_Pro_19_9_9'
+    with pytest.raises(AccessDenied, match='PROFILE_UNSUPPORTED'):
+        service.apply_selected_netrunner_download(**args)
+    assert len(selected) == 2
 
 
 def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypatch, tmp_path):

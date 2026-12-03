@@ -2151,7 +2151,13 @@ echo NETRUNNER_STARTUP_SAVED
             raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
 
         if target.device_name == 'Ascent_VRX_pro':
-            if (target.hardware, target.firmware) != ('Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10'):
+            # The Pro NetRunner radio bring-up (GPIO105 + RTL8189FU) is a property of the
+            # 18.21.10 firmware and the V3.0 board family, not the point revision: it was
+            # bench-proven on V3.0-1.0 (1828) and the same firmware runs on other V3.0-x
+            # boards (e.g. V3.0-6.0 / 0363). Match the family, not the exact rev, so those
+            # units are not falsely refused; non-V3.0 hardware and other firmware still fail.
+            if (target.firmware != 'Ascent_VRX_Pro_18_21_10'
+                    or not str(target.hardware or '').startswith('Ascent-VRX-Pro-V3.0-')):
                 raise AccessDenied('NETRUNNER_PROFILE_UNSUPPORTED')
             profile = 'pro-18.21.10'
         elif target.device_name in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max'):
