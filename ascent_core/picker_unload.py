@@ -23,8 +23,8 @@ _STATUS_STEPS = {
 }
 
 PICKER_MAX_UNLOAD = ReceiverProgram(
-    # Picker 94ba4e3. A new desktop package needs a separate command review.
-    'a57a57d6cf6ae718ef6722bfcf66cf1fce3cb1367ac6cdc591ded1a654ba4b69',
+    # Picker 446524e. A new desktop package needs a separate command review.
+    'e8ab80a0ae22c8043e8c57e6a61e477000a892364e9440c00007f1c80ab79ded',
     ('host/picker_deploy.py', 'host/caddx_picker_runtime.py'),
     'picker_deploy',
     'unload',
@@ -67,7 +67,7 @@ _PICKER_MAX_PRESENTATIONS = {
     'ascent-picker-bench-6c27e6a.zip': '242ad9a7df369bb91e1db2104a14ba453e81f0554e3b6be3bc965a742e0981ca',
     'ascent-picker-bench-1b8f5d9.zip': '5faf3b67ab411f1b7cde0b3d17d4d32479baf1ce011b578babdb21756ed89b65',
 }
-PICKER_MAX_PROVIDERS = (*_PICKER_MAX_PRESENTATIONS, 'ascent-picker-bench-94ba4e3.zip')
+PICKER_MAX_PROVIDERS = (*_PICKER_MAX_PRESENTATIONS, 'ascent-picker-bench-446524e.zip')
 
 
 def picker_max_program(archive, *, loading):

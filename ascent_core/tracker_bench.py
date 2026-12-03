@@ -87,7 +87,7 @@ UNIFIED_WIDGET_SPECS = {
     ),
     'ascent-picker.zip': (
         'picker', '1.2.1', reviewed_views.CURRENT_PICKER,
-        'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip',
+        'ascent-picker-bench-446524e.zip', 'ascent-picker-1.2.1-bundle.zip',
     ),
     'ascent-picker-1.2.6.zip': (
         'picker', '1.2.6', reviewed_views.CAPABILITIES_PICKER,

@@ -174,8 +174,8 @@ CURRENT_MAPSTER = replace(
 )
 
 CURRENT_PICKER = replace(
-    _PICKER, revision='94ba4e39f68258027a4e6cdb1de0987c6c816ea5',
-    digest='a57a57d6cf6ae718ef6722bfcf66cf1fce3cb1367ac6cdc591ded1a654ba4b69',
+    _PICKER, revision='446524eef37fd93fe53743bfa7604aa1f563291d',
+    digest='e8ab80a0ae22c8043e8c57e6a61e477000a892364e9440c00007f1c80ab79ded',
     files=_PICKER.files + ('host/picker_receiver.py',),
 )
 
