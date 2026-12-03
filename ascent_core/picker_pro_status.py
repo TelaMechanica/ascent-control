@@ -6,7 +6,16 @@ verdict (installed / legacy / absent) plus the GlassesUI overlay-gate check. It 
 "recognize" half of recognize/repair/remove; nothing here reaches a receiver. The dispatch layer
 runs the command and feeds its stdout here.
 """
+import re
+
 from . import pro_profile
+
+#: The reviewed in-product inventory command ends with this exact line, mirroring the MAX
+#: discipline (a completion trailer proves the probe ran to the end and was not truncated).
+INVENTORY_TRAILER = 'PICKER_PRO_INVENTORY_COMPLETE'
+_INVENTORY_KEYS = ('glassesui_sha', 'picker_overlay', 'map_engine',
+                   'picker_overlay_sha', 'map_engine_sha', 'hooks')
+_SHA_OR_EMPTY = re.compile(r'\A(|[0-9a-f]{64})\Z')
 
 
 def parse_pro_status(stdout):
@@ -66,3 +75,33 @@ def recognize(stdout):
         'repair_needed': 'legacy' in (picker, mapster),
         'can_deploy': gate,
     }
+
+
+def recognize_reviewed(stdout):
+    """Strict in-product variant for the reviewed inventory command. Validates the output SHAPE
+    before classifying — exact key set, a readable GlassesUI digest, well-formed binary digests,
+    running flags in {running, absent}, and the completion trailer as the last line. Returns the
+    same dict as recognize(), or None when the output is malformed/truncated so the caller shows
+    nothing rather than a guessed state (the MAX inventory fails closed the same way)."""
+    if not isinstance(stdout, str) or len(stdout) > 4096:
+        return None
+    lines = stdout.splitlines()
+    while lines and lines[-1] == '':
+        lines.pop()
+    if not lines or lines[-1] != INVENTORY_TRAILER:
+        return None
+    body = lines[:-1]
+    parsed = parse_pro_status('\n'.join(body))
+    if set(parsed) != set(_INVENTORY_KEYS):
+        return None
+    if not parsed['glassesui_sha'] or not _SHA_OR_EMPTY.match(parsed['glassesui_sha']):
+        return None
+    if not _SHA_OR_EMPTY.match(parsed['picker_overlay_sha']):
+        return None
+    if not _SHA_OR_EMPTY.match(parsed['map_engine_sha']):
+        return None
+    if parsed['picker_overlay'] not in ('running', 'absent'):
+        return None
+    if parsed['map_engine'] not in ('running', 'absent'):
+        return None
+    return recognize('\n'.join(body))

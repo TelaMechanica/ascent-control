@@ -888,6 +888,65 @@ def test_picker_manager_distinguishes_exact_payload_from_live_owner(monkeypatch)
     assert service.picker_max_inventory(reviewed_target=binding) == {'state': 'Unknown'}
 
 
+def test_picker_pro_inventory_recognizes_but_never_touches_state(monkeypatch):
+    from contextlib import nullcontext
+    from ascent_core.pro_profile import PRO_PROFILE, PRO_PICKER_BINARIES, PRO_MAPSTER_BINARIES
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_pro', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    replies = []
+    transport = SimpleNamespace(_run_reviewed_widget_command=lambda *_: replies.pop(0))
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=transport, enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    binding = service._widget_target_document(target)
+    gui = PRO_PROFILE['glassesui_sha256']
+    pick = PRO_PICKER_BINARIES['ascent_picker_overlay']
+    mapsha = PRO_MAPSTER_BINARIES['ascent_map_engine']
+
+    # the exact clean-device capture -> absent, gate ok
+    clean = ('glassesui_sha=%s\npicker_overlay=absent\nmap_engine=absent\n'
+             'picker_overlay_sha=\nmap_engine_sha=\nhooks=\nPICKER_PRO_INVENTORY_COMPLETE\n' % gui)
+    replies.append({'rc': 0, 'stdout': clean})
+    r = service.picker_pro_inventory(reviewed_target=binding)
+    assert r['picker'] == 'absent' and r['mapster'] == 'absent' and r['glassesui_ok'] is True
+
+    # current build present and running -> installed
+    good = ('glassesui_sha=%s\npicker_overlay=running\nmap_engine=running\n'
+            'picker_overlay_sha=%s\nmap_engine_sha=%s\nhooks=S99zascentpicker \n'
+            'PICKER_PRO_INVENTORY_COMPLETE\n' % (gui, pick, mapsha))
+    replies.append({'rc': 0, 'stdout': good})
+    r = service.picker_pro_inventory(reviewed_target=binding)
+    assert r['picker'] == 'installed' and r['repair_needed'] is False
+
+    # older build present -> legacy (repair offered)
+    legacy = good.replace(pick, '0' * 64)
+    replies.append({'rc': 0, 'stdout': legacy})
+    assert service.picker_pro_inventory(reviewed_target=binding)['repair_needed'] is True
+
+    # malformed / truncated -> None (never a guess), and a non-zero rc -> None
+    replies.append({'rc': 0, 'stdout': 'glassesui_sha=%s\n' % gui})
+    assert service.picker_pro_inventory(reviewed_target=binding) is None
+    replies.append({'rc': 7, 'stdout': clean})
+    assert service.picker_pro_inventory(reviewed_target=binding) is None
+
+    # a changed binding fails closed (guard runs before the device-name branch)
+    target.serial_number = 'moved'
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        service.picker_pro_inventory(reviewed_target=binding)
+    target.serial_number = 'fixture'
+
+    # a non-Pro target (with a matching binding) is declined by this path, not misclassified
+    maxt = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                           device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                           hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    maxsvc = ReceiverService(selector=SimpleNamespace(capture=lambda: maxt), credentials=None,
+                             enrollments=None, transport=transport, enabled=lambda: True)
+    monkeypatch.setattr(maxsvc, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    assert maxsvc.picker_pro_inventory(reviewed_target=maxsvc._widget_target_document(maxt)) is None
+
+
 def test_picker_upload_requires_a_pinned_asset_and_exact_receiver_receipt(monkeypatch):
     from contextlib import contextmanager
     from hashlib import sha256

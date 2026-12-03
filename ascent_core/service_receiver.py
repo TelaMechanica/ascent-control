@@ -73,6 +73,22 @@ _PICKER_MAX_INVENTORY = r"""set -e
     printf 'running %s\nmapped %s\nstartup %s\nPICKER_INVENTORY_COMPLETE\n' "$running" "$mapped" "$startup"
 """
 
+# Read-only VRX Pro widget inventory. Mirrors the MAX discipline (command -v guards, a completion
+# trailer) and emits the GlassesUI gate digest, the /opt/ascent/bin widget digests and running
+# state as key=value lines. Verified byte-for-byte against the live clean Pro (serial 1828). The
+# Pro widget host is /opt/ascent/bin (MAX-family); see pro_profile.py.
+_PICKER_PRO_INVENTORY = r"""set -e
+    command -v pidof >/dev/null
+    command -v sha256sum >/dev/null
+    echo "glassesui_sha=$(sha256sum /ar8030soc/GlassesUI 2>/dev/null | cut -d' ' -f1)"
+    echo "picker_overlay=$(pidof ascent_picker_overlay >/dev/null 2>&1 && echo running || echo absent)"
+    echo "map_engine=$(pidof ascent_map_engine >/dev/null 2>&1 && echo running || echo absent)"
+    echo "picker_overlay_sha=$(sha256sum /opt/ascent/bin/ascent_picker_overlay 2>/dev/null | cut -d' ' -f1)"
+    echo "map_engine_sha=$(sha256sum /opt/ascent/bin/ascent_map_engine 2>/dev/null | cut -d' ' -f1)"
+    echo "hooks=$(ls /etc/init.d/S99zascent* 2>/dev/null | tr '\n' ' ')"
+    echo PICKER_PRO_INVENTORY_COMPLETE
+"""
+
 _PICKER_RUNTIME_STATUS = 'if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then (cd /usrdata/ascent/native-widgets-v1 && sha256sum -c payload.sha256 >/dev/null 2>&1) || exit 8; printf \'%s\\n\' STATUS | /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client; else for tool in timeout bash; do command -v "$tool" >/dev/null 2>&1 || { printf \'PICKER_IPC_UNAVAILABLE missing=%s\\n\' "$tool"; exit 0; }; done; timeout 3 bash -c \'exec 3<>/dev/tcp/127.0.0.1/50126 || exit 7; printf \'"\'"\'%s\\n\'"\'"\' STATUS >&3; cat <&3\'; fi'
 
 _NETRUNNER_RTSP_ENCODER_SHA256 = '313102f1bfdf3be77a90e2b6bb17eacd94431aeb40ccf54cdcf8c349038e0bef'
@@ -452,6 +468,25 @@ class ReceiverService:
                 if all(fields.get(name) == value for name, value in expected.items()):
                     state = 'Loaded'
         return {'version': '1.2.1', 'state': state}
+
+    def picker_pro_inventory(self, *, reviewed_target):
+        """Read-only recognize for a VRX Pro. Runs the reviewed inventory command over the enrolled
+        session and classifies it (installed / legacy / absent + GlassesUI gate) with the pure
+        picker_pro_status validator. Returns None for a non-Pro target, a changed binding guard
+        aside, or any malformed output — never a guessed state. No device state is changed here."""
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() != 'ascent_vrx_pro':
+            return None
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = self._transport._run_reviewed_widget_command(enrollment, _PICKER_PRO_INVENTORY, 8)
+            enrollment.check()
+        if reply.get('rc') != 0 or not isinstance(reply.get('stdout'), str):
+            return None
+        from .picker_pro_status import recognize_reviewed
+        return recognize_reviewed(reply['stdout'])
 
     def apply_picker_max_action(self, *, reviewed_target, library, action):
         from .picker_unload import PICKER_MAX_BUNDLE, PICKER_MAX_PROVIDERS, picker_max_load_assets, picker_max_program
