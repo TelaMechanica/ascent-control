@@ -4793,6 +4793,7 @@ function layoutSnapTargets(profile, axis){
    .split collapses to one column at 1100 px (app.css), and this follows it.
    Measured at render time; with no measurable host (the render checks) it is the
    old fixed maximum. */
+const LAYOUT_CANVAS_MAX = 760;          // CSS px the canvas is allowed to occupy
 function layoutCanvasMaxPx(){
   const host=(typeof document!=='undefined'&&document.getElementById)
     ? document.getElementById('content') : null;
