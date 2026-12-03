@@ -489,8 +489,14 @@ function pageVisible(view){
   if(view==='widgetlayout'){
     const c=state.activeConnection;
     if(c?.connected!==true)return false;
+    const name=String(c?.serial_identity?.device_name||'').trim().toLowerCase().replace(/[\s_-]+/g,'_');
+    const hardware=String(c?.serial_identity?.hardware||'').toLowerCase();
+    // Classic (Gnd485) native-widget host: admit by its hardware string, independent of
+    // transport. The Ground/industrial firmware-name exclusion below targets a different
+    // product line and must not hide the Classic widget-host layout. Narrow by design:
+    // only a unit whose hardware reports Gnd-485 under device_name Ascent_VRX matches.
+    if(name==='ascent_vrx' && /gnd-?485/.test(hardware))return true;
     if(c.network_target)return c.network_target.kind==='vrx';
-    const name=String(c.serial_identity?.device_name||'').trim().toLowerCase().replace(/[\s_-]+/g,'_');
     const firmware=String(c.serial_identity?.firmware||'').toLowerCase();
     return !/^ascent_g_gnd(?:_|$)/.test(firmware)
       && /^ascent_vrx(?:$|_?(?:m|max|pro|cine)(?:_|$))/.test(name);
