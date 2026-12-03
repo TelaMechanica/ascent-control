@@ -62,8 +62,10 @@ PICKER_MAX_LOAD = replace(
 PICKER_MAX_BUNDLE = 'ascent-picker-1.2.1-bundle.zip'
 # The presentation revision leaves both reviewed command-provider files unchanged.
 _PICKER_MAX_PRESENTATIONS = {
+    'ascent-picker-bench-796060b.zip': 'a9612a03aa125914e1df8e2887bea3d96b22e7f2b683d13af8f31bd4f59d6530',
     'ascent-picker-bench-2f9a278.zip': '075f3e5ee752c479580da9fa8354cbbf52008e81e13eab56b9c7caa9efab3587',
-    'ascent-picker-bench-3f2ca29.zip': '8724a6f30e570682cb663ad8378f49986555f5d67f0badfa81afedbc2fd050e0',
+    'ascent-picker-bench-6c27e6a.zip': '242ad9a7df369bb91e1db2104a14ba453e81f0554e3b6be3bc965a742e0981ca',
+    'ascent-picker-bench-1b8f5d9.zip': '5faf3b67ab411f1b7cde0b3d17d4d32479baf1ce011b578babdb21756ed89b65',
 }
 PICKER_MAX_PROVIDERS = (*_PICKER_MAX_PRESENTATIONS, 'ascent-picker-bench-94ba4e3.zip')
 
@@ -102,3 +104,47 @@ def picker_max_load_available(library):
         return bool(picker_max_load_assets(bundle))
     except (OSError, AccessDenied):
         return False
+
+# Classic receiver revision 16 has payload version 1.2.0 inside the 1.2.8
+# desktop package. Its lifecycle kit owns three executables and no shared hooks.
+CLASSIC_PICKER_KIT = 'ascent-picker-classic-lifecycle.zip'
+CLASSIC_PICKER_DIGEST = 'c8a5177967e1eee1bcc40026cc855ef17e239aacfea015bde47100f222195902'
+CLASSIC_PICKER_RELEASE = 'picker-classic-1.2.0'
+CLASSIC_PICKER_KITS = {
+    'ascent-picker-classic-lifecycle-1.2.9.zip': 'da879a83a66c9702a53b111cc6a4eecd1cac8758ab7b8bf17042fe29aed4d016',
+    CLASSIC_PICKER_KIT: CLASSIC_PICKER_DIGEST,
+}
+CLASSIC_STARTUP_WORKER = 'classic-widget-stage-1.2.9.zip'
+CLASSIC_STARTUP_WORKER_DIGEST = '2661189748c36cb9c33e9db9830afd708f0d8cdf728dccfe7c5d8b43e51f9d96'
+CLASSIC_STARTUP_KIT = 'classic-widget-startup.zip'
+CLASSIC_STARTUP_DIGEST = 'dd0217abfc360be5bfa8fdee81378387bae7fea39b1bc0c444adb6d6dff9e5f5'
+
+
+def read_classic_picker_kit(library):
+    from .widget_catalog_io import open_folder
+
+    with open_folder(library) as folder:
+        for name, digest in CLASSIC_PICKER_KITS.items():
+            try:
+                entry = folder.stat(name)
+            except FileNotFoundError:
+                continue
+            data = folder.read(name, entry, 256 * 1024)
+            if sha256(data).hexdigest() != digest:
+                raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+            return data
+    raise FileNotFoundError(CLASSIC_PICKER_KIT)
+
+
+def read_classic_picker_startup(library):
+    from .widget_catalog_io import open_folder
+
+    with open_folder(library) as folder:
+        result = []
+        for name, digest in ((CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_DIGEST),
+                             (CLASSIC_STARTUP_WORKER, CLASSIC_STARTUP_WORKER_DIGEST)):
+            data = folder.read(name, folder.stat(name), 256 * 1024)
+            if sha256(data).hexdigest() != digest:
+                raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+            result.append(data)
+        return tuple(result)

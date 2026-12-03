@@ -1,0 +1,975 @@
+"""Read-only renderer status for private AC+ Mapster."""
+from contextlib import contextmanager
+from dataclasses import replace
+from errno import EADDRINUSE
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv4Address
+from io import BytesIO
+import json
+import os
+import re
+from secrets import token_hex
+import stat
+from tarfile import TarInfo, open as open_tar
+from threading import Event, Lock, Thread
+from time import monotonic, sleep
+
+from zipfile import ZipFile
+
+from .widget_sdk import verify_release_payload
+from .reviewed_receiver_program import ReceiverProgram, receiver_program_for_archive, run_receiver_program
+from .service_access import AccessDenied
+from .service_channel import windows_source_socket
+
+_BRIDGE_PORT = 50140
+_BRIDGE_REPLY_LIMIT = 8192
+
+
+MAPSTER_DESKTOP_ARCHIVE = 'ascent-mapster-bench-2671451.zip'
+# The presentation revisions contain the same reviewed lifecycle and installer files.
+_MAPSTER_MAX_PRESENTATIONS = {
+    'ascent-mapster-bench-e1dfeb9.zip': '00e139155e57d8e1f940d69846e36a5590758a4ae0a28c1e02f3702798933bfe',
+    'ascent-mapster-bench-700cbd4.zip': '6c0b298cf668414b34dae378727112d1a497eb42c1aa14c87b3de3fc2fcf00a3',
+    'ascent-mapster-bench-1e5a0b3.zip': '019e30dc3fbd0f10f31d3d6f6196b564fe24f8e23e3fa0eb5e7dd76afe4c4ffa',
+    'ascent-mapster-bench-7671671.zip': 'eaad57f5764f06344b6670729b4e5d9056ac8a93347d9add6b998256ad0dbfca',
+    'ascent-mapster-bench-a83fa8b.zip': '086ad0cb65e6b845ccb89310f766864358676a2d3b94c04e61c3a04cedbf8d95',
+    'ascent-mapster-bench-4200484.zip': 'c17c00a24df7df582e498875a0461ff81e9887a16d6a8cf3822b0c2f1b1d22e2',
+}
+MAPSTER_MAX_PROVIDERS = (*_MAPSTER_MAX_PRESENTATIONS, MAPSTER_DESKTOP_ARCHIVE)
+_MAPSTER_MAX_STATUS = ReceiverProgram(
+    'ece1aa644ab4e5b2e75e65e02620221c23e0bfb5ae214f1bb62b6a70bbe18139',
+    ('host/mapster_lifecycle.py',),
+    'mapster_lifecycle',
+    'status',
+    {'b6db7b9db0ce3c0e4f037998fcbb151adc230a613ab564130a3cd9f7c3125608': 20},
+)
+_MAPSTER_MAX_UNLOAD = replace(
+    _MAPSTER_MAX_STATUS,
+    function='unload',
+    command_timeouts={'558e6cbf893e70b5623fbd7dda78ba416f00dbb08ebf062b7ca6489f15921186': 35},
+)
+
+
+def run_mapster_max_inventory(archive, execute):
+    program = receiver_program_for_archive(archive, _MAPSTER_MAX_STATUS, _MAPSTER_MAX_PRESENTATIONS.values())
+    return run_receiver_program(archive, program, execute)
+
+
+def run_mapster_max_unload(archive, execute):
+    before = run_mapster_max_inventory(archive, execute)
+    if before.get('ok') is not True or before.get('installed_version') != '1.2.2':
+        raise AccessDenied('MAPSTER_OWNERSHIP_UNVERIFIED')
+    program = receiver_program_for_archive(archive, _MAPSTER_MAX_UNLOAD, _MAPSTER_MAX_PRESENTATIONS.values())
+    result = run_receiver_program(archive, program, execute)
+    if result.get('ok') is not True or result.get('effects') != 'REMOVED':
+        raise AccessDenied(result.get('error') or 'MAPSTER_REMOVAL_UNCONFIRMED')
+    after = run_mapster_max_inventory(archive, execute)
+    if after.get('ok') is not True or after.get('files_present') is not False:
+        raise AccessDenied('MAPSTER_REMOVAL_UNCONFIRMED')
+
+
+INSTALLER_DIGEST = '2f8d8041a635c87d6e23d7e3f68ddba23ee00bcbb437d3152effac8c4fe78e2d'
+MAPSTER_MAX_RECEIVER_ARCHIVE = 'ascent-mapster-max-1.2.2.zip'
+_RECEIVER_ARCHIVE_DIGEST = '1467b46004c83e306ef12845b36a836eced35eb32eea35cb3a7933b95613f1d4'
+_RECEIVER_FILES = {
+    'receiver-package.json': '2eff671083d5f2b34326f899fc7fad3b8051b93f00470b8dc0926bbb40244749',
+    'payload/ascent_map_engine': '1c3feb0d3549928e8f5e47b29665b09fc136354da9081cb245d4c7798081ac4d',
+    'payload/ascent_runtime_bridge': '489d3c5785cc15b7db75e9f3bea196b2e3ed043e73cd1c34840d27486a126e3d',
+    'payload/libascent_frame_overlay.so': 'b9a0ee64bd7213f94b9f366a2754a0c184fee8e1704d4930fa7e931931306128',
+    'payload/ascent-start.sh': 'ebf36e97c09b1ac0ef8aff57b25b4adea03b33b2a5baec81686da87cfe89535c',
+    'payload/S99zascent': '8ce5712663ea3f239bbe6345eaef967f237e6a66434f34affcfaf7e7ad4f2a49',
+}
+
+
+def mapster_max_package_available(library):
+    from .widget_catalog_io import open_folder
+    from .widget_sdk import MAX_ARCHIVE_BYTES
+
+    try:
+        with open_folder(library) as folder:
+            name = MAPSTER_MAX_RECEIVER_ARCHIVE
+            data = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+        return sha256(data).hexdigest() == _RECEIVER_ARCHIVE_DIGEST
+    except OSError:
+        return False
+
+
+def build_mapster_max_transfer(desktop, receiver):
+    """Verify both pinned archives before constructing the fixed installer input."""
+    receiver_program_for_archive(desktop, _MAPSTER_MAX_STATUS, _MAPSTER_MAX_PRESENTATIONS.values())
+    with ZipFile(BytesIO(desktop)) as bundle:
+        installer = bundle.read('receiver/install-max.sh')
+    if sha256(installer).hexdigest() != INSTALLER_DIGEST:
+        raise AccessDenied('MAPSTER_INSTALLER_UNVERIFIED')
+    payload = verify_release_payload(receiver, archive_digest=_RECEIVER_ARCHIVE_DIGEST,
+                                     file_digests=_RECEIVER_FILES)
+    files = {'install-max.sh': installer}
+    files.update({name.removeprefix('payload/'): data for name, data in payload.items()
+                  if name.startswith('payload/')})
+    return _receiver_transfer(files)
+
+
+def _receiver_transfer(files):
+    output = BytesIO()
+    with open_tar(fileobj=output, mode='w') as bundle:
+        for name, data in files.items():
+            entry = TarInfo(name)
+            entry.size = len(data)
+            entry.mode = 0o600
+            bundle.addfile(entry, BytesIO(data))
+    return output.getvalue()
+
+
+CLASSIC_STATUS_ARCHIVE = 'classic-status.zip'
+
+_CLASSIC_STATUS_PROGRAM = ReceiverProgram(
+    'fbc385afea51c0d60f6492109f7c2b84f75291499463af42a185e5b864a51662',
+    ('host/mapster_classic_inventory.py',), 'mapster_classic_inventory', 'status',
+    {'10c66fe649f3b5732f2cc9c108c8fa3a363aec308f0e2a6f43fce5c32f9336c1': 20},
+)
+
+_CLASSIC_SHARED_FILES = {
+    'native-start.sh': 'b81b9ae3432516a930c87d6aea66508d922861cc1c2530f2b7c454034e49d268',
+    'ui-launch.sh': 'abcdc5cda766206174c1a9a9d30bf2861f21a64a19ae4b6b7b03d54464848c0d',
+    'gui_run.native.sh': 'fa6968282c7e80835f079beceed6f5b793ea0bd2754ed5a10bd8408ad02d9eef',
+    'uart-launch.sh': '1ac2f1dd52f7be9313896195ee8105c2686ae45ffefe9ff34cb5a01944ec23b7',
+    'libascent_native_qt_overlay.so': '98937757b2017602be22f140f3df3b6baf54ec37812436505d7ed4ea4f483373',
+    'libascent_native_uart_tap.so': '00b050f4e5d3b71423ddc8cb2cb3ef4cd76ce1c039d5eccfed6e7fa6e3ec9381',
+}
+
+_CLASSIC_COMPONENTS = {
+    'ascent_map_engine': '914fec10502d3eeb99cee9b99f5b7fd31535ef59b07038d15cbb471316881ebe',
+    'ascent_runtime_bridge': '894f2c9a55eb0d56f37363778bd8ca488628a8a5f71cda84a5deda649c9eb47c',
+}
+
+CLASSIC_STOCK_FILES = {
+    'ascent_map_engine': '914fec10502d3eeb99cee9b99f5b7fd31535ef59b07038d15cbb471316881ebe',
+    'ascent_runtime_bridge': '894f2c9a55eb0d56f37363778bd8ca488628a8a5f71cda84a5deda649c9eb47c',
+    'gui_run.native.sh': 'fa6968282c7e80835f079beceed6f5b793ea0bd2754ed5a10bd8408ad02d9eef',
+    'libascent_native_qt_overlay.so': '98937757b2017602be22f140f3df3b6baf54ec37812436505d7ed4ea4f483373',
+    'libascent_native_uart_tap.so': '00b050f4e5d3b71423ddc8cb2cb3ef4cd76ce1c039d5eccfed6e7fa6e3ec9381',
+    'manifest.json': '8608ebf7d13ac49e58a33700e256104b9a4a6d6fb99a71da986d1a03d5e675b2',
+    'native-start.sh': '08c9ee3306af76acedd9529779b0176f6d91e29f30b0cbe16d8f026e3d446473',
+    'payload.sha256': 'f62a78c2a5b32cc18910a0e78bf4653bfb0108c569fbba90f311a506ac23b508',
+    'uart-launch.sh': '1ac2f1dd52f7be9313896195ee8105c2686ae45ffefe9ff34cb5a01944ec23b7',
+    'ui-launch.sh': 'abcdc5cda766206174c1a9a9d30bf2861f21a64a19ae4b6b7b03d54464848c0d',
+}
+
+CLASSIC_UNLOAD_ARCHIVE = 'classic-unload.zip'
+
+_CLASSIC_UNLOAD_PROGRAM = ReceiverProgram(
+    '7c216b9dd30af4f6171413c7ea5d9d61e2771843adcf816b40311626dffde338',
+    ('host/mapster_classic_inventory.py', 'host/mapster_classic_unload.py'),
+    'mapster_classic_unload', 'unload',
+    {'c7889635142b07db8705db663c035a165776731f2db1e5372ad97d4c0195af92': 35},
+)
+
+CLASSIC_LOAD_ARCHIVE = 'classic-load.zip'
+
+_CLASSIC_LOAD_PROGRAM = ReceiverProgram(
+    'fad8354b29713895658e97c1164f8c90f9f316c2af3d5801bbbd4520d95a5a6e',
+    (*_CLASSIC_UNLOAD_PROGRAM.files, 'host/mapster_classic_load.py'),
+    'mapster_classic_load', 'load',
+    {'7f79123e289286af9ce477eceb343814be0710cdb2c4730f3a840495e1412974': 35},
+)
+
+CLASSIC_RESTORE_ARCHIVE = 'classic-restore.zip'
+
+CLASSIC_RESTORE_TRANSFER_DIGEST = '275d316c9c761e384266e9258d7f2648e2f00f913487daa5cb2abefa44bcb2bf'
+
+_CLASSIC_RESTORE_DIGEST = '8693d1bcdd573526c8e12d327e9bb8fe129bfb3d3dfb1f108c17260c4e4a2e62'
+
+_CLASSIC_RESTORE_FILES = {
+    'ascent_map_engine': _CLASSIC_COMPONENTS['ascent_map_engine'],
+    'manifest.json': '8b80d27be572bbb425e6f822d31ee76e24c7c46ba560ee4f7adb2fae337e1545',
+    'payload.sha256': '4dde77b14f9da7b6c84ed61dd70bd63f38546964b7664bb9e176bf617fcd0c82',
+}
+
+
+def build_mapster_classic_restore(archive):
+    files = verify_release_payload(archive, archive_digest=_CLASSIC_RESTORE_DIGEST,
+                                   file_digests=_CLASSIC_RESTORE_FILES)
+    transfer = _receiver_transfer(files)
+    if sha256(transfer).hexdigest() != CLASSIC_RESTORE_TRANSFER_DIGEST:
+        raise AccessDenied('MAPSTER_CLASSIC_RESTORE_UNVERIFIED')
+    return transfer
+
+
+def mapster_classic_packages_available(library, *, unloading=False):
+    from .widget_catalog_io import open_folder
+    from .widget_sdk import MAX_ARCHIVE_BYTES
+
+    expected = {CLASSIC_LOAD_ARCHIVE: _CLASSIC_LOAD_PROGRAM.archive_digest,
+                CLASSIC_RESTORE_ARCHIVE: _CLASSIC_RESTORE_DIGEST}
+    if unloading:
+        expected[CLASSIC_UNLOAD_ARCHIVE] = _CLASSIC_UNLOAD_PROGRAM.archive_digest
+    try:
+        with open_folder(library) as folder:
+            return all(sha256(folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)).hexdigest() == digest
+                       for name, digest in expected.items())
+    except OSError:
+        return False
+
+
+def run_mapster_classic_industrial_unload(status, unload, load, restore, execute):
+    """Keep the independent Mapster engine recoverable before removal."""
+    if (sha256(unload).hexdigest() != _CLASSIC_UNLOAD_PROGRAM.archive_digest
+            or sha256(load).hexdigest() != _CLASSIC_LOAD_PROGRAM.archive_digest):
+        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    build_mapster_classic_restore(restore)
+    before = run_mapster_classic_inventory(status, execute)
+    if before.get('ok') is not True or before.get('state') != 'loaded':
+        raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+    result = run_receiver_program(unload, _CLASSIC_UNLOAD_PROGRAM, execute)
+    if result.get('ok') is not True or result.get('effects') != 'REMOVED':
+        raise AccessDenied('MAPSTER_CLASSIC_REMOVAL_UNCONFIRMED')
+    after = run_mapster_classic_inventory(status, execute)
+    if after.get('ok') is not True or after.get('state') != 'unloaded':
+        raise AccessDenied('MAPSTER_CLASSIC_REMOVAL_UNCONFIRMED')
+    return after
+
+
+def run_mapster_classic_industrial_reload(status, load, restore, execute, stage):
+    transfer = build_mapster_classic_restore(restore)
+    before = run_mapster_classic_inventory(status, execute)
+    if before.get('ok') is not True or before.get('state') != 'unloaded':
+        raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+
+    def restore_files(command, timeout):
+        return stage(transfer, command, timeout)
+
+    result = run_receiver_program(load, _CLASSIC_LOAD_PROGRAM, restore_files)
+    if result.get('ok') is not True:
+        raise AccessDenied('MAPSTER_CLASSIC_RESTORE_UNCONFIRMED')
+    for attempt in range(5):
+        if attempt:
+            sleep(1)
+        after = run_mapster_classic_inventory(status, execute)
+        if after.get('ok') is True and after.get('state') == 'loaded':
+            return after
+    raise AccessDenied('MAPSTER_CLASSIC_RESTORE_UNCONFIRMED')
+
+
+def classify_classic_inventory(report):
+    if report.get('ok') is not True:
+        return report
+    files = report.get('files')
+    marker = report.get('unload_marker')
+    running = report.get('engine_running')
+    if (not isinstance(files, dict) or set(files) != set(_CLASSIC_SHARED_FILES) | set(_CLASSIC_COMPONENTS)
+            or type(marker) is not bool or type(running) is not bool
+            or any(files[name] != digest for name, digest in _CLASSIC_SHARED_FILES.items()
+                   if name != 'native-start.sh')
+            or any(files[name] not in (None, digest) for name, digest in _CLASSIC_COMPONENTS.items())):
+        return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED'}
+    supervisor = files['native-start.sh']
+    complete = all(files[name] == digest for name, digest in _CLASSIC_COMPONENTS.items())
+    if supervisor == CLASSIC_STOCK_FILES['native-start.sh']:
+        if marker and not running and files['ascent_map_engine'] is None:
+            return {**report, 'state': 'stock_unloaded', 'files_present': False, 'runtime_active': False}
+        if complete and not marker:
+            if running:
+                return {**report, 'state': 'stock_loaded', 'installed_version': '1.2.5',
+                        'files_present': True, 'runtime_active': True}
+            return {**report, 'state': 'stock_staged', 'runtime_active': False}
+        return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_STATE_UNVERIFIED'}
+    if supervisor == 'd8be723e98867b1bfbdde09817ca44de7b2fa577add6070634d5059cc3a2fde8':
+        if complete and not marker and not running:
+            return {**report, 'state': 'legacy_stopped', 'runtime_active': False}
+        return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_LEGACY_RUNTIME_ACTIVE_OR_UNVERIFIED'}
+    if supervisor != _CLASSIC_SHARED_FILES['native-start.sh']:
+        return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED'}
+    if complete and not marker and not running:
+        return {**report, 'state': 'migrated_stopped', 'runtime_active': False}
+    present = files['ascent_map_engine'] is not None
+    if not marker and present and running and files['ascent_runtime_bridge'] is not None:
+        return {**report, 'state': 'loaded', 'installed_version': '1.2.5',
+                'files_present': True, 'runtime_active': True}
+    if not present and not running:
+        return {**report, 'state': 'unloaded' if marker else 'absent',
+                'installed_version': None, 'files_present': False, 'runtime_active': False}
+    return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_STATE_UNVERIFIED'}
+
+
+CLASSIC_STOCK_INSTALL_ARCHIVE = 'classic-stock-install.zip'
+_CLASSIC_STOCK_INSTALL_PROGRAM = ReceiverProgram(
+    '4a4a15c0d6bb01cbad47d9b7740d9616bd5540917ae8edd9842b0e8a5f6127e6',
+    (*_CLASSIC_STATUS_PROGRAM.files, 'host/mapster_classic_stock_install.py'),
+    'mapster_classic_stock_install', 'install',
+    {'4aa1705d733bd1777c44b268faebf1aef08e7c75cc69fac3a3ca975974b5940d': 45},
+)
+CLASSIC_STOCK_ACTIVATE_ARCHIVE = 'classic-stock-activate.zip'
+_CLASSIC_STOCK_ACTIVATE_PROGRAM = ReceiverProgram(
+    '6baea94a2cd9a04b3f4b7ae878b497685c62c8348b37170c35aa19172a433209',
+    (*_CLASSIC_UNLOAD_PROGRAM.files, 'host/mapster_classic_migrate.py', 'host/mapster_classic_activate.py',
+     'host/mapster_classic_stock_install.py', 'host/mapster_classic_stock_activate.py'),
+    'mapster_classic_stock_activate', 'activate_stock',
+    {'6fca2d69850f89e5c9b52af2b5c0d0a8dc1d11062f3cb79dc03e261e424bc967': 45},
+)
+CLASSIC_STOCK_BOOT_ARCHIVE = 'classic-stock-boot.zip'
+_CLASSIC_STOCK_BOOT_PROGRAM = ReceiverProgram(
+    '78e39c444c965f298cd853de66f54b188969ae07c483de42da78f6ab8216d71e',
+    (*_CLASSIC_STOCK_INSTALL_PROGRAM.files, 'host/mapster_classic_boot.py'),
+    'mapster_classic_boot', 'attach_boot',
+    {'2cad00a0b07ab09bb9e79b0bf66ef90d5b827fbd4f3fd1d4eec2e7cd84c54760': 45},
+)
+CLASSIC_OBSERVER_BOOT_ARCHIVE = 'classic-observer-boot.zip'
+_CLASSIC_OBSERVER_BOOT_PROGRAM = ReceiverProgram(
+    '5fbeb90fa72e28172ed143ff7b17c1c5239db846f9b2502cbfe349a9050e3236',
+    (*_CLASSIC_STOCK_INSTALL_PROGRAM.files, 'host/mapster_classic_observer_boot.py'),
+    'mapster_classic_observer_boot', 'attach_observer',
+    {'9bcab528dab55f884e7c374d21dd6758ae47c7e6d158447939fdd6e11fda7e4e': 45},
+)
+CLASSIC_STOCK_LIFECYCLE_ARCHIVE = 'classic-stock-lifecycle.zip'
+_CLASSIC_STOCK_UNLOAD_PROGRAM = ReceiverProgram(
+    '7c37475c6002d394d33334201d7de37d5676a8ef1350adf51424d0aab6173962',
+    (*_CLASSIC_LOAD_PROGRAM.files, 'host/mapster_classic_stock_install.py', 'host/mapster_classic_stock_lifecycle.py'),
+    'mapster_classic_stock_lifecycle', 'unload_stock',
+    {'41376297c469ccfa88eb97c235d00ea5776c5962d9029e896c9d485467be22fb': 35},
+)
+_CLASSIC_STOCK_RELOAD_PROGRAM = ReceiverProgram(
+    _CLASSIC_STOCK_UNLOAD_PROGRAM.archive_digest, _CLASSIC_STOCK_UNLOAD_PROGRAM.files,
+    'mapster_classic_stock_lifecycle', 'reload_stock',
+    {'d14a8046f0517c1006c16f83e5e848a130668181d7af7ff4c780ee84811aacdc': 35},
+)
+CLASSIC_STOCK_DETACH_ARCHIVE = 'classic-stock-detach.zip'
+_CLASSIC_STOCK_DETACH_PROGRAM = ReceiverProgram(
+    'cac8a26b26e2e82c5d06268118a6c690fb5de026482e31f4182f796af391648a',
+    (*_CLASSIC_STOCK_UNLOAD_PROGRAM.files, 'host/mapster_classic_boot.py',
+     'host/mapster_classic_observer_boot.py', 'host/mapster_classic_stock_detach.py'),
+    'mapster_classic_stock_detach', 'detach_stock',
+    {'4dfe8acaa5cd7ba58b702441c94721b7a9145de30cdfdd1626512f1a6e0236a3': 45},
+)
+
+CLASSIC_STOCK_PAYLOAD = 'classic-mapster-stock.zip'
+_CLASSIC_STOCK_PAYLOAD_DIGEST = '657dffe9809c7f65b92a4a4f053cbf142627a6641c286bb86cefb4352b04399c'
+_CLASSIC_STOCK_TRANSFER_DIGEST = 'ff0e0a21bb5388860d3f56da3a2354a7f98bbaeecbf7d32129734354fb4e67d9'
+_CLASSIC_STOCK_RELOAD_TRANSFER_DIGEST = '46499d8034ed7a459a7c4d796c200c7d3016e793430b5be7db56c6776b1a2c87'
+
+
+def build_mapster_classic_stock_transfer(archive, *, reload=False):
+    files = verify_release_payload(archive, archive_digest=_CLASSIC_STOCK_PAYLOAD_DIGEST,
+                                   file_digests=CLASSIC_STOCK_FILES)
+    if reload:
+        files = {name: files[name] for name in _CLASSIC_RESTORE_FILES}
+    transfer = _receiver_transfer(files)
+    expected = _CLASSIC_STOCK_RELOAD_TRANSFER_DIGEST if reload else _CLASSIC_STOCK_TRANSFER_DIGEST
+    if sha256(transfer).hexdigest() != expected:
+        raise AccessDenied('MAPSTER_CLASSIC_STOCK_TRANSFER_UNVERIFIED')
+    return transfer
+
+
+CLASSIC_STOCK_ABSENCE_COMMAND = """set -eu
+parent=/usrdata/ascent
+root="$parent/native-widgets-v1"
+test -d /usrdata
+test "$(readlink -f /usrdata)" = /usrdata
+if [ -e "$parent" ] || [ -L "$parent" ]; then
+    test -d "$parent"
+    test ! -L "$parent"
+    test "$(readlink -f "$parent")" = "$parent"
+fi
+test ! -e "$root"
+test ! -L "$root"
+echo MAPSTER_CLASSIC_RUNTIME_ABSENT
+"""
+
+
+def run_mapster_classic_inventory(archive, execute):
+    """Identify which reviewed Classic runtime layout is present."""
+    return classify_classic_inventory(run_receiver_program(archive, _CLASSIC_STATUS_PROGRAM, execute))
+
+
+_CLASSIC_STOCK_WORKERS = {
+    CLASSIC_STOCK_INSTALL_ARCHIVE: _CLASSIC_STOCK_INSTALL_PROGRAM,
+    CLASSIC_STOCK_ACTIVATE_ARCHIVE: _CLASSIC_STOCK_ACTIVATE_PROGRAM,
+    CLASSIC_STOCK_BOOT_ARCHIVE: _CLASSIC_STOCK_BOOT_PROGRAM,
+    CLASSIC_OBSERVER_BOOT_ARCHIVE: _CLASSIC_OBSERVER_BOOT_PROGRAM,
+    CLASSIC_STOCK_LIFECYCLE_ARCHIVE: _CLASSIC_STOCK_UNLOAD_PROGRAM,
+    CLASSIC_STOCK_DETACH_ARCHIVE: _CLASSIC_STOCK_DETACH_PROGRAM,
+}
+
+
+def run_mapster_classic_stock_action(status, archives, execute, stage, *, action):
+    for name, program in _CLASSIC_STOCK_WORKERS.items():
+        if sha256(archives.get(name, b'')).hexdigest() != program.archive_digest:
+            raise AccessDenied('MAPSTER_CLASSIC_STOCK_PROVIDER_UNVERIFIED')
+    payload = archives.get(CLASSIC_STOCK_PAYLOAD, b'')
+    reload_transfer = build_mapster_classic_stock_transfer(payload, reload=True)
+    before = run_mapster_classic_inventory(status, execute)
+    state = before.get('state') if before.get('ok') is True else None
+
+    def run(name, *, program=None, transfer=None):
+        selected = program or _CLASSIC_STOCK_WORKERS[name]
+        operation = execute if transfer is None else lambda command, timeout: stage(
+            selected, transfer, command, timeout)
+        result = run_receiver_program(archives[name], selected, operation)
+        if result.get('ok') is not True:
+            raise AccessDenied(result.get('error') or 'MAPSTER_CLASSIC_STOCK_ACTION_UNCONFIRMED')
+        return result
+
+    if action == 'unload':
+        if state not in ('stock_loaded', 'stock_unloaded'):
+            raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+        if state == 'stock_loaded':
+            run(CLASSIC_STOCK_LIFECYCLE_ARCHIVE)
+        result = run(CLASSIC_STOCK_DETACH_ARCHIVE)
+        after = run_mapster_classic_inventory(status, execute)
+        if after.get('ok') is not True or after.get('state') != 'stock_unloaded':
+            raise AccessDenied('MAPSTER_CLASSIC_REMOVAL_UNCONFIRMED')
+        return {**after, 'reboot_required': result.get('reboot_required') is True}
+
+    if action != 'install':
+        raise AccessDenied('MAPSTER_ACTION_INVALID')
+    if state == 'stock_unloaded':
+        run(CLASSIC_STOCK_LIFECYCLE_ARCHIVE, program=_CLASSIC_STOCK_RELOAD_PROGRAM, transfer=reload_transfer)
+    elif state not in ('stock_loaded', 'stock_staged'):
+        if before.get('error') != 'MAPSTER_CLASSIC_INVENTORY_UNVERIFIED':
+            raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+        absent = execute(CLASSIC_STOCK_ABSENCE_COMMAND, 10)
+        if absent.get('rc') != 0 or absent.get('stdout') != 'MAPSTER_CLASSIC_RUNTIME_ABSENT\n':
+            raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+        run(CLASSIC_STOCK_INSTALL_ARCHIVE, transfer=build_mapster_classic_stock_transfer(payload))
+
+    for name in (CLASSIC_STOCK_BOOT_ARCHIVE, CLASSIC_OBSERVER_BOOT_ARCHIVE):
+        if run(name).get('reboot_required') is not True:
+            raise AccessDenied('MAPSTER_CLASSIC_STARTUP_UNCONFIRMED')
+    run(CLASSIC_STOCK_ACTIVATE_ARCHIVE)
+    for attempt in range(5):
+        if attempt:
+            sleep(1)
+        after = run_mapster_classic_inventory(status, execute)
+        if after.get('ok') is True and after.get('state') == 'stock_loaded':
+            return {**after, 'reboot_required': True}
+    raise AccessDenied('MAPSTER_CLASSIC_STOCK_ACTIVATION_UNCONFIRMED')
+
+
+_RUNTIME_PROBE = """
+mapster_running() {
+    test ! -e /usrdata/ascent/widget_state/mapster.unloaded &&
+    test ! -L /usrdata/ascent/widget_state/mapster.unloaded || return 1
+    engine=no
+    bridge=no
+    for pid in $(pidof ascent_map_engine); do
+        case "$pid" in ''|*[!0-9]*) return 1;; esac
+        if [ "$(readlink "/proc/$pid/exe")" = /opt/ascent/bin/ascent_map_engine ]; then engine=yes; fi
+    done
+    for pid in $(pidof ascent_runtime_bridge); do
+        case "$pid" in ''|*[!0-9]*) return 1;; esac
+        case "$(readlink "/proc/$pid/exe")" in
+            /opt/ascent/bin/ascent_runtime_bridge|/usrdata/ascent/runtime/ascent_runtime_bridge) bridge=yes;;
+        esac
+    done
+    [ "$engine" = yes ] && [ "$bridge" = yes ]
+}
+"""
+
+RUNTIME_STATUS_COMMAND = _RUNTIME_PROBE + """
+if mapster_running; then echo MAPSTER_RUNTIME_RUNNING; else echo MAPSTER_RUNTIME_UNAVAILABLE; fi
+"""
+
+
+ACTIVATE_COMMAND = _RUNTIME_PROBE + """
+set -e
+root=/opt/ascent
+state=/usrdata/ascent/widget_state
+marker=$state/mapster.unloaded
+saved=$root/.mapster-unload-lock/marker
+
+if mapster_running; then echo MAPSTER_RUNTIME_RUNNING; exit 0; fi
+test "$(readlink -f "$root")" = "$root"
+test "$(readlink -f "$state")" = "$state"
+if ! mkdir "$root/.mapster-unload-lock"; then echo MAPSTER_RECEIVER_LOCK_HELD; exit 0; fi
+active=no
+finish() {
+    code=$?
+    trap - 0 HUP INT TERM
+    if [ -f "$saved" ]; then
+        if [ "$active" = yes ]; then rm -f "$saved" || exit 74
+        else mv "$saved" "$marker" || exit 74; fi
+    fi
+    rmdir "$root/.mapster-unload-lock" || exit 74
+    exit "$code"
+}
+trap finish 0
+trap 'exit 73' HUP INT TERM
+test ! -L "$marker"
+if [ -e "$marker" ]; then test -f "$marker"; mv "$marker" "$saved"; fi
+test ! -L "$root/ascent-start.sh"
+test "$(sha256sum "$root/ascent-start.sh" | cut -d ' ' -f1)" = """ + _RECEIVER_FILES['payload/ascent-start.sh'] + """
+"$root/ascent-start.sh" >/dev/null 2>&1
+for attempt in 1 2 3 4 5; do
+    if mapster_running; then active=yes; echo MAPSTER_RUNTIME_RUNNING; exit 0; fi
+    sleep 1
+done
+exit 1
+"""
+
+
+def _bridge_request(target, check, request, *, timeout, connect=None):
+    if connect is None:
+        if os.name != 'nt':
+            raise AccessDenied('WINDOWS_RECEIVER_TRANSPORT_REQUIRED')
+        connect = windows_source_socket
+    stream = connect(target, check, port=_BRIDGE_PORT)
+    try:
+        check()
+        stream.sendall(json.dumps(request, separators=(',', ':')).encode('ascii') + b'\n')
+        response = bytearray()
+        deadline = monotonic() + timeout
+        while b'\n' not in response:
+            check()
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Mapster bridge reply deadline exceeded')
+            stream.settimeout(min(remaining, 1))
+            try:
+                chunk = stream.recv(min(4096, _BRIDGE_REPLY_LIMIT + 1 - len(response)))
+            except TimeoutError:
+                continue
+            if not chunk or len(response) + len(chunk) > _BRIDGE_REPLY_LIMIT:
+                raise AccessDenied('MAPSTER_BRIDGE_REPLY_INVALID')
+            response.extend(chunk)
+        check()
+    finally:
+        stream.close()
+    try:
+        reply = json.loads(response.partition(b'\n')[0])
+    except (ValueError, RecursionError):
+        raise AccessDenied('MAPSTER_BRIDGE_REPLY_INVALID') from None
+    if (request['cmd'] == 'get_map_status' and isinstance(reply, dict)
+            and reply.get('ok') is False and reply.get('error') == 'MAP_STATUS_UNAVAILABLE'):
+        raise AccessDenied('MAP_STATUS_UNAVAILABLE')
+    if (request['cmd'] in ('install_map', 'select_map') and isinstance(reply, dict)
+            and reply.get('ok') is False and reply.get('cmd', request['cmd']) == request['cmd']
+            and isinstance(reply.get('error'), str) and re.fullmatch(r'[A-Z][A-Z0-9_]{2,63}', reply['error'])):
+        raise AccessDenied(reply['error'])
+    if (not isinstance(reply, dict) or reply.get('ok') is not True
+            or (request['cmd'] != 'list_maps' and reply.get('cmd') != request['cmd'])):
+        raise AccessDenied('MAPSTER_BRIDGE_REPLY_INVALID')
+    return reply
+
+
+def read_mapster_renderer(target, check, *, connect=None):
+    """Read renderer state over the selected receiver's fixed bridge port."""
+    reply = _bridge_request(target, check, {'cmd': 'get_map_status'}, timeout=4, connect=connect)
+    if not isinstance(reply.get('renderer'), str):
+        raise AccessDenied('MAPSTER_BRIDGE_REPLY_INVALID')
+    return reply
+
+
+def read_mapster_catalog(target, check, *, connect=None):
+    catalog = _bridge_request(target, check, {'cmd': 'list_maps'}, timeout=4, connect=connect)
+    if (type(catalog.get('catalog_schema')) is not int or catalog['catalog_schema'] != 1
+            or not isinstance(catalog.get('maps'), list) or len(catalog['maps']) > 4
+            or not isinstance(catalog.get('stores'), list)
+            or any(not isinstance(row, dict) for row in (*catalog['maps'], *catalog['stores']))):
+        raise AccessDenied('MAP_CATALOG_UNAVAILABLE')
+    return catalog
+
+
+@contextmanager
+def _serve_dataset(target, check, source, size):
+    """Serve one validated open file on the source interface for the bound receiver."""
+    host = str(IPv4Address(target.source_ip))
+    receiver = str(IPv4Address(target.host))
+    filename = f'map-{token_hex(16)}.sqlite'
+    lock = Lock()
+    closed = Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if closed.is_set() or self.client_address[0] != receiver or self.path != '/' + filename:
+                self.send_error(404)
+                return
+            if not lock.acquire(blocking=False):
+                self.send_error(409)
+                return
+            try:
+                self.connection.settimeout(5)
+                check()
+                source.seek(0)
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/octet-stream')
+                self.send_header('Content-Length', str(size))
+                self.end_headers()
+                remaining = size
+                while remaining and not closed.is_set():
+                    check()
+                    data = source.read(min(1024 * 1024, remaining))
+                    if not data:
+                        return
+                    self.wfile.write(data)
+                    remaining -= len(data)
+            except (AccessDenied, OSError):
+                self.close_connection = True
+            finally:
+                lock.release()
+
+        def log_message(self, *_):
+            pass
+
+    check()
+    ports = range(50141, 50149) if (host, receiver) == ('192.168.3.103', '192.168.3.102') else (0,)
+    for port in ports:
+        try:
+            server = ThreadingHTTPServer((host, port), Handler)
+            break
+        except OSError as error:
+            if error.errno not in (EADDRINUSE, 10048):
+                raise
+    else:
+        raise AccessDenied('MAPSTER_TRANSFER_PORTS_BUSY')
+    with server:
+        thread = Thread(target=server.serve_forever, kwargs={'poll_interval': .1}, daemon=True)
+        thread.start()
+        try:
+            yield server.server_port, filename
+        finally:
+            closed.set()
+            server.shutdown()
+            thread.join()
+            # Wait for any reader to leave before the caller closes the file.
+            with lock:
+                pass
+
+
+_LEGACY_DATASET_LIMIT = 192 * 1024 * 1024
+
+
+def validate_dataset_capacity(size, status, capabilities):
+    if size <= _LEGACY_DATASET_LIMIT:
+        return
+    schema = capabilities.get('map_transfer_size_schema')
+    if type(schema) is not int or schema != 1:
+        raise AccessDenied('MAP_TRANSFER_UPDATE_REQUIRED')
+    store = status.get('store')
+    if not isinstance(store, dict) or store.get('target') != 'sd' or store.get('sd_present') is not True:
+        raise AccessDenied('MAP_SD_REQUIRED')
+    free = store.get('free_bytes')
+    headroom = capabilities.get('map_transfer_headroom_bytes')
+    if type(free) is not int or type(headroom) is not int or free < 0 or headroom < 0:
+        raise AccessDenied('MAP_SPACE_UNKNOWN')
+    if size + headroom > free:
+        raise AccessDenied('MAP_SPACE_INSUFFICIENT')
+
+
+def deploy_mapster_dataset(target, check, package, *, digest, projection, tile_count, centre=None, connect=None):
+    """Transfer an already verified dataset and wait for independent renderer readback."""
+    if (not re.fullmatch(r'[A-Za-z0-9_.-]{1,89}\.sqlite', package.name)
+            or '..' in package.name or not isinstance(digest, str) or not re.fullmatch(r'[a-f0-9]{64}', digest)
+            or projection not in ('EPSG:4326', 'EPSG:3857')
+            or type(tile_count) is not int or not 0 <= tile_count <= 2**31 - 1):
+        raise AccessDenied('MAPSTER_DATASET_INVALID')
+    fields = {}
+    if centre:
+        if not isinstance(centre, dict) or set(centre) != {'centre_lat', 'centre_lon'}:
+            raise AccessDenied('MAPSTER_DATASET_INVALID')
+        for key, limit in (('centre_lat', 90), ('centre_lon', 180)):
+            value = centre[key]
+            if (not isinstance(value, str) or len(value) > 24
+                    or not re.fullmatch(r'-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?', value)
+                    or not -limit <= float(value) <= limit):
+                raise AccessDenied('MAPSTER_DATASET_INVALID')
+            fields[key] = value
+    if package.is_symlink() or not package.is_file():
+        raise AccessDenied('MAPSTER_DATASET_INVALID')
+    with package.open('rb') as source:
+        metadata = os.fstat(source.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size <= 0:
+            raise AccessDenied('MAPSTER_DATASET_INVALID')
+        check()
+        before = read_mapster_renderer(target, check, connect=connect)
+        if metadata.st_size > _LEGACY_DATASET_LIMIT:
+            capabilities = _bridge_request(target, check, {'cmd': 'get_capabilities'}, timeout=4, connect=connect)
+            validate_dataset_capacity(metadata.st_size, before, capabilities)
+        actual_digest = sha256()
+        remaining = metadata.st_size
+        while remaining:
+            check()
+            block = source.read(min(4 * 1024 * 1024, remaining))
+            if not block:
+                raise AccessDenied('MAPSTER_DATASET_DIGEST_CHANGED')
+            actual_digest.update(block)
+            remaining -= len(block)
+        check()
+        if actual_digest.hexdigest() != digest or os.fstat(source.fileno()).st_size != metadata.st_size:
+            raise AccessDenied('MAPSTER_DATASET_DIGEST_CHANGED')
+        generation = before.get('dataset_generation')
+        failures = before.get('dataset_failures')
+        if type(generation) is not int or type(failures) is not int:
+            raise AccessDenied('MAPSTER_DATASET_STATUS_UNKNOWN')
+
+        with _serve_dataset(target, check, source, metadata.st_size) as (port, filename):
+            request = {'cmd': 'install_map', 'host': target.source_ip, 'port': port, 'package': filename,
+                       'name': package.name, 'sha256': digest, 'projection': projection,
+                       'tile_count': tile_count, 'package_bytes': metadata.st_size, **fields}
+            receipt = _bridge_request(target, check, request, timeout=600, connect=connect)
+            if any(receipt.get(key) != request[key] for key in ('sha256', 'name', 'projection')):
+                raise AccessDenied('MAPSTER_DATASET_TRANSFER_UNCONFIRMED')
+            if receipt.get('bytes') != metadata.st_size:
+                raise AccessDenied('MAPSTER_DATASET_TRANSFER_UNCONFIRMED')
+
+    status = _wait_for_dataset(target, check, name=package.name, projection=projection,
+                               generation=generation, failures=failures, timeout=150, connect=connect)
+    return {'ok': True, 'dataset_generation': status['dataset_generation'], 'renderer': 'ACTIVE',
+            'name': package.name, 'sha256': digest, 'bytes': metadata.st_size}
+
+
+def _wait_for_dataset(target, check, *, name, projection, generation, failures, timeout, connect=None):
+    deadline = monotonic() + timeout
+    observed = False
+    while monotonic() < deadline:
+        check()
+        try:
+            status = read_mapster_renderer(target, check, connect=connect)
+        except AccessDenied as error:
+            if str(error) not in ('MAPSTER_BRIDGE_REPLY_INVALID', 'MAP_STATUS_UNAVAILABLE'):
+                raise
+            sleep(1)
+            continue
+        except OSError:
+            sleep(1)
+            continue
+        observed = True
+        if type(status.get('dataset_failures')) is int and status['dataset_failures'] > failures:
+            raise AccessDenied('MAPSTER_DATASET_REJECTED')
+        current = status.get('dataset_generation')
+        if (type(current) is int and current > generation
+                and status.get('active_map_name') == name and status.get('active_projection') == projection
+                and status.get('renderer') == 'ACTIVE' and not status.get('last_dataset_error')):
+            return status
+        sleep(1)
+    raise AccessDenied('MAPSTER_DATASET_ACTIVATION_TIMEOUT' if observed else 'MAPSTER_DATASET_ACTIVATION_UNOBSERVED')
+
+
+def select_mapster_dataset(target, check, *, slot_id, token, connect=None):
+    if (slot_id not in ('0', '1', '2', '3') or not isinstance(token, str)
+            or not re.fullmatch(r'[0-9-]{1,191}', token)):
+        raise AccessDenied('MAP_SELECTION_INVALID')
+    before = read_mapster_renderer(target, check, connect=connect)
+    generation, failures = before.get('dataset_generation'), before.get('dataset_failures')
+    if type(generation) is not int or type(failures) is not int:
+        raise AccessDenied('MAPSTER_DATASET_STATUS_UNKNOWN')
+    catalog = read_mapster_catalog(target, check, connect=connect)
+    matches = [row for row in catalog['maps'] if row.get('id') == slot_id and row.get('token') == token]
+    if len(matches) != 1 or matches[0].get('selectable') is not True:
+        raise AccessDenied('MAP_CHANGED_OR_UNREADABLE')
+    row = matches[0]
+    path, projection = row.get('path'), row.get('projection')
+    if not isinstance(path, str) or not path or projection not in ('EPSG:3857', 'EPSG:4326'):
+        raise AccessDenied('MAP_CATALOG_UNAVAILABLE')
+    current = (before.get('active_map_path') == path and before.get('renderer') == 'ACTIVE'
+               and before.get('active_projection') == projection and not before.get('map_file_missing')
+               and not before.get('last_dataset_error'))
+    if current:
+        return {'ok': True, 'source': 'stored', 'name': before.get('active_map_name'),
+                'renderer': 'ACTIVE', 'already_active': True, 'dataset_generation': generation}
+    selected = _bridge_request(target, check, {'cmd': 'select_map', 'id': slot_id, 'token': token},
+                               timeout=10, connect=connect)
+    name = selected.get('name')
+    if (selected.get('selected_path') != path or selected.get('projection') != projection
+            or not isinstance(name, str) or not name):
+        raise AccessDenied('MAP_ACTIVATION_MISMATCH')
+    status = _wait_for_dataset(target, check, name=name, projection=projection,
+                               generation=generation, failures=failures, timeout=60, connect=connect)
+    if status.get('active_map_path') != path or status.get('map_file_missing'):
+        raise AccessDenied('MAP_ACTIVATION_MISMATCH')
+    return {'ok': True, 'source': 'stored', 'name': name, 'renderer': 'ACTIVE',
+            'projection': projection, 'dataset_generation': status['dataset_generation']}
+
+
+_CLASSIC_OVERLAY_PROBE = """
+set -eu
+umask 077
+root=/usrdata/ascent/native-widgets-v1
+status=/tmp/ascent_native_overlay_bridge_status
+lease=/tmp/ascent_native_widgets.enable
+field() { awk -F= -v key="$1" '$1==key {print $2}' "$status"; }
+active_ui() {
+    [ -f "$lease" ] && [ ! -L "$lease" ] &&
+    [ -f "$status" ] && [ ! -L "$status" ] || return 1
+    pid=$(field pid)
+    tick=$(field native_overlay_ms)
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    case "$tick" in ''|*[!0-9]*) return 1;; esac
+    now=$(awk '{printf "%.0f", $1*1000}' /proc/uptime)
+    [ "$tick" -le "$now" ] && [ "$((now-tick))" -le 3000 ] || return 1
+    executable=$(sha256sum "/proc/$pid/exe") || return 1
+    grep -qF "$root/libascent_native_qt_overlay.so" "/proc/$pid/maps"
+}
+"""
+
+
+CLASSIC_OVERLAY_STATUS_COMMAND = _CLASSIC_OVERLAY_PROBE + """
+marker=/usrdata/ascent/widget_state/mapster.unloaded
+if [ ! -e "$marker" ] && [ ! -L "$marker" ] &&
+    [ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ] &&
+    active_ui && [ "$(field attached)" = 1 ] && [ "$(field map_hidden)" = 0 ]; then
+    echo MAPSTER_OVERLAY_ATTACHED
+else
+    echo MAPSTER_OVERLAY_UNVERIFIED
+fi
+"""
+
+
+_RUNTIME_PROBE = """
+mapster_running() {
+    test ! -e /usrdata/ascent/widget_state/mapster.unloaded &&
+    test ! -L /usrdata/ascent/widget_state/mapster.unloaded || return 1
+    engine=no
+    bridge=no
+    for pid in $(pidof ascent_map_engine); do
+        case "$pid" in ''|*[!0-9]*) return 1;; esac
+        if [ "$(readlink "/proc/$pid/exe")" = /opt/ascent/bin/ascent_map_engine ]; then engine=yes; fi
+    done
+    for pid in $(pidof ascent_runtime_bridge); do
+        case "$pid" in ''|*[!0-9]*) return 1;; esac
+        case "$(readlink "/proc/$pid/exe")" in
+            /opt/ascent/bin/ascent_runtime_bridge|/usrdata/ascent/runtime/ascent_runtime_bridge) bridge=yes;;
+        esac
+    done
+    [ "$engine" = yes ] && [ "$bridge" = yes ]
+}
+"""
+
+_OVERLAY_VISIBILITY_WRITE = r"""
+write_visibility() {
+    state=$1
+    requested=$2
+    visible=/tmp/ascent_overlay_visible
+    test "$(readlink -f "$state")" = "$state" || return 1
+    for path in "$state/ascent_overlay_visible" "$visible"; do
+        test ! -L "$path" || return 1
+        if [ -e "$path" ]; then test -f "$path" || return 1; fi
+    done
+    saved=$(mktemp "$state/.ascent_overlay_visible.XXXXXX") || return 1
+    live=$(mktemp /tmp/.ascent_overlay_visible.XXXXXX) || return 1
+    printf '%s\n' "$requested" > "$saved" || return 1
+    printf '%s\n' "$requested" > "$live" || return 1
+    mv -f "$saved" "$state/ascent_overlay_visible" || return 1
+    mv -f "$live" "$visible" || return 1
+    grep -qx "$requested" "$state/ascent_overlay_visible" &&
+        grep -qx "$requested" "$visible"
+}
+"""
+
+
+CLASSIC_SHOW_OVERLAY_COMMAND = _CLASSIC_OVERLAY_PROBE + _OVERLAY_VISIBILITY_WRITE + """
+set -e
+lock="$root/.mapster-classic-unload"
+[ -d "$root" ] && [ "$(readlink -f "$root")" = "$root" ]
+mkdir "$lock" || { echo MAPSTER_RECEIVER_LOCK_HELD; exit 0; }
+saved=''
+live=''
+cleanup() {
+    if [ -n "$saved" ]; then rm -f "$saved"; fi
+    if [ -n "$live" ]; then rm -f "$live"; fi
+    rmdir "$lock"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+[ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ]
+marker=/usrdata/ascent/widget_state/mapster.unloaded
+[ ! -e "$marker" ] && [ ! -L "$marker" ]
+active_ui || { echo MAPSTER_RUNTIME_UNAVAILABLE; exit 0; }
+write_visibility "$root/layout" show
+for attempt in 1 2 3 4 5; do
+    if active_ui && [ "$(field attached)" = 1 ] && [ "$(field map_hidden)" = 0 ]; then
+        echo MAPSTER_OVERLAY_ATTACHED
+        exit 0
+    fi
+    sleep 1
+done
+exit 1
+"""
+
+
+def _hide_overlay_command(probe, guard, state, check):
+    return probe + _OVERLAY_VISIBILITY_WRITE + f"""
+set -e
+guard={guard}
+state={state}
+test "$(readlink -f "$(dirname "$guard")")" = "$(dirname "$guard")"
+mkdir "$guard" || {{ echo MAPSTER_RECEIVER_LOCK_HELD; exit 0; }}
+saved=''
+live=''
+cleanup() {{
+    if [ -n "$saved" ]; then rm -f "$saved"; fi
+    if [ -n "$live" ]; then rm -f "$live"; fi
+    rmdir "$guard"
+}}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+{check} || {{ echo MAPSTER_RUNTIME_UNAVAILABLE; exit 0; }}
+write_visibility "$state" hide
+echo MAPSTER_VISIBILITY_HIDDEN
+"""
+
+
+HIDE_OVERLAY_COMMAND = _hide_overlay_command(
+    _RUNTIME_PROBE, '/opt/ascent/.mapster-unload-lock',
+    '/usrdata/ascent/widget_state', 'mapster_running',
+)
+CLASSIC_HIDE_OVERLAY_COMMAND = _hide_overlay_command(
+    _CLASSIC_OVERLAY_PROBE, '"$root/.mapster-classic-unload"', '"$root/layout"',
+    '[ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ] && '
+    '[ ! -e /usrdata/ascent/widget_state/mapster.unloaded ] && '
+    '[ ! -L /usrdata/ascent/widget_state/mapster.unloaded ] && active_ui',
+)
+
+
+SHOW_OVERLAY_COMMAND = _RUNTIME_PROBE + _OVERLAY_VISIBILITY_WRITE + """
+set -e
+root=/opt/ascent
+starter=$root/ascent-start.sh
+overlay=$root/bin/libascent_frame_overlay.so
+flag=$root/var/show_map
+guard=$root/.mapster-unload-lock
+if ! mkdir "$guard"; then echo MAPSTER_RECEIVER_LOCK_HELD; exit 0; fi
+created=no
+attached=no
+saved=''
+live=''
+cleanup() {
+    code=$?
+    trap - 0 HUP INT TERM
+    if [ -n "$saved" ]; then rm -f "$saved" || exit 74; fi
+    if [ -n "$live" ]; then rm -f "$live" || exit 74; fi
+    if [ "$created" = yes ] && [ "$attached" = no ]; then rm -f "$flag" || exit 74; fi
+    rmdir "$guard" || exit 74
+    exit "$code"
+}
+trap cleanup 0
+trap 'exit 73' HUP INT TERM
+mapster_running || { echo MAPSTER_RUNTIME_UNAVAILABLE; exit 0; }
+test "$(readlink -f "$root/var")" = "$root/var"
+test ! -L "$starter"
+test ! -L "$overlay"
+test "$(sha256sum "$starter" | cut -d ' ' -f1)" = ebf36e97c09b1ac0ef8aff57b25b4adea03b33b2a5baec81686da87cfe89535c
+test "$(sha256sum "$overlay" | cut -d ' ' -f1)" = b9a0ee64bd7213f94b9f366a2754a0c184fee8e1704d4930fa7e931931306128
+test ! -L "$flag"
+if [ ! -e "$flag" ]; then
+    (set -C; : > "$flag")
+    created=yes
+else
+    test -f "$flag"
+fi
+"$starter" >/dev/null 2>&1
+inode=$(ls -i "$overlay" | awk '{print $1}')
+test -n "$inode"
+for pid in $(pidof GlassesUI); do
+    case "$pid" in ''|*[!0-9]*) exit 1;; esac
+    if awk -v inode="$inode" -v path="$overlay" '
+        ("i" $5) == ("i" inode) && $6 == path && NF == 6 {found=1}
+        END {exit !found}
+    ' "/proc/$pid/maps"; then
+        write_visibility /usrdata/ascent/widget_state show
+        attached=yes
+        echo MAPSTER_OVERLAY_ATTACHED
+        exit 0
+    fi
+done
+exit 1
+"""

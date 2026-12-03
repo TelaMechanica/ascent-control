@@ -27,6 +27,53 @@ _NETRUNNER_TEMP_FILES = (*_NETRUNNER_AP_CONFIG_FILES, '/tmp/ascent_wpa.log')
 _NETRUNNER_CONTROL_DIR = '/tmp/ascent_wpa_ctrl'
 
 
+# Some Industrial installations leave the common supervisor enabled but stopped.
+# Only restart the reviewed Picker-only layout; a mixed layout has its own lifecycle.
+_CLASSIC_PICKER_RESUME = r"""
+root=/usrdata/ascent/native-widgets-v1
+if [ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ] &&
+   [ -f "$root/native-start.sh" ] && [ ! -L "$root/native-start.sh" ] &&
+   [ ! -e "$root/ascent_map_engine" ] && [ ! -L "$root/ascent_map_engine" ] &&
+   [ ! -e "$root/ascent_runtime_bridge" ] && [ ! -L "$root/ascent_runtime_bridge" ] &&
+   [ ! -e /tmp/ascent-native-supervisor ] && [ ! -L /tmp/ascent-native-supervisor ] &&
+   ! pidof ascent_picker_rt >/dev/null 2>&1 && ! pidof ascent_picker_overlay >/dev/null 2>&1; then
+    manager=$(sha256sum "$root/native-start.sh") || exit 3
+    manifest=$(sha256sum "$root/payload.sha256") || exit 3
+    if [ "${manager%% *}" = 3fa5aeabfba79e974999184c096e0fcc0626fd0e371c70f52e6123e2c62c6718 ] &&
+       [ "${manifest%% *}" = 40b68effea1b7ccaf7a770da9698e953935347315420686203a0a62152354cdd ]; then
+        /bin/sh "$root/native-start.sh" start >/dev/null || exit 5
+    fi
+fi
+"""
+
+# Confirm the two stock launcher files and the absence of known active widget
+# state independently. An unfamiliar or partially removed layout stays unknown.
+_CLASSIC_PICKER_STOCK_STATUS = r"""
+parent=/usrdata/ascent
+if [ -e "$parent" ] || [ -L "$parent" ]; then
+    [ -d "$parent" ] && [ "$(readlink -f "$parent")" = "$parent" ] && [ -x "$parent" ] || exit 3
+fi
+for path in "$parent/native-widgets-v1" "$parent/.picker-classic-staged" "$parent/.classic-startup-input" "$parent/.classic-startup-lock" /tmp/ascent-native-supervisor; do
+    [ ! -e "$path" ] && [ ! -L "$path" ] || exit 3
+done
+state=$parent/widget_state
+if [ -e "$state" ] || [ -L "$state" ]; then
+    [ -d "$state" ] && [ "$(readlink -f "$state")" = "$state" ] && [ -x "$state" ] || exit 3
+    [ ! -e "$state/picker.enabled" ] && [ ! -L "$state/picker.enabled" ] || exit 3
+fi
+command -v pidof >/dev/null || exit 3
+for name in ascent_picker_rt ascent_picker_overlay; do
+    if pidof "$name" >/dev/null; then exit 3; else [ "$?" -eq 1 ] || exit 3; fi
+done
+(cd /usrdata/fpv && sha256sum -c - >/dev/null 2>&1 <<'PICKER_STOCK'
+d6cba209b085430e7af8493ba19cbd09b6d15c23ae8169acde4a68afaf549de5  gui_run.sh
+4702a8049dfe33956610913d96b6f55386216333a419a991c58ceae3a2c818d7  fpv_gnd_run.sh
+PICKER_STOCK
+) || exit 3
+echo PICKER_CLASSIC_STOCK_ABSENT
+"""
+
+
 def _netrunner_stage_path(filename, transaction):
     if filename not in _NETRUNNER_TOOLS:
         raise AccessDenied('NETRUNNER_TOOL_NOT_ALLOWED')
@@ -81,6 +128,12 @@ class AuthenticationProof:
     issuer: object
 
 
+def _allows_classic_rsa_host(target):
+    return (getattr(target, 'device_name', None) == 'Ascent_VRX'
+            and (getattr(target, 'hardware', None) or '').startswith('FPV-Ascent-Gnd-485-')
+            and (getattr(target, 'firmware', None) or '').startswith('Ascent_G_Gnd_'))
+
+
 class ReadinessSsh:
     def __init__(self, *, channel, username='root', key_directory=private_key_directory,
                  materializer=materialized_credential, run=_windows_run, capture=_capture_keyscan):
@@ -97,7 +150,8 @@ class ReadinessSsh:
     def observe(self, target, check):
         # Prefer ECDSA for compatibility with existing receiver daemons; observe
         # one type per channel because ssh-keyscan opens separate TCP sessions.
-        for algorithm in ('ecdsa', 'ed25519'):
+        algorithms = ('ecdsa', 'ed25519', 'rsa') if _allows_classic_rsa_host(target) else ('ecdsa', 'ed25519')
+        for algorithm in algorithms:
             check()
             with self._key_directory() as (root, env, tools):
                 with self._channel.open(target, check) as (host, port):
@@ -111,6 +165,8 @@ class ReadinessSsh:
             for line in lines:
                 parts = line.split()
                 if len(parts) == 3 and parts[1] in SUPPORTED_HOST_KEYS:
+                    if parts[1] == 'ssh-rsa' and (algorithm != 'rsa' or not _allows_classic_rsa_host(target)):
+                        continue
                     public_key = ' '.join(parts[1:])
                     host_key_fingerprint(public_key)
                     return public_key
@@ -120,6 +176,8 @@ class ReadinessSsh:
     def _authenticated_args(self, target, host_public_key, credential, check, *, stdin=False, channel_timeout=None):
         check()
         host_key_fingerprint(host_public_key)
+        if host_public_key.split()[0] == 'ssh-rsa' and not _allows_classic_rsa_host(target):
+            raise AccessDenied('HOST_KEY_UNSUPPORTED')
         alias = 'ascent-receiver-' + hashlib.sha256(target.binding.receiver_identity.encode()).hexdigest()
         with self._materializer(credential) as (identity, env, tools):
             root = identity.parent
@@ -135,8 +193,8 @@ class ReadinessSsh:
                 'KbdInteractiveAuthentication':'no', 'GSSAPIAuthentication':'no', 'AddKeysToAgent':'no',
                 'ForwardAgent':'no', 'ForwardX11':'no', 'ClearAllForwardings':'yes', 'ControlMaster':'no',
                 'ControlPath':'none', 'ProxyCommand':'none', 'ProxyJump':'none', 'PermitLocalCommand':'no',
-                'CanonicalizeHostname':'no', 'ConnectTimeout':'2', 'ConnectionAttempts':'1',
-                'ServerAliveInterval':'1', 'ServerAliveCountMax':'1',
+                'CanonicalizeHostname':'no', 'ConnectTimeout':'5', 'ConnectionAttempts':'1',
+                'ServerAliveInterval':'5', 'ServerAliveCountMax':'3',
             }
             check()
             channel = (self._channel.open(target, check) if channel_timeout is None
@@ -654,6 +712,203 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
             raise AccessDenied('PICKER_TRANSFER_UNCONFIRMED')
         return {'remote_path': path}
 
+    def _restore_reviewed_classic_mapster(self, enrollment, transfer, command, timeout):
+        from .mapster_status import CLASSIC_RESTORE_TRANSFER_DIGEST, _CLASSIC_LOAD_PROGRAM
+
+        if (not isinstance(transfer, bytes) or not 0 < len(transfer) <= 2 * 1024 * 1024
+                or hashlib.sha256(transfer).hexdigest() != CLASSIC_RESTORE_TRANSFER_DIGEST
+                or _CLASSIC_LOAD_PROGRAM.command_timeouts.get(hashlib.sha256(command.encode()).hexdigest()) != timeout):
+            raise AccessDenied('MAPSTER_CLASSIC_TRANSFER_UNVERIFIED')
+        staged_command = f"""set -eu
+umask 077
+stage=/usrdata/ascent/.mapster-classic-load
+test -d /usrdata/ascent
+test ! -L /usrdata/ascent
+test "$(readlink -f /usrdata/ascent)" = /usrdata/ascent
+mkdir "$stage"
+cleanup() {{
+    rm -f "$stage/ascent_map_engine" "$stage/manifest.json" "$stage/payload.sha256"
+    rmdir "$stage"
+}}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+tar -xf - -C "$stage"
+(
+{command}
+)
+"""
+        with self._authenticated_args(
+            enrollment.target, enrollment.host_public_key, enrollment.credential,
+            enrollment.check, stdin=True, channel_timeout=timeout + 5,
+        ) as (args, env), TemporaryFile() as source:
+            source.write(transfer)
+            source.seek(0)
+            code, reply = self._capture([*args, staged_command], env, source=source, timeout=timeout)
+        return {'rc': code, 'stdout': reply.decode('utf-8', errors='replace')}
+
+    def _install_reviewed_mapster_files(self, enrollment, transfer):
+        from .mapster_status import INSTALLER_DIGEST
+
+        if not isinstance(transfer, bytes) or not 0 < len(transfer) <= 2 * 1024 * 1024:
+            raise AccessDenied('MAPSTER_TRANSFER_INVALID')
+        command = f"""set -e
+umask 077
+stage=$(mktemp -d /tmp/ascent-mapster.XXXXXX)
+cleanup() {{
+    rm -f "$stage/install-max.sh" "$stage/ascent_map_engine" "$stage/ascent_runtime_bridge" \
+        "$stage/libascent_frame_overlay.so" "$stage/ascent-start.sh" "$stage/S99zascent"
+    rmdir "$stage"
+}}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+tar -xf - -C "$stage"
+test "$(sha256sum "$stage/install-max.sh" | cut -d ' ' -f1)" = {INSTALLER_DIGEST}
+sh "$stage/install-max.sh" "$stage"
+"""
+        with TemporaryFile() as source:
+            source.write(transfer)
+            source.seek(0)
+            with self._authenticated_args(
+                enrollment.target, enrollment.host_public_key, enrollment.credential,
+                enrollment.check, stdin=True, channel_timeout=65
+            ) as (args, env):
+                code, reply = self._capture([*args, command], env, source=source, timeout=60)
+        if code != 0 or reply.strip() != b'MAPSTER_FILES_VERIFIED':
+            raise AccessDenied('MAPSTER_INSTALL_UNCONFIRMED')
+
+    def _classic_picker_step(self, enrollment, kit, action, boot_id):
+        from io import BytesIO
+        from tarfile import TarFile, TarInfo
+        from zipfile import ZipFile
+        from .picker_unload import CLASSIC_PICKER_KITS
+
+        if (action not in ('status', 'load', 'unload')
+                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
+                or hashlib.sha256(kit).hexdigest() not in CLASSIC_PICKER_KITS.values()):
+            raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+        boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 70'
+        worker = 'classic-picker-lifecycle.sh'
+        with ZipFile(BytesIO(kit)) as archive:
+            if action != 'load':
+                reply = self._run_reviewed_widget_command(
+                    enrollment, boot_guard + '\nexec sh -s ' + action, 25 if action == 'unload' else 6,
+                    source_data=archive.read(worker))
+                if action == 'status' and reply.get('rc') == 3:
+                    reply = self._run_reviewed_widget_command(
+                        enrollment, boot_guard + '\n' + _CLASSIC_PICKER_STOCK_STATUS, 6)
+                return reply
+            # Only names and bytes from the digest-pinned kit enter the transfer.
+            with TemporaryFile() as source:
+                with TarFile(fileobj=source, mode='w') as transfer:
+                    for name in archive.namelist():
+                        data = archive.read(name)
+                        entry = TarInfo(name)
+                        entry.size = len(data)
+                        transfer.addfile(entry, BytesIO(data))
+                source.seek(0)
+                cleanup = ' '.join(f'"$stage/{name}"' for name in archive.namelist())
+                command = f"""set -eu
+{boot_guard}
+umask 077
+test "$(readlink -f /usrdata/ascent)" = /usrdata/ascent
+stage=/usrdata/ascent/.picker-classic-staged
+mkdir "$stage"
+cleanup() {{ rm -f {cleanup}; rmdir "$stage"; }}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+tar -xf - -C "$stage"
+sh "$stage/{worker}" load
+{boot_guard}
+{_CLASSIC_PICKER_RESUME}
+"""
+                with self._authenticated_args(
+                    enrollment.target, enrollment.host_public_key, enrollment.credential,
+                    enrollment.check, stdin=True, channel_timeout=35,
+                ) as (args, env):
+                    code, output = self._capture([*args, command], env, source=source, timeout=30)
+                return {'rc': code, 'stdout': output.decode('ascii', errors='replace')}
+
+    #: The 8 common startup files of the shared Classic widget-host layout.
+    _CLASSIC_WIDGET_HOST_FILES = (
+        'gui_run.native.sh', 'libascent_native_qt_overlay.so',
+        'libascent_native_uart_tap.so', 'manifest.json', 'native-start.sh',
+        'payload.sha256', 'uart-launch.sh', 'ui-launch.sh',
+    )
+
+    def _provision_classic_widget_host(self, enrollment, startup, boot_id):
+        """Bring a STOCK Classic to a loadable widget-host state, independently of
+        any other widget. Runs the package's own reviewed stage-classic-startup.sh to
+        create /usrdata/ascent/native-widgets-v1, then adds the two pieces that script
+        omits but the widget lifecycle requires: the widget_state directory and the
+        native-widgets-v1/.enabled marker. Proven end to end against the packaged
+        workers: after this, lifecycle status reports PICKER_CLASSIC_ABSENT (loadable)
+        and a subsequent load reaches PICKER_CLASSIC_ENABLED.
+
+        Only digest-pinned names/bytes from the reviewed startup archives reach the
+        receiver. Idempotent and non-destructive: an existing layout is left as found
+        by stage-classic-startup.sh, and only this call's own transient input
+        directories are ever removed. Starting the supervisor / attaching a boot hook
+        (the runtime that drives HDMI + RC) is a separate, reboot-gated step.
+        """
+        from io import BytesIO
+        from tarfile import TarFile, TarInfo
+        from zipfile import ZipFile
+        from .picker_unload import CLASSIC_STARTUP_DIGEST, CLASSIC_STARTUP_WORKER_DIGEST
+
+        kit_bytes, worker_bytes = startup
+        worker = 'stage-classic-startup.sh'
+        files = self._CLASSIC_WIDGET_HOST_FILES
+        if (not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
+                or hashlib.sha256(kit_bytes).hexdigest() != CLASSIC_STARTUP_DIGEST
+                or hashlib.sha256(worker_bytes).hexdigest() != CLASSIC_STARTUP_WORKER_DIGEST):
+            raise AccessDenied('WIDGET_HOST_PAYLOAD_UNVERIFIED')
+        boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 70'
+        with ZipFile(BytesIO(kit_bytes)) as kit, ZipFile(BytesIO(worker_bytes)) as work:
+            if set(kit.namelist()) != set(files) or worker not in work.namelist():
+                raise AccessDenied('WIDGET_HOST_PAYLOAD_UNVERIFIED')
+            with TemporaryFile() as source:
+                with TarFile(fileobj=source, mode='w') as transfer:
+                    for name in (*files, worker):
+                        data = kit.read(name) if name in files else work.read(worker)
+                        entry = TarInfo(name)
+                        entry.size = len(data)
+                        transfer.addfile(entry, BytesIO(data))
+                source.seek(0)
+                copies = '; '.join(f'cp "$tmp/{name}" "$input/{name}"' for name in files)
+                # Cleanup removes ONLY the two input directories this call creates, and
+                # only after each is created (created_* flags), so a collision with
+                # another operation can never delete its files.
+                command = f"""set -eu
+{boot_guard}
+umask 077
+mkdir -p /usrdata/ascent
+test "$(readlink -f /usrdata/ascent)" = /usrdata/ascent
+tmp=/usrdata/ascent/.widget-host-input
+input=/usrdata/ascent/.classic-startup-input
+created_tmp=; created_input=
+cleanup() {{ [ -n "$created_input" ] && rm -rf "$input"; [ -n "$created_tmp" ] && rm -rf "$tmp"; }}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+test ! -e "$tmp" && test ! -L "$tmp" && test ! -e "$input" && test ! -L "$input"
+mkdir "$tmp"; created_tmp=1
+mkdir "$input"; created_input=1
+tar -xf - -C "$tmp"
+{copies}
+sh "$tmp/{worker}"
+mkdir -p /usrdata/ascent/widget_state
+test "$(readlink -f /usrdata/ascent/widget_state)" = /usrdata/ascent/widget_state
+[ -e /usrdata/ascent/native-widgets-v1/.enabled ] || (set -C; : > /usrdata/ascent/native-widgets-v1/.enabled)
+sync
+{boot_guard}
+printf '%s\\n' CLASSIC_WIDGET_HOST_READY
+"""
+                with self._authenticated_args(
+                    enrollment.target, enrollment.host_public_key, enrollment.credential,
+                    enrollment.check, stdin=True, channel_timeout=35,
+                ) as (args, env):
+                    code, output = self._capture([*args, command], env, source=source, timeout=30)
+                return {'rc': code, 'stdout': output.decode('ascii', errors='replace')}
+
     _WIDGET_RC_SENTINEL = '__AC_WIDGET_RC__'
 
     def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
@@ -701,8 +956,11 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
         with self._authenticated_args(target, host_public_key, credential, check) as (args, env):
             # A returned marker proves BOTH publickey auth and command execution
             # succeeded. Some receiver dropbear builds reset the TCP connection at
-            # teardown (Windows reports WSAECONNRESET / 10054), so ssh can exit non-zero
-            # AFTER a fully successful exchange. Trust the marker over the exit code.
+            # teardown (Windows reports WSAECONNRESET / 10054), so ssh can still exit
+            # non-zero AFTER a fully successful exchange -- the historical VERIFY-stage
+            # false negative. Trust the marker over the exit code: require it in the
+            # output, and treat a non-zero exit with the marker present as a benign
+            # teardown reset rather than an auth failure.
             _code, _out = self._capture([*args, 'echo SSH_READINESS_OK_7F3A2B'], env)
             if b'SSH_READINESS_OK_7F3A2B' not in (_out or b''):
                 raise AccessDenied('SSH_READINESS_NOT_VERIFIED')
