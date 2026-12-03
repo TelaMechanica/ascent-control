@@ -222,9 +222,12 @@ class ReadinessSsh:
         )
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
                                       enrollment.credential, enrollment.check) as (args, env):
-            code, output = self._capture([*args, command], env)
-        if code != 0:
-            raise AccessDenied('NETWORK_INVENTORY_NOT_VERIFIED')
+            _, output = self._capture([*args, command], env)
+        # This receiver's dropbear resets the TCP at session teardown, so the service-channel
+        # relay closes and ssh exits nonzero (WSAECONNRESET / 10054) even when the command ran
+        # to completion. The trailing __NETWORK_INVENTORY_END__ marker is authoritative here --
+        # the same reason _run_reviewed_widget_command trusts its rc sentinel over ssh's exit
+        # code. Validate the marker shape below, not the teardown exit code.
         try:
             lines = output.decode('utf-8').splitlines()
         except UnicodeError:
@@ -247,9 +250,10 @@ class ReadinessSsh:
         commands.append('echo NETRUNNER_INVENTORY_COMPLETE')
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
                                       enrollment.credential, enrollment.check) as (args, env):
-            code, output = self._capture([*args, '; '.join(commands)], env)
-        if code != 0:
-            raise AccessDenied('NETRUNNER_INVENTORY_UNVERIFIED')
+            _, output = self._capture([*args, '; '.join(commands)], env)
+        # See read_network_inventory: the dropbear teardown reset makes ssh exit nonzero even on
+        # success, so the trailing NETRUNNER_INVENTORY_COMPLETE marker and the exact line count
+        # are authoritative, not ssh's teardown exit code.
         try:
             lines = output.decode('ascii').splitlines()
         except UnicodeError:

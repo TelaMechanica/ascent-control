@@ -65,7 +65,10 @@ def test_network_inventory_uses_pinned_connection_and_rejects_incomplete_reply(t
         yield '127.0.0.1', 1234
 
     complete = b'__LINK__\neth0\n__ADDR__\n__LEASE__\n__NETWORK_INVENTORY_END__\n'
-    responses = iter([(0, complete), (0, complete.split(b'__NETWORK_INVENTORY_END__')[0])])
+    incomplete = complete.split(b'__NETWORK_INVENTORY_END__')[0]
+    # (0, complete) ok; (0, truncated) fails; (255, complete) is the dropbear teardown reset and
+    # must still succeed; (255, truncated) is a genuine failure.
+    responses = iter([(0, complete), (0, incomplete), (255, complete), (255, incomplete)])
 
     def capture(args, env):
         assert 'StrictHostKeyChecking=yes' in args
@@ -76,7 +79,11 @@ def test_network_inventory_uses_pinned_connection_and_rejects_incomplete_reply(t
 
     transport = ReadinessSsh(channel=SimpleNamespace(open=channel), materializer=materialize, capture=capture)
     enrollment = EnrolledReceiver(target, credential.public_key, credential, lambda: None)
-    assert transport.read_network_inventory(enrollment) == '__LINK__\neth0\n__ADDR__\n__LEASE__\n'
+    parsed = '__LINK__\neth0\n__ADDR__\n__LEASE__\n'
+    assert transport.read_network_inventory(enrollment) == parsed
+    with pytest.raises(AccessDenied, match='INVENTORY_INCOMPLETE'):
+        transport.read_network_inventory(enrollment)
+    assert transport.read_network_inventory(enrollment) == parsed
     with pytest.raises(AccessDenied, match='INVENTORY_INCOMPLETE'):
         transport.read_network_inventory(enrollment)
 
