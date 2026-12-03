@@ -315,10 +315,20 @@ def discover(roots, pins):
                 for name in chain(review_order, candidates):
                     try:
                         size = folder.stat(name).st_size
-                        limit = MAX_CONSOLIDATED_BYTES if name in reviewed else MAX_ARCHIVE_BYTES
-                        if not 0 < size <= min(limit, budget):
-                            continue
-                        budget -= size
+                        is_reviewed = name in reviewed
+                        limit = MAX_CONSOLIDATED_BYTES if is_reviewed else MAX_ARCHIVE_BYTES
+                        # Reviewed packages are a bounded, digest-verified set (the known
+                        # page/monitor and receiver widgets); they must always be scanned so
+                        # a bloated library of unreviewed candidates cannot starve the budget
+                        # before the reviewed Picker/Mapster/NetRunner PAGE packages are
+                        # reached. Only unreviewed candidates draw down the shared budget.
+                        if is_reviewed:
+                            if not 0 < size <= limit:
+                                continue
+                        else:
+                            if not 0 < size <= min(limit, budget):
+                                continue
+                            budget -= size
                         _, item, _ = _package(folder, name, pins, size, prepare_netrunner=prepare_netrunner)
                     except (OSError, ValueError, PackageInvalid):
                         continue
