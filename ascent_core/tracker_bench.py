@@ -245,10 +245,26 @@ def receiver_lifecycle(report, packages):
                     'Runtime unavailable': 'runtime_unavailable'}.get(picker.get('state'), 'unknown')
     picker_version = picker.get('version')
     picker_offers = []
-    if picker_state == 'absent' and picker.get('load_available') is True:
+    picker_max = report['receiver']['device_name'].lower() in (
+        'ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf',
+    )
+    if picker_max and picker_state == 'absent' and picker.get('load_available') is True:
         picker_offers.append({'action': 'install', 'id': 'picker-max-1.2.1', 'version': '1.2.1'})
-    elif picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
+    elif picker_max and picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
         picker_offers.append({'action': 'unload', 'id': 'picker-max-1.2.1', 'version': picker_version})
+    # Classic (Gnd485) provisions the host AND loads via apply_picker_classic_action('install');
+    # a factory Classic reports factory_setup_required instead of shared_layout_verified, and is
+    # still loadable. Without this block the Load/Unload offer was withheld and the UI showed
+    # "Picker load/unload unavailable".
+    classic_ready = (report['receiver']['device_name'] == 'Ascent_VRX'
+                     and (picker.get('shared_layout_verified') is True
+                          or picker.get('factory_setup_required') is True))
+    if classic_ready:
+        from .picker_unload import CLASSIC_PICKER_RELEASE
+        if picker.get('load_available') is True:
+            picker_offers.append({'action': 'install', 'id': CLASSIC_PICKER_RELEASE, 'version': '1.2.0'})
+        if picker.get('unload_available') is True:
+            picker_offers.append({'action': 'unload', 'id': CLASSIC_PICKER_RELEASE, 'version': '1.2.0'})
     widget('picker', picker_state, picker_version, picker_offers)
 
     if 'mapster_inventory' in report:

@@ -122,6 +122,49 @@ _OWNED_CONFIG_ROOT = (
     'sum=$(sha256sum "$engine"); test "${sum%% *}" = ' + '34f764af63d5a37e5823b6bd32e8a6ed115d5ec60ad83612f7d135fbb2069f66'
 )
 
+_PICKER_CLASSIC_IPC_CHECK = r"""
+client=/usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client
+if [ -e "$client" ] || [ -L "$client" ]; then
+    [ -f "$client" ] && [ ! -L "$client" ] || exit 8
+    digest=$(sha256sum "$client") || exit 8
+    [ "${digest%% *}" = 88972c8684f66cd860fc30bd0f271686e44e1e8b0597df8615cae6eea1c99302 ] || exit 8
+fi
+"""
+_PICKER_CLASSIC_OWNER_SHA256 = '52a7c762d95dc13da22810e6c2b2c745a9d4dc7df02de8d77f38de11541a1ced'
+_PICKER_CLASSIC_OWNER_STATUS = r"""
+pids=$(pidof ascent_picker_rt 2>/dev/null) || exit 0
+set -- $pids
+[ "$#" -eq 1 ] || exit 0
+case "$1" in *[!0-9]*) exit 0;; esac
+executable="/proc/$1/exe"
+expected=/usrdata/ascent/native-widgets-v1/ascent_picker_rt
+[ "$(readlink "$executable")" = "$expected" ] || exit 0
+digest=$(sha256sum "$executable") || exit 0
+[ "$(readlink "$executable")" = "$expected" ] || exit 0
+printf 'PICKER_CLASSIC_OWNER %s\n' "${digest%% *}"
+"""
+
+
+_CLASSIC_CONFIG_OWNER = r"""
+native=/usrdata/ascent/native-widgets-v1
+[ "$(readlink -f "$native")" = "$native" ] && [ -d "$native" ] || exit 1
+engine=$native/ascent_picker_rt
+[ ! -L "$engine" ] && [ -f "$engine" ] || exit 1
+pids=$(pidof ascent_picker_rt) || exit 1
+set -- $pids
+[ "$#" -eq 1 ] && [ "$(readlink "/proc/$1/exe")" = "$engine" ] || exit 1
+sum=$(sha256sum "/proc/$1/exe") || exit 1
+[ "${sum%% *}" = """ + _PICKER_CLASSIC_OWNER_SHA256 + r""" ] || exit 1
+"""
+_CLASSIC_CONFIG_PATH = r"""
+for path in /usrdata/ascent /usrdata/ascent/widgets "$root"; do
+    if [ -e "$path" ] || [ -L "$path" ]; then
+        [ -d "$path" ] && [ "$(readlink -f "$path")" = "$path" ] && [ -x "$path" ] || exit 1
+    fi
+done
+"""
+_CLASSIC_CONFIG_GUARD = (_CLASSIC_CONFIG_OWNER + _CLASSIC_CONFIG_PATH).strip()
+
 _CONFIG_DIGEST_COMMAND = (
     "set -e; root=/usrdata/ascent/widgets/picker; "
     + _OWNED_CONFIG_ROOT + '; '
@@ -518,6 +561,141 @@ class ReceiverService:
                 or ('lifecycle' in fields and (fields['lifecycle'], fields.get('loaded')) != ('1', '1'))):
             return None
         return {'state': 'Loaded'}
+
+
+    def _classic_picker_step(self, reviewed_target, boot_id, kit, action):
+        self._require()
+        target = self._selector.capture()
+        if self._widget_target_document(target) != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if ((target.device_name, target.hardware) != ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0')
+                or not target.serial_number):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._classic_picker_step(enrollment, kit, action, boot_id)
+            enrollment.check()
+        if reply.get('rc') == 70:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if reply.get('rc') == 3 and action == 'status':
+            return None
+        if reply.get('rc') != 0:
+            raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
+        return reply['stdout'].rstrip('\n')
+
+    def picker_classic_inventory(self, *, reviewed_target, boot_id, library):
+        from .picker_unload import read_classic_picker_kit, read_classic_picker_startup
+
+        try:
+            kit = read_classic_picker_kit(library)
+        except (FileNotFoundError, NotADirectoryError):
+            kit = None
+        state = self._classic_picker_step(reviewed_target, boot_id, kit, 'status') if kit else None
+        if state is None:
+            reason = 'classic_picker_package_missing'
+            if kit:
+                try:
+                    read_classic_picker_startup(library)
+                except (FileNotFoundError, NotADirectoryError):
+                    reason = 'classic_picker_startup_package_missing'
+                else:
+                    reason = 'classic_picker_startup_unverified'
+            try:
+                runtime = self.picker_classic_runtime(reviewed_target=reviewed_target)
+            except AccessDenied as error:
+                if str(error) != 'PICKER_RUNTIME_UNAVAILABLE':
+                    raise
+                runtime = None
+            return {**(runtime or {'state': 'Unknown'}), 'lifecycle_reason': reason}
+        if state == 'PICKER_CLASSIC_STOCK_ABSENT':
+            try:
+                read_classic_picker_startup(library)
+            except (FileNotFoundError, NotADirectoryError):
+                # No reviewed startup package: the independent host cannot be built.
+                return {'state': 'Absent', 'load_available': False,
+                        'lifecycle_reason': 'classic_picker_factory_setup_required'}
+            # A factory receiver is loadable: Load provisions this widget's own host
+            # (native-widgets-v1 + widget_state) from the reviewed startup package,
+            # independently of Mapster or any other widget, then stages Picker.
+            return {'state': 'Absent', 'load_available': True, 'factory_setup_required': True}
+        if state == 'PICKER_CLASSIC_ABSENT':
+            return {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True}
+        if state not in ('PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL'):
+            raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
+        report = {'state': 'Runtime unavailable', 'shared_layout_verified': True, 'unload_available': True}
+        if state == 'PICKER_CLASSIC_PARTIAL':
+            return {**report, 'load_available': True}
+        try:
+            runtime = self.picker_classic_runtime(reviewed_target=reviewed_target)
+        except AccessDenied as error:
+            if str(error) != 'PICKER_RUNTIME_UNAVAILABLE':
+                raise
+            runtime = None
+        if runtime and runtime.get('version') == '1.2.0':
+            report.update(runtime)
+        elif runtime is None:
+            report['load_available'] = True
+        return report
+
+    def _classic_widget_host_step(self, reviewed_target, boot_id, startup):
+        self._require()
+        target = self._selector.capture()
+        if self._widget_target_document(target) != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if ((target.device_name, target.hardware) != ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0')
+                or not target.serial_number):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._provision_classic_widget_host(enrollment, startup, boot_id)
+            enrollment.check()
+        if reply.get('rc') == 70:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if reply.get('rc') != 0:
+            raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
+        return reply['stdout'].rstrip('\n')
+
+    def apply_picker_classic_action(self, *, reviewed_target, library, boot_id, action):
+        from .picker_unload import read_classic_picker_kit, read_classic_picker_startup
+
+        if action not in ('install', 'unload'):
+            raise AccessDenied('WIDGET_REQUEST_INVALID')
+        try:
+            kit = read_classic_picker_kit(library)
+        except OSError:
+            raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
+        loading = action == 'install'
+        inventory = self.picker_classic_inventory(reviewed_target=reviewed_target, boot_id=boot_id, library=library)
+        # Factory receiver + Load: provision this widget's OWN independent host first
+        # (never on unload), then re-inventory. The host is built from the reviewed
+        # startup package and depends on no other widget. A host setup that does not
+        # yield a loadable layout fails closed below (shared_layout_verified), so a
+        # staging receipt is never mistaken for success.
+        if loading and inventory.get('factory_setup_required') is True:
+            try:
+                startup = read_classic_picker_startup(library)
+            except (FileNotFoundError, NotADirectoryError):
+                raise AccessDenied('PICKER_CLASSIC_STARTUP_PACKAGE_REQUIRED') from None
+            if self._classic_widget_host_step(reviewed_target, boot_id, startup) != 'CLASSIC_WIDGET_HOST_READY':
+                raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
+            inventory = self.picker_classic_inventory(reviewed_target=reviewed_target, boot_id=boot_id, library=library)
+        offer = 'load_available' if loading else 'unload_available'
+        if not inventory or inventory.get(offer) is not True or not inventory.get('shared_layout_verified'):
+            raise AccessDenied('PICKER_CLASSIC_LAYOUT_UNVERIFIED')
+        result = self._classic_picker_step(reviewed_target, boot_id, kit, 'load' if loading else 'unload')
+        if result != ('PICKER_CLASSIC_LOAD_STAGED' if loading else 'PICKER_CLASSIC_UNLOADED'):
+            raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
+        deadline = time.monotonic() + (10 if loading else 0)
+        while True:
+            observed = self.picker_classic_inventory(reviewed_target=reviewed_target, boot_id=boot_id, library=library)
+            if observed and observed.get('shared_layout_verified') is True:
+                if loading and (observed.get('state'), observed.get('version')) == ('Loaded', '1.2.0'):
+                    return
+                if not loading and observed.get('state') == 'Absent':
+                    return
+            if time.monotonic() >= deadline:
+                raise AccessDenied('PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED')
+            time.sleep(0.5)
 
     def _read_widget_session(self, enrollment, target, command, timeout):
         reply = self._transport._run_reviewed_widget_command(

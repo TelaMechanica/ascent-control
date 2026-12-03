@@ -665,14 +665,15 @@ def netrunner_widget_status():
         try:
             target = report['receiver']
             if target['device_name'] == 'Ascent_VRX':
-                picker = service.picker_classic_runtime(reviewed_target=target)
+                picker = service.picker_classic_inventory(reviewed_target=target,
+                    boot_id=initial_session['boot_id'], library=local_settings.widget_library_root())
             else:
                 picker = service.picker_max_inventory(reviewed_target=target)
         except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
             picker = None
-        if picker and picker.get('state') == 'Absent':
+        if picker and target['device_name'] != 'Ascent_VRX' and picker.get('state') == 'Absent':
             picker['load_available'] = picker_max_load_available(local_settings.widget_library_root())
-        elif picker and picker.get('state') == 'Loaded' and picker.get('version') == '1.2.1':
+        elif picker and target['device_name'] != 'Ascent_VRX' and picker.get('state') == 'Loaded' and picker.get('version') == '1.2.1':
             try:
                 picker.update(service.picker_max_visibility(reviewed_target=target))
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
@@ -708,9 +709,12 @@ def netrunner_widget_action(body):
             or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', body['expected_boot_id'])
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
-    if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload', 'show', 'hide')
-                                          or body.get('release_id') != 'picker-max-1.2.1'):
-        return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+    if body['widget_id'] == 'picker':
+        from ascent_core.picker_unload import CLASSIC_PICKER_RELEASE
+        actions = {CLASSIC_PICKER_RELEASE: ('install', 'unload'),
+                   'picker-max-1.2.1': ('install', 'unload', 'show', 'hide')}
+        if not isinstance(body.get('release_id'), str) or body['action'] not in actions.get(body['release_id'], ()):
+            return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if body['widget_id'] != 'picker' and body['action'] in ('show', 'hide'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
@@ -723,6 +727,11 @@ def netrunner_widget_action(body):
         if session['boot_id'] != body['expected_boot_id']:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
         if body['widget_id'] == 'picker':
+            if body['release_id'] == CLASSIC_PICKER_RELEASE:
+                service.apply_picker_classic_action(
+                    reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
+                    boot_id=session['boot_id'], action=body['action'])
+                return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
             if body['action'] in ('show', 'hide'):
                 visibility = service.picker_max_visibility(
                     reviewed_target=body['expected_target'], visible=body['action'] == 'show')
