@@ -1280,8 +1280,8 @@
       "target": "ascent_core/reviewed_views.py"
     },
     {
-      "bytes": 9299,
-      "sha256": "58e2fe9452fded9bbdc25bf2e1366675a9e28d18f2e328477589be84445a07e6",
+      "bytes": 9919,
+      "sha256": "591a8edf9c07428d431258efdb5e84b9dc5fb734c478a664e875bdb1feef9924",
       "source": "runtime/acplus_fcc.py",
       "target": "runtime/acplus_fcc.py"
     },
@@ -1292,8 +1292,8 @@
       "target": "runtime/acplus_wallpaper.py"
     },
     {
-      "bytes": 6242,
-      "sha256": "4ac30682902822c7f2cbcca60faf9861767cc40297b49cef027c00b67f0c3639",
+      "bytes": 6900,
+      "sha256": "33869fb31ef7773abd5d0266b2c26e2739451a91b0b537dc628a23172228351f",
       "source": "runtime/caddx_fcc_unlock.py",
       "target": "runtime/caddx_fcc_unlock.py"
     },
@@ -1492,13 +1492,13 @@
     "release/product-bases.json": "387c7079da8c8a93a19cafaad859d791a161375e2deea3997cbfd81ef38d3816",
     "requirements-dev.txt": "93c4ab5f175d24229e46ec70a8ecaeb6db8b36e3f54d8005808044c060acbc92",
     "runtime/Configure-AscentRNDIS.ps1": "7d966358e078213ed1ea4c6f964f78f24ecca59620af98c505c31584affc905e",
-    "runtime/acplus_fcc.py": "58e2fe9452fded9bbdc25bf2e1366675a9e28d18f2e328477589be84445a07e6",
+    "runtime/acplus_fcc.py": "591a8edf9c07428d431258efdb5e84b9dc5fb734c478a664e875bdb1feef9924",
     "runtime/acplus_wallpaper.py": "fe9c46263ec7030723e29803ba1132bf62337f57ef72ea07110e610c341a0c34",
     "runtime/caddx_cgc.py": "6fc6db75959d0ef37619f0ed8439cfb9ae384f0250235969237e001198a4eece",
     "runtime/caddx_crsf.py": "3bbec22a6ef766c54a17f6d6b3ec3e57da29c49ec97f8be51122aa5d2421b1c0",
     "runtime/caddx_device_config.py": "589119f2fe51ce40943f3454bf5e5e48f081dad33b13cc411b7ecb85bb9c5101",
     "runtime/caddx_display_profiles.py": "78027a6b6854ba9281a44dc9f38a15361da24e8e233509fbe27b4bddb5b26044",
-    "runtime/caddx_fcc_unlock.py": "4ac30682902822c7f2cbcca60faf9861767cc40297b49cef027c00b67f0c3639",
+    "runtime/caddx_fcc_unlock.py": "33869fb31ef7773abd5d0266b2c26e2739451a91b0b537dc628a23172228351f",
     "runtime/caddx_firmware_upgrade.py": "2e3b7d625b57f9b8825ee9bfe29e566831b95004f02a384448fef537abfa9ccc",
     "runtime/caddx_firmware_variant.py": "73ef7810a78812221db0e89fbf0e5a366d688ebe1c64e24ec5fd35a6b171a93a",
     "runtime/caddx_fw_version.py": "d85c61227e2543f4a5eafa55a1ed4d9461effa850185ec2bd58ca1a4563ec820",

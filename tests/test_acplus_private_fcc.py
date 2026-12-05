@@ -17,10 +17,13 @@ NEXT_BOOT = '00000000-0000-0000-0000-000000000002'
 # (device_name, hardware, firmware) per family
 MAX_ID = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0', 'Ascent_VRX_Max_19_2_4')
 PRO_ID = ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10')
+CLASSIC_ID = ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0', 'Ascent_G_Gnd_19_2_14')
 TARGET = ReceiverTarget(ReceiverBinding(5, 'synthetic', 'scope'), '192.0.2.3', '192.0.2.4',
                         12, 'COM99', MAX_ID[2], MAX_ID[0], 'fixture', MAX_ID[1])
 PRO_TARGET = ReceiverTarget(ReceiverBinding(5, 'synthetic', 'scope'), '192.0.2.3', '192.0.2.4',
                             12, 'COM99', PRO_ID[2], PRO_ID[0], 'fixture', PRO_ID[1])
+CLASSIC_TARGET = ReceiverTarget(ReceiverBinding(5, 'synthetic', 'scope'), '192.0.2.3', '192.0.2.4',
+                                12, 'COM99', CLASSIC_ID[2], CLASSIC_ID[0], 'fixture', CLASSIC_ID[1])
 
 
 def report(*, flag=0, boot=BOOT, pending=False):
@@ -98,6 +101,23 @@ def test_pro_unlocks_via_direct_fact_env_write_stock_is_four():
     readback = driver.status(service)
     assert readback['request_outcome'] == 'confirmed' and readback['observed_mode'] == 'fcc'
     # The Pro write is a direct fact_env edit to bb_stb=7 -- never the SD Ascent_std.txt setter.
+    assert any('fccbak' in command and '"bb_stb": 7' in command for command in service.commands)
+    assert all('set -C' not in command for command in service.commands)
+
+
+def test_classic_uses_direct_fact_env_write_like_pro():
+    service = ReceiverFixture([report(flag=0), report(flag=0), b'WROTE\n', b'REBOOTING\n',
+                               report(flag=0), report(flag=7, boot=NEXT_BOOT)])
+    service.target = CLASSIC_TARGET
+    driver = FccControl()
+    status = driver.status(service)
+    assert status['observed_mode'] == 'stock' and status['flag'] == 0
+    assert driver.apply(service, review_id=status['review_id'], enable=True) == {'request_outcome': 'reboot_requested'}
+    driver.status(service)
+    service.target = replace(CLASSIC_TARGET, binding=ReceiverBinding(6, 'synthetic', 'scope'))
+    readback = driver.status(service)
+    assert readback['request_outcome'] == 'confirmed' and readback['observed_mode'] == 'fcc'
+    # Classic unlocks by a direct fact_env write (no SD Ascent_std.txt setter).
     assert any('fccbak' in command and '"bb_stb": 7' in command for command in service.commands)
     assert all('set -C' not in command for command in service.commands)
 

@@ -43,6 +43,15 @@ def _family_for(target):
             and target.firmware == 'Ascent_VRX_Pro_18_21_10'
             and str(target.hardware or '').startswith('Ascent-VRX-Pro-V3.0-')):
         return _Family(vendor.BB_STB_PRO_OFF, 'fact_env')
+    # Classic / Gnd485: same fact_env bb_stb field + ==7 gate (enforced in
+    # ar_ldy_gnd, confirmed on 19.2.4 and 19.2.14), no SD setter. Direct fact_env
+    # write, like the Pro. Enable (=7) is confirmed by static analysis; the stock
+    # value is HW-unverified (BB_STB_CLASSIC_OFF, bench-confirm). Gated to the
+    # exact Gnd485 hardware so nothing else resolves here.
+    if (target.device_name == 'Ascent_VRX'
+            and target.hardware == 'FPV-Ascent-Gnd-485-V1.1-1.0'
+            and str(target.firmware or '').startswith('Ascent_G_Gnd_')):
+        return _Family(vendor.BB_STB_CLASSIC_OFF, 'fact_env')
     return None
 
 

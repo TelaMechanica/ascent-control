@@ -37,6 +37,16 @@ BB_STB_OFF = 0
 # (7 unlock / 4 stock), not the shipped SD setter. Proven live 2026-12-05.
 BB_STB_PRO_OFF = 4
 
+# Classic / Gnd485 stock value -- UNVERIFIED on hardware. Static analysis of the
+# Gnd485 ar_ldy_gnd (wireless_set_channel_hop, cmp bb_stb,#7) confirms the SAME
+# stSetBase.bb_stb field and the SAME ==7 gate, enforced in ar_ldy_gnd (not a UI
+# band builder), with NO SD setter (its /usrdata/record is read-only). So the
+# Classic unlocks via a DIRECT fact_env write like the Pro. Enable (=7) is
+# correct; the stock/restore value could not be read from the corpus (no Gnd485
+# fact_env.json). ar_ldy_gnd gates purely on ==7, so any value != 7 is "locked";
+# 0 is used as the restore target until a bench read confirms the true stock.
+BB_STB_CLASSIC_OFF = 0
+
 
 class FccUnlockError(RuntimeError):
     def __init__(self, code: str, message: str):
@@ -118,7 +128,7 @@ def set_steps_fact_env(enable: bool, off_value: int):
     multi-match edit aborts without touching the live file. Reboot is backgrounded
     so the command returns before the link drops.
     """
-    if off_value not in (BB_STB_PRO_OFF,):                      # defensive; unreachable
+    if off_value not in (BB_STB_PRO_OFF, BB_STB_CLASSIC_OFF):   # defensive; unreachable
         raise FccUnlockError("VALUE_INVALID", "unsupported fact_env off value")
     val = BB_STB_ON if enable else off_value
     bak, tmp = FACT_ENV_PATH + ".fccbak", FACT_ENV_PATH + ".fcctmp"
