@@ -86,6 +86,17 @@ ALLOWED_COMMANDS = frozenset((CMD_REBOOT, CMD_FIND_DEVICE, CMD_REMOTE_UPGRADE,
                               CMD_SENDFILE_START, CMD_SENDFILE_DATA,
                               CMD_SENDFILE_END, CMD_UPGRADE_STATUS))
 
+# A single command-60 can come back with an empty serial/identity field right after
+# a connect or reboot -- observed intermittently on the Gnd485 Classic, where it
+# turned the one-button upgrade into a FIRMWARE_INITIAL_IDENTITY_INCOMPLETE dead end
+# even though the unit has a serial and reports it on the next read. The initial
+# identity read is re-tried up to this many times, with this delay between reads,
+# until the identity is complete. (The MAX WF clean-mode profile legitimately omits
+# the serial and is handled by prove_usb_identity, so retries stop as soon as the
+# serial is the only field missing on that exact profile -- no added latency there.)
+IDENTITY_READ_ATTEMPTS = 4
+IDENTITY_READ_RETRY_DELAY = 0.4
+
 # UpgradeProcessFSM.Send_RebootClean: Encoding.ASCII.GetBytes("clean") then
 # Array.Resize(32). "clean" is the firmware lane's reboot mode; the RF lane's
 # Reopen_Json sends 32 zero bytes instead (CLAUDE.md, RF table write step 5).
@@ -1562,6 +1573,18 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     started = time.time()
     identity = session.find_device()
     fields = {'device_name': 'device name', 'serial_number': 'serial number', 'hardware': 'hardware ID'}
+    # Re-read a bounded number of times if the first command-60 came back with an
+    # incomplete identity (empty serial right after connect/reboot is the common
+    # case on the Classic). Stop early for the MAX WF clean-mode profile, whose
+    # missing serial is legitimate and handled by prove_usb_identity below.
+    for _ in range(IDENTITY_READ_ATTEMPTS - 1):
+        missing_keys = [name for name in fields if not str(identity.get(name) or '').strip()]
+        if identity.get('status') == 0 and not missing_keys:
+            break
+        if missing_keys == ['serial_number'] and is_legacy_max_wf_usb_profile(identity):
+            break
+        session._sleep(IDENTITY_READ_RETRY_DELAY)
+        identity = session.find_device()
     missing = [label for name, label in fields.items() if not str(identity.get(name) or '').strip()]
     exact_max_profile = is_legacy_max_wf_usb_profile(identity)
     usb_identity_proven = ((missing == ['serial number'] or (not missing and exact_max_profile))

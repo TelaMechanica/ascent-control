@@ -991,7 +991,31 @@ def test_missing_serial_is_reported_before_clean_reboot(image_file):
     assert failure.value.code == 'FIRMWARE_INITIAL_IDENTITY_INCOMPLETE'
     assert failure.value.stage == 'qualification'
     assert failure.value.evidence['device_mutation_started'] is False
-    assert [entry['command'] for entry in dev.log] == [60]
+    # The identity read is retried before giving up, but still fails closed with no
+    # mutation when the serial never arrives -- only command 60 was ever sent.
+    assert [entry['command'] for entry in dev.log] == [60] * fw.IDENTITY_READ_ATTEMPTS
+
+
+def test_incomplete_identity_is_reread_then_recovers(image_file):
+    # The Classic glitch: the first command-60 comes back with an empty serial,
+    # the next read has it. The one-button upgrade must recover, not dead-end.
+    dev = FakeDevice()
+    with make_session(dev, resolver=instant_resolver('COM11')) as session:
+        original = session.find_device
+        calls = {'n': 0}
+
+        def flaky():
+            identity = original()
+            calls['n'] += 1
+            if calls['n'] == 1:
+                identity['serial_number'] = ''
+            return identity
+
+        session.find_device = flaky
+        result = fw.run_upgrade(session, fw.inspect_image(image_file))
+    assert result['device_flash_complete']
+    assert not result.get('usb_identity_proven')   # recovered via re-read, not the USB fallback
+    assert calls['n'] == 2                          # exactly one retry was needed
 
 
 @pytest.mark.parametrize('same_usb', [True, False])

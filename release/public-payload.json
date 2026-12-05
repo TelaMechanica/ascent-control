@@ -392,8 +392,8 @@
       "target": "runtime/caddx_device_config.py"
     },
     {
-      "bytes": 90627,
-      "sha256": "2e3b7d625b57f9b8825ee9bfe29e566831b95004f02a384448fef537abfa9ccc",
+      "bytes": 92089,
+      "sha256": "258f4043a7112708a62ad2252be3b0450e0e4a7c8becd34d5330858c61a60dda",
       "source": "runtime/caddx_firmware_upgrade.py",
       "target": "runtime/caddx_firmware_upgrade.py"
     },
@@ -1238,8 +1238,8 @@
       "target": "ascent_core/enrollment_commands.py"
     },
     {
-      "bytes": 28359,
-      "sha256": "c37b21bcda5bb9e53ea00fd82a1341fa8401226322dc05a3f1ae14b09e63033a",
+      "bytes": 30719,
+      "sha256": "c531c30c61ad7a0763e44d928453adf6d7762f40b461b718dd718135c7b9aa15",
       "source": "ascent_core/service_firmware.py",
       "target": "ascent_core/service_firmware.py"
     },
@@ -1375,7 +1375,7 @@
     "ascent_core/service_channel.py": "d8c4abf9170daf0f0826614098527b98f34e03f7a42111facce004dd23781902",
     "ascent_core/service_credentials.py": "aefa8092d90e2eee7ec8773b6d21c03a8d4accb1eea3ec576a8acef644692c3e",
     "ascent_core/service_enrollment.py": "ed2a7c5800f05a0ef1caaf5e32c166761f0d09c3e50f0004f7e66f5ae83c1485",
-    "ascent_core/service_firmware.py": "c37b21bcda5bb9e53ea00fd82a1341fa8401226322dc05a3f1ae14b09e63033a",
+    "ascent_core/service_firmware.py": "c531c30c61ad7a0763e44d928453adf6d7762f40b461b718dd718135c7b9aa15",
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "40ca0f4127adab1b9b6cafd2796f7db1fe221303eee26728d879ef9acdb6d6d2",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
@@ -1499,7 +1499,7 @@
     "runtime/caddx_device_config.py": "589119f2fe51ce40943f3454bf5e5e48f081dad33b13cc411b7ecb85bb9c5101",
     "runtime/caddx_display_profiles.py": "78027a6b6854ba9281a44dc9f38a15361da24e8e233509fbe27b4bddb5b26044",
     "runtime/caddx_fcc_unlock.py": "33869fb31ef7773abd5d0266b2c26e2739451a91b0b537dc628a23172228351f",
-    "runtime/caddx_firmware_upgrade.py": "2e3b7d625b57f9b8825ee9bfe29e566831b95004f02a384448fef537abfa9ccc",
+    "runtime/caddx_firmware_upgrade.py": "258f4043a7112708a62ad2252be3b0450e0e4a7c8becd34d5330858c61a60dda",
     "runtime/caddx_firmware_variant.py": "73ef7810a78812221db0e89fbf0e5a366d688ebe1c64e24ec5fd35a6b171a93a",
     "runtime/caddx_fw_version.py": "d85c61227e2543f4a5eafa55a1ed4d9461effa850185ec2bd58ca1a4563ec820",
     "runtime/caddx_hid.py": "65d9aea364c692cf583645471d8fcbe45f2aa286b1919cb9c96240a3387dba4d",
@@ -1646,7 +1646,7 @@
     "tests/test_device_config.py": "31d1c9e3d35f1bc3242566792cd9dc074e7a7d27cd1f691a07785199e6d950ea",
     "tests/test_device_session_integration.py": "10419db5e4acb5c221f56993234e818a08401bd96e7621d0badd3b5d94c5d9fc",
     "tests/test_enrolled_receiver.py": "752502476e7be28a64a8999c43f48e43044614263f2ae2b2af915489f0246787",
-    "tests/test_firmware_upgrade.py": "7eff5391756ee169c89d7465dd6464fb5d6376dd769ab42fc9cf24c879c943af",
+    "tests/test_firmware_upgrade.py": "9aac9c3820cf8cf6210a2dd516f03812ca85d4ac5f16ce82054b92fae5778826",
     "tests/test_framework_review_followup.py": "32ca385a2f3573f4fd8ebf60a603fb5ffdd2d9ea859da36d29f86301e96b1c39",
     "tests/test_framework_scaffold.py": "e0470cc35a5abcbcb2de221f26687b1424681ea5d2371cd293153f1dd2bc6e34",
     "tests/test_hdpro_tester_build.py": "677a85f4baa3a03fafc987c4291635a6ef46edb03225306d538e1dbb398d133f",
