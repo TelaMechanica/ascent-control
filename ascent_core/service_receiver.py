@@ -1951,7 +1951,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
 done
 [ "$ready" = yes ]
 is_owned "$root/hostapd.pid" "$root/hostapd.conf"
-udhcpd "$root/dhcp.conf" >/dev/null 2>&1
+udhcpd -I 192.168.0.1 "$root/dhcp.conf" >/dev/null 2>&1
+[ -f "$root/dhcp.pid" ] || { set -- $(pidof udhcpd); [ -n "${1:-}" ] && echo "$1" > "$root/dhcp.pid"; }
 is_owned "$root/dhcp.pid" "$root/dhcp.conf"
 echo NETRUNNER_AP_STARTED > "$root/started"
 trap - EXIT
