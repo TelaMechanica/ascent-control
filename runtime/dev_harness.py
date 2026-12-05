@@ -667,6 +667,8 @@ def netrunner_widget_status():
             if target['device_name'] == 'Ascent_VRX':
                 picker = service.picker_classic_inventory(reviewed_target=target,
                     boot_id=initial_session['boot_id'], library=local_settings.widget_library_root())
+            elif target['device_name'] == 'Ascent_VRX_pro':
+                picker = service.picker_pro_inventory(reviewed_target=target)
             else:
                 picker = service.picker_max_inventory(reviewed_target=target)
         except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
@@ -678,6 +680,15 @@ def netrunner_widget_status():
                 picker.update(service.picker_max_visibility(reviewed_target=target))
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 pass
+        if picker and target['device_name'] == 'Ascent_VRX_pro':
+            from ascent_core.pro_deploy import pro_widget_package_available
+            # The Pro deploy is loadable only onto a clean unit, and only once the
+            # pinned receiver package is present. The Load button itself stays behind
+            # the pro_widget_deploy bench gate regardless of this flag.
+            picker['load_available'] = bool(
+                picker.get('glassesui_ok') and picker.get('picker') == 'absent'
+                and picker.get('mapster') == 'absent'
+                and pro_widget_package_available(local_settings.widget_library_root()))
         report = {**report, 'picker_inventory': picker}
         from ascent_core import tracker_bench
         packages = tracker_bench.discover({'library': local_settings.widget_library_root()}, pins)
