@@ -6632,7 +6632,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if binding[1]['device_name'] != 'Ascent_VRX':
                         options.update(netrunner_rtsp=receiver_rtsp, netrunner_rtsp_update=update_rtsp,
                                        netrunner_startup=read_startup)
-                    if binding[1]['device_name'] in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max'):
+                    if binding[1]['device_name'] in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max', 'Ascent_VRX_pro'):
                         options.update(netrunner_startup_install=install_startup,
                                        netrunner_startup_save=save_startup, netrunner_ap_channels=read_channels,
                                        netrunner_scan=scan_wifi, netrunner_prepare_wifi=prepare_wifi,

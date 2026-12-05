@@ -1245,7 +1245,7 @@ awk '/^MODE=/{count++; mode=$0} END {
             raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
         digest = hashlib.sha256(payload).hexdigest()
         profile, releases = self._netrunner_releases(target, release_pins)
-        if profile != 'max':
+        if profile not in ('max', 'pro-18.21.10'):
             raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
         with self.enrolled(target, key_type=None) as enrollment:
             check_view()
@@ -1384,7 +1384,7 @@ fi
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         profile, releases = self._netrunner_releases(target, release_pins)
-        if profile != 'max':
+        if profile not in ('max', 'pro-18.21.10'):
             raise AccessDenied('NETRUNNER_PREPARE_UNAVAILABLE')
         mode = change['mode']
         try:
@@ -1412,7 +1412,14 @@ fi
             if (observed.get('ap_cleanup_pending') or (wifi_mode == 'AP' and mode == 'CLIENT')
                     or observed.get('associated') is True and mode == 'AP'):
                 raise AccessDenied('NETRUNNER_PREPARE_WIFI_IN_USE')
-            command = 'set -eu; umask 077;\n' + self._NETRUNNER_PREPARE_RADIO
+            # The Pro brings its own radio up (GPIO105 + RTL8189FU) before the device-agnostic
+            # wpa steps; the MAX radio prelude is its own pinned constant. Both are source-pinned.
+            if profile == 'pro-18.21.10':
+                import netrunner_pro
+                radio = '\n'.join(step['command'] for step in netrunner_pro.radio_prepare_steps()) + '\n'
+            else:
+                radio = self._NETRUNNER_PREPARE_RADIO
+            command = 'set -eu; umask 077;\n' + radio
             command += '\ntools=/usrdata/ascent/netrunner\npreview=/tmp/ascent-netrunner-scan-client-v1\n'
             for filename in ('wpa_supplicant', 'wpa_cli'):
                 digest = tools.get(filename)
@@ -1676,6 +1683,10 @@ printf '%s\n' "$status" | sed -n 's/^bssid=//p'
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         profile, releases = self._netrunner_releases(target, release_pins)
+        if profile == 'pro-18.21.10':
+            # The RTL8189FU is a 2.4 GHz part; its channel set is a driver property (1-13),
+            # not a MAX-style nl80211 discovery. Answer host-side, no device round-trip.
+            return {'channels': list(range(1, 14))}
         if profile != 'max':
             raise AccessDenied('NETRUNNER_AP_CHANNELS_UNAVAILABLE')
         with self.enrolled(target, key_type=None) as enrollment:
@@ -1738,15 +1749,24 @@ printf '%s\n' "$status" | sed -n 's/^bssid=//p'
             reviewed_target=reviewed_target, check_view=check_view, release_pins=release_pins)
         if channel not in channels['channels']:
             raise AccessDenied('NETRUNNER_AP_CHANNEL_UNAVAILABLE')
+        hostapd_text = (
+            'interface=wlan0\ndriver=nl80211\nctrl_interface=/tmp/ascent-netrunner-ap-v1/control\n'
+            f'ssid2={ssid}\nhw_mode={"g" if channel <= 13 else "a"}\nchannel={channel}\n'
+            'auth_algs=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\n'
+            f'wpa_psk={psk}\n'
+        )
+        # The Pro's 2.4 GHz adapter needs its own ht_capab; ap_configuration validates the
+        # 1-13 channel and rewrites it. The channel was already checked against ap_channels above.
+        if self._netrunner_releases(self._selector.capture(), release_pins)[0] == 'pro-18.21.10':
+            import netrunner_pro
+            try:
+                hostapd_text = netrunner_pro.ap_configuration(hostapd_text)
+            except ValueError:
+                raise AccessDenied('NETRUNNER_AP_CHANNEL_UNAVAILABLE') from None
         return {
             'ssid': label,
             'channel': channel,
-            'hostapd': (
-                'interface=wlan0\ndriver=nl80211\nctrl_interface=/tmp/ascent-netrunner-ap-v1/control\n'
-                f'ssid2={ssid}\nhw_mode={"g" if channel <= 13 else "a"}\nchannel={channel}\n'
-                'auth_algs=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\n'
-                f'wpa_psk={psk}\n'
-            ).encode('ascii'),
+            'hostapd': hostapd_text.encode('ascii'),
             'address': '192.168.0.1/24',
         }
 
@@ -1869,7 +1889,7 @@ exit 12
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         profile, releases = self._netrunner_releases(target, release_pins)
-        if profile != 'max':
+        if profile not in ('max', 'pro-18.21.10'):
             raise AccessDenied('NETRUNNER_PROFILE_UNSUPPORTED')
         with self.enrolled(target, key_type=None) as enrollment:
             check_view()
@@ -1989,7 +2009,7 @@ echo NETRUNNER_AP_STARTED
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         profile, releases = self._netrunner_releases(target, release_pins)
-        if profile != 'max':
+        if profile not in ('max', 'pro-18.21.10'):
             raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
         payload = ('\n'.join(lines) + '\n').encode('utf-8')
         wanted = hashlib.sha256(payload).hexdigest()
