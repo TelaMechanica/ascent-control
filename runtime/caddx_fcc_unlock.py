@@ -30,6 +30,13 @@ EXPANDED_TABLE_PATH = "/factory/fpv_bb_freq.json"
 BB_STB_ON = 7
 BB_STB_OFF = 0
 
+# VRX Pro (18.21.10) stock value. The Pro's GlassesUI band builder gates the
+# expanded A/B/C bands on runtime bb_std == 7 (sysenv offset 28), loaded at boot
+# from stSetBase.bb_stb; its SD-file crack deliberately REFUSES to store 7, and
+# its stock bb_stb is 4 (not 0). So the Pro unlocks via a DIRECT fact_env write
+# (7 unlock / 4 stock), not the shipped SD setter. Proven live 2026-12-05.
+BB_STB_PRO_OFF = 4
+
 
 class FccUnlockError(RuntimeError):
     def __init__(self, code: str, message: str):
@@ -93,6 +100,40 @@ def set_steps(enable: bool):
          "describe": "Request FCC %s via the vendor setter"
                      % ("unlock" if enable else "lock"),
          "command": "printf '%%d' %d > %s && sync && echo WROTE" % (val, STD_FILE)},
+        {"step": "REBOOT",
+         "describe": "Reboot to apply (the link drops -- that is success)",
+         "command": "( sleep 2; /etc/sys_reboot.sh 2>/dev/null || reboot ) "
+                    ">/dev/null 2>&1 & echo REBOOTING"},
+    ]
+
+
+def set_steps_fact_env(enable: bool, off_value: int):
+    """Named steps for the DIRECT fact_env setter (VRX Pro), then reboot.
+
+    The Pro's shipped SD-file crack refuses value 7, so unlock is a direct edit
+    of stSetBase.bb_stb in fact_env.json: `enable` True -> 7, False -> off_value
+    (the Pro's stock, 4). Both target values are ints chosen HERE; nothing the
+    caller passes becomes shell text. The edit is backed up, changes EXACTLY the
+    one bb_stb occurrence, and is verified before the atomic rename -- a wrong or
+    multi-match edit aborts without touching the live file. Reboot is backgrounded
+    so the command returns before the link drops.
+    """
+    if off_value not in (BB_STB_PRO_OFF,):                      # defensive; unreachable
+        raise FccUnlockError("VALUE_INVALID", "unsupported fact_env off value")
+    val = BB_STB_ON if enable else off_value
+    bak, tmp = FACT_ENV_PATH + ".fccbak", FACT_ENV_PATH + ".fcctmp"
+    write = (
+        "cp %s %s && "
+        "sed 's/\"bb_stb\": *[0-9][0-9]*/\"bb_stb\": %d/' %s > %s && "
+        "[ \"$(grep -c '\"bb_stb\"' %s)\" = 1 ] && "
+        "grep -q '\"bb_stb\": *%d' %s && "
+        "mv %s %s && sync && echo WROTE"
+    ) % (FACT_ENV_PATH, bak, val, bak, tmp, tmp, val, tmp, tmp, FACT_ENV_PATH)
+    return [
+        {"step": "WRITE_FACT_ENV",
+         "describe": "Request FCC %s via a direct fact_env write"
+                     % ("unlock" if enable else "stock restore"),
+         "command": write},
         {"step": "REBOOT",
          "describe": "Reboot to apply (the link drops -- that is success)",
          "command": "( sleep 2; /etc/sys_reboot.sh 2>/dev/null || reboot ) "

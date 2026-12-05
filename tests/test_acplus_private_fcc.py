@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from test_service_local_http import request, server, TOKEN, app
-from acplus_fcc import FccControl, _PROFILE
+from acplus_fcc import FccControl
 from ascent_core.service_access import AccessDenied
 from ascent_core.service_target import ReceiverTarget, ReceiverBinding
 import acplus_fcc
@@ -14,8 +14,13 @@ import acplus_fcc
 
 BOOT = '00000000-0000-0000-0000-000000000001'
 NEXT_BOOT = '00000000-0000-0000-0000-000000000002'
+# (device_name, hardware, firmware) per family
+MAX_ID = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0', 'Ascent_VRX_Max_19_2_4')
+PRO_ID = ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10')
 TARGET = ReceiverTarget(ReceiverBinding(5, 'synthetic', 'scope'), '192.0.2.3', '192.0.2.4',
-                        12, 'COM99', _PROFILE[2], _PROFILE[0], 'fixture', _PROFILE[1])
+                        12, 'COM99', MAX_ID[2], MAX_ID[0], 'fixture', MAX_ID[1])
+PRO_TARGET = ReceiverTarget(ReceiverBinding(5, 'synthetic', 'scope'), '192.0.2.3', '192.0.2.4',
+                            12, 'COM99', PRO_ID[2], PRO_ID[0], 'fixture', PRO_ID[1])
 
 
 def report(*, flag=0, boot=BOOT, pending=False):
@@ -77,6 +82,24 @@ def test_request_requires_same_current_receiver_and_reboot_readback():
     readback = driver.status(service)
     assert readback['request_outcome'] == 'confirmed' and readback['observed_mode'] == 'fcc'
     assert any(command.startswith('set -C;') for command in service.commands)
+
+
+def test_pro_unlocks_via_direct_fact_env_write_stock_is_four():
+    service = ReceiverFixture([report(flag=4), report(flag=4), b'WROTE\n', b'REBOOTING\n',
+                               report(flag=4), report(flag=7, boot=NEXT_BOOT)])
+    service.target = PRO_TARGET
+    driver = FccControl()
+    status = driver.status(service)
+    assert status['observed_mode'] == 'stock' and status['flag'] == 4
+    assert driver.apply(service, review_id=status['review_id'], enable=True) == {'request_outcome': 'reboot_requested'}
+    waiting = driver.status(service)
+    assert waiting['request_outcome'] == 'reboot_requested' and waiting['review_id'] is None
+    service.target = replace(PRO_TARGET, binding=ReceiverBinding(6, 'synthetic', 'scope'))
+    readback = driver.status(service)
+    assert readback['request_outcome'] == 'confirmed' and readback['observed_mode'] == 'fcc'
+    # The Pro write is a direct fact_env edit to bb_stb=7 -- never the SD Ascent_std.txt setter.
+    assert any('fccbak' in command and '"bb_stb": 7' in command for command in service.commands)
+    assert all('set -C' not in command for command in service.commands)
 
 
 @pytest.mark.parametrize('replacement', [

@@ -1,4 +1,17 @@
-"""Private AC+ adapter for the established vendor regional-mode setter."""
+"""Private AC+ adapter for the established vendor regional-mode setter.
+
+Family-aware. Two receiver families are supported, each with its own stock
+value and write mechanism, selected by exact identity:
+
+  * MAX WF (Ascent-VRX-Max-V2.2-10.0 / 19.2.4): the shipped vendor SD-file
+    setter (Ascent_std.txt), stock bb_stb = 0.
+  * VRX Pro (V3.0-* / 18.21.10): a DIRECT fact_env write, stock bb_stb = 4.
+    The Pro's SD crack refuses value 7, so the SD setter cannot unlock it.
+
+Everything else (review token, host-key fingerprint pinning, boot-id readback,
+pending-request capacity, the write/reboot acknowledgement gates) is identical
+across families.
+"""
 from dataclasses import dataclass
 import re
 import secrets
@@ -9,10 +22,30 @@ from ascent_core.service_access import AccessDenied
 from ascent_core.service_records import host_key_fingerprint
 
 
-# Older MAX WF evidence establishes the 0/7 vendor setter. Later MAX software
-# can use a different value; do not infer compatibility from the family name.
-_PROFILE = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0', 'Ascent_VRX_Max_19_2_4')
-_FLAG_VALUES = (vendor.BB_STB_OFF, vendor.BB_STB_ON)
+@dataclass(frozen=True)
+class _Family:
+    # off: the stock bb_stb for this family; mechanism: 'sd' | 'fact_env'
+    off: int
+    mechanism: str
+
+
+def _family_for(target):
+    """The supported FCC family for this exact receiver, or None.
+
+    Matched on exact (device_name, hardware, firmware) for the MAX, and on the
+    Pro V3.0 board family + exact 18.21.10 firmware for the Pro. Everything else
+    fails closed -- compatibility is never inferred from a family name.
+    """
+    if (target.device_name, target.hardware, target.firmware) == (
+            'Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0', 'Ascent_VRX_Max_19_2_4'):
+        return _Family(vendor.BB_STB_OFF, 'sd')
+    if (target.device_name == 'Ascent_VRX_pro'
+            and target.firmware == 'Ascent_VRX_Pro_18_21_10'
+            and str(target.hardware or '').startswith('Ascent-VRX-Pro-V3.0-')):
+        return _Family(vendor.BB_STB_PRO_OFF, 'fact_env')
+    return None
+
+
 _BOOT_ID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 _REVIEW_AGE = 60.0
 _REQUEST_CAPACITY = 8
@@ -30,6 +63,7 @@ class Observation:
 class Review:
     token: str
     target: object
+    family: _Family
     fingerprint: str
     observation: Observation
     expires: float
@@ -54,11 +88,12 @@ class FccControl:
     @staticmethod
     def _capture(service):
         target = service._selector.capture()
-        if (target.device_name, target.hardware, target.firmware) != _PROFILE:
+        family = _family_for(target)
+        if family is None:
             raise AccessDenied('FCC_PROFILE_UNSUPPORTED')
         if not target.serial_number:
             raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
-        return target
+        return target, family
 
     @staticmethod
     def _run(service, lease, command):
@@ -97,7 +132,8 @@ class FccControl:
 
     def status(self, service):
         self._review = None
-        target = self._capture(service)
+        target, family = self._capture(service)
+        flag_values = (family.off, vendor.BB_STB_ON)
         identity = target.binding.receiver_identity
         with service.enrolled(target, key_type=None) as lease:
             observed = self._observe(service, lease)
@@ -108,23 +144,24 @@ class FccControl:
         if request is not None:
             if request.fingerprint != fingerprint:
                 raise AccessDenied('FCC_REQUEST_HOST_IDENTITY_CHANGED')
-            intended = vendor.BB_STB_ON if request.enable else vendor.BB_STB_OFF
+            intended = vendor.BB_STB_ON if request.enable else family.off
             if observed.boot != request.original.boot and not observed.pending:
                 outcome = 'confirmed' if observed.flag == intended else 'readback_differs'
-                if observed.flag in _FLAG_VALUES:
+                if observed.flag in flag_values:
                     del self._requests[identity]
             else:
                 outcome = request.stage
         token = None
-        if identity not in self._requests and observed.flag in _FLAG_VALUES and not observed.pending:
+        if identity not in self._requests and observed.flag in flag_values and not observed.pending:
             token = secrets.token_urlsafe(24)
-            self._review = Review(token, target, fingerprint, observed, time.monotonic() + _REVIEW_AGE)
+            self._review = Review(token, target, family, fingerprint, observed,
+                                  time.monotonic() + _REVIEW_AGE)
         return {
             'receiver': {'device_name': target.device_name, 'hardware': target.hardware,
                          'firmware': target.firmware, 'serial_number': target.serial_number},
             'flag': observed.flag,
             'observed_mode': ('fcc' if observed.flag == vendor.BB_STB_ON else
-                              'stock' if observed.flag == vendor.BB_STB_OFF else 'unknown'),
+                              'stock' if observed.flag == family.off else 'unknown'),
             'expanded_table_present': observed.table,
             'vendor_request_pending': observed.pending,
             'review_id': token,
@@ -138,10 +175,10 @@ class FccControl:
                 or not re.fullmatch(r'[A-Za-z0-9_-]{32}', review_id) or not review
                 or not secrets.compare_digest(review.token, review_id) or review.expires <= time.monotonic()):
             raise AccessDenied('FCC_REVIEW_EXPIRED')
-        target = self._capture(service)
-        if target != review.target:
+        target, family = self._capture(service)
+        if target != review.target or family != review.family:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        intended = vendor.BB_STB_ON if enable else vendor.BB_STB_OFF
+        intended = vendor.BB_STB_ON if enable else family.off
         identity = target.binding.receiver_identity
         if intended == review.observation.flag or identity in self._requests:
             raise AccessDenied('FCC_NEW_MODE_REQUIRED')
@@ -151,13 +188,20 @@ class FccControl:
             fingerprint = host_key_fingerprint(lease.host_public_key)
             if fingerprint != review.fingerprint or self._observe(service, lease) != review.observation:
                 raise AccessDenied('FCC_REVIEW_CHANGED')
-            write, reboot = vendor.set_steps(enable)
+            if family.mechanism == 'fact_env':
+                # Direct fact_env edit (Pro); its own command backs up, matches exactly
+                # one bb_stb, and verifies before the atomic rename. No STD_FILE guard --
+                # that path is unused here.
+                write, reboot = vendor.set_steps_fact_env(enable, family.off)
+                guarded_write = write['command']
+            else:
+                write, reboot = vendor.set_steps(enable)
+                # A stranded pending vendor SD request is material. Preserve it instead of
+                # replacing it, and require the exact write acknowledgement before reboot.
+                setter_path = vendor.STD_FILE
+                guarded_write = (f'set -C; test ! -e {setter_path} && test ! -L {setter_path} && '
+                                 f'{write["command"]}')
             self._requests[identity] = Request(fingerprint, review.observation, enable, 'unconfirmed')
-            # A stranded pending vendor request is material. Preserve it instead of
-            # replacing it, and require the exact write acknowledgement before reboot.
-            setter_path = vendor.STD_FILE
-            guarded_write = (f'set -C; test ! -e {setter_path} && test ! -L {setter_path} && '
-                             f'{write["command"]}')
             if self._run(service, lease, guarded_write).strip() != b'WROTE':
                 raise AccessDenied('FCC_WRITE_UNCONFIRMED')
             self._requests[identity] = Request(fingerprint, review.observation, enable, 'write_acknowledged')
