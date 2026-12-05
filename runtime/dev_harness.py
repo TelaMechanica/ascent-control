@@ -734,10 +734,18 @@ def netrunner_widget_status():
         if session['boot_id'] != initial_session['boot_id']:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
         report['receiver_session'] = session
+        _r = report.get('receiver') or {}
+        print(f"[widget-diag] OK dn={_r.get('device_name')!r} serial={_r.get('serial_number')!r} "
+              f"hw={_r.get('hardware')!r} fw={_r.get('firmware')!r} device_id={_r.get('device_id')!r} "
+              f"installed={report.get('installed_version')!r} files_present={report.get('files_present')!r} "
+              f"picker={(report.get('picker_inventory') or {}).get('state')!r} packages={len(packages)}",
+              file=sys.stderr, flush=True)
         return {'ok': True, **report, 'lifecycle': tracker_bench.receiver_lifecycle(report, packages)}
     except (AccessDenied, CredentialError) as error:
+        print(f"[widget-diag] FAIL {type(error).__name__}: {error}", file=sys.stderr, flush=True)
         return {'ok': False, 'error': str(error)}
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"[widget-diag] FAIL transport {type(error).__name__}: {error}", file=sys.stderr, flush=True)
         return {'ok': False, 'error': 'WIDGET_STATUS_UNAVAILABLE'}
     finally:
         DEVICE_MUTATION_LOCK.release()

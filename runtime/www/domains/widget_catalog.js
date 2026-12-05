@@ -131,9 +131,16 @@
     desktopPanel.appendChild(desktopBody);
     let desktopAttached=false;
     function sameReceiver(receiver){
-      return !!receiver&&receiver.device_name===selectedTarget.device_name&&
-        receiver.serial_number===selectedTarget.serial_number&&
-        receiver.hardware===selectedTarget.hardware&&receiver.firmware===selectedTarget.firmware;
+      // A receiver's identity is device_name + serial_number (serial is per-unit and
+      // unique). firmware and hardware are resolved by two different paths -- the main
+      // cmd-60 identity the UI selects on, and the Service Mode read the backend returns
+      // -- which legitimately format the SAME firmware differently (cmd-60 reports it two
+      // ways; see service_firmware). An exact string match on firmware/hardware therefore
+      // rejected a unit's own widget report whenever the two forms differed, which is the
+      // "Could not verify widgets on the selected receiver" failure. Match on identity.
+      return !!receiver&&!!receiver.serial_number&&
+        receiver.device_name===selectedTarget.device_name&&
+        receiver.serial_number===selectedTarget.serial_number;
     }
     async function refreshReceiver(operation){
       if(!selectedTarget||closed||receiverBusy)return;
