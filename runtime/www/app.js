@@ -3100,10 +3100,9 @@ async function receiverServiceRequest(action){
 
 async function localServiceActivate(acknowledge){
   const w=localServiceState();if(w.busy)return;
-  const prompt=acknowledge
-    ? 'This hardware and firmware combination is untested for automatic Service Mode and activation may fail. Attempt first access anyway? This performs first access over the physical USB/serial connection to the selected receiver and installs this computer’s managed key.'
-    : 'Set up Service Mode on the selected receiver? This performs first access over the physical USB/serial connection, installs this computer’s managed key, then authenticates it. It needs a physical connection to the receiver you selected.';
-  if(!window.confirm(prompt))return;
+  // No extra confirm dialog: the ACTIVATE / RE-VERIFY SERVICE MODE button (and, for an
+  // untested combination, the separate PROCEED ANYWAY button) is already the explicit
+  // action. What the operation does is shown in the panel, not a blocking OS pop-up.
   w.busy=true;w.phase=SERVICE_ACTIVATION_PROGRESS;w.error=null;w.activation=null;w.untested=null;w.blocker=null;render();
   try{
     const response=await fetch('/api/service-mode/local/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:acknowledge?'{"acknowledge_unproven":true}':'{}'});
