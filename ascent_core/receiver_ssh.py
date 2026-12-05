@@ -275,8 +275,12 @@ class ReadinessSsh:
                    'echo NETRUNNER_STAGING_READY')
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
                                       enrollment.credential, enrollment.check) as (args, env):
-            code, output = self._capture([*args, command], env)
-        if code != 0 or output.strip() != b'NETRUNNER_STAGING_READY':
+            _, output = self._capture([*args, command], env)
+        # Trust the success marker, not ssh's teardown exit code -- the receiver's dropbear
+        # resets the TCP at teardown so ssh exits nonzero even on success (see
+        # read_network_inventory). The marker is the last echo under set -e, so it is present
+        # only on full success; a failure (marker absent) still raises below.
+        if output.strip() != b'NETRUNNER_STAGING_READY':
             raise AccessDenied('NETRUNNER_STAGING_NOT_READY')
 
     def stage_netrunner_tool(self, enrollment, *, filename, transaction, payload, expected_digest):
@@ -298,8 +302,9 @@ class ReadinessSsh:
             with TemporaryFile() as source:
                 source.write(payload)
                 source.seek(0)
-                code, output = self._capture([*args, command], env, source=source)
-        if code != 0 or output.strip() != b'NETRUNNER_STAGE_VERIFIED':
+                _, output = self._capture([*args, command], env, source=source)
+        # Marker is authoritative over ssh's teardown exit code (see prepare_netrunner_stage).
+        if output.strip() != b'NETRUNNER_STAGE_VERIFIED':
             raise AccessDenied('NETRUNNER_TOOL_STAGE_UNCONFIRMED')
 
     def verify_netrunner_stage(self, enrollment, *, transaction, expected_files):
@@ -319,8 +324,9 @@ class ReadinessSsh:
                    + '; '.join(checks) + '; echo NETRUNNER_BUNDLE_VERIFIED')
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
                                       enrollment.credential, enrollment.check) as (args, env):
-            code, output = self._capture([*args, command], env)
-        if code != 0 or output.strip() != b'NETRUNNER_BUNDLE_VERIFIED':
+            _, output = self._capture([*args, command], env)
+        # Marker is authoritative over ssh's teardown exit code (see prepare_netrunner_stage).
+        if output.strip() != b'NETRUNNER_BUNDLE_VERIFIED':
             raise AccessDenied('NETRUNNER_BUNDLE_UNCONFIRMED')
 
     def activate_netrunner_stage(self, enrollment, *, transaction, expected_files, expected_current):
@@ -364,8 +370,11 @@ class ReadinessSsh:
         ])
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
                                       enrollment.credential, enrollment.check) as (args, env):
-            code, output = self._capture([*args, command], env)
-        if code != 0 or output.strip() != b'NETRUNNER_BUNDLE_ACTIVATED':
+            _, output = self._capture([*args, command], env)
+        # Marker is authoritative over ssh's teardown exit code (see prepare_netrunner_stage).
+        # It is the last echo after sync under set -e with restore traps, so it is present only
+        # when the compare-and-swap fully succeeded.
+        if output.strip() != b'NETRUNNER_BUNDLE_ACTIVATED':
             raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
 
     def remove_netrunner(self, enrollment, *, transaction, expected_files, approved_backups=(), startup_hashes=()):
@@ -631,16 +640,20 @@ class ReadinessSsh:
                                       enrollment.credential, enrollment.check,
                                       channel_timeout=30) as (args, env):
             try:
-                code, output = self._capture([*args, command], env, timeout=25)
+                _, output = self._capture([*args, command], env, timeout=25)
             except AccessDenied as error:
                 if str(error) == 'SSH_OBSERVATION_TIMEOUT':
                     raise AccessDenied('NETRUNNER_REMOVAL_TIMEOUT') from None
                 raise
+        # The receiver emits exactly one terminal marker as its whole output; it is authoritative
+        # over ssh's teardown exit code (the dropbear teardown reset makes ssh exit nonzero even
+        # on success -- see read_network_inventory). Honour the receiver's own soft-failure
+        # markers regardless of that exit code rather than masking them as REMOVAL_UNCONFIRMED.
         receipt = output.strip()
-        if code == 0 and receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_STATE_UNVERIFIED',
-                                     b'NETRUNNER_LEGACY_DHCP_ACTIVE', b'NETRUNNER_RECEIVER_LOCK_HELD'):
+        if receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_STATE_UNVERIFIED',
+                       b'NETRUNNER_LEGACY_DHCP_ACTIVE', b'NETRUNNER_RECEIVER_LOCK_HELD'):
             raise AccessDenied(receipt.decode('ascii'))
-        if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
+        if receipt != b'NETRUNNER_TOOLS_REMOVED':
             raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
 
     def save_netrunner_rtsp_settings(self, enrollment, encoder_digest, expected_digest, payload):

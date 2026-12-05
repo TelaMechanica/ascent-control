@@ -88,6 +88,28 @@ def test_network_inventory_uses_pinned_connection_and_rejects_incomplete_reply(t
         transport.read_network_inventory(enrollment)
 
 
+def test_netrunner_write_path_trusts_marker_over_teardown_exit_code(monkeypatch):
+    from contextlib import contextmanager
+    from ascent_core.receiver_ssh import ReadinessSsh
+
+    @contextmanager
+    def authenticated(*args, **options):
+        yield ['test-openssh'], {}
+
+    enrollment = SimpleNamespace(target=None, host_public_key=None, credential=None, check=lambda: None)
+
+    # ssh exits 255 (the dropbear teardown reset) but the success marker arrived: still a success.
+    ok = ReadinessSsh(channel=None, capture=lambda args, env: (255, b'NETRUNNER_STAGING_READY\n'))
+    monkeypatch.setattr(ok, '_authenticated_args', authenticated)
+    ok.prepare_netrunner_stage(enrollment)
+
+    # Marker absent is a genuine failure even when ssh exits 0.
+    bad = ReadinessSsh(channel=None, capture=lambda args, env: (0, b'partial\n'))
+    monkeypatch.setattr(bad, '_authenticated_args', authenticated)
+    with pytest.raises(AccessDenied, match='NETRUNNER_STAGING_NOT_READY'):
+        bad.prepare_netrunner_stage(enrollment)
+
+
 def test_netrunner_transfer_accepts_only_pinned_bytes_and_fixed_staging_names(monkeypatch):
     from contextlib import contextmanager
     import hashlib

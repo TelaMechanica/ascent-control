@@ -1136,8 +1136,8 @@
       "target": "ascent_core/service_channel.py"
     },
     {
-      "bytes": 50868,
-      "sha256": "a4adbe45a8d7f0db99215a764b64333efbc16ab19c1a503e58fe3db125c9d5f2",
+      "bytes": 51920,
+      "sha256": "07c4c98c24b7e8d3adf490ed787857d84e5d52290045ac6bb7f62a88f6a520d7",
       "source": "ascent_core/receiver_ssh.py",
       "target": "ascent_core/receiver_ssh.py"
     },
@@ -1355,7 +1355,7 @@
     "ascent_core/picker_pro_status.py": "8074a65c7ecb0b7a8d3dfce8dadd4933847ab320a0aad8d5c36b037dc2a8410d",
     "ascent_core/picker_unload.py": "0ff3c46d6b0c6fd78afd69a043bd2f3ca4603eeddacab55d4ea29fe33a78dc66",
     "ascent_core/pro_profile.py": "895c5e433e2c72d844386fe07b0182c190b3409f0c14bebcee8cc704c3185913",
-    "ascent_core/receiver_ssh.py": "a4adbe45a8d7f0db99215a764b64333efbc16ab19c1a503e58fe3db125c9d5f2",
+    "ascent_core/receiver_ssh.py": "07c4c98c24b7e8d3adf490ed787857d84e5d52290045ac6bb7f62a88f6a520d7",
     "ascent_core/reviewed_receiver_program.py": "94351f2e66007753d1d3f75cda1a42e4105e2637c20eede4639467124137eaae",
     "ascent_core/reviewed_views.py": "d0ce8ad12b7025f41be6272cab6420ca5f59a73c4923c9ee314ccda392d62ae4",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
@@ -1630,7 +1630,7 @@
     "tests/test_desktop_interpreter_probe.py": "799bde3309c6a898fe1c63db54c4ae8d6430ae3067ff5c950da36780646bd40e",
     "tests/test_device_config.py": "31d1c9e3d35f1bc3242566792cd9dc074e7a7d27cd1f691a07785199e6d950ea",
     "tests/test_device_session_integration.py": "10419db5e4acb5c221f56993234e818a08401bd96e7621d0badd3b5d94c5d9fc",
-    "tests/test_enrolled_receiver.py": "e1337e1332d04a40c9e0e7b8d5cdd8d1873b756aead6e00df1032069a8980a38",
+    "tests/test_enrolled_receiver.py": "752502476e7be28a64a8999c43f48e43044614263f2ae2b2af915489f0246787",
     "tests/test_firmware_upgrade.py": "7eff5391756ee169c89d7465dd6464fb5d6376dd769ab42fc9cf24c879c943af",
     "tests/test_framework_review_followup.py": "32ca385a2f3573f4fd8ebf60a603fb5ffdd2d9ea859da36d29f86301e96b1c39",
     "tests/test_framework_scaffold.py": "e0470cc35a5abcbcb2de221f26687b1424681ea5d2371cd293153f1dd2bc6e34",
