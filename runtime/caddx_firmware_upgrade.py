@@ -517,8 +517,13 @@ def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identi
     field that is stable across both the reboot and the flash, so it is the anchor.
     """
     if serial_optional:
-        hw = str((expected or {}).get('hardware') or '')
-        return bool(hw.strip()) and hw == str((actual or {}).get('hardware') or '')
+        # The Gnd485 zeroes its hardware VERSION suffix in clean/upgrade mode -- measured
+        # live 2026-12-05: FPV-Ascent-Gnd-485-V1.1-1.0 (normal) -> FPV-Ascent-Gnd-485-V0.0-0.0
+        # (clean). The board prefix is the stable anchor across the reboot and the flash,
+        # exactly as the MAX WF goes V2.2-10.0 -> V2.2-0.0. Match the board, not the suffix.
+        board = lambda h: re.sub(r'-V\d+\.\d+-\d+\.\d+$', '', str(h or ''))
+        eh = board((expected or {}).get('hardware'))
+        return bool(eh.strip()) and eh == board((actual or {}).get('hardware'))
     if (usb_identity_proven and is_observed_max_wf_clean(expected)
             and (not str(expected.get('serial_number') or '').strip()
                  or actual.get('serial_number') == expected.get('serial_number'))

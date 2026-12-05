@@ -1004,10 +1004,35 @@ def test_missing_serial_is_reported_before_clean_reboot(image_file):
     assert [entry['command'] for entry in dev.log] == [60] * fw.IDENTITY_READ_ATTEMPTS
 
 
+def test_gnd485_classic_flashes_across_clean_mode_hardware_and_serial_change(image_file):
+    # Measured live 2026-12-05: in NORMAL mode the Classic reports serial 'SN' and
+    # hardware FPV-Ascent-Gnd-485-V1.1-1.0; after the clean reboot it reports an EMPTY
+    # serial and hardware FPV-Ascent-Gnd-485-V0.0-0.0 (the version suffix is zeroed).
+    # device_name stays Ascent_VRX. The flash must match on the board prefix and proceed.
+    dev = FakeDevice()
+    original = dev._dispatch
+    normal = dict(device_name='Ascent_VRX', firmware='Ascent_G_Gnd_19_2_14',
+                  hardware='FPV-Ascent-Gnd-485-V1.1-1.0', serial_number='FAKE-SN')
+    clean = dict(device_name='Ascent_VRX', firmware='Ascent_G_Gnd_19_2_14',
+                 hardware='FPV-Ascent-Gnd-485-V0.0-0.0', serial_number='')
+
+    def dispatch(hdr, payload):
+        if hdr.command == fw.CMD_FIND_DEVICE:
+            return dev._reply(hdr, device_info_payload(**(clean if dev.clean_mode else normal)))
+        return original(hdr, payload)
+
+    dev._dispatch = dispatch
+    with make_session(dev) as session:
+        result = fw.run_upgrade(session, fw.inspect_image(image_file))
+    assert result['device_flash_complete']
+    assert not result.get('usb_identity_proven')   # not the MAX WF USB-prover path
+    assert 114 in [e['command'] for e in dev.log]  # it actually transferred, not refused
+
+
 def test_gnd485_classic_flashes_without_a_serial(image_file):
-    # The industrial Classic (Gnd485) never reports a serial over command 60. The flash
-    # must still proceed one-touch, anchored on device_name + firmware + hardware (no USB
-    # prover needed), and the serial-optional reconnect checks must let it complete.
+    # The industrial Classic (Gnd485) can report an empty serial over command 60. The
+    # flash must still proceed one-touch, anchored on the 485 hardware board, serial
+    # optional, with no USB prover.
     dev = FakeDevice()
     original = dev._dispatch
     gnd = dict(device_name='Ascent_VRX', firmware='Ascent_G_Gnd_19_2_14',
