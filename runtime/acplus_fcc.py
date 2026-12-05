@@ -34,27 +34,31 @@ class _Family:
 
 
 def _family_for(target):
-    """The supported FCC family for this exact receiver, or None.
+    """The supported FCC family for this receiver, or None.
 
-    Matched on exact (device_name, hardware, firmware) for the MAX, and on the
-    Pro V3.0 board family + exact 18.21.10 firmware for the Pro. Everything else
-    fails closed -- compatibility is never inferred from a family name.
+    MATCHED ON DEVICE + HARDWARE BOARD + FIRMWARE **FAMILY PREFIX** -- NOT the exact
+    firmware version. The FCC mechanism (which bb_stb field, the SD setter vs a direct
+    fact_env write, the stock value) is a property of the HARDWARE FAMILY, not the
+    firmware number. A Caddx firmware bump on the same hardware (19.2.4 -> 19.2.17 -> the
+    next one) must therefore NOT disqualify the unit -- that pinning was the bug the
+    operator kept hitting. The hardware string does not change across a firmware update,
+    so it stays the anchor; only the version-bearing firmware tail is matched by family
+    prefix. Everything else fails closed -- compatibility is never inferred from a family
+    name alone, and a different device_name or hardware board still resolves to None.
     """
-    if (target.device_name, target.hardware, target.firmware) == (
-            'Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0', 'Ascent_VRX_Max_19_2_4'):
+    dn = target.device_name
+    hw = str(target.hardware or '')
+    fw = str(target.firmware or '')
+    # MAX WF: the shipped vendor SD setter (Ascent_std.txt), stock bb_stb 0. Any Max firmware.
+    if dn == 'Ascent_VRX_max_WF' and hw == 'Ascent-VRX-Max-V2.2-10.0' and fw.startswith('Ascent_VRX_Max_'):
         return _Family(vendor.BB_STB_OFF, 'sd')
-    if (target.device_name == 'Ascent_VRX_pro'
-            and target.firmware == 'Ascent_VRX_Pro_18_21_10'
-            and str(target.hardware or '').startswith('Ascent-VRX-Pro-V3.0-')):
+    # VRX Pro V3.0: direct fact_env write, stock bb_stb 4 (its SD crack refuses 7). Any Pro firmware.
+    if dn == 'Ascent_VRX_pro' and hw.startswith('Ascent-VRX-Pro-V3.0-') and fw.startswith('Ascent_VRX_Pro_'):
         return _Family(vendor.BB_STB_PRO_OFF, 'fact_env')
-    # Classic / Gnd485: same fact_env bb_stb field + ==7 gate (enforced in
-    # ar_ldy_gnd, confirmed on 19.2.4 and 19.2.14), no SD setter. Direct fact_env
-    # write, like the Pro. Enable (=7) is confirmed by static analysis; the stock
-    # value is HW-unverified (BB_STB_CLASSIC_OFF, bench-confirm). Gated to the
-    # exact Gnd485 hardware so nothing else resolves here.
-    if (target.device_name == 'Ascent_VRX'
-            and target.hardware == 'FPV-Ascent-Gnd-485-V1.1-1.0'
-            and str(target.firmware or '').startswith('Ascent_G_Gnd_')):
+    # Classic / Gnd485: direct fact_env write (no SD setter), same bb_stb field + ==7 gate
+    # enforced in ar_ldy_gnd. Enable (=7) is static-confirmed; stock value HW-unverified.
+    # Any Gnd firmware.
+    if dn == 'Ascent_VRX' and hw == 'FPV-Ascent-Gnd-485-V1.1-1.0' and fw.startswith('Ascent_G_Gnd_'):
         return _Family(vendor.BB_STB_CLASSIC_OFF, 'fact_env', stock_verified=False)
     return None
 

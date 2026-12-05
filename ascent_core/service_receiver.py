@@ -2248,7 +2248,7 @@ echo NETRUNNER_STARTUP_SAVED
             # bench-proven on V3.0-1.0 (1828) and the same firmware runs on other V3.0-x
             # boards (e.g. V3.0-6.0 / 0363). Match the family, not the exact rev, so those
             # units are not falsely refused; non-V3.0 hardware and other firmware still fail.
-            if (target.firmware != 'Ascent_VRX_Pro_18_21_10'
+            if (not str(target.firmware or '').startswith('Ascent_VRX_Pro_')
                     or not str(target.hardware or '').startswith('Ascent-VRX-Pro-V3.0-')):
                 raise AccessDenied('NETRUNNER_PROFILE_UNSUPPORTED')
             profile = 'pro-18.21.10'
