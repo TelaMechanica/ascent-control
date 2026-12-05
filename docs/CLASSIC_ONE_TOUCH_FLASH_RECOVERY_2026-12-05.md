@@ -35,6 +35,16 @@ confirm ours match → update widgets → privacy-scan + push all lessons.
    device_name + firmware family + hardware + the direct COM binding (exactly how the
    MAX WF already flashes without a serial). Reconnect identity checks made
    serial-optional for this profile.
+4. **Serial AND device_name both transition across the clean reboot** (found from the
+   pre-flash backup: device reported `serial_number=<present>` at init, then `Device: —`
+   empty at `verify_clean`). The Classic's serial is INTERMITTENT (present on some reads,
+   empty on others) and the device_name flips `Ascent_G_Gnd_` (clean/upgrade mode) <->
+   `Ascent_VRX` (normal). So a serial-optional check that only triggers when the INITIAL
+   serial was missing is not enough — the reconnect must be serial-optional for ANY
+   Gnd485 Classic. **Fix: the 485 hardware board is the one stable anchor across both the
+   reboot and the flash** — `identity_matches_across_firmware(..., serial_optional=True)`
+   matches on `hardware` alone; `serial_optional=is_gnd485_classic(identity)` (the whole
+   flash, not conditioned on the initial read). Live-patched sha `6d0c4b75...`.
 
 ## Code changes (all in `runtime/caddx_firmware_upgrade.py`, branch pro-platform-profile)
 - Constants: `IDENTITY_READ_ATTEMPTS=4`, `IDENTITY_READ_RETRY_DELAY=0.4`,

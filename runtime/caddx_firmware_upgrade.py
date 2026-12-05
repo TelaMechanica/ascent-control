@@ -51,8 +51,22 @@ import hashlib
 import os
 import re
 import struct
+import sys
 import time
 from dataclasses import dataclass
+
+
+def _fwdiag(msg: str) -> None:
+    """Diagnostic line to stderr (captured in the backend host.log as [backend-stderr]).
+
+    Firmware reconnect/identity diagnostics only -- so a failing flash records exactly
+    what command 60 returned on each post-reboot read instead of leaving us to guess.
+    """
+    try:
+        sys.stderr.write("[fwupg-diag] " + msg + "\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
 from typing import Callable, Iterable
 
 from caddx_read_bundle import (
@@ -488,14 +502,23 @@ def is_gnd485_classic(identity):
             and bool(str(identity.get('hardware') or '').strip()))
 
 
-def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identity_proven: bool = False) -> bool:
+def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identity_proven: bool = False,
+                                     serial_optional: bool = False) -> bool:
     """Same physical unit, when the firmware string is legitimately allowed to change.
 
     `caddx_vendor_write.stable_identity_matches` also compares `firmware`, which is
     right for the RF lane and wrong twice over here: clean mode may report a different
     firmware string, and after a successful flash it certainly does. device_name,
     serial_number and hardware are the fields that must not move.
+
+    `serial_optional` is the Gnd485 Classic case: across the clean reboot it transitions
+    on TWO fields -- the serial reads empty (intermittent) and the device_name reports
+    Ascent_G_Gnd_ before settling back on Ascent_VRX. The 485 hardware board is the one
+    field that is stable across both the reboot and the flash, so it is the anchor.
     """
+    if serial_optional:
+        hw = str((expected or {}).get('hardware') or '')
+        return bool(hw.strip()) and hw == str((actual or {}).get('hardware') or '')
     if (usb_identity_proven and is_observed_max_wf_clean(expected)
             and (not str(expected.get('serial_number') or '').strip()
                  or actual.get('serial_number') == expected.get('serial_number'))
@@ -1556,15 +1579,29 @@ class FirmwareUpgradeSession:
         d = self._exchange(CMD_FIND_DEVICE, expected=(CMD_FIND_DEVICE,),
                            stage='60-clean' if clean else '60-post')
         info = parse_device_info(d['payload'])
+        _fwdiag("read %s port=%s payload_len=%d device_name=%r hardware=%r serial=%r fw=%r status=%r recv_max=%r"
+                % (phase, self.port, len(d.get('payload') or b''), info.get('device_name'),
+                   info.get('hardware'), info.get('serial_number'), info.get('firmware'),
+                   info.get('status'), info.get('receive_max_size')))
         self.stages.append({'stage': 'FIND_DEVICE_CLEAN' if clean else 'FIND_DEVICE_POST',
                             'command': 60,
                             'firmware': info.get('firmware'),
-                            'device_name': info.get('device_name')})
+                            'device_name': info.get('device_name'),
+                            'hardware': info.get('hardware'),
+                            'serial_number': info.get('serial_number'),
+                            'payload_len': len(d.get('payload') or b''),
+                            'status': info.get('status')})
         return info
 
 
-def _require_reconnected_identity(before: dict, after: dict, stage: str, *, usb_identity_proven=False) -> None:
-    keys = ('device_name', 'hardware') if usb_identity_proven else ('device_name', 'serial_number', 'hardware')
+def _require_reconnected_identity(before: dict, after: dict, stage: str, *,
+                                  usb_identity_proven=False, serial_optional=False) -> None:
+    # serial_optional (Gnd485) anchors on hardware, so the serial need not be present in
+    # `before` for the match to be meaningful.
+    if usb_identity_proven or serial_optional:
+        keys = ('device_name', 'hardware')
+    else:
+        keys = ('device_name', 'serial_number', 'hardware')
     complete = all(str(before.get(key) or '').strip() for key in keys)
     # Accept this exact clean-mode transition only with fresh USB continuity.
     known_clean_transition = (stage == 'verify_clean' and usb_identity_proven
@@ -1573,7 +1610,8 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str, *, usb_
                               and (not str(before.get('serial_number') or '').strip()
                                    or before.get('serial_number') == after.get('serial_number'))
                               and is_observed_max_wf_clean(after))
-    identity_matches = identity_matches_across_firmware(before, after, usb_identity_proven=usb_identity_proven)
+    identity_matches = identity_matches_across_firmware(before, after, usb_identity_proven=usb_identity_proven,
+                                                        serial_optional=serial_optional)
     if not complete or after.get('status') != 0 or not (identity_matches or known_clean_transition):
         raise FirmwareUpgradeError(
             'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
@@ -1585,7 +1623,8 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str, *, usb_
 
 
 def _settled_reconnected_identity(session: 'FirmwareUpgradeSession', before: dict, *,
-                                  phase: str, stage: str, usb_identity_proven: bool = False) -> dict:
+                                  phase: str, stage: str, usb_identity_proven: bool = False,
+                                  serial_optional: bool = False) -> dict:
     """Re-read command 60 until the rebooted unit's identity settles, then verify it.
 
     A single post-reboot read can land while the device is still repainting its
@@ -1596,14 +1635,21 @@ def _settled_reconnected_identity(session: 'FirmwareUpgradeSession', before: dic
     it always terminates (and injected clocks in tests cannot loop). A genuine mismatch
     still raises after the retries, carrying the last read's evidence.
     """
+    _fwdiag("settle begin stage=%s before: device_name=%r hardware=%r serial=%r | usb_proven=%s serial_optional=%s retries=%d"
+            % (stage, before.get('device_name'), before.get('hardware'), before.get('serial_number'),
+               usb_identity_proven, serial_optional, VERIFY_SETTLE_RETRIES))
     last_exc: Exception | None = None
     for attempt in range(1, VERIFY_SETTLE_RETRIES + 1):
         try:
             after = session.reread_identity(phase=phase)
-            _require_reconnected_identity(before, after, stage, usb_identity_proven=usb_identity_proven)
+            _require_reconnected_identity(before, after, stage, usb_identity_proven=usb_identity_proven,
+                                          serial_optional=serial_optional)
+            _fwdiag("settle attempt %d/%d stage=%s -> MATCH" % (attempt, VERIFY_SETTLE_RETRIES, stage))
             return after
         except (FirmwareUpgradeError, ProbeError, OSError) as exc:
             last_exc = exc
+            _fwdiag("settle attempt %d/%d stage=%s -> no match (%s: %s)"
+                    % (attempt, VERIFY_SETTLE_RETRIES, stage, type(exc).__name__, exc))
         if attempt < VERIFY_SETTLE_RETRIES:
             session._report(phase=phase, settle_attempt=attempt,
                             desc='Device identity still settling after reboot')
@@ -1649,15 +1695,17 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
                            and prove_usb_identity is not None and prove_usb_identity(session.port) is True)
     if usb_identity_proven and missing == ['serial number']:
         missing = []
-    # The Gnd485 Classic never reports a serial over command 60 (measured on 19.2.14),
-    # so for that exact profile a missing serial is expected, not a fault. Proceed
-    # anchored on device_name + firmware family + hardware + the direct COM binding --
-    # the same way the MAX WF proceeds without a serial. The reconnect identity checks
-    # then match on device_name + hardware (serial-optional) so the flash completes.
-    gnd485_serialless = (missing == ['serial number'] and is_gnd485_classic(identity))
-    if gnd485_serialless:
+    # The Gnd485 Classic reports a serial intermittently over command 60 (empty on some
+    # reads, present on others -- measured on 19.2.14), so a missing serial is expected
+    # for this profile, not a fault. Proceed anchored on device_name + firmware family +
+    # hardware + the direct COM binding, the same way the MAX WF proceeds without a serial.
+    # `gnd485` makes the reconnect identity checks serial-optional and hardware-anchored
+    # for the WHOLE flash -- not only when the first read lacked the serial -- because the
+    # serial (and the device_name, Ascent_G_Gnd_ <-> Ascent_VRX) also transition across
+    # the clean reboot, and only the 485 hardware board is stable throughout.
+    gnd485 = is_gnd485_classic(identity)
+    if gnd485 and missing == ['serial number']:
         missing = []
-    serial_optional = usb_identity_proven or gnd485_serialless
 
     def require_usb_continuity(stage):
         if usb_identity_proven and prove_usb_identity(session.port) is not True:
@@ -1695,7 +1743,8 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
         if correlate_port is not None:
             correlate_port(session.port)
     clean = _settled_reconnected_identity(session, identity, phase='verify_clean',
-                                          stage='verify_clean', usb_identity_proven=serial_optional)
+                                          stage='verify_clean', usb_identity_proven=usb_identity_proven,
+                                          serial_optional=gnd485)
     if correlate_port is not None:
         correlate_port(session.port)
     require_usb_continuity('verify_clean')
@@ -1738,7 +1787,8 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
         if correlate_port is not None:
             correlate_port(session.port)
         post = _settled_reconnected_identity(session, identity, phase='verify',
-                                             stage=final_stage, usb_identity_proven=serial_optional)
+                                             stage=final_stage, usb_identity_proven=usb_identity_proven,
+                                             serial_optional=gnd485)
         require_usb_continuity(final_stage)
         if correlate_port is not None:
             correlate_port(session.port)
