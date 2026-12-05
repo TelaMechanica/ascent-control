@@ -2233,7 +2233,7 @@
     "tools/testing/interpreter_probe/Program.cs": "c5e77e9d27a9a1500e46e91ee542ba53fe5eaff1e50133910d9523115a101483",
     "tools/testing/widget_catalog_windows_worker.py": "a17f978e59a2a7779ce734f4999db4235e43fc0115d39f85971c5370062e23de",
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
-    "tools/verify_public_build.py": "ba0166df917476f8cfc46cf2b34e33f7a31ace9a2b7f187b4aa27db41e26cff4",
+    "tools/verify_public_build.py": "a631c33aea89cae7a70d5393a48e3b4b74ee06f53961db9235c54b8bdd3f339a",
     "tools/widget_sdk.py": "16059ebb7419f7fe5d3ed29356c96e194028fc3d9b48b22ae86e69d2f284bef4"
   },
   "version": "0.50.4"
