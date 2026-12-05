@@ -97,6 +97,17 @@ ALLOWED_COMMANDS = frozenset((CMD_REBOOT, CMD_FIND_DEVICE, CMD_REMOTE_UPGRADE,
 IDENTITY_READ_ATTEMPTS = 4
 IDENTITY_READ_RETRY_DELAY = 0.4
 
+# After the "clean" reboot (and after the final self-reboot), the Classic (Gnd485)
+# repaints its command-60 labels over several seconds -- device_name transitions
+# through Ascent_G_Gnd_ before settling on Ascent_VRX, and the serial field reads
+# empty in between. A SINGLE post-reboot identity read lands in that window, fails
+# FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED, aborts the flash, and leaves the unit stuck
+# in clean mode (where every later attempt then fails at qualification with no serial
+# until a power cycle). The reconnect identity read is retried until it settles,
+# bounded so it always terminates. Mirrors the industrial build's proven values.
+VERIFY_SETTLE_RETRIES = 8
+VERIFY_SETTLE_INTERVAL = 1.5
+
 # UpgradeProcessFSM.Send_RebootClean: Encoding.ASCII.GetBytes("clean") then
 # Array.Resize(32). "clean" is the firmware lane's reboot mode; the RF lane's
 # Reopen_Json sends 32 zero bytes instead (CLAUDE.md, RF table write step 5).
@@ -460,6 +471,21 @@ def is_observed_max_wf_clean(identity):
 def is_legacy_max_wf_usb_profile(identity):
     return (identity.get('firmware') in _MAX_WF_USB_FIRMWARES
             and _max_wf_identity(identity) in (_MAX_WF_NORMAL, _MAX_WF_CLEAN))
+
+
+def is_gnd485_classic(identity):
+    """The industrial Classic (Gnd485) over USB.
+
+    device_name settles to Ascent_VRX, firmware is Ascent_G_Gnd_*, hardware is the
+    485 board. This platform's command-60 does NOT carry a serial number -- measured
+    repeatedly on 19.2.14 -- so for this exact profile the serial is not a required
+    identity field. device_name + firmware family + hardware (all present) plus the
+    direct COM-port binding identify the unit; the serial is the one field that is
+    never populated, not one that is missing by accident.
+    """
+    return (str(identity.get('device_name') or '') == 'Ascent_VRX'
+            and str(identity.get('firmware') or '').startswith(('Ascent_G_Gnd_', 'Ascent_G_GND_'))
+            and bool(str(identity.get('hardware') or '').strip()))
 
 
 def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identity_proven: bool = False) -> bool:
@@ -1558,6 +1584,38 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str, *, usb_
             })
 
 
+def _settled_reconnected_identity(session: 'FirmwareUpgradeSession', before: dict, *,
+                                  phase: str, stage: str, usb_identity_proven: bool = False) -> dict:
+    """Re-read command 60 until the rebooted unit's identity settles, then verify it.
+
+    A single post-reboot read can land while the device is still repainting its
+    command-60 labels (the Classic transitions through Ascent_G_Gnd_ before settling on
+    Ascent_VRX, serial momentarily empty). That used to abort the flash with
+    FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED -- and worse, leave the unit in clean mode.
+    This retries the read-only command 60 in process, bounded by VERIFY_SETTLE_RETRIES so
+    it always terminates (and injected clocks in tests cannot loop). A genuine mismatch
+    still raises after the retries, carrying the last read's evidence.
+    """
+    last_exc: Exception | None = None
+    for attempt in range(1, VERIFY_SETTLE_RETRIES + 1):
+        try:
+            after = session.reread_identity(phase=phase)
+            _require_reconnected_identity(before, after, stage, usb_identity_proven=usb_identity_proven)
+            return after
+        except (FirmwareUpgradeError, ProbeError, OSError) as exc:
+            last_exc = exc
+        if attempt < VERIFY_SETTLE_RETRIES:
+            session._report(phase=phase, settle_attempt=attempt,
+                            desc='Device identity still settling after reboot')
+            session._sleep(VERIFY_SETTLE_INTERVAL)
+    if isinstance(last_exc, FirmwareUpgradeError):
+        raise last_exc
+    raise FirmwareUpgradeError(
+        'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
+        'The device identity could not be read after the clean reboot.',
+        stage=stage) from last_exc
+
+
 def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
                 open_image: Callable[[str], object] | None = None,
                 on_before_transfer: Callable[[dict], dict] | None = None,
@@ -1591,6 +1649,15 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
                            and prove_usb_identity is not None and prove_usb_identity(session.port) is True)
     if usb_identity_proven and missing == ['serial number']:
         missing = []
+    # The Gnd485 Classic never reports a serial over command 60 (measured on 19.2.14),
+    # so for that exact profile a missing serial is expected, not a fault. Proceed
+    # anchored on device_name + firmware family + hardware + the direct COM binding --
+    # the same way the MAX WF proceeds without a serial. The reconnect identity checks
+    # then match on device_name + hardware (serial-optional) so the flash completes.
+    gnd485_serialless = (missing == ['serial number'] and is_gnd485_classic(identity))
+    if gnd485_serialless:
+        missing = []
+    serial_optional = usb_identity_proven or gnd485_serialless
 
     def require_usb_continuity(stage):
         if usb_identity_proven and prove_usb_identity(session.port) is not True:
@@ -1627,17 +1694,11 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
         clean_reconnect = session._reconnect('reconnect_clean')
         if correlate_port is not None:
             correlate_port(session.port)
-    try:
-        clean = session.reread_identity(phase='verify_clean')
-    except (ProbeError, OSError) as exc:
-        raise FirmwareUpgradeError(
-            'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
-            'The device identity could not be read after the clean reboot.',
-            stage='verify_clean') from exc
+    clean = _settled_reconnected_identity(session, identity, phase='verify_clean',
+                                          stage='verify_clean', usb_identity_proven=serial_optional)
     if correlate_port is not None:
         correlate_port(session.port)
     require_usb_continuity('verify_clean')
-    _require_reconnected_identity(identity, clean, 'verify_clean', usb_identity_proven=usb_identity_proven)
     if clean.get('receive_max_size') != identity.get('receive_max_size'):
         raise FirmwareUpgradeError(
             'FIRMWARE_RECEIVE_MAX_SIZE_UNSAFE',
@@ -1676,9 +1737,9 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
         final_stage = 'verify_final'
         if correlate_port is not None:
             correlate_port(session.port)
-        post = session.reread_identity()
+        post = _settled_reconnected_identity(session, identity, phase='verify',
+                                             stage=final_stage, usb_identity_proven=serial_optional)
         require_usb_continuity(final_stage)
-        _require_reconnected_identity(identity, post, final_stage, usb_identity_proven=usb_identity_proven)
         if correlate_port is not None:
             correlate_port(session.port)
     except (FirmwareUpgradeError, ProbeError, OSError) as exc:

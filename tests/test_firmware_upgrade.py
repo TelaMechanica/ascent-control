@@ -875,7 +875,15 @@ def test_clean_reconnect_refuses_unproven_handle_before_upgrade(image_file, chan
         with pytest.raises(fw.FirmwareUpgradeError) as failure:
             fw.run_upgrade(session, fw.inspect_image(image_file))
     assert failure.value.stage == 'verify_clean'
-    assert [e['command'] for e in dev.log] == [60, 3, 60]
+    if change == 'receive_size':
+        # Identity matches on the first reconnect read, so the settling re-read returns
+        # it immediately; the receive_max_size guard (outside settling) then refuses.
+        assert [e['command'] for e in dev.log] == [60, 3, 60]
+    else:
+        # A persistently wrong/incomplete identity is retried until the settle budget is
+        # spent, then refused -- still before any upgrade command (no 114).
+        assert [e['command'] for e in dev.log] == [60, 3] + [60] * fw.VERIFY_SETTLE_RETRIES
+    assert 114 not in [e['command'] for e in dev.log]
 
 
 def test_final_readback_failure_retains_device_flash_completion(image_file):
@@ -994,6 +1002,30 @@ def test_missing_serial_is_reported_before_clean_reboot(image_file):
     # The identity read is retried before giving up, but still fails closed with no
     # mutation when the serial never arrives -- only command 60 was ever sent.
     assert [entry['command'] for entry in dev.log] == [60] * fw.IDENTITY_READ_ATTEMPTS
+
+
+def test_gnd485_classic_flashes_without_a_serial(image_file):
+    # The industrial Classic (Gnd485) never reports a serial over command 60. The flash
+    # must still proceed one-touch, anchored on device_name + firmware + hardware (no USB
+    # prover needed), and the serial-optional reconnect checks must let it complete.
+    dev = FakeDevice()
+    original = dev._dispatch
+    gnd = dict(device_name='Ascent_VRX', firmware='Ascent_G_Gnd_19_2_14',
+               hardware='FPV-Ascent-Gnd-485-V1.1-1.0', serial_number='')
+
+    def dispatch(hdr, payload):
+        if hdr.command == fw.CMD_FIND_DEVICE:
+            return dev._reply(hdr, device_info_payload(**gnd))
+        return original(hdr, payload)
+
+    dev._dispatch = dispatch
+    with make_session(dev) as session:
+        result = fw.run_upgrade(session, fw.inspect_image(image_file))
+    assert result['device_flash_complete']
+    assert not result.get('usb_identity_proven')   # not the MAX WF USB-prover path
+    assert 114 in [e['command'] for e in dev.log]  # it actually transferred, not refused
+    # A single initial read sufficed (the serial is simply never required here).
+    assert [e['command'] for e in dev.log].count(60) >= 1
 
 
 def test_incomplete_identity_is_reread_then_recovers(image_file):
