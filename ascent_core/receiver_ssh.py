@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 from tempfile import TemporaryFile
 from threading import Event, RLock, Thread
 import time
@@ -90,20 +91,23 @@ def _option_path(path):
 
 
 def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5):
-    data = bytearray(); oversized = Event()
+    data = bytearray(); errdata = bytearray(); oversized = Event()
     with subprocess.Popen(args, stdin=source, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
         def drain(pipe, keep):
+            buf = data if keep else errdata
+            cap = 16384 if keep else 4096
             try:
                 while True:
                     chunk = pipe.read(4096)
                     if not chunk: break
-                    if keep:
-                        if len(data) + len(chunk) > 16384:
+                    if len(buf) + len(chunk) > cap:
+                        if keep:
                             oversized.set()
                             process.kill()
                             break
-                        data.extend(chunk)
+                        continue
+                    buf.extend(chunk)
             except OSError:
                 pass
         threads = [Thread(target=drain, args=(process.stdout, True), daemon=True),
@@ -116,6 +120,12 @@ def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5):
         finally:
             for thread in threads: thread.join(timeout=1)
         if oversized.is_set(): raise AccessDenied('SSH_OBSERVATION_TOO_LARGE')
+        if errdata:
+            try:
+                sys.stderr.write("[sm-diag] ssh-subproc exit=%r stderr=%r\n"
+                                 % (result, bytes(errdata)[:400])); sys.stderr.flush()
+            except Exception:
+                pass
         return result, bytes(data)
 
 
@@ -150,7 +160,14 @@ class ReadinessSsh:
     def observe(self, target, check):
         # Prefer ECDSA for compatibility with existing receiver daemons; observe
         # one type per channel because ssh-keyscan opens separate TCP sessions.
-        algorithms = ('ecdsa', 'ed25519', 'rsa') if _allows_classic_rsa_host(target) else ('ecdsa', 'ed25519')
+        allows_rsa = _allows_classic_rsa_host(target)
+        algorithms = ('ecdsa', 'ed25519', 'rsa') if allows_rsa else ('ecdsa', 'ed25519')
+        try:
+            sys.stderr.write("[sm-diag] observe dn=%r hw=%r fw=%r allows_rsa=%s algos=%r\n"
+                             % (getattr(target, 'device_name', None), getattr(target, 'hardware', None),
+                                getattr(target, 'firmware', None), allows_rsa, algorithms)); sys.stderr.flush()
+        except Exception:
+            pass
         for algorithm in algorithms:
             check()
             with self._key_directory() as (root, env, tools):
@@ -158,6 +175,11 @@ class ReadinessSsh:
                     args = [str(tools/'OpenSSH/ssh-keyscan.exe'), '-T', '2', '-p', str(port), '-t', algorithm, host]
                     code, output = self._capture(args, env)
             check()
+            try:
+                sys.stderr.write("[sm-diag] keyscan algo=%s code=%r out=%r\n"
+                                 % (algorithm, code, (output or b'')[:240])); sys.stderr.flush()
+            except Exception:
+                pass
             if code != 0: continue
             try:
                 lines = output.decode('ascii').splitlines()

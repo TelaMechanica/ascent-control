@@ -181,6 +181,14 @@ def _service_mode_key_type(target):
     return kinds[0] if kinds else 'ed25519'
 
 
+#: First access can come back as an inconclusive silence (NO_RESPONSE). The cmd 114
+#: handshake inside the operator's sealed tool is intermittent on a receiver that
+#: nonetheless accepts it -- a bench unit has needed several attempts before it passed --
+#: so the one-touch flow mirrors the operator's proven manual recovery instead of giving
+#: up on the first silence. Only NO_RESPONSE is retried; a refusal or host block stops at once.
+_FIRST_ACCESS_ATTEMPTS = 3
+
+
 def _build_activation_orchestrator(body=None):
     """Wire the bench-proven Service Mode orchestrator to the public primitives.
 
@@ -211,6 +219,10 @@ def _build_activation_orchestrator(body=None):
         t = _service_mode_identify()
         if t:
             state['key_type'] = _service_mode_key_type(t)
+        try:
+            sys.stderr.write("[sm-diag] identify -> %r\n" % (t,)); sys.stderr.flush()
+        except Exception:
+            pass
         return t
 
     def transport_ready():
@@ -250,7 +262,8 @@ def _build_activation_orchestrator(body=None):
                         'firmware': target.get('firmware')},
                 public_key=public_key, tool_path=str(ROOT / 'first_access_tool.py'),
                 serial_port=candidate.get('serial_com'),
-                listen_addr=HOST_CFG.get('host_rndis_ip'))
+                listen_addr=HOST_CFG.get('host_rndis_ip'),
+                attempts=_FIRST_ACCESS_ATTEMPTS)
             state['first_access'] = {'detail': access.get('detail') or access.get('stage'),
                                      'stage': access.get('stage')}
             return {'ok': bool(access.get('ok')),
@@ -271,6 +284,10 @@ def _build_activation_orchestrator(body=None):
         res = service.verify(obs['observation_id'], obs['host_fingerprint'],
                              confirmed=True, key_type=state['key_type'])
         state['verification'] = res
+        try:
+            sys.stderr.write("[sm-diag] verify key_type=%r res=%r\n" % (state.get('key_type'), res)); sys.stderr.flush()
+        except Exception:
+            pass
         return {'verified': bool(res.get('ssh_authenticated') and res.get('trust_record_saved')),
                 'verification': res}
 
@@ -342,9 +359,17 @@ def _build_activation_orchestrator(body=None):
         try:
             obs = service.inspect()
         except AccessDenied as exc:
+            sys.stderr.write("[sm-diag] probe_ssh inspect AccessDenied: %s\n" % exc); sys.stderr.flush()
             return {'error': str(exc)}
         except Exception as exc:
+            sys.stderr.write("[sm-diag] probe_ssh inspect %s: %s\n" % (type(exc).__name__, exc)); sys.stderr.flush()
             return {'error': type(exc).__name__}
+        try:
+            sys.stderr.write("[sm-diag] probe_ssh obs: host_fingerprint=%r algo=%r keys=%r\n"
+                             % (obs.get('host_fingerprint'), obs.get('host_key_algorithm'), list(obs.keys())))
+            sys.stderr.flush()
+        except Exception:
+            pass
         if obs.get('host_fingerprint'):
             return {'banner': obs.get('host_key_algorithm') or 'ssh',
                     'host_fingerprint': obs.get('host_fingerprint')}
@@ -543,8 +568,19 @@ def _receiver_service():
 
 def _selected_service_credential(kind):
     if local_settings.service_key_mode() == 'portable':
-        # One portable key serves every receiver kind; its algorithm is intrinsic to the file.
-        return PortableKeyStore(local_settings.config_root() / 'Keys')
+        # Portable keys are per-algorithm files, so a receiver gets a key its SSH
+        # daemon can actually verify. The Classic/Gnd485's old Dropbear verifies
+        # ECDSA only, so its portable key is a separate 'receiver_access_ecdsa' file
+        # -- absent on a factory-new setup and therefore generated on first touch,
+        # exactly like the default key -- while the default ed25519 'receiver_access'
+        # keeps serving receivers that accept it. Without this split a factory-new
+        # Classic was handed the existing ed25519 portable key, which the receiver's
+        # SSH then rejected at VERIFY (CLIENT_KEY_ALGORITHM_INCOMPATIBLE). Both
+        # install and verify resolve the credential through here, so they agree.
+        keys = local_settings.config_root() / 'Keys'
+        if kind == 'ecdsa':
+            return PortableKeyStore(keys, key_name='receiver_access_ecdsa')
+        return PortableKeyStore(keys)
     if kind == 'ed25519':
         return ProtectedCredentialStore(local_settings.config_root() / 'service-credentials-v1')
     if kind == 'ecdsa':
