@@ -24,9 +24,13 @@ from ascent_core.service_records import host_key_fingerprint
 
 @dataclass(frozen=True)
 class _Family:
-    # off: the stock bb_stb for this family; mechanism: 'sd' | 'fact_env'
+    # off: the stock bb_stb for this family; mechanism: 'sd' | 'fact_env'.
+    # stock_verified: False when `off` is a safe assumption, not a hardware-read
+    # fact -- the restore path still locks (gate is strictly ==7), but the exact
+    # stock value is unconfirmed, so the UI must say so.
     off: int
     mechanism: str
+    stock_verified: bool = True
 
 
 def _family_for(target):
@@ -51,7 +55,7 @@ def _family_for(target):
     if (target.device_name == 'Ascent_VRX'
             and target.hardware == 'FPV-Ascent-Gnd-485-V1.1-1.0'
             and str(target.firmware or '').startswith('Ascent_G_Gnd_')):
-        return _Family(vendor.BB_STB_CLASSIC_OFF, 'fact_env')
+        return _Family(vendor.BB_STB_CLASSIC_OFF, 'fact_env', stock_verified=False)
     return None
 
 
@@ -173,6 +177,7 @@ class FccControl:
                               'stock' if observed.flag == family.off else 'unknown'),
             'expanded_table_present': observed.table,
             'vendor_request_pending': observed.pending,
+            'stock_unverified': not family.stock_verified,
             'review_id': token,
             'request_outcome': outcome,
         }

@@ -782,6 +782,7 @@ function fccControlPanel(){
   if(d.vendor_request_pending)body+=notice('A vendor regional-mode request is still pending on the receiver.','warn');
   if(d.review_id&&d.observed_mode!=='unknown'&&!f.busy){
     const enable=d.observed_mode==='stock';
+    if(!enable&&d.stock_unverified)body+=notice('The stock regional value for this receiver model is not hardware-confirmed. Restore will disable the expanded bands, but the exact factory value may differ until one is read on the bench.','warn');
     if(f.confirm){
       body+=notice((enable?'Enable FCC Mode':'Restore stock regional mode')+' on the receiver shown above. The receiver will reboot.','warn')
         +`<button class="action" id="fccApply">${enable?'ENABLE FCC MODE':'RESTORE STOCK MODE'}</button>`

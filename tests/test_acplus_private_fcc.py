@@ -94,6 +94,8 @@ def test_pro_unlocks_via_direct_fact_env_write_stock_is_four():
     driver = FccControl()
     status = driver.status(service)
     assert status['observed_mode'] == 'stock' and status['flag'] == 4
+    # The Pro stock value (4) is hardware-confirmed, so no restore caveat.
+    assert status['stock_unverified'] is False
     assert driver.apply(service, review_id=status['review_id'], enable=True) == {'request_outcome': 'reboot_requested'}
     waiting = driver.status(service)
     assert waiting['request_outcome'] == 'reboot_requested' and waiting['review_id'] is None
@@ -112,6 +114,8 @@ def test_classic_uses_direct_fact_env_write_like_pro():
     driver = FccControl()
     status = driver.status(service)
     assert status['observed_mode'] == 'stock' and status['flag'] == 0
+    # The Classic stock value is not hardware-confirmed, so status says so and the UI warns.
+    assert status['stock_unverified'] is True
     assert driver.apply(service, review_id=status['review_id'], enable=True) == {'request_outcome': 'reboot_requested'}
     driver.status(service)
     service.target = replace(CLASSIC_TARGET, binding=ReceiverBinding(6, 'synthetic', 'scope'))
