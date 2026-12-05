@@ -48,6 +48,23 @@ class ExperimentalFeatureError(RuntimeError):
 
 
 FEATURES: dict[str, dict] = {
+    "pro_widget_deploy": {
+        "title": "Load picker + mapster widgets on a VRX Pro",
+        "summary": ("Install the unified VRX Pro widget bundle (map engine, picker, overlays) "
+                    "onto a connected Pro over Service Mode, or remove it."),
+        "risk": ("Install relaunches GlassesUI with an overlay preload and adds one marked "
+                 "LD_PRELOAD line to S99ar8030. A wrong overlay or boot edit can leave the "
+                 "goggles on a stock display or needing a power cycle. The box has no UART "
+                 "or JTAG."),
+        "recovery": ("Every step fails back to stock: the overlay relaunch loses to "
+                     "app_monitor within three cycles, and Unload restores S99ar8030 from its "
+                     ".orig backup and reboots. A power cycle clears a half-applied /tmp state. "
+                     "RTSP, NetRunner and Service Mode are never touched."),
+        "state": "BLOCKED",
+        "blocked_because": ("The on-device install, overlay attach and S99ar8030 round-trip "
+                            "are not yet verified on a bench VRX Pro. Until that bench run "
+                            "passes this stays off rather than ship an unverified button."),
+    },
     "firmware_variant_build": {
         "title": "Build a product-variant firmware image",
         "summary": ("Construct a Z8, Z40, Hub or HD Pro image from a donor Ascent G_Sky image "

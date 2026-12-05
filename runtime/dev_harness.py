@@ -712,7 +712,8 @@ def netrunner_widget_action(body):
     if body['widget_id'] == 'picker':
         from ascent_core.picker_unload import CLASSIC_PICKER_RELEASE
         actions = {CLASSIC_PICKER_RELEASE: ('install', 'unload'),
-                   'picker-max-1.2.1': ('install', 'unload', 'show', 'hide')}
+                   'picker-max-1.2.1': ('install', 'unload', 'show', 'hide'),
+                   'pro-widgets-1.0.0': ('install', 'unload')}
         if not isinstance(body.get('release_id'), str) or body['action'] not in actions.get(body['release_id'], ()):
             return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if body['widget_id'] != 'picker' and body['action'] in ('show', 'hide'):
@@ -732,6 +733,14 @@ def netrunner_widget_action(body):
                     reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
                     boot_id=session['boot_id'], action=body['action'])
                 return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
+            if body['release_id'] == 'pro-widgets-1.0.0':
+                # Bench-gated: require() raises FEATURE_BLOCKED until the on-device
+                # install + overlay attach + S99ar8030 round-trip are bench-verified.
+                experimental.require('pro_widget_deploy')
+                result = service.apply_pro_widget_action(
+                    reviewed_target=body['expected_target'],
+                    library=local_settings.widget_library_root(), action=body['action'])
+                return {'ok': True, 'widget_id': 'picker', 'action': body['action'], **result}
             if body['action'] in ('show', 'hide'):
                 visibility = service.picker_max_visibility(
                     reviewed_target=body['expected_target'], visible=body['action'] == 'show')
@@ -747,6 +756,8 @@ def netrunner_widget_action(body):
         return {'ok': True, 'widget_id': 'netrunner', 'action': body['action'], 'transaction_id': transaction}
     except PackageInvalid:
         return {'ok': False, 'error': 'WIDGET_ARCHIVE_INVALID'}
+    except experimental.ExperimentalFeatureError as error:
+        return {'ok': False, 'error': getattr(error, 'code', None) or 'FEATURE_BLOCKED'}
     except (AccessDenied, CredentialError) as error:
         return {'ok': False, 'error': str(error)}
     except (OSError, subprocess.TimeoutExpired):
