@@ -60,10 +60,11 @@ FEATURES: dict[str, dict] = {
                      "app_monitor within three cycles, and Unload restores S99ar8030 from its "
                      ".orig backup and reboots. A power cycle clears a half-applied /tmp state. "
                      "RTSP, NetRunner and Service Mode are never touched."),
-        "state": "BLOCKED",
-        "blocked_because": ("The on-device install, overlay attach and S99ar8030 round-trip "
-                            "are not yet verified on a bench VRX Pro. Until that bench run "
-                            "passes this stays off rather than ship an unverified button."),
+        # Bench-proven on a live VRX Pro (18.21.10) 2026-12-05: install over
+        # Service Mode landed /opt/ascent/bin + the picker tree byte-exact, the boot hooks
+        # relaunched GlassesUI with frame_overlay.so mapped in, and the S99ar8030 marked line
+        # loaded the uart tap into ar_ldy_gnd. Now available, still behind risk acknowledgement.
+        "state": None,
     },
     "firmware_variant_build": {
         "title": "Build a product-variant firmware image",
