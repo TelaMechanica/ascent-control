@@ -161,9 +161,6 @@ def test_ac_edition_hides_service_mode_endpoints(server, monkeypatch):
 
 @pytest.mark.parametrize('enrolled', [True, False])
 def test_saved_enrollment_is_scoped_to_desktop_and_selected_receiver(server, monkeypatch, enrolled):
-    from contextlib import contextmanager
-    from ascent_core.service_access import AccessDenied
-
     target = object()
 
     class Service:
@@ -172,12 +169,11 @@ def test_saved_enrollment_is_scoped_to_desktop_and_selected_receiver(server, mon
         def capture(self):
             return target
 
-        @contextmanager
-        def enrolled(self, selected, *, key_type):
-            assert selected is target and key_type is None
-            if not enrolled:
-                raise AccessDenied('RECEIVER_ENROLLMENT_REQUIRED')
-            yield
+        def enrollment_authenticated(self):
+            # The status endpoint must report the LIVE device signal, not a local trust
+            # record: this is what a real SSH auth against the connected receiver proves.
+            # A lingering record whose device-side key is dead (reflash/reboot) reads False.
+            return enrolled
 
     service = Service()
     service._selector = service
@@ -185,3 +181,23 @@ def test_saved_enrollment_is_scoped_to_desktop_and_selected_receiver(server, mon
     path = '/api/service-mode/local/status?view=enrollment'
     assert request(server, 'GET', path)[0] == 403
     assert request(server, 'GET', path, token=TOKEN) == (200, {'ok': True, 'enrolled': enrolled})
+
+
+def test_enrollment_status_is_false_when_device_rejects_despite_local_record(server, monkeypatch):
+    # The false positive, explicitly: a local trust record exists, but the live device
+    # no longer authorizes the key. enrollment_authenticated() returns False, so the
+    # status must read INACTIVE rather than the stale ACTIVE the old local-record check gave.
+    class Service:
+        _selector = None
+
+        def capture(self):
+            return object()
+
+        def enrollment_authenticated(self):
+            return False
+
+    service = Service()
+    service._selector = service
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    assert request(server, 'GET', '/api/service-mode/local/status?view=enrollment',
+                   token=TOKEN) == (200, {'ok': True, 'enrolled': False})

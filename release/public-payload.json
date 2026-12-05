@@ -500,8 +500,8 @@
       "target": "runtime/caddx_vendor_write.py"
     },
     {
-      "bytes": 410559,
-      "sha256": "6ab8b9b5e16c9aea76cf99adab57607a0f6a369a677f55522067b07923067f1b",
+      "bytes": 411058,
+      "sha256": "51939fe7873019c518b34d107d22da411a3f98421ea720acb9571f8e321646b4",
       "source": "runtime/dev_harness.py",
       "target": "runtime/dev_harness.py"
     },
@@ -1519,7 +1519,7 @@
     "runtime/caddx_tile_image.py": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
     "runtime/caddx_vendor_write.py": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
     "runtime/caddx_widget_config.py": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
-    "runtime/dev_harness.py": "6ab8b9b5e16c9aea76cf99adab57607a0f6a369a677f55522067b07923067f1b",
+    "runtime/dev_harness.py": "51939fe7873019c518b34d107d22da411a3f98421ea720acb9571f8e321646b4",
     "runtime/device_capability.py": "fa9d47b46e2922ca5dfb0de1e65566c7bf691d7e7c332954a5c0216811af2911",
     "runtime/device_config_store.py": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
     "runtime/device_naming.py": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
@@ -1682,7 +1682,7 @@
     "tests/test_service_enrollment.py": "a2c731afaaafd9bd586c191b722baa275f13f56479c2802cb27d6b8c67c8fe85",
     "tests/test_service_receiver_pro.py": "886080b25e81bf6b6e9655596d92ae8d0907f0a934d9005a43f3d02262f23f82",
     "tests/test_service_key_policy.py": "b0d3f0d00ecb68c3683fb7441a5bb6b984249ac73a2173c38ca6ec0563ff5465",
-    "tests/test_service_local_http.py": "6a92c99b36c1385b51eb67b99dd04eb5a3814d9c898f767c3481c5fdb6736f59",
+    "tests/test_service_local_http.py": "5b583a4d9800a7dc3988c41c8b3e41584a48f74bb7e61b92eacd447a9c4f14e8",
     "tests/test_service_loopback_ssh.py": "1dbcdf00260abe92ef26c825cdec8843b6c6cdb9a6fac6ba41951cfb1ea251ee",
     "tests/test_service_p256_keys.py": "3a6e86273fa8fc7819879ab31ee76cba7f2da761696de857e6fe3baf63639c7d",
     "tests/test_service_receiver_http.py": "7083c8dcd032d9c0e5cf101aac2601bac352090922667c003b91dd4061bd09c9",

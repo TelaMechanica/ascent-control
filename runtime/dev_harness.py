@@ -6773,17 +6773,22 @@ class Handler(SimpleHTTPRequestHandler):
         if (p == '/api/service-mode/local/status' and
                 parse_qs(urlparse(self.path).query).get('view') == ['enrollment']):
             # Read-only enrollment status for the selected receiver: ENROLLED (ACTIVE)
-            # vs not (INACTIVE). Uses the existing trust binding; changes no receiver
-            # state and performs no activation. Same edition + host-session gate as the
-            # rest of the local Service Mode surface.
+            # vs not (INACTIVE). Changes no receiver state and performs no activation.
+            # Same edition + host-session gate as the rest of the local Service Mode surface.
+            #
+            # THE SIGNAL MUST BE THE LIVE DEVICE, NOT THE LOCAL RECORD. A local trust
+            # record alone read ACTIVE even after a reflash or reboot dropped the
+            # device-side key (the false positive the operator hit): the record persists
+            # on this PC while /root/.ssh on the receiver no longer carries our line.
+            # enrollment_authenticated() does a real, read-only SSH auth with our client
+            # credential, so ACTIVE now means THIS unit actually authorizes the key right
+            # now; a present record whose key the device rejects reads INACTIVE, truthfully.
             if not self._require_service_mode() or not self._require_host_session():
                 return
             from ascent_core.service_access import AccessDenied
             try:
                 service = _receiver_service()
-                target = service._selector.capture()
-                with service.enrolled(target, key_type=None):
-                    self.json_response({'ok': True, 'enrolled': True})
+                self.json_response({'ok': True, 'enrolled': bool(service.enrollment_authenticated())})
             except AccessDenied as error:
                 if str(error) == 'RECEIVER_ENROLLMENT_REQUIRED':
                     self.json_response({'ok': True, 'enrolled': False})
