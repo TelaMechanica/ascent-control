@@ -2990,7 +2990,9 @@ function localServicePanel(){
     if(w.blocker){
       body='<div class="notice warn">Automatic Service Mode setup is not available for this receiver and firmware: '+esc(w.blocker)+'. The receiver was not changed. If this receiver already authorizes your key, use the manual verification under Advanced.</div>';
     }else{
-      body=`<div class="actions"><button id="serviceActivate" ${w.busy?'disabled':''}>ACTIVATE SERVICE MODE</button></div>`;
+      const smEnrolled=state.serviceEnrollment?.identity===vendorRfIdentity()&&state.serviceEnrollment?.label==='ACTIVE';
+      body=`<div class="actions"><button id="serviceActivate" ${w.busy?'disabled':''}>${smEnrolled?'RE-VERIFY SERVICE MODE':'ACTIVATE SERVICE MODE'}</button></div>`;
+      if(smEnrolled)body+='<p class="muted">Service Mode is set up and verified for this receiver. Re-verify only if the receiver was reflashed.</p>';
     }
     if(w.busy&&w.phase===SERVICE_ACTIVATION_PROGRESS)
       body+='<div role="status"><progress aria-label="Activating Service Mode"></progress> '+SERVICE_ACTIVATION_PROGRESS+'</div>';
