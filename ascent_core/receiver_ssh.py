@@ -724,8 +724,10 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
         ) as (args, env), TemporaryFile() as source:
             source.write(payload)
             source.seek(0)
-            code, reply = self._capture([*args, command], env, source=source, timeout=25)
-        if code != 0 or reply.strip() != b'PICKER_TRANSFER_VERIFIED':
+            _, reply = self._capture([*args, command], env, source=source, timeout=25)
+        # Trust the marker over ssh's teardown exit code (see read_network_inventory): the
+        # receiver's dropbear teardown reset makes ssh exit nonzero even on a completed command.
+        if reply.strip() != b'PICKER_TRANSFER_VERIFIED':
             raise AccessDenied('PICKER_TRANSFER_UNCONFIRMED')
         return {'remote_path': path}
 
@@ -789,8 +791,9 @@ sh "$stage/install-max.sh" "$stage"
                 enrollment.target, enrollment.host_public_key, enrollment.credential,
                 enrollment.check, stdin=True, channel_timeout=65
             ) as (args, env):
-                code, reply = self._capture([*args, command], env, source=source, timeout=60)
-        if code != 0 or reply.strip() != b'MAPSTER_FILES_VERIFIED':
+                _, reply = self._capture([*args, command], env, source=source, timeout=60)
+        # Trust the marker over ssh's teardown exit code (see read_network_inventory).
+        if reply.strip() != b'MAPSTER_FILES_VERIFIED':
             raise AccessDenied('MAPSTER_INSTALL_UNCONFIRMED')
 
     def _classic_picker_step(self, enrollment, kit, action, boot_id):
