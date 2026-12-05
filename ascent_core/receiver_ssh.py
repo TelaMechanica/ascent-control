@@ -796,6 +796,46 @@ sh "$stage/install-max.sh" "$stage"
         if reply.strip() != b'MAPSTER_FILES_VERIFIED':
             raise AccessDenied('MAPSTER_INSTALL_UNCONFIRMED')
 
+    def _install_reviewed_pro_files(self, enrollment, transfer):
+        """Stream the pinned VRX Pro unified-widget transfer into install-pro.sh.
+
+        Mirrors _install_reviewed_mapster_files: a staged, digest-gated installer
+        runs the pinned install-pro.sh over the enrolled session. The Pro payload
+        is larger (picker + mapster together), so the size/timeout budgets are
+        wider. The marker, not ssh's teardown exit code, is authoritative."""
+        from .pro_deploy import INSTALLER_DIGEST_PRO
+
+        if not isinstance(transfer, bytes) or not 0 < len(transfer) <= 8 * 1024 * 1024:
+            raise AccessDenied('PRO_WIDGET_TRANSFER_INVALID')
+        command = f"""set -e
+umask 077
+stage=$(mktemp -d /tmp/ascent-pro.XXXXXX)
+cleanup() {{
+    for f in install-pro.sh ascent-start.sh ascent_map_engine ascent_picker_overlay \
+        ascent_picker_rt ascent_runtime_bridge libascent_frame_overlay.so \
+        libascent_uart_mirror_tap.so picker-start.sh picker_ascent_picker_overlay \
+        picker_libascent_frame_overlay.so S99zascent S99zascentpicker; do
+        rm -f "$stage/$f"
+    done
+    rmdir "$stage"
+}}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+tar -xf - -C "$stage"
+test "$(sha256sum "$stage/install-pro.sh" | cut -d ' ' -f1)" = {INSTALLER_DIGEST_PRO}
+sh "$stage/install-pro.sh" "$stage"
+"""
+        with TemporaryFile() as source:
+            source.write(transfer)
+            source.seek(0)
+            with self._authenticated_args(
+                enrollment.target, enrollment.host_public_key, enrollment.credential,
+                enrollment.check, stdin=True, channel_timeout=95
+            ) as (args, env):
+                _, reply = self._capture([*args, command], env, source=source, timeout=90)
+        if reply.strip() != b'PRO_WIDGET_FILES_VERIFIED':
+            raise AccessDenied('PRO_WIDGET_INSTALL_UNCONFIRMED')
+
     def _classic_picker_step(self, enrollment, kit, action, boot_id):
         from io import BytesIO
         from tarfile import TarFile, TarInfo

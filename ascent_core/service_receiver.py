@@ -569,6 +569,77 @@ class ReceiverService:
             if observed != expected:
                 raise AccessDenied(error)
 
+    def apply_pro_widget_action(self, *, reviewed_target, library, action):
+        """Install or unload the unified VRX Pro picker+mapster widget bundle.
+
+        Mirrors apply_picker_max_action with the Pro layout + idiom:
+        - the GlassesUI deploy gate refuses any unit whose GlassesUI is not the
+          Pro's exact build, before touching the host;
+        - install stages the pinned bundle via the digest-gated install-pro.sh
+          only onto a CLEAN unit, then verifies both installed digests (the
+          widgets start at the next boot via the installed hooks -- runtime is a
+          separate step, like the MAX);
+        - unload runs the proven removal (restore stock S99ar8030 from .orig,
+          drop the widget trees/hooks, KEEP RTSP/NetRunner/Service-Mode) and
+          reboots; the absent post-state is confirmed by the next recognize.
+        The command strings come only from picker_pro_commands (reviewed builders)
+        and the transfer only from pro_deploy (pinned). Bench-gated at dispatch."""
+        from . import picker_pro_commands, pro_deploy
+        from .picker_pro_status import recognize_reviewed
+
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if not target.serial_number or target.device_name.lower() != 'ascent_vrx_pro':
+            raise AccessDenied('PRO_WIDGET_RECEIVER_UNSUPPORTED')
+        if action not in ('install', 'unload'):
+            raise AccessDenied('PRO_WIDGET_ACTION_INVALID')
+
+        transfer = None
+        if action == 'install':
+            archive = pro_deploy.read_pro_receiver_archive(library)
+            transfer = pro_deploy.build_pro_widget_transfer(archive)
+
+        with self.enrolled(target, key_type=None) as enrollment:
+            def run(command, timeout):
+                enrollment.check()
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, timeout)
+                enrollment.check()
+                return reply
+
+            def inventory():
+                reply = run(_PICKER_PRO_INVENTORY, 8)
+                if reply.get('rc') != 0 or not isinstance(reply.get('stdout'), str):
+                    return None
+                return recognize_reviewed(reply['stdout'])
+
+            # Deploy gate FIRST (both actions): refuse closed on a non-Pro GlassesUI.
+            if run(picker_pro_commands.deploy_gate_command(), 8).get('rc') != 0:
+                raise AccessDenied('PRO_WIDGET_GLASSESUI_GATE_FAILED')
+
+            if action == 'install':
+                before = inventory()
+                if (before is None or not before.get('glassesui_ok')
+                        or before.get('picker') != 'absent' or before.get('mapster') != 'absent'):
+                    raise AccessDenied('PRO_WIDGET_NOT_CLEAN')
+                self._transport._install_reviewed_pro_files(enrollment, transfer)
+                enrollment.check()
+                after = inventory()
+                if (after is None or after.get('picker') != 'installed'
+                        or after.get('mapster') != 'installed'):
+                    raise AccessDenied('PRO_WIDGET_LOAD_UNCONFIRMED')
+                return {'request_outcome': 'installed'}
+
+            before = inventory()
+            if before is None or (before.get('picker') == 'absent' and before.get('mapster') == 'absent'):
+                raise AccessDenied('PRO_WIDGET_NOTHING_TO_REMOVE')
+            # remove_command reboots; the absent post-state is confirmed by the next
+            # recognize, not in this session. set -e fails fast before the reboot.
+            if run(picker_pro_commands.remove_command(), 60).get('rc') != 0:
+                raise AccessDenied('PRO_WIDGET_REMOVAL_UNCONFIRMED')
+            return {'request_outcome': 'reboot_requested'}
+
     def picker_view_binding(self):
         self._require()
         target = self._selector.capture()
