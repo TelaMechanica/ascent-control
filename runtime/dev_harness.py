@@ -6978,7 +6978,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return {'ok': True}
             if set(body) != {'name'}:
                 raise ValueError('Invalid widget package request')
-            tracker_bench.view.open(library, local_settings.save_root() / 'tracker-status.json', body['name'])
+            tracker_bench.view.open(library, local_settings.save_root() / 'tracker-status.json', body['name'],
+                                    parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}')
             return {'ok': True, 'tracker': tracker_bench.view.status()}
         if action == 'load' and set(body) == {'name', 'sha256'}:
             self.server.declarative_widget_views.load(library, body['name'], body['sha256'])

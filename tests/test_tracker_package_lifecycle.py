@@ -42,6 +42,43 @@ def test_verified_packages_are_discovered_imported_loaded_and_unloaded(tmp_path,
     assert (library / name).read_bytes() == b'conflict'
 
 
+def test_tracker_embedded_view_allows_only_selected_host(tmp_path, monkeypatch):
+    from urllib.request import urlopen
+
+    name = 'tracker-test.zip'
+    server = '''from http.server import BaseHTTPRequestHandler, HTTPServer
+class TrackerHandler(BaseHTTPRequestHandler):
+ def do_GET(self):
+  self.send_response(200)
+  self.send_header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
+  self.end_headers()
+ def log_message(self, *args): pass
+def main():
+ server = HTTPServer(('127.0.0.1', 0), TrackerHandler)
+ print('http://127.0.0.1:%s/' % server.server_port, flush=True)
+ server.serve_forever()
+if __name__ == '__main__': main()
+'''
+    with ZipFile(tmp_path / name, 'w') as archive:
+        for entry in tracker_bench.VIEW_FILES:
+            archive.writestr(entry, server if entry == 'host/widget_server.py' else 'fixture')
+    monkeypatch.setitem(tracker_bench.BUNDLES, name, ('test', sha256((tmp_path / name).read_bytes()).hexdigest()))
+    view = tracker_bench.TrackerView()
+    try:
+        url = view.open(tmp_path, tmp_path / 'status', name, parent_origin='http://127.0.0.1:4567')
+        with urlopen(url, timeout=3) as response:
+            policy = response.headers['Content-Security-Policy']
+        assert "frame-ancestors http://127.0.0.1:4567" in policy
+        assert 'frame-ancestors *' not in policy
+        url = view.open(tmp_path, tmp_path / 'status', name)
+        with urlopen(url, timeout=3) as response:
+            assert "frame-ancestors 'none'" in response.headers['Content-Security-Policy']
+        with pytest.raises(ValueError):
+            view.open(tmp_path, tmp_path / 'status', name, parent_origin='https://example.org')
+    finally:
+        view.close()
+
+
 def test_reviewed_tracker_discovery_does_not_depend_on_directory_listing_order(tmp_path, monkeypatch):
     from contextlib import contextmanager
 

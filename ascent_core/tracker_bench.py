@@ -501,6 +501,7 @@ class TrackerView:
         self._filename = None
         self._flash_enabled = False
         self._url = None
+        self._parent_origin = None
         atexit.register(self.close)
 
     def status(self):
@@ -540,18 +541,22 @@ class TrackerView:
             self._directory.cleanup()
             self._directory = None
         self._status_file = self._filename = self._url = None
+        self._parent_origin = None
         self._flash_enabled = False
 
-    def open(self, library, status_file, filename=FILENAME):
+    def open(self, library, status_file, filename=FILENAME, *, parent_origin=None):
         from io import BytesIO
         from queue import Empty, Queue
         import re
         import subprocess
         import sys
+        import os
         from tempfile import TemporaryDirectory
         from threading import Thread
         from zipfile import ZipFile
 
+        if parent_origin is not None and not re.fullmatch(r'http://127[.]0[.]0[.]1:[0-9]{1,5}', parent_origin):
+            raise ValueError('Invalid Tracker parent origin')
         data = _read(library, filename)
         if sha256(data).hexdigest() != BUNDLES[filename][1]:
             raise ValueError('Tracker bundle digest differs')
@@ -562,6 +567,7 @@ class TrackerView:
         with self._lock:
             if (self._process is not None and self._process.poll() is None
                     and self._status_file == status_file and self._filename == filename
+                    and self._parent_origin == parent_origin
                     and self._flash_enabled == (image is not None)
                     and (self._process.stdin is None or not self._process.stdin.closed)):
                 return self._url
@@ -574,8 +580,18 @@ class TrackerView:
                         target = root / name
                         target.parent.mkdir(parents=True, exist_ok=True)
                         target.write_bytes(bundle.read(name))
-                bootstrap = ('import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); '
-                             'sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")')
+                if parent_origin is None:
+                    bootstrap = ('import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); '
+                                 'sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")')
+                else:
+                    bootstrap = ('import sys; sys.argv.pop(1)\n' +
+                                 reviewed_views._EMBEDDED_WIDGET_BOOTSTRAP.replace('HANDLER_NAME', 'TrackerHandler') +
+                                 '\nwidget_server.main()')
+                env = os.environ.copy()
+                if parent_origin is not None:
+                    env['ASCENT_WIDGET_PARENT_ORIGIN'] = parent_origin
+                else:
+                    env.pop('ASCENT_WIDGET_PARENT_ORIGIN', None)
                 options = ['--parent-pipe'] if supports_flash else []
                 if image is not None:
                     image_name = Path(MAX_BUNDLE_IMAGE).name if filename == MAX_BUNDLE else FLASH_IMAGE
@@ -587,7 +603,7 @@ class TrackerView:
                     [sys.executable, '-I', '-B', '-c', bootstrap, str(root / 'host'),
                      str(root / 'host/widget_server.py'), str(status_file), *options],
                     stdin=subprocess.PIPE if supports_flash else None, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), env=env)
                 result = Queue()
                 stream = self._process.stdout
 
@@ -609,6 +625,7 @@ class TrackerView:
                 self._filename = filename
                 self._flash_enabled = image is not None
                 self._url = announcement
+                self._parent_origin = parent_origin
                 return announcement
             except Exception:
                 self._stop()
