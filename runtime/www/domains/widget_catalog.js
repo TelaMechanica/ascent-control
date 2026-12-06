@@ -69,6 +69,7 @@
       if(destination===desktopRows){
         for(const entry of entries){
           const button=node('button',entry.label,'secondary');button.type='button';
+          button.setAttribute('aria-label',entry.label+' for '+name);
           button.onclick=()=>entry.run?entry.run():refreshPackages(entry.action,entry.body);
           actions.appendChild(button);
         }
@@ -129,7 +130,7 @@
     const desktopBody=node('div',undefined,'panel-body');
     const desktopTable=node('table');
     desktopTable.style.tableLayout='fixed';
-    desktopTable.appendChild(packageHeader('Version'));
+    desktopTable.appendChild(packageHeader('Desktop package version'));
     desktopTable.appendChild(desktopRows);
     desktopBody.appendChild(node('h3','PC widget tools'));
     desktopBody.appendChild(desktopTable);
@@ -253,7 +254,7 @@
         const classicReceiver=report.receiver.device_name==='Ascent_VRX';
         const classicLoaded=classicReceiver&&report.classic_handoff_verified===true;
         const importedNetRunner=classicReceiver&&report.lifecycle?.widgets?.netrunner?.desktop_package_versions?.length>0;
-        let netrunnerNotice='';
+        let netrunnerNotice=report.netrunner_status_error?'NetRunner status is unavailable for this receiver.':'';
         if(importedNetRunner&&!classicLoaded&&Object.hasOwn(report,'classic_handoff_storage')){
           const card=report.classic_handoff_storage;
           if(card?.mounted===false)netrunnerNotice='NetRunner needs a mounted microSD card on Classic.';
@@ -360,11 +361,15 @@
           return actions;
         }
         const newestUnified=new Map();
+        const newestLibraryUnified=new Map();
         for(const item of packages.values()){
           if(item.kind!=='unified')continue;
           const current=newestUnified.get(item.id);
           if(!current||String(item.version).localeCompare(String(current.version),undefined,{numeric:true})>0)
             newestUnified.set(item.id,item);
+          const local=newestLibraryUnified.get(item.id);
+          if(item.source==='library'&&(!local||String(item.version).localeCompare(String(local.version),undefined,{numeric:true})>0))
+            newestLibraryUnified.set(item.id,item);
         }
         for(const item of packages.values()){
           if(newestUnified.has(item.id)&&newestUnified.get(item.id)!==item)continue;
@@ -396,6 +401,29 @@
             actions.push({label:'Load preview',action:'load',body:{name:item.name,sha256:item.sha256}});
           }
           if(actions.length)packageRow(name,item.version,desktopState,actions,null,desktopRows);
+        }
+        // A combined package in the library is not itself an active desktop
+        // view. Offer preparation and a deliberate desktop-only replacement;
+        // receiver Load/Unload remains in the independent receiver table.
+        for(const item of newestLibraryUnified.values()){
+          if(!Object.hasOwn(titles,item.id)||typeof item.desktop_name!=='string')continue;
+          const desktop=result.packages.find(p=>p?.id===item.id&&p.kind==='monitor'&&
+            p.source==='library'&&p.name===item.desktop_name&&p.preferred===true);
+          const active=monitors.find(v=>v?.id===item.id&&typeof v.name==='string');
+          const name=titles[item.id], actions=[];
+          let state;
+          if(!desktop){
+            state='Desktop files need preparation';
+            actions.push({label:'Prepare desktop view',action:'import',body:{source:'library',name:item.name}});
+          }else if(active?.name===desktop.name){
+            state='Desktop view open · build '+String(active.build||'unknown');listedMonitors.add(active);
+            actions.push(...monitorActions(active));
+          }else{
+            state=active?'Desktop update available · current build '+String(active.build||'unknown'):'Desktop view ready';
+            actions.push({label:active?'Update desktop view':'Open desktop view',action:'load',
+                          body:{name:desktop.name,source:'library'}});
+          }
+          packageRow(name,item.version,state,actions,null,desktopRows);
         }
         if(activeTracker&&!trackerListed)packageRow('Tracker','','Open',trackerActions,null,desktopRows);
         for(const view of monitors){

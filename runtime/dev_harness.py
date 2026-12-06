@@ -680,8 +680,21 @@ def netrunner_widget_status():
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         service = _receiver_service()
-        binding, initial_session = service.widget_manager_session()
-        report = service.netrunner_widget_status(library=local_settings.widget_library_root(), release_pins=pins)
+        binding, target = service.widget_manager_target()
+        session_binding, initial_session = service.widget_manager_session(reviewed_target=target)
+        if session_binding != binding or initial_session.get('receiver_id') != target.get('device_id'):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        try:
+            report = service.netrunner_widget_status(library=local_settings.widget_library_root(), release_pins=pins)
+            if report.get('receiver') != target:
+                raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        except AccessDenied as error:
+            if str(error) in ('RECEIVER_BINDING_CHANGED', 'RECEIVER_ENROLLMENT_CHANGED',
+                              'WIDGET_BOOT_CHANGED', 'SERVICE_LEASE_CLOSED'):
+                raise
+            report = {'receiver': target, 'netrunner_status_error': 'NETRUNNER_STATUS_UNAVAILABLE'}
+        except (CredentialError, OSError, subprocess.TimeoutExpired):
+            report = {'receiver': target, 'netrunner_status_error': 'NETRUNNER_STATUS_UNAVAILABLE'}
         try:
             target = report['receiver']
             if target['device_name'] == 'Ascent_VRX':
@@ -750,7 +763,7 @@ def netrunner_widget_status():
         report = {**report, 'picker_inventory': picker, 'mapster_inventory': mapster}
         from ascent_core import tracker_bench
         packages = tracker_bench.discover({'library': local_settings.widget_library_root()}, pins)
-        current_binding, session = service.widget_manager_session()
+        current_binding, session = service.widget_manager_session(reviewed_target=target)
         if current_binding != binding or report['receiver'].get('device_id') != session['receiver_id']:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if session['boot_id'] != initial_session['boot_id']:

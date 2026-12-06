@@ -179,3 +179,22 @@ identity and the offer's `expected_boot_id`. The host rejects an offer from
 an earlier boot before dispatching the action. The host still validates the current receiver, release and operation
 during execution. A fresh inventory read verifies the result. Importing a ZIP
 establishes library presence only.
+
+### Desktop preparation and replacement
+
+A reviewed combined ZIP already in the Widgets library can be prepared there:
+the host verifies its pinned components, checks for conflicting filenames and
+copies missing components without replacing different files. This does not
+install or update receiver software. The PC widget tools section separately
+shows the desktop package and, when known, the active desktop build. Opening or
+updating a desktop view starts the selected reviewed archive. Its receiver
+callbacks remain inactive during startup; if startup fails or the previous view
+is handling a request, the previous view remains active. On success the old
+view's callbacks are revoked and that view is closed. Other widget families and
+receiver payloads are unaffected by this host operation.
+
+This is not a general atomic data migration. The replacement process can read
+or write its widget-owned PC data while starting; data migration, crash recovery,
+signed remote update discovery and general automatic rollback remain separate
+work. A receiver update still requires its own supported lifecycle operation and
+current target, boot, package and runtime checks.

@@ -229,9 +229,59 @@ function mount(request, options={}){
  assert(!monitorNavigation.monitors.length);
  monitor.page.close();
 
+ let prepared=false, activeDesktop=null;const desktopRequests=[];
+ const combined=mount(async(path,method,body)=>{
+  desktopRequests.push([path,method,body]);
+  if(path.endsWith('/packages/import')){
+    assert.deepEqual({...body},{source:'library',name:'ascent-picker-1.2.6.zip'});
+    prepared=true;return {ok:true};
+  }
+  if(path.endsWith('/packages/load')){
+    assert.deepEqual({...body},{source:'library',name:'ascent-picker-bench-2f9a278.zip'});
+    activeDesktop='ascent-picker-bench-2f9a278.zip';return {ok:true};
+  }
+  return {ok:true,packages:[{id:'picker',version:'1.2.6',kind:'unified',source:'library',
+    name:'ascent-picker-1.2.6.zip',desktop_name:'ascent-picker-bench-2f9a278.zip'},
+    ...(prepared?[{id:'picker',version:'2f9a278',kind:'monitor',source:'library',
+      name:'ascent-picker-bench-2f9a278.zip',preferred:true}]:[])],
+    monitors:activeDesktop?[{id:'picker',name:activeDesktop,build:'2f9a278',url:'http://127.0.0.1:43211/'}]:[]};
+ },{advanced:false,observePackages:true});
+ await flush();
+ assert(button(combined.root,'Prepare desktop view'));
+ await button(combined.root,'Prepare desktop view').onclick();await flush();
+ assert(button(combined.root,'Open desktop view'));
+ await button(combined.root,'Open desktop view').onclick();await flush();
+ assert(combined.root.textContent.includes('Desktop view open'));
+ assert(!desktopRequests.some(([path])=>path.endsWith('/manager/action')),'desktop preparation never updates receiver');
+ combined.page.close();
+
+ let replaced=null;
+ const update=mount(async(path,method,body)=>{
+   if(path.endsWith('/packages/load')){replaced={...body};return {ok:true};}
+   return {ok:true,packages:[{id:'picker',version:'1.2.6',kind:'unified',source:'library',
+     name:'ascent-picker-1.2.6.zip',desktop_name:'ascent-picker-bench-2f9a278.zip'},
+     {id:'picker',version:'2f9a278',kind:'monitor',source:'library',name:'ascent-picker-bench-2f9a278.zip',preferred:true}],
+     monitors:[{id:'picker',name:'old-picker.zip',build:'old',url:'http://127.0.0.1:43211/'}]};
+ },{advanced:false,observePackages:true});
+ await flush();
+ assert(update.root.textContent.includes('Desktop update available'));
+ await button(update.root,'Update desktop view').onclick();
+ assert.deepEqual(replaced,{name:'ascent-picker-bench-2f9a278.zip',source:'library'});
+ update.page.close();
+
  const bootId='12345678-1234-1234-1234-123456789abc';
  const receiver_session={receiver_id:'fixture-id',boot_id:bootId};
  const receiver={device_id:'fixture-id',device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
+ const independent=mount(async()=>({ok:true,receiver_session,receiver,
+   netrunner_status_error:'NETRUNNER_STATUS_UNAVAILABLE',
+   picker_inventory:{state:'Loaded',version:'1.2.1'},
+   mapster_inventory:{ok:true,files_present:true,installed_version:'1.2.2',runtime_verified:true},
+ }),{advanced:false,selectedTarget:receiver});
+ await flush();
+ assert(independent.root.textContent.includes('NetRunner status is unavailable'));
+ assert(independent.root.textContent.includes('Picker'));
+ assert(independent.root.textContent.includes('Mapster'));
+ independent.page.close();
  let checkFailed=true;
  const retry=mount(async()=>checkFailed
    ? {ok:false,error:'NETRUNNER_INVENTORY_UNVERIFIED'}

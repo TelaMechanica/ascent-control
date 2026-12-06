@@ -2603,6 +2603,12 @@ echo NETRUNNER_STARTUP_SAVED
             raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
         return target.binding, session
 
+    def widget_manager_target(self):
+        """Capture the receiver independently of any widget's installed state."""
+        self._require()
+        target = self._selector.capture()
+        return target.binding, self._widget_target_document(target)
+
     def netrunner_widget_status(self, *, library, release_pins):
         from .widget_sdk import PackageInvalid, read_release_payload
 

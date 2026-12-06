@@ -1,5 +1,23 @@
 # Current status
 
+## Widget Manager independence and desktop replacement candidate
+
+The selected receiver and boot are captured independently of NetRunner's
+inventory. A NetRunner-only observation failure leaves its state unknown while
+Picker and Mapster are checked independently; identity or boot changes still
+invalidate the complete observation. Reviewed combined packages already in the
+library can prepare their pinned desktop components without overwriting a
+different file. The desktop section distinguishes package version from the
+active build and offers an explicit open or update action.
+
+A replacement view starts with receiver callbacks disabled. The previous view
+remains active if the replacement fails or its callbacks are busy; otherwise
+the host revokes the old callbacks, activates the replacement and closes the
+old view. Synthetic fixtures exercise these transitions and package conflict
+refusals. No receiver payload is changed by the desktop operation. Widget-owned
+PC data isolation during staged startup, remote update discovery and physical
+receiver qualification remain open.
+
 ## Widget SDK contract discovery
 
 The SDK CLI exposes the local validator contract as JSON. Validation and

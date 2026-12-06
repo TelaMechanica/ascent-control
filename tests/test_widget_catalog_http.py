@@ -26,7 +26,7 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
     last = SimpleNamespace(**vars(first)) if change == 'binding' else first
     if change == 'binding':
         last.binding = ReceiverBinding(2, 'fixture', 'attached')
-    targets = iter((first, last))
+    targets = iter((first, first, last))
     replies = iter((boot, {'boot': other, 'missing': 'unavailable'}.get(change, boot)))
     commands = []
 
@@ -78,6 +78,38 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
                 assert mapster['receiver_state'] == 'absent'
 
 
+@pytest.mark.parametrize('failure', ['unavailable', 'io', 'binding'])
+def test_other_widget_inventories_survive_netrunner_failure(server, monkeypatch, tmp_path, failure):
+    from types import SimpleNamespace
+    from ascent_core.service_access import AccessDenied
+
+    boot = '12345678-1234-1234-1234-123456789abc'
+    target = {'device_id': 'synthetic-receiver', 'device_name': 'Ascent_VRX_Max',
+              'serial_number': 'fixture', 'hardware': 'fixture', 'firmware': 'fixture',
+              'host': '192.0.2.1', 'source_ip': '192.0.2.2'}
+    session = {'receiver_id': target['device_id'], 'boot_id': boot}
+    def netrunner(**_):
+        if failure == 'io':
+            raise OSError('fixture failed')
+        raise AccessDenied('RECEIVER_BINDING_CHANGED' if failure == 'binding' else 'NETRUNNER_STATUS_UNAVAILABLE')
+    service = SimpleNamespace(
+        widget_manager_target=lambda: ('binding', target),
+        widget_manager_session=lambda **_: ('binding', session),
+        netrunner_widget_status=netrunner,
+        picker_max_inventory=lambda **_: {'state': 'Loaded', 'version': '1.2.1'},
+        picker_max_visibility=lambda **_: {},
+        mapster_max_widget=lambda **_: {'ok': True, 'files_present': False},
+    )
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
+    code, report = request(server, 'GET', '/api/widgets/manager', token=TOKEN)
+    if failure == 'binding':
+        assert (code, report) == (409, {'ok': False, 'error': 'RECEIVER_BINDING_CHANGED'})
+    else:
+        assert code == 200 and report['netrunner_status_error'] == 'NETRUNNER_STATUS_UNAVAILABLE'
+        assert report['lifecycle']['widgets']['netrunner']['receiver_state'] == 'unknown'
+        assert report['lifecycle']['widgets']['picker']['receiver_state'] == 'running'
+        assert report['lifecycle']['widgets']['mapster']['receiver_state'] == 'absent'
 @pytest.mark.parametrize('stock', [False, True])
 def test_classic_mapster_manager_action_dispatch(server, monkeypatch, tmp_path, stock):
     from types import SimpleNamespace

@@ -428,12 +428,14 @@ def _netrunner_flat_archives(data, pins):
     return derived
 
 def import_candidate(roots, library, source, name, pins):
-    if source not in ('downloads', 'application', 'application_widgets'):
+    if source not in ('library', 'downloads', 'application', 'application_widgets'):
         raise ValueError('Unknown widget source')
     with open_folder(roots[source]) as folder:
         data, _, derived = _package(folder, name, pins, MAX_CONSOLIDATED_BYTES)
     if derived is None and name == NETRUNNER_BUNDLE:
         derived = _netrunner_flat_archives(data, pins)
+    if source == 'library' and not derived:
+        raise ValueError('Only a reviewed combined package can be prepared from the library')
     if not derived:
         return _store(library, name, data)
     library.mkdir(parents=True, exist_ok=True)

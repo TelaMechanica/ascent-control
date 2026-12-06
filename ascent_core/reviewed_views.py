@@ -1006,15 +1006,18 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose receiver operations to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, update_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_status=None, mapster_binding=None, mapster_session=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None, mapster_rc_read=None, mapster_rc_apply=None, mapster_clear_markers=None, mapster_cot_forward=None, mapster_cot_binding=None, prepare_wifi=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, update_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_status=None, mapster_binding=None, mapster_session=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None, mapster_rc_read=None, mapster_rc_apply=None, mapster_clear_markers=None, mapster_cot_forward=None, mapster_cot_binding=None, prepare_wifi=None, admission=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
         cot_guard = Lock()
+        self._request_guards = (guard, cot_guard)
 
         def check_view():
             if closed.is_set():
                 raise AccessDenied('WIDGET_VIEW_CLOSED')
+            if admission is not None and not admission.is_set():
+                raise AccessDenied('WIDGET_VIEW_NOT_ACTIVE')
 
         writes = {}
         if update_rtsp is not None:
@@ -1251,6 +1254,25 @@ class _NetRunnerNetwork:
             self.env['ASCENT_NETRUNNER_RTSP_SAVE_URL'] = f'http://{self.server.authority}/rtsp-save'
             self.env['ASCENT_NETRUNNER_RTSP_RESTORE_URL'] = f'http://{self.server.authority}/rtsp-restore'
 
+    def try_quiesce(self):
+        """Prevent a swap while any request is using this view's callbacks."""
+        acquired = []
+        for guard in self._request_guards:
+            if not guard.acquire(blocking=False):
+                for held in reversed(acquired):
+                    held.release()
+                return False
+            acquired.append(guard)
+        return True
+
+    def finish_retire(self):
+        self.closed.set()
+        self.cancel_quiesce()
+
+    def cancel_quiesce(self):
+        for guard in reversed(self._request_guards):
+            guard.release()
+
     def close(self):
         self.closed.set()
         self.server.shutdown()
@@ -1289,7 +1311,7 @@ def migrate_picker_preferences(config_root):
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_status=None, mapster_binding=None, mapster_session=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None, mapster_rc_read=None, mapster_rc_apply=None, mapster_clear_markers=None, mapster_cot_forward=None, mapster_cot_binding=None, mapster_legacy_root=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_status=None, mapster_binding=None, mapster_session=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None, mapster_rc_read=None, mapster_rc_apply=None, mapster_clear_markers=None, mapster_cot_forward=None, mapster_cot_binding=None, mapster_legacy_root=None, admission=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -1314,13 +1336,13 @@ class RunningView:
                            HOME=private_data, USERPROFILE=private_data)
                 if review in (CURRENT_MAPSTER, RECOVERY_MAPSTER, PRESENTATION_MAPSTER, INDUSTRIAL_MAPSTER, RECEIVER_MAPSTER, CAPABILITIES_MAPSTER, FRESH_CAPABILITIES_MAPSTER, LIBRARY_ACTIONS_MAPSTER) and binding is not None and mapster_status is not None:
                     self.network = _NetRunnerNetwork(mapster_status, mapster_binding=mapster_binding, mapster_session=mapster_session,
-                                                     mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility, mapster_deploy=mapster_deploy, mapster_rc_read=mapster_rc_read, mapster_rc_apply=mapster_rc_apply, mapster_clear_markers=mapster_clear_markers, mapster_cot_forward=mapster_cot_forward, mapster_cot_binding=mapster_cot_binding)
+                                                     mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility, mapster_deploy=mapster_deploy, mapster_rc_read=mapster_rc_read, mapster_rc_apply=mapster_rc_apply, mapster_clear_markers=mapster_clear_markers, mapster_cot_forward=mapster_cot_forward, mapster_cot_binding=mapster_cot_binding, admission=admission)
                     env.update(self.network.env)
                 elif mapster_cot_forward is not None and mapster_cot_binding is not None:
                     # Endpoint-only Ethernet forwarding grants no receiver identity or
                     # privileged Mapster actions to this view.
                     self.network = _NetRunnerNetwork(lambda: {}, mapster_cot_forward=mapster_cot_forward,
-                                                     mapster_cot_binding=mapster_cot_binding)
+                                                     mapster_cot_binding=mapster_cot_binding, admission=admission)
                     env.update(self.network.env)
                 if mapster_legacy_root is not None:
                     env['ASCENT_MAPSTER_LEGACY_ROOT'] = str(mapster_legacy_root.absolute())
@@ -1332,7 +1354,7 @@ class RunningView:
                                                     netrunner_startup_save, netrunner_ap_channels, netrunner_scan,
                                                     netrunner_disconnect, netrunner_reconnect, netrunner_join,
                                                     netrunner_ap_start, netrunner_ap_stop, netrunner_ap_update,
-                                                    prepare_wifi=netrunner_prepare_wifi)
+                                                    prepare_wifi=netrunner_prepare_wifi, admission=admission)
                     env.update(self.network.env)
                     bootstrap += _RUNTIME_CAPABILITIES + _NETRUNNER_NETWORK
                 if review in PICKER_RECEIVER_VIEWS and (picker_aliases is not None or
@@ -1342,7 +1364,7 @@ class RunningView:
                         picker_runtime if runtime_enabled else dict,
                         picker_fleet=picker_fleet if runtime_enabled else None, picker_aliases=picker_aliases,
                         picker_config=picker_config if runtime_enabled else None,
-                        picker_select=picker_select if runtime_enabled else None)
+                        picker_select=picker_select if runtime_enabled else None, admission=admission)
                     env.update(self.network.env)
                     if runtime_enabled:
                         env['ASCENT_PICKER_RUNTIME_ENABLED'] = '1'
@@ -1372,6 +1394,17 @@ class RunningView:
         except Exception:
             self.close()
             raise
+
+    def try_quiesce(self):
+        return self.network is None or self.network.try_quiesce()
+
+    def cancel_quiesce(self):
+        if self.network is not None:
+            self.network.cancel_quiesce()
+
+    def finish_retire(self):
+        if self.network is not None:
+            self.network.finish_retire()
 
     def close(self):
         if self.network is not None:
@@ -1416,9 +1449,10 @@ class ReviewedViews:
             current = self._running.get(name)
             if current is not None and current.process.poll() is None and current.binding == binding:
                 return
-            if current is not None:
-                self._running.pop(name).close()
-            self._running[name] = RunningView(data, review, config_root, parent_origin=parent_origin,
+            # Start a replacement with its receiver broker disabled. If startup
+            # fails or an old view is servicing a request, retain the old view.
+            admission = Event()
+            candidate = RunningView(data, review, config_root, parent_origin=parent_origin,
                                                binding=binding, netrunner_network=netrunner_network,
                                                netrunner_rtsp=netrunner_rtsp, netrunner_rtsp_update=netrunner_rtsp_update,
                                                netrunner_startup=netrunner_startup,
@@ -1436,7 +1470,26 @@ class ReviewedViews:
                                                mapster_binding=mapster_binding, mapster_session=mapster_session, mapster_catalog=mapster_catalog, mapster_select=mapster_select, mapster_visibility=mapster_visibility, mapster_deploy=mapster_deploy,
                                                mapster_rc_read=mapster_rc_read, mapster_rc_apply=mapster_rc_apply,
                                                mapster_clear_markers=mapster_clear_markers, mapster_cot_forward=mapster_cot_forward,
-                                               mapster_cot_binding=mapster_cot_binding, mapster_legacy_root=mapster_legacy_root)
+                                               mapster_cot_binding=mapster_cot_binding, mapster_legacy_root=mapster_legacy_root,
+                                               admission=admission)
+            old = [(key, view) for key, view in self._running.items()
+                   if REVIEWS[key].widget == review.widget]
+            held = []
+            for _, view in old:
+                if not view.try_quiesce():
+                    for previous in reversed(held):
+                        previous.cancel_quiesce()
+                    candidate.close()
+                    raise OSError('Widget view is busy; replacement was not activated')
+                held.append(view)
+            for view in held:
+                view.finish_retire()
+            for key, _ in old:
+                self._running.pop(key)
+            self._running[name] = candidate
+            admission.set()
+            for _, view in old:
+                view.close()
 
     def unload(self, name):
         with self._lock:
