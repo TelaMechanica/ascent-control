@@ -94,7 +94,7 @@ def test_clear_view_allowlists_scopes_and_requires_bound_receiver():
     from io import BytesIO
     from urllib.request import Request
     code = reviewed_views._MAPSTER_HOST_ONLY
-    section = code.split('if clear_markers_url:', 1)[1].split('if rc_url:', 1)[0]
+    section = code.split('if clear_markers_url:', 1)[1].split('if ownship_url:', 1)[0]
     seen = []
     class MapTileError(Exception):
         pass

@@ -1640,7 +1640,7 @@
     "tests/test_layout_recovery_render.py": "1dc6e39dd63fc6b4bf0e13ba511ba472ccd814c4c7d96e4c6f6352a4b310c27a",
     "tests/test_local_background_image.py": "25e644a6f714dfcaf2138e03b26fefb9fd45857aeac62347e3c3c250e3015945",
     "tests/test_mapster_cot_ethernet.py": "c5a712c04b920c39cbb1c8a19ee3d4d32d45eae61ed1caa517f48ad1e2801697",
-    "tests/test_mapster_cot_recovery.py": "7e8c0451b57bbbcec32cebb7945f0fec40a24bfb0e2dddccd6abab9a36e35af1",
+    "tests/test_mapster_cot_recovery.py": "da6aee309de1f57deefbf3f74fadd1cd090a093b52e23db897588b81c6f8e53a",
     "tests/test_mapster_layout_recovery.py": "09bca36c2798a5482de6aa3d7fa7f37f7837313fbe268311bc8b35b672a603aa",
     "tests/test_mapster_rc_recovery.py": "700268c7d89d3e3361d7da3433de92ed456eea30e39f80e3e8ee22be6202655c",
     "tests/test_max_ethernet.py": "318879d56aada9022604a049b9d930d24ae39ba7a0802d82334b4e1c34203c36",
