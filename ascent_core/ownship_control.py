@@ -58,10 +58,13 @@ def parse_config(data, *, serial):
 
 def status_command():
     """Bounded fixed-path observation; no device changes or user-supplied paths."""
-    return f'''set -eu
+    # Keep early exits inside this subshell so the receiver session can still
+    # read the boot identity after an absent installation or configuration.
+    return f'''(
+set -eu
 R={ROOT}
 if [ ! -e "$R" ] && [ ! -L "$R" ]; then echo OWNSHIP_ABSENT; exit 0; fi
-for P in /usrdata /usrdata/ascent "$R"; do [ -d "$P" ] && [ ! -L "$P" ] || exit 1; done
+for P in {PARENTS[0]} {PARENTS[1]} "$R"; do [ -d "$P" ] && [ ! -L "$P" ] || exit 1; done
 [ -f "$R/ascent_ownship" ] && [ ! -L "$R/ascent_ownship" ] || exit 1
 [ "$(sha256sum "$R/ascent_ownship" | cut -d ' ' -f1)" = {DAEMON_SHA256} ] || exit 1
 if [ ! -e "$R/config" ] && [ ! -L "$R/config" ]; then echo OWNSHIP_CONFIG_ABSENT; exit 0; fi
@@ -82,6 +85,7 @@ if [ "$running" = 1 ] && [ -f /tmp/ascent_ownship_status ] && [ ! -L /tmp/ascent
   fi
 fi
 echo OWNSHIP_STATUS_END
+)
 '''
 
 

@@ -731,9 +731,8 @@ class ReceiverService:
             return run_mapster_classic_industrial_reload(status, load, restore, execute, stage)
 
     def mapster_ownship_install(self, *, reviewed_target, check_view, library):
-        from .ownship_package import ARCHIVE_NAME, build_transfer
-        from .widget_catalog_io import open_folder
-        from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid
+        from .ownship_package import build_transfer, read_archive
+        from .widget_sdk import PackageInvalid
 
         self._require()
         check_view()
@@ -742,9 +741,7 @@ class ReceiverService:
         if not self.mapster_max_runtime_verified(reviewed_target=reviewed_target):
             raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
         try:
-            with open_folder(library) as folder:
-                archive = folder.read(ARCHIVE_NAME, folder.stat(ARCHIVE_NAME), MAX_ARCHIVE_BYTES)
-            transfer = build_transfer(archive)
+            transfer = build_transfer(read_archive(library))
         except (OSError, PackageInvalid, ValueError):
             raise AccessDenied('MAPSTER_OWNSHIP_PACKAGE_UNAVAILABLE') from None
         target = self._selector.capture()

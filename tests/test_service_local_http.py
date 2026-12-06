@@ -201,7 +201,8 @@ def test_saved_enrollment_is_scoped_to_desktop_and_selected_receiver(server, mon
 
 @pytest.mark.parametrize('device_name', ['Ascent_VRX_max_WF', 'Ascent_VRX'])
 @pytest.mark.parametrize('installed,runtime,bound', [(False, True, False), (True, False, False), (True, True, True)])
-def test_mapster_desktop_keeps_receiver_tabs_behind_verified_runtime(monkeypatch, device_name, installed, runtime, bound):
+@pytest.mark.parametrize('archive', [None, 'ascent-mapster-bench-65c5fc1.zip', 'ascent-mapster-bench-b7078c9.zip'])
+def test_mapster_desktop_keeps_receiver_tabs_behind_verified_runtime(monkeypatch, device_name, installed, runtime, bound, archive):
     from types import SimpleNamespace
     from ascent_core.mapster_status import MAPSTER_DESKTOP_ARCHIVE
 
@@ -220,7 +221,7 @@ def test_mapster_desktop_keeps_receiver_tabs_behind_verified_runtime(monkeypatch
     handler = SimpleNamespace(
         path='/api/widgets/packages/load',
         headers=SimpleNamespace(get_all=lambda name, default: ['100'] if name == 'Content-Length' else default),
-        _read_json_body=lambda: {'name': MAPSTER_DESKTOP_ARCHIVE, 'source': 'application'},
+        _read_json_body=lambda: {'name': archive or MAPSTER_DESKTOP_ARCHIVE, 'source': 'application'},
         server=SimpleNamespace(server_address=('127.0.0.1', 49179),
                                reviewed_widget_views=SimpleNamespace(load=lambda *args, **kwargs: calls.append(kwargs))),
     )

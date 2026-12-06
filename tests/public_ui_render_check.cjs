@@ -267,6 +267,21 @@ ui.syncLoadedWidgetMenu({packages:[oldMapster,recoveryMapster],monitors:[
 ]});
 ok(vm.runInContext("loadedWidgetPages.get('loaded-widget:mapster')?.url",ctx)==='http://127.0.0.1:43214/',
   'Mapster accepts the selected recovery view even when an older view remains imported');
+const newRelease={id:'mapster',kind:'unified',name:'fixture-mapster-1.2.13.zip',version:'1.2.13',
+  source:'library',desktop_name:'fixture-mapster-ownship.zip'};
+const oldRelease={id:'mapster',kind:'unified',name:'fixture-mapster-1.2.11.zip',version:'1.2.11',
+  source:'library',desktop_name:recoveryMapster.name};
+const ownshipView={id:'mapster',kind:'monitor',name:newRelease.desktop_name,source:'library',presentation:true};
+ui.syncLoadedWidgetMenu({packages:[oldRelease,recoveryMapster,newRelease,ownshipView],monitors:[
+  {id:'mapster',name:ownshipView.name,url:'http://127.0.0.1:43215/'},
+]});
+ok(vm.runInContext("loadedWidgetPages.get('loaded-widget:mapster')?.url",ctx)==='http://127.0.0.1:43215/',
+  'A running newer Mapster release remains reachable when an older recovery release is imported');
+ui.syncLoadedWidgetMenu({packages:[oldRelease,recoveryMapster,newRelease,ownshipView],monitors:[
+  {id:'mapster',name:recoveryMapster.name,url:'http://127.0.0.1:43214/'},
+]});
+ok(vm.runInContext("loadedWidgetPages.get('loaded-widget:mapster')?.packageName",ctx)===ownshipView.name,
+  'Mapster offers the newest prepared view instead of reopening an obsolete recovery view');
 ui.syncLoadedWidgetMenu({});
 const mapsterName='fixture-mapster.zip';
 const mapsterPackage={id:'mapster',kind:'monitor',name:mapsterName,source:'application_widgets',preferred:true};

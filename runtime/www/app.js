@@ -369,7 +369,16 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     mapsterInventory?.ok===true&&mapsterInventory.files_present===true&&mapsterInventory.runtime_verified===true;
   const mapsterLibraryViews=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='mapster'&&item.presentation===true&&item.source==='library');
-  const mapsterLibraryView=mapsterLibraryViews.find(item=>item.refresh_scoped_capabilities===true)||
+  // Prefer the desktop view belonging to the newest verified unified release
+  // that is actually prepared in the library. Older recovery flags describe
+  // capabilities, not a release order, and must not hide newer widget views.
+  const mapsterReleases=(Array.isArray(packages)?packages:[]).filter(item=>
+    item?.id==='mapster'&&item.kind==='unified'&&typeof item.desktop_name==='string'&&
+    /^\d+\.\d+\.\d+$/.test(String(item.version||'')))
+    .sort((a,b)=>String(b.version).localeCompare(String(a.version),undefined,{numeric:true}));
+  const latestPreparedMapster=mapsterReleases.map(item=>
+    mapsterLibraryViews.find(view=>view.name===item.desktop_name)).find(Boolean);
+  const mapsterLibraryView=latestPreparedMapster||mapsterLibraryViews.find(item=>item.refresh_scoped_capabilities===true)||
     mapsterLibraryViews.find(item=>item.runtime_capabilities===true)||
     mapsterLibraryViews.find(item=>item.receiver_workflow===true)||
     mapsterLibraryViews.find(item=>item.industrial_presentation===true)||mapsterLibraryViews[0];
@@ -378,7 +387,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     item?.id==='mapster'&&typeof item.name==='string'&&mapsterSources.includes(item.source)&&
     (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
   const mapsterFrom=(rows)=>mapsterSources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
-  const mapsterPackage=mapsterFrom(mapsterCandidates.filter(item=>item.recovery_candidate===true))||
+  const mapsterPackage=latestPreparedMapster||mapsterFrom(mapsterCandidates.filter(item=>item.recovery_candidate===true))||
     mapsterFrom(mapsterCandidates.filter(item=>item.refresh_scoped_capabilities===true))||
     mapsterLibraryView||mapsterFrom(mapsterCandidates.filter(item=>item.presentation===true))||
     mapsterFrom(mapsterCandidates.filter(item=>item.preferred===true))||mapsterFrom(mapsterCandidates);

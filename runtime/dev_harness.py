@@ -6700,7 +6700,7 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('Invalid reviewed widget source')
                 config_root = local_settings.config_root() / 'WidgetViewData'
                 options = {}
-                if review in (reviewed_views.CURRENT_MAPSTER, reviewed_views.OWNSHIP_MAPSTER, reviewed_views.RECOVERY_MAPSTER, reviewed_views.PRESENTATION_MAPSTER,
+                if review in (reviewed_views.CURRENT_MAPSTER, reviewed_views.OWNSHIP_MAPSTER, reviewed_views.CLEAR_MAPSTER, reviewed_views.RECOVERY_MAPSTER, reviewed_views.PRESENTATION_MAPSTER,
                               reviewed_views.INDUSTRIAL_MAPSTER, reviewed_views.RECEIVER_MAPSTER, reviewed_views.CAPABILITIES_MAPSTER,
                               reviewed_views.FRESH_CAPABILITIES_MAPSTER, reviewed_views.LIBRARY_ACTIONS_MAPSTER) and SERVICE_MODE_AVAILABLE:
                     from ascent_core.service_access import AccessDenied

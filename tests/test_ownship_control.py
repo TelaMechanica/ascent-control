@@ -2,6 +2,7 @@
 from hashlib import sha256
 from base64 import b64encode
 import subprocess
+from types import SimpleNamespace
 import pytest
 from ascent_core import ownship_control as control
 
@@ -9,6 +10,32 @@ from ascent_core import ownship_control as control
 def payload(**changes):
     args = dict(enabled=True, callsign='Friendly One', stale_seconds=30, ring='tx')
     return control.config_bytes('unit-fixture', **(args | changes))
+
+
+@pytest.mark.parametrize('installed', [False, True])
+def test_absent_ownship_still_reports_receiver_boot(tmp_path, monkeypatch, installed):
+    """The real session wrapper must receive a boot marker after early exits."""
+    from ascent_core.service_receiver import ReceiverService
+    root = tmp_path / 'ownship'
+    monkeypatch.setattr(control, 'ROOT', str(root))
+    monkeypatch.setattr(control, 'PARENTS', (str(tmp_path), str(tmp_path)))
+    if installed:
+        root.mkdir()
+        daemon = root / 'ascent_ownship'
+        daemon.write_bytes(b'fixture executable')
+        monkeypatch.setattr(control, 'DAEMON_SHA256', sha256(daemon.read_bytes()).hexdigest())
+    class LocalShell:
+        def _run_reviewed_widget_command(self, _enrollment, command, _timeout):
+            result = subprocess.run(['sh', '-c', command], text=True, capture_output=True, check=False)
+            return {'rc': result.returncode, 'stdout': result.stdout}
+    service = ReceiverService(selector=None, credentials=None, enrollments=None,
+                              transport=LocalShell(), enabled=lambda: True)
+    target = SimpleNamespace(binding=SimpleNamespace(receiver_identity='fixture'))
+    result, session = service._read_widget_session(None, target, control.status_command(), 5)
+    assert result['rc'] == 0
+    assert result['stdout'] == ('OWNSHIP_CONFIG_ABSENT\n' if installed else 'OWNSHIP_ABSENT\n')
+    assert session['boot_id']
+    assert not (root / 'config').exists()
 
 
 def test_default_name_and_round_trip():
