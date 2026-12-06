@@ -664,6 +664,29 @@ def _mapster_widget_package_root(library, *, classic=False):
     return library
 
 
+def _netrunner_ap_start_refusal(error):
+    messages = {
+        'DEVICE_BUSY': 'Another receiver operation is in progress.',
+        'RECEIVER_BINDING_CHANGED': 'The selected receiver changed. Reopen NetRunner.',
+        'NETRUNNER_AP_INVALID': 'Check the access point name, passphrase and channel.',
+        'NETRUNNER_AP_CHANNEL_UNAVAILABLE': 'The receiver did not report that access point channel as available.',
+        'NETRUNNER_AP_MANAGEMENT_OVERLAP': 'The access point network overlaps the receiver management connection.',
+        'NETRUNNER_AP_MANAGEMENT_UNCONFIRMED': 'The receiver network could not be checked. No access point start was sent.',
+        'NETRUNNER_AP_NETWORK_IN_USE': 'The access point network or Wi-Fi interface already has an address. No access point start was sent.',
+        'NETRUNNER_AP_RADIO_IN_USE': 'A Wi-Fi process, Wi-Fi address, or existing NetRunner session prevents starting the access point. Refresh Network before retrying.',
+        'NETRUNNER_AP_START_UNCONFIRMED': 'The access point start was not confirmed. Its outcome may be unknown; refresh Network before retrying.',
+        'NETRUNNER_AP_START_CONFIG': 'The receiver could not prepare temporary Wi-Fi settings. Refresh Network before retrying.',
+        'NETRUNNER_AP_START_LINK': 'The receiver could not bring its Wi-Fi interface up. Refresh Network before retrying.',
+        'NETRUNNER_AP_START_ADDRESS': 'The receiver could not assign the access point address. Refresh Network before retrying.',
+        'NETRUNNER_AP_START_HOSTAPD': 'The receiver could not start its access point service. Refresh Network before retrying.',
+        'NETRUNNER_AP_START_AP_READY': 'The access point service did not report enabled. Refresh Network before retrying.',
+        'NETRUNNER_AP_START_DHCP': 'The receiver could not start its address-assignment service. Refresh Network before retrying.',
+        'NETRUNNER_AP_START_VERIFY': 'The receiver could not verify the new Wi-Fi processes. Refresh Network before retrying.',
+        'NETRUNNER_TOOLS_UNVERIFIED': 'The receiver Wi-Fi tools could not be verified.',
+    }
+    return {'ok': False, 'message': messages.get(str(error), 'Access point start was not confirmed. Refresh Network before retrying.')}
+
+
 def netrunner_widget_status():
     from ascent_core.mapster_status import mapster_classic_packages_available, mapster_max_package_available
     from ascent_core.picker_unload import picker_max_load_available
@@ -6780,7 +6803,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if review in (reviewed_views.CURRENT_NETRUNNER, reviewed_views.PRESENTATION_NETRUNNER,
                               reviewed_views.TYPOGRAPHY_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
                               reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER,
-                              reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.RECOVERY_NETRUNNER):
+                              reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.RECOVERY_NETRUNNER,
+                              reviewed_views.MAX_DIAGNOSTIC_NETRUNNER):
                     from ascent_core.service_access import AccessDenied
                     try:
                         service = _receiver_service()
@@ -6915,9 +6939,12 @@ class Handler(SimpleHTTPRequestHandler):
                             return {'ok': False, 'message': 'Disconnect the current Wi-Fi network before joining another.'}
 
                     def start_ap(change, check_view):
-                        return read_receiver(lambda: service.netrunner_view_start_ap(
-                            reviewed_target=binding, release_pins=pins,
-                            check_view=check_view, change=change))
+                        try:
+                            return read_receiver(lambda: service.netrunner_view_start_ap(
+                                reviewed_target=binding, release_pins=pins,
+                                check_view=check_view, change=change))
+                        except AccessDenied as error:
+                            return _netrunner_ap_start_refusal(error)
 
                     def update_ap(change, check_view):
                         return read_receiver(lambda: service.netrunner_view_update_ap(

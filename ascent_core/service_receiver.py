@@ -1404,6 +1404,10 @@ if [ -d "$root" ] && [ ! -L "$root" ]; then
         done
     fi
 fi
+echo __WIFI_AP_STATUS__
+if [ -d "$root/control" ] && [ ! -L "$root/control" ]; then
+    hostapd_cli -p "$root/control" -i wlan0 status 2>/dev/null || true
+fi
 echo __WIFI_END__
 """
 
@@ -1418,10 +1422,26 @@ echo __WIFI_END__
         if not link_marker or not stations_marker:
             return None, {}
         stations, _, ownership = stations.removesuffix('__WIFI_END__\n').partition('__WIFI_AP_OWNER__\n')
+        ownership, _, ap_status = ownership.partition('__WIFI_AP_STATUS__\n')
         owner_lines = ownership.splitlines()
         ownership_observed = {'ap_cleanup_pending': True} if owner_lines[:1] == ['started'] else {}
         modes = re.findall(r'^\s*type (AP|managed)\s*$', info, re.MULTILINE)
         if len(modes) != 1:
+            # Some MAX firmware has no `iw`. A fresh hostapd control response
+            # plus both independently checked owned daemons can establish this
+            # application's AP. A missing or malformed response stays unknown.
+            states = re.findall(r'^state=([A-Z_]+)$', ap_status, re.MULTILINE)
+            freqs = re.findall(r'^freq=([0-9]{4,5})$', ap_status, re.MULTILINE)
+            if (not modes and owner_lines == ['started', 'hostapd', 'dhcp']
+                    and states == ['ENABLED'] and len(freqs) == 1):
+                frequency = int(freqs[0])
+                channel = (frequency - 2407) // 5
+                if 1 <= channel <= 13 and frequency == 2407 + channel * 5:
+                    observed = {**ownership_observed, 'ap_owned': True, 'channel': channel}
+                    ssids = re.findall(r'^ssid\[0\]=([^\r\n]+)$', ap_status, re.MULTILINE)
+                    if len(ssids) == 1 and ssids[0].isprintable() and len(ssids[0].encode('utf-8')) <= 32:
+                        observed['ssid'] = ssids[0]
+                    return 'AP', observed
             return None, ownership_observed
         mode = 'AP' if modes[0] == 'AP' else 'CLIENT'
         observed = dict(ownership_observed)
@@ -2133,6 +2153,11 @@ printf '%s\n' "$status" | sed -n 's/^bssid=//p'
             check_view()
         if result.get('rc') == 11:
             raise AccessDenied('NETRUNNER_AP_RADIO_IN_USE')
+        output = result.get('stdout')
+        if result.get('rc') != 0 and isinstance(output, str):
+            failed = re.fullmatch(r'NETRUNNER_AP_FAILED:(CONFIG|LINK|ADDRESS|HOSTAPD|AP_READY|DHCP|VERIFY)\n', output)
+            if failed:
+                raise AccessDenied('NETRUNNER_AP_START_' + failed[1])
         if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_STARTED\n':
             raise AccessDenied('NETRUNNER_AP_START_UNCONFIRMED')
         return {'ok': True, 'state': 'AP'}
@@ -2241,6 +2266,7 @@ current=$(ip -o -4 addr show dev wlan0)
 umask 077
 mkdir "$root" || exit 11
 assigned=no
+stage=CONFIG
 is_owned() {
     [ -f "$1" ] || return 1
     read -r pid < "$1" || return 1
@@ -2253,6 +2279,7 @@ cleanup() {
     if [ "$assigned" = yes ]; then ip -4 addr del 192.168.0.1/24 dev wlan0 || true; fi
     rm -f "$root/hostapd.pid" "$root/hostapd.conf" "$root/dhcp.pid" "$root/dhcp.conf" "$root/leases" "$root/started"
     rmdir "$root/control" "$root" 2>/dev/null || true
+    printf 'NETRUNNER_AP_FAILED:%s\n' "$stage"
 }
 trap cleanup EXIT
 trap 'exit 13' HUP INT TERM
@@ -2267,10 +2294,14 @@ pidfile /tmp/ascent-netrunner-ap-v1/dhcp.pid
 lease_file /tmp/ascent-netrunner-ap-v1/leases
 DHCP
 touch "$root/leases"
+stage=LINK
 ip link set dev wlan0 up
+stage=ADDRESS
 ip -4 addr add 192.168.0.1/24 dev wlan0 label wlan0:ascent-ap
 assigned=yes
+stage=HOSTAPD
 hostapd -B -P "$root/hostapd.pid" "$root/hostapd.conf" >/dev/null 2>&1
+stage=AP_READY
 ready=no
 for attempt in 1 2 3 4 5 6 7 8; do
     if hostapd_cli -p "$root/control" -i wlan0 status 2>/dev/null | grep -qx state=ENABLED; then
@@ -2280,8 +2311,11 @@ for attempt in 1 2 3 4 5 6 7 8; do
     sleep 1
 done
 [ "$ready" = yes ]
+stage=VERIFY
 is_owned "$root/hostapd.pid" "$root/hostapd.conf"
+stage=DHCP
 udhcpd "$root/dhcp.conf" >/dev/null 2>&1
+stage=VERIFY
 is_owned "$root/dhcp.pid" "$root/dhcp.conf"
 echo NETRUNNER_AP_STARTED > "$root/started"
 trap - EXIT
