@@ -6,6 +6,25 @@ import pytest
 from ascent_core import tracker_bench
 
 
+def test_home_view_retains_reviewed_flash_controls_without_bundled_image(tmp_path, monkeypatch):
+    name = tracker_bench.HOME_DESKTOP_BUNDLE
+    package = tmp_path / name
+    server = "import sys\nprint('http://127.0.0.1:45678/', flush=True)\nsys.stdin.read()\n"
+    with ZipFile(package, 'w') as archive:
+        for entry in tracker_bench.VIEW_FILES + tracker_bench.FLASH_VIEW_FILES:
+            archive.writestr(entry, server if entry == 'host/widget_server.py' else 'fixture')
+    monkeypatch.setitem(tracker_bench.BUNDLES, name, ('test', sha256(package.read_bytes()).hexdigest()))
+    calls = []
+    monkeypatch.setattr(tracker_bench, '_flash_image', lambda library, **kwargs: calls.append(kwargs) or None)
+    view = tracker_bench.TrackerView()
+    try:
+        assert view.open(tmp_path, tmp_path / 'status.json', name) == 'http://127.0.0.1:45678/'
+        assert calls == [{'consolidated_bundle': None}]
+        assert view.status()['loaded'] is True
+    finally:
+        view.close()
+
+
 def test_verified_packages_are_discovered_imported_loaded_and_unloaded(tmp_path, monkeypatch):
     downloads = tmp_path / 'downloads'
     application = tmp_path / 'application'

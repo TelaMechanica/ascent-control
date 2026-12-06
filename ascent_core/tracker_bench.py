@@ -19,6 +19,7 @@ from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid
 FILENAME = 'ascent-tracker-widget-bench-f2310b8.zip'
 FLASH_BUNDLE = 'ascent-tracker-widget-bench-d619b80.zip'
 MAX_BUNDLE = 'ascent-tracker-widget-max-9e10d47.zip'
+HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d253613-r1.zip'
 MAX_BUNDLE_IMAGE = 'firmware/crowpanel/tracker-crowpanel-playback-r2.bin'
 MAX_BUNDLE_IMAGE_SHA256 = 'b75de1287a272a69e2e0b6c04814918274c5ffdb35e4d0dad126cfe469c37e6d'
 FLASH_IMAGE = 'matc-aat-crowpanel-display-4beda77d-app.bin'
@@ -29,6 +30,7 @@ BUNDLES = {
         '7c2c0a9', '5d0dc861d733abd8e63a962c0ee8f2ecc3d1cb46d769b55066926052352a7027'),
     FLASH_BUNDLE: ('d619b80', '3bf66f3eea9d1e3b6a32547b4d359404eeb6faac44b763e317a72c16ea193315'),
     MAX_BUNDLE: ('9e10d47', '8e21399abefe6e8fa36152a8ff8b4a7c0edd84859b209abad7caf8452181545b'),
+    HOME_DESKTOP_BUNDLE: ('0.1.5-bench.d253613', 'd2953e839ea218449ce8e129c7fe10828f94eb750c6453c5d23ddac11ed5c2f0'),
     'ascent-tracker-standalone-0.1.4.zip': (
         '0.1.4', '56514ba9edd92ae2cc29c419c3c7737185a99656ad2c1262e9676060baf19ec9'),
     'ascent-tracker-standalone-0.1.3.zip': (
@@ -662,7 +664,7 @@ class TrackerView:
         if sha256(data).hexdigest() != BUNDLES[filename][1]:
             raise ValueError('Tracker bundle digest differs')
         status_file = status_file.resolve()
-        supports_flash = filename in (FLASH_BUNDLE, MAX_BUNDLE)
+        supports_flash = filename in (FLASH_BUNDLE, MAX_BUNDLE, HOME_DESKTOP_BUNDLE)
         image = (_flash_image(library, consolidated_bundle=data if filename == MAX_BUNDLE else None)
                  if supports_flash else None)
         with self._lock:
