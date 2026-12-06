@@ -2286,7 +2286,7 @@ printf '%s\n' "$status" | sed -n 's/^bssid=//p'
             raise AccessDenied('NETRUNNER_AP_RADIO_IN_USE')
         output = result.get('stdout')
         if result.get('rc') != 0 and isinstance(output, str):
-            failed = re.fullmatch(r'NETRUNNER_AP_FAILED:(CONFIG|LINK|ADDRESS|HOSTAPD|AP_READY|DHCP|VERIFY)\n', output)
+            failed = re.fullmatch(r'NETRUNNER_AP_FAILED:(CONFIG|LINK|ADDRESS|HOSTAPD|AP_READY|DHCP|VERIFY|VERIFY_HOSTAPD_(?:MISSING|INVALID|EXITED|MISMATCH)|VERIFY_DHCP_(?:MISSING|INVALID|EXITED|MISMATCH))\n', output)
             if failed:
                 raise AccessDenied('NETRUNNER_AP_START_' + failed[1])
         if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_STARTED\n':
@@ -2404,6 +2404,38 @@ is_owned() {
     case "$pid" in ''|*[!0-9]*) return 1;; esac
     [ "$pid" -gt 1 ] && tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$2"
 }
+adopt_owned_pid() {
+    name=$1; file=$2; config=$3; found=
+    [ ! -e "$file" ] || return 1
+    for candidate in $(pidof "$name" 2>/dev/null || :); do
+        case "$candidate" in ''|*[!0-9]*) continue;; esac
+        [ "$candidate" -gt 1 ] || continue
+        if tr '\000' '\n' < "/proc/$candidate/cmdline" 2>/dev/null | grep -Fxq "$config"; then
+            [ -z "$found" ] || return 1
+            found=$candidate
+        fi
+    done
+    [ -n "$found" ] || return 1
+    (set -C; printf '%s\n' "$found" > "$file") 2>/dev/null
+}
+wait_owned() {
+    name=$1; file=$2; config=$3
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        is_owned "$file" "$config" && return 0
+        if [ ! -e "$file" ]; then adopt_owned_pid "$name" "$file" "$config" || :; fi
+        is_owned "$file" "$config" && return 0
+        sleep 0.2
+    done
+    return 1
+}
+owner_reason() {
+    [ -f "$1" ] || { echo MISSING; return; }
+    read -r checked_pid < "$1" || { echo INVALID; return; }
+    case "$checked_pid" in ''|*[!0-9]*) echo INVALID; return;; esac
+    [ "$checked_pid" -gt 1 ] || { echo INVALID; return; }
+    [ -r "/proc/$checked_pid/cmdline" ] || { echo EXITED; return; }
+    echo MISMATCH
+}
 cleanup() {
     if is_owned "$root/dhcp.pid" "$root/dhcp.conf"; then kill "$pid" || true; fi
     if is_owned "$root/hostapd.pid" "$root/hostapd.conf"; then kill "$pid" || true; fi
@@ -2428,7 +2460,7 @@ touch "$root/leases"
 stage=LINK
 ip link set dev wlan0 up
 stage=ADDRESS
-ip -4 addr add 192.168.0.1/24 dev wlan0 label wlan0:ascent-ap
+ip -4 addr add 192.168.0.1/24 dev wlan0
 assigned=yes
 stage=HOSTAPD
 hostapd -B -P "$root/hostapd.pid" "$root/hostapd.conf" >/dev/null 2>&1
@@ -2442,12 +2474,16 @@ for attempt in 1 2 3 4 5 6 7 8; do
     sleep 1
 done
 [ "$ready" = yes ]
-stage=VERIFY
-is_owned "$root/hostapd.pid" "$root/hostapd.conf"
+stage=VERIFY_HOSTAPD_MISSING
+if ! wait_owned hostapd "$root/hostapd.pid" "$root/hostapd.conf"; then
+    stage="VERIFY_HOSTAPD_$(owner_reason "$root/hostapd.pid")"; exit 12
+fi
 stage=DHCP
 udhcpd "$root/dhcp.conf" >/dev/null 2>&1
-stage=VERIFY
-is_owned "$root/dhcp.pid" "$root/dhcp.conf"
+stage=VERIFY_DHCP_MISSING
+if ! wait_owned udhcpd "$root/dhcp.pid" "$root/dhcp.conf"; then
+    stage="VERIFY_DHCP_$(owner_reason "$root/dhcp.pid")"; exit 12
+fi
 echo NETRUNNER_AP_STARTED > "$root/started"
 trap - EXIT
 echo NETRUNNER_AP_STARTED
@@ -2918,10 +2954,8 @@ owned_pid() {
 ap=$(owned_pid hostapd) || exit 11
 dhcp=$(owned_pid dhcp) || exit 11
 [ -z "$ap" ] || [ "$ap" != "$dhcp" ] || exit 11
-addresses=$(ip -o -4 addr show dev wlan0)
-ours=$(ip -o -4 addr show dev wlan0 label wlan0:ascent-ap)
+ours=$(ip -o -4 addr show dev wlan0)
 if [ -n "$ours" ]; then
-    [ "$addresses" = "$ours" ] || exit 11
     printf '%s\n' "$ours" | awk '$3=="inet" && $4=="192.168.0.1/24" {count++} END {exit !(NR==1 && count==1)}' || exit 11
 fi
 stop_daemon() {
@@ -2942,7 +2976,7 @@ if [ -n "$ours" ]; then
     [ "$(ip -o -4 addr show dev wlan0)" = "$ours" ] || exit 12
     ip -4 addr del 192.168.0.1/24 dev wlan0
 fi
-remaining=$(ip -o -4 addr show dev wlan0 label wlan0:ascent-ap)
+remaining=$(ip -o -4 addr show dev wlan0)
 [ -z "$remaining" ]
 rm -f "$root/hostapd.pid" "$root/hostapd.conf" "$root/dhcp.pid" "$root/dhcp.conf" "$root/leases"
 if [ -d "$root/control" ]; then rmdir "$root/control"; fi

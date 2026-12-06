@@ -749,6 +749,8 @@ def _netrunner_ap_start_refusal(error):
         'NETRUNNER_AP_START_AP_READY': 'The access point service did not report enabled. Refresh Network before retrying.',
         'NETRUNNER_AP_START_DHCP': 'The receiver could not start its address-assignment service. Refresh Network before retrying.',
         'NETRUNNER_AP_START_VERIFY': 'The receiver could not verify the new Wi-Fi processes. Refresh Network before retrying.',
+        **{f'NETRUNNER_AP_START_VERIFY_HOSTAPD_{reason}': f'Access point process verification: {label}. Refresh Network before retrying.' for reason, label in (('MISSING', 'PID file unavailable'), ('INVALID', 'invalid PID file'), ('EXITED', 'process exited'), ('MISMATCH', 'process ownership mismatch'))},
+        **{f'NETRUNNER_AP_START_VERIFY_DHCP_{reason}': f'Address-assignment process verification: {label}. Refresh Network before retrying.' for reason, label in (('MISSING', 'PID file unavailable'), ('INVALID', 'invalid PID file'), ('EXITED', 'process exited'), ('MISMATCH', 'process ownership mismatch'))},
         'NETRUNNER_TOOLS_UNVERIFIED': 'The receiver Wi-Fi tools could not be verified.',
     }
     return {'ok': False, 'message': messages.get(str(error), 'Access point start was not confirmed. Refresh Network before retrying.')}
