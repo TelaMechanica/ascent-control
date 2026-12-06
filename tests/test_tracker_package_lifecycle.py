@@ -32,8 +32,15 @@ def test_verified_packages_are_discovered_imported_loaded_and_unloaded(tmp_path,
     try:
         assert view.open(library, tmp_path / 'tracker-status.json', name) == 'http://127.0.0.1:45678/'
         assert view.status()['name'] == name
+        process = view._process
+        extracted = view._directory.name
         view.unload()
         assert view.status() == {'loaded': False}
+        assert process.poll() is not None
+        from pathlib import Path
+        assert not Path(extracted).exists()
+        assert view.open(library, tmp_path / 'tracker-status.json', name) == 'http://127.0.0.1:45678/'
+        assert view.status()['loaded'] is True
     finally:
         view.close()
     (library / name).write_bytes(b'conflict')

@@ -322,6 +322,8 @@ async function refreshWidgetReceiverReport(){
     acceptWidgetReceiverReport(report);
 }
 function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
+  const trackerWasOpen=state.view==='loaded-widget:tracker'&&
+    !!loadedWidgetPages.get('loaded-widget:tracker')?.url;
   widgetPackageSnapshot=snapshot;
   const {tracker,declarative,monitors,packages}=snapshot;
   const menu=$('#widgetsMenu');
@@ -439,6 +441,9 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     menu.appendChild(item);
   }
   applyNavVisibility();
+  // A stopped Tracker view must not retain a dead frame or auto-open again.
+  // Its imported package remains available in Widget Manager for a later open.
+  if(trackerWasOpen&&!trackerUrl)setNav('widgetmanager');
 }
 function syncWidgetPresentation(frame,url){
   if(!/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(url))return;

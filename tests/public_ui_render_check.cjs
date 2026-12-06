@@ -344,6 +344,15 @@ setImmediate(()=>{
     JSON.stringify(JSON.parse(trackerOpen[1].body))===JSON.stringify({name:trackerName})&&
     trackerContent.children[0]?.src==='http://127.0.0.1:43214/',
     'Selecting Tracker starts it once and embeds the pane');
+ const beforeStop=trackerRequests.length;
+ trackerHost.AscentWidgetCatalog=undefined;
+ trackerHost.__ui.syncLoadedWidgetMenu({packages:[trackerPackage],tracker:{loaded:false},
+   monitors:[{id:'mapster',name:mapsterName,url:'http://127.0.0.1:43210/'}]});
+ ok(trackerHost.__ui.state.view==='widgetmanager',
+   'Stopping the active Tracker view leaves its page for Widget Manager');
+ ok(trackerRequests.length===beforeStop&&
+    vm.runInContext("loadedWidgetPages.get('loaded-widget:mapster')?.url",trackerHost)==='http://127.0.0.1:43210/',
+   'Stopping Tracker does not reopen it or remove another widget');
  process.exitCode=failed?1:0;
 });
 
