@@ -322,6 +322,18 @@ async function refreshWidgetReceiverReport(){
   if(generation===widgetReceiverGeneration&&key===widgetReceiverKey(selectedWidgetTarget()))
     acceptWidgetReceiverReport(report);
 }
+function compareTrackerVersions(a,b){
+  const release=/^(\d+\.\d+\.\d+)(?:-([A-Za-z0-9.-]+))?$/;
+  const left=release.exec(a.version),right=release.exec(b.version);
+  const numeric={numeric:true};
+  if(left&&right){
+    return right[1].localeCompare(left[1],'en',numeric)||
+      Number(!!left[2])-Number(!!right[2])||
+      (right[2]||'').localeCompare(left[2]||'','en',numeric);
+  }
+  // Old packages report a build hash. A hash has no release precedence.
+  return Number(!!right)-Number(!!left)||String(b.version).localeCompare(String(a.version),'en',numeric);
+}
 function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const trackerWasOpen=state.view==='loaded-widget:tracker'&&
     !!loadedWidgetPages.get('loaded-widget:tracker')?.url;
@@ -334,7 +346,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   loadedWidgetPages.clear();
   const trackerPackage=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='tracker'&&item.kind==='host'&&item.source==='library'&&typeof item.name==='string')
-    .sort((a,b)=>String(b.version).localeCompare(String(a.version),undefined,{numeric:true}))[0];
+    .sort(compareTrackerVersions)[0];
   if(trackerUrl)loadedWidgetPages.set('loaded-widget:tracker',{name:'Tracker',url:trackerUrl,embedded:true});
   else if(trackerPackage)loadedWidgetPages.set('loaded-widget:tracker',{
     id:'tracker',name:'Tracker',packageName:trackerPackage.name

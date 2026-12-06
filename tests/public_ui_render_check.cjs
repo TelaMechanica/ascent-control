@@ -305,8 +305,11 @@ mapster.__ui.syncLoadedWidgetMenu({packages:[
  {...mapsterPackage,name:'fixture-older.zip',source:'library',preferred:false},mapsterPackage]});
 ok(mapsterItems.length===1&&mapsterRequests.length===0,'Application-folder Mapster is offered without launching it');
 mapsterItems[0].onclick();
-const trackerName='ascent-tracker-standalone-0.1.4.zip';
-const trackerPackage={id:'tracker',name:trackerName,source:'library',kind:'host',version:'0.1.4'};
+const trackerName='ascent-tracker-home-view-d6d41a0.zip';
+const trackerPackage={id:'tracker',name:trackerName,source:'library',kind:'host',version:'0.1.5-bench.d6d41a0'};
+const trackerPackages=[{...trackerPackage,name:'ascent-tracker-widget-bench-f2310b8.zip',version:'f2310b8'},
+  {...trackerPackage,name:'ascent-tracker-widget-max-9e10d47.zip',version:'9e10d47'},
+  {...trackerPackage,name:'ascent-tracker-standalone-0.1.4.zip',version:'0.1.4'},trackerPackage];
 const trackerRequests=[];
 const trackerHost=boot({fetch:async(path,options)=>{
  if(!path.startsWith("/api/widgets/packages/"))return new Promise(()=>{});
@@ -322,7 +325,7 @@ trackerMenu.appendChild=item=>trackerItems.push(item);
 const trackerContent=trackerHost.document.querySelector('#content');
 trackerContent.querySelector=()=>null;
 trackerContent.replaceChildren=(...children)=>{trackerContent.children=children;};
-trackerHost.__ui.syncLoadedWidgetMenu({packages:[trackerPackage]});
+trackerHost.__ui.syncLoadedWidgetMenu({packages:trackerPackages});
 ok(trackerItems.length===1&&trackerRequests.length===0,'Imported Tracker is available in the sidebar');
 trackerItems[0].onclick();
 setImmediate(()=>{
@@ -358,7 +361,7 @@ setImmediate(()=>{
  ok(trackerOpen?.[0]==='/api/widgets/packages/load'&&
     JSON.stringify(JSON.parse(trackerOpen[1].body))===JSON.stringify({name:trackerName})&&
     trackerContent.children[0]?.src==='http://127.0.0.1:43214/',
-    'Selecting Tracker starts it once and embeds the pane');
+    'Selecting Tracker starts the newest imported release ahead of historical hash builds and embeds its pane');
  const beforeStop=trackerRequests.length;
  trackerHost.AscentWidgetCatalog=undefined;
  trackerHost.__ui.syncLoadedWidgetMenu({packages:[trackerPackage],tracker:{loaded:false},

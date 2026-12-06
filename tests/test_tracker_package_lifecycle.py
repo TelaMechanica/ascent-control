@@ -129,6 +129,25 @@ def test_reviewed_tracker_discovery_does_not_depend_on_directory_listing_order(t
     ]
 
 
+def test_versioned_tracker_home_is_checked_before_large_legacy_bundles(tmp_path, monkeypatch):
+    name = tracker_bench.HOME_DESKTOP_BUNDLE
+    (tmp_path / name).write_bytes(b'latest')
+    # These names sort before the home view and consume the entire scan budget
+    # when package discovery does not prioritize Tracker's release version.
+    for index in range(4):
+        old = f'ascent-a-fixture-{index}.zip'
+        with (tmp_path / old).open('wb') as archive:
+            archive.truncate(8 * 1024 * 1024)
+        monkeypatch.setitem(tracker_bench.BUNDLES, old, ('f2310b8', ''))
+
+    def inspect(_folder, candidate, _pins, _size, **kwargs):
+        return None, {'id':'tracker', 'kind':'host','version':tracker_bench.BUNDLES[candidate][0]}, None
+
+    monkeypatch.setattr(tracker_bench, '_package', inspect)
+    result = tracker_bench.discover({'library':tmp_path}, {})
+    assert any(item['name'] == name for item in result)
+
+
 def test_current_picker_is_checked_before_large_older_bundles(tmp_path, monkeypatch):
     old_size = 8 * 1024 * 1024
     for index in range(4):

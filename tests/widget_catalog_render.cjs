@@ -193,25 +193,36 @@ function mount(request, options={}){
  assert.equal(navigation.declarative.length,0);
  preview.page.close();
 
- let trackerLoaded=false, openedTracker;
- const trackerName='ascent-tracker-standalone-0.1.3.zip';
+ let activeTracker=null, openedTracker=0, keepRunning=false;
+ const requestedTrackers=[];
+ const legacyTracker={name:'ascent-tracker-widget-bench-f2310b8.zip',id:'tracker',version:'f2310b8',kind:'host'};
+ const newTracker={...legacyTracker,name:'ascent-tracker-home-view-d6d41a0.zip',version:'0.1.5-bench.d6d41a0'};
  const tracker=mount(async(path,method,body)=>{
-  const item={name:trackerName,id:'tracker',version:'0.1.3',kind:'host'};
-  if(path.endsWith('/packages/load')){assert.equal(body.name,trackerName);trackerLoaded=true;return {ok:true};}
-  if(path.endsWith('/packages/unload')){assert.deepEqual(Object.keys(body),[]);trackerLoaded=false;return {ok:true};}
-  return {ok:true,packages:[{...item,source:'downloads'},{...item,source:'library'}],
-    tracker:{loaded:trackerLoaded,name:trackerName,url:'http://127.0.0.1:43210/'}};
- },{advanced:false,observePackages:true,onOpenMonitor:id=>{openedTracker=id;}});
+  if(path.endsWith('/packages/load')){
+    requestedTrackers.push(body.name);
+    if(!keepRunning)activeTracker=body.name;
+    return {ok:true};
+  }
+  return {ok:true,packages:[{...legacyTracker,source:'library'},{...newTracker,source:'downloads'},
+    {...newTracker,source:'library'}],tracker:activeTracker?{
+    loaded:true,name:activeTracker,url:'http://127.0.0.1:43210/'}:{loaded:false}};
+ },{advanced:false,observePackages:true,onOpenMonitor:id=>{assert.equal(id,'tracker');openedTracker++;}});
  await flush();
- assert(!walk(tracker.root).some(node=>node.attrs['aria-label']==='Actions for Tracker'));
  assert(!button(tracker.root,'Import to Widgets'));
- assert(tracker.root.textContent.includes('Tracker 0.1.3 Imported'));
- assert(tracker.root.textContent.includes('Tracker 0.1.3 Ready'));
- await button(tracker.root,'Open Tracker').onclick();
- assert.equal(openedTracker,'tracker');
- trackerLoaded=true;
+ function openTrackerRow(version){
+  const row=walk(tracker.root).find(n=>n.tagName==='tr'&&n.children[1]?.textContent===version&&button(n,'Open Tracker'));
+  return button(row,'Open Tracker').onclick();
+ }
+ await openTrackerRow(newTracker.version);
+ assert.deepEqual(requestedTrackers,[newTracker.name]);
+ assert.equal(openedTracker,1);
+ await openTrackerRow(legacyTracker.version);
+ assert.deepEqual(requestedTrackers,[newTracker.name,legacyTracker.name]);
+ assert.equal(openedTracker,2);
+ keepRunning=true;
+ await openTrackerRow(newTracker.version);
+ assert.equal(openedTracker,2,'A discovery result for a different running file cannot confirm the requested row');
  tracker.page.close();
-
 
  let monitorLoaded=false,monitorNavigation,openedMonitor;
  const monitorName='ascent-picker-bench-e37f654.zip';

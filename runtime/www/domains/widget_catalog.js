@@ -409,8 +409,12 @@
           let desktopState='Ready';
           if(tracker){
             desktopState='Running on PC';trackerListed=true;actions.push(...trackerActions);
-          }else if(item.kind==='host'){
-            actions.push({label:'Open Tracker',run:()=>onOpenMonitor?.('tracker')});
+          }else if(item.kind==='host'&&item.id==='tracker'){
+            actions.push({label:'Open Tracker',run:async()=>{
+              const loaded=await refreshPackages('load',{name:item.name});
+              if(loaded?.tracker?.loaded===true&&loaded.tracker.name===item.name)
+                onOpenMonitor?.('tracker');
+            }});
           }else if(monitor){
             desktopState='Running on PC';listedMonitors.add(monitor);actions.push(...monitorActions(monitor));
           }else if(item.kind==='monitor'&&item.id!=='netrunner'){
@@ -464,6 +468,7 @@
           if(!desktopAttached){root.appendChild(desktopPanel);desktopAttached=true;}
           desktopPanel.hidden=false;
         }
+        return result;
       }catch(problem){
         if(!closed)packageStatus.textContent=problem.message||'Widget package action was not confirmed.';
       }finally{packageBusy=false;if(!closed)draw();}

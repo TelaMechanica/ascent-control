@@ -366,8 +366,10 @@ def discover(roots, pins):
         )
         yield from specs
         for name, (version, _) in BUNDLES.items():
-            if name.startswith('ascent-tracker-standalone-'):
-                yield name, 'tracker', version
+            release = version.partition('-')[0]
+            components = release.split('.')
+            if len(components) == 3 and all(part.isdecimal() for part in components):
+                yield name, 'tracker', release
 
     families = {}
     for name, widget, version in package_versions():
