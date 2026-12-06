@@ -33,6 +33,7 @@ _COT_MAX_FORWARD_BYTES = 32768
 MAPSTER_DESKTOP_ARCHIVE = 'ascent-mapster-bench-9bd2730.zip'
 # The presentation revisions contain the same reviewed lifecycle and installer files.
 _MAPSTER_MAX_PRESENTATIONS = {
+    'ascent-mapster-bench-65c5fc1.zip': '61cdd48b8993dc9b966339f82489f4e98b4283b6a1259d829a490995c0a5a29a',
     'ascent-mapster-bench-2155fbe.zip': 'd6bdb8d1505ec2be7462cc4a3f18a413c56b3e2abadaff00c172cf32f6cd8af9',
     'ascent-mapster-bench-e1dfeb9.zip': '00e139155e57d8e1f940d69846e36a5590758a4ae0a28c1e02f3702798933bfe',
     'ascent-mapster-bench-700cbd4.zip': '6c0b298cf668414b34dae378727112d1a497eb42c1aa14c87b3de3fc2fcf00a3',

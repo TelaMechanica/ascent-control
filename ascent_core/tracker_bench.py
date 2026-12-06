@@ -90,6 +90,7 @@ _UNIFIED_LEGACY = {
 }
 _UNIFIED_RELEASES = {
     'ascent-netrunner-2.10.12.zip': ('ascent-netrunner.zip', '2.10.12', reviewed_views.MAX_DIAGNOSTIC_NETRUNNER),
+    'ascent-mapster-1.2.12.zip': ('ascent-mapster.zip', '1.2.12', reviewed_views.CLEAR_MAPSTER),
     'ascent-mapster-1.2.11.zip': ('ascent-mapster.zip', '1.2.11', reviewed_views.RECOVERY_MAPSTER),
     'ascent-netrunner-2.10.11.zip': ('ascent-netrunner.zip', '2.10.11', reviewed_views.RECOVERY_NETRUNNER),
     'ascent-picker-1.2.9.zip': ('ascent-picker.zip', '1.2.9', reviewed_views.FLEET_PREVIEW_PICKER),

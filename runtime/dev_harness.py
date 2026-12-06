@@ -6608,9 +6608,10 @@ class Handler(SimpleHTTPRequestHandler):
             return {'ok': True, 'copied': copied}
         if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
             source = body.get('source', 'library')
-            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip', 'ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.5.zip', 'ascent-mapster-1.2.6.zip', 'ascent-mapster-1.2.7.zip', 'ascent-mapster-1.2.8.zip', 'ascent-mapster-1.2.9.zip', 'ascent-mapster-1.2.11.zip') and source in ('application', 'application_widgets'):
+            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip', 'ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.5.zip', 'ascent-mapster-1.2.6.zip', 'ascent-mapster-1.2.7.zip', 'ascent-mapster-1.2.8.zip', 'ascent-mapster-1.2.9.zip', 'ascent-mapster-1.2.11.zip', 'ascent-mapster-1.2.12.zip') and source in ('application', 'application_widgets'):
                 tracker_bench.import_candidate(roots, library, source, body['name'], pins)
                 view = {
+                    'ascent-mapster-1.2.12.zip': reviewed_views.CLEAR_MAPSTER,
                     'ascent-mapster-1.2.11.zip': reviewed_views.RECOVERY_MAPSTER,
                     'ascent-mapster-1.2.9.zip': reviewed_views.LIBRARY_ACTIONS_MAPSTER,
                     'ascent-mapster-1.2.8.zip': reviewed_views.FRESH_CAPABILITIES_MAPSTER,
