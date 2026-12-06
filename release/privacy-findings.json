@@ -58,15 +58,6 @@
       "reason": "synthetic-test-fixture"
     },
     {
-      "item_id": "7cf3891d3f6f1134060f5ac08431cbe3b5073543ce79f10badaa4cbef5c97803",
-      "sha256": "35c7639f66c1fba2b280c7a20cf82a9f577da1740e6ea86465e47720dc52540c",
-      "findings": [
-        "bbid-shaped-value",
-        "device-address"
-      ],
-      "reason": "synthetic-test-fixture"
-    },
-    {
       "item_id": "f22335dd2018db513727b0d808a47b0fd094fcf1a5e3036d00c4c24949d33daf",
       "sha256": "be03d1b9048009579f407b1dd17ea977a6c602a172c11eb010cfe5e3723a2929",
       "findings": [

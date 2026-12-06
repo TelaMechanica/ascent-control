@@ -384,6 +384,23 @@ class ReceiverService:
             raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
         return target.binding, self._widget_target_document(target)
 
+    def sync_max_clock(self, *, selection_check):
+        """Set selected enrolled MAX UTC/RTC from this PC and verify readback."""
+        from .receiver_clock import sync_max_clock
+        self._require()
+        selection_check()
+        target = self._selector.capture()
+        if (not target.serial_number or target.device_name.lower() not in
+                ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
+            raise AccessDenied('RECEIVER_CLOCK_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                selection_check()
+                enrollment.check()
+            def execute(command, timeout):
+                return self._transport._run_reviewed_widget_command(enrollment, command, timeout)
+            return sync_max_clock(execute, check)
+
     def mapster_forward_cot(self, *, reviewed_target, check_view, payload):
         from .mapster_status import forward_mapster_cot
         if not isinstance(payload, str) or len(payload) > 43692:

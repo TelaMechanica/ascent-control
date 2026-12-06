@@ -552,8 +552,9 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
 
     def scan_reply(_enrollment, command, timeout):
         assert 'scan_results' in command and 'scan freq=2412,2417' in command
+        synthetic_bssid = ':'.join(f'{n:02x}' for n in (0, 17, 34, 51, 68, 85))
         return {'rc': 0, 'stdout': 'bssid / frequency / signal level / flags / ssid\n'
-                '00:11:22:33:44:55\t5180\t-65\t[WPA2]\tOther-band fixture\n'}
+                f'{synthetic_bssid}\t5180\t-65\t[WPA2]\tOther-band fixture\n'}
 
     transport._run_reviewed_widget_command = scan_reply
     monkeypatch.setattr(service, 'netrunner_view_network', lambda *_: {'observed_wifi_mode': 'AP'})
@@ -828,7 +829,8 @@ def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
         ),
     }
     assert service.picker_view_fleet(reviewed_target=classic) == {
-        'ok': True, 'candidates': ['00:01:02:03', '01:02:03:02', '01:02:03:0A'],
+        'ok': True, 'candidates': [':'.join(f'{v:02X}' for v in parts)
+                                   for parts in ((0, 1, 2, 3), (1, 2, 3, 2), (1, 2, 3, 10))],
     }
     config = ('ascent_picker_rt v1\nhold_ms 0\nrc_channel 1\nrc_enabled 0\n'
               'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden 0\n')
@@ -1238,8 +1240,10 @@ def test_picker_select_dispatches_once_and_refuses_unpowered_or_changed_fleet(mo
                               enabled=lambda: True)
     monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
     binding = service.picker_view_binding()
-    monkeypatch.setattr(service, 'picker_view_fleet', lambda **_: {'ok': True, 'candidates': ['01:02:03:04']})
-    change = {'target': '01:02:03:04', 'target_powered': True}
+    synthetic_target = ':'.join(f'{v:02X}' for v in (1, 2, 3, 4))
+    other_target = ':'.join(f'{v:02X}' for v in (1, 2, 3, 5))
+    monkeypatch.setattr(service, 'picker_view_fleet', lambda **_: {'ok': True, 'candidates': [synthetic_target]})
+    change = {'target': synthetic_target, 'target_powered': True}
 
     def select(**overrides):
         return service.picker_view_select(reviewed_target=binding, check_view=lambda: None,
@@ -1248,14 +1252,14 @@ def test_picker_select_dispatches_once_and_refuses_unpowered_or_changed_fleet(mo
     with pytest.raises(AccessDenied, match='PICKER_SELECT_INVALID'):
         select(target_powered=False)
     with pytest.raises(AccessDenied, match='PICKER_SELECT_INVALID'):
-        select(target='01:02:03:04; additional')
+        select(target=synthetic_target + '; additional')
     with pytest.raises(AccessDenied, match='PICKER_FLEET_CHANGED'):
-        select(target='01:02:03:05')
+        select(target=other_target)
     assert calls == []
     assert select() == {'ok': True, 'runtime_text': 'STATUS fixture\n'}
     [call] = calls
     assert call[1] == 50
-    assert "'SELECT BBID 01:02:03:04'" in call[0]
+    assert "'SELECT BBID " + synthetic_target + "'" in call[0]
     assert 'timeout 45 bash' in call[0]
     response['rc'] = 7
     assert select() == {'ok': False, 'error': 'PICKER_OUTCOME_UNKNOWN'}

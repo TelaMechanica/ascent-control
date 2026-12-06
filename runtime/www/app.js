@@ -1865,6 +1865,12 @@ function renderDevice(){
   out+=usbDriverSection();
   if(deviceOwnsServiceMode())out+=localServicePanel();
 
+  const clockState=state.connections?.clock_sync?.state;
+  const clockLabels={pending:'WAITING FOR VERIFIED RECEIVER',syncing:'SYNCHRONIZING UTC',
+    synchronized:'UTC SYNCHRONIZED · RTC POWER-OFF RETENTION NOT VERIFIED',
+    unavailable:'UTC SYNCHRONIZATION UNAVAILABLE · WILL RETRY',busy:'WAITING FOR RECEIVER OPERATION',
+    needs_enrollment:'RECEIVER SSH ENROLLMENT REQUIRED · WILL RETRY',pc_clock_invalid:'PC CLOCK IS NOT VALID · WILL RETRY',
+    write_unconfirmed:'CLOCK CHANGE NOT CONFIRMED · RECONNECT TO RECHECK'};
   out+=panel('LINK AND TRANSPORT',
     kv('Connection',[i?.port||c.serial_com||t.serial_com,
                      (c.network_name||t.adapter_name)?'USB-C / RNDIS':null]
@@ -1872,7 +1878,9 @@ function renderDevice(){
     +kv('Local BB ID',s?.local_bb_id||'—')
     +kv('RX MCS',s?.rx_mcs??'—')
     +kv('Transport',c.transport||i?.port||'—',false)
-    +kv('Bound source',nb?`${nb.source_ip} (ifIndex ${nb.ifindex})`:'NOT BOUND',false));
+    +kv('Bound source',nb?`${nb.source_ip} (ifIndex ${nb.ifindex})`:'NOT BOUND',false)
+    +(clockState&&clockState!=='not_supported'&&clockState!=='not_connected'
+      ?`<div class="kv"><span>Receiver clock</span><span id="receiverClockStatus">${esc(clockLabels[clockState]||'STATUS UNAVAILABLE')}</span></div>`:''));
 
   if(deviceHasGroundServices()) out+=panel('SERVICES',
     kv('Ground RPC',s?val('CONNECTED','good'):val('UNAVAILABLE'),false)
@@ -5775,6 +5783,13 @@ function showConnectProblem(message){
 
 async function refreshConnections(){
   state.connections=await fetchJson('/api/connections',true);
+  const clock=$('#receiverClockStatus');
+  if(clock){const labels={pending:'WAITING FOR VERIFIED RECEIVER',syncing:'SYNCHRONIZING UTC',
+    synchronized:'UTC SYNCHRONIZED · RTC POWER-OFF RETENTION NOT VERIFIED',
+    unavailable:'UTC SYNCHRONIZATION UNAVAILABLE · WILL RETRY',busy:'WAITING FOR RECEIVER OPERATION',
+    needs_enrollment:'RECEIVER SSH ENROLLMENT REQUIRED · WILL RETRY',pc_clock_invalid:'PC CLOCK IS NOT VALID · WILL RETRY',
+    write_unconfirmed:'CLOCK CHANGE NOT CONFIRMED · RECONNECT TO RECHECK'};
+    clock.textContent=labels[state.connections?.clock_sync?.state]||'STATUS UNAVAILABLE';}
   const sel=$('#connectionSelect'); if(!sel)return;
   const prev=sel.value||'auto'; const cs=state.connections?.candidates||[];
   const profiles=state.connections?.network_profiles||[];
