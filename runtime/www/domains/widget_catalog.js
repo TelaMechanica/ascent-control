@@ -303,6 +303,8 @@
           mapster.installed_version===(report.receiver.device_name==='Ascent_VRX'?'1.2.5':'1.2.2')){
           packageRow('Mapster',mapster.installed_version,receiverReleaseStatus('mapster',mapster.runtime_verified===true?'Loaded':'Runtime unavailable',mapster.installed_version),
             lifecycleActions('mapster'),null,receiverRows);
+        }else if(mapster?.ok===true&&mapster.files_present===true){
+          packageRow('Mapster',mapster.installed_version??'—','Unknown',[],null,receiverRows);
         }else if(mapster?.ok===true&&mapster.files_present===false&&
           (lastMapsterUnload||mapster.unloaded_version||mapster.load_available===true)){
           const classic=report.receiver.device_name==='Ascent_VRX';
@@ -438,6 +440,7 @@
             actions.push(...monitorActions(active));
           }else{
             state=active?'PC widget update available':'Ready on PC';
+            if(active){listedMonitors.add(active);actions.push(...monitorActions(active));}
             actions.push({label:active?'Update '+name+' on PC':'Start '+name+' on PC',action:'load',
                           body:{name:desktop.name,source:'library'}});
           }

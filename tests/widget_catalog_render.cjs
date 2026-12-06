@@ -286,6 +286,8 @@ function mount(request, options={}){
  },{advanced:false,observePackages:true});
  await flush();
  assert(update.root.textContent.includes('PC widget update available'));
+ assert(button(update.root,'Go to Picker'));
+ assert(button(update.root,'Stop Picker on PC'));
  await button(update.root,'Update Picker on PC').onclick();
  assert.deepEqual(replaced,{name:'ascent-picker-bench-2f9a278.zip',source:'library'});
  update.page.close();
@@ -303,6 +305,14 @@ function mount(request, options={}){
  assert(independent.root.textContent.includes('Picker'));
  assert(independent.root.textContent.includes('Mapster'));
  independent.page.close();
+ const unfamiliarMapster=mount(async()=>({ok:true,receiver_session,receiver,
+   mapster_inventory:{ok:true,files_present:true,installed_version:'9.8.7',runtime_verified:false},
+ }),{advanced:false,selectedTarget:receiver});
+ await flush();
+ assert(unfamiliarMapster.root.textContent.includes('Mapster 9.8.7 Unknown'));
+ assert(!unfamiliarMapster.root.textContent.includes('No receiver widgets found.'));
+ assert(!button(unfamiliarMapster.root,'Unload'));
+ unfamiliarMapster.page.close();
  const mappedPicker=mount(async()=>({ok:true,receiver_session,receiver,
    picker_inventory:{state:'Loaded',version:'1.2.1',unload_available:false,
      unload_reason:'picker_unload_not_safe'}}),{advanced:false,selectedTarget:receiver});
