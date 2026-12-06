@@ -320,7 +320,7 @@ def test_mapster_capabilities_require_receiver_boot_and_host_routes():
     session = {'receiver_id': 'fixture', 'boot_id': 'fixture-boot', 'observed_at_unix_ms': 42}
     requests = []
     bindings = dict(session_url='bound', status_token='fixture', status_url='bound',
-                    catalog_url='bound', deploy_url='', show_url='bound', hide_url='',
+                    catalog_url='bound', deploy_url='', show_url='bound', hide_url='', rc_url='',
                     json=json, Request=lambda *args, **kwargs: requests.append(args),
                     status_client=SimpleNamespace(open=lambda *_args, **_kwargs: Reply()))
     code = _MAPSTER_HOST_ONLY.split('def mapster_capabilities', 1)[1].split('def map_document', 1)[0]

@@ -55,6 +55,18 @@ def test_confirmation_required_before_store_access(server, monkeypatch):
     assert status == 409 and doc['error'] == 'LOCAL_PREPARATION_CONFIRMATION_REQUIRED'
 
 
+def test_layout_receiver_requests_require_desktop_and_confirmation(server, monkeypatch):
+    monkeypatch.setattr(app, '_receiver_service', lambda: pytest.fail('unconfirmed receiver access'))
+    for method, path, body in [
+        ('GET', '/api/widgets/layout/map-status', None),
+        ('POST', '/api/widgets/layout/apply', {'confirm': True}),
+    ]:
+        status, doc = request(server, method, path, body=body)
+        assert status == 403 and doc['error'] == 'DESKTOP_HOST_SESSION_REQUIRED'
+    status, doc = request(server, 'POST', '/api/widgets/layout/apply', token=TOKEN, body={})
+    assert status == 400 and doc['error'] == 'CONFIRMATION_REQUIRED'
+
+
 def test_foreign_origin_with_token_still_refused(server, monkeypatch):
     monkeypatch.setattr(app, '_host_credential_store', lambda: pytest.fail('must not touch store'))
     assert request(server, 'POST', '/api/service-mode/local/prepare', token=TOKEN,

@@ -327,7 +327,7 @@ class Endpoints(Isolated):
         status, doc = self.get("/api/widgets/layout")
         self.assertEqual(status, 200)
         self.assertFalse(doc["stored"])
-        self.assertIn("needs a runtime configuration transport", doc["deployment"])
+        self.assertIn("selected receiver, boot and current runtime capabilities", doc["deployment"])
 
     def test_save_then_read_back(self):
         self.assertEqual(self.post("/api/widgets/layout", self.BODY)[0], 200)
@@ -385,15 +385,11 @@ class Endpoints(Isolated):
         self.assertEqual(doc["widgets"][0]["geometry_px"],
                          {"x": 827, "y": 453, "w": 400, "h": 227})
 
-    def test_apply_is_refused_by_the_transport_boundary_not_faked(self):
+    def test_apply_requires_the_desktop_service_mode_boundary(self):
         self.post("/api/widgets/layout", self.BODY)
         status, a = self.post("/api/widgets/layout/apply", {})
-        self.assertEqual(status, 200)
-        self.assertFalse(a["applied"])
-        self.assertEqual(a["adapter"], "null")
-        self.assertIn("No VRX runtime configuration transport is connected", a["blocker"])
-        self.assertEqual(a["note"], "Nothing was sent to a device.")
-        self.assertEqual(a["results"][0]["applied"], [])
+        self.assertEqual(status, 404)
+        self.assertEqual(a["error"], "SERVICE_MODE_NOT_AVAILABLE")
 
     def test_error_codes_and_statuses(self):
         self.post("/api/widgets/layout", self.BODY)
@@ -408,7 +404,7 @@ class Endpoints(Isolated):
              {**BODY_CUSTOM_BAD}, 400, "CUSTOM_PROFILE_SIZE_INVALID"),
             ("/api/widgets/layout/migrate", {"mode": "scale"}, 400, "TARGET_PROFILE_REQUIRED"),
             ("/api/widgets/layout/migrate", {"to_profile": "nope"}, 400, "PROFILE_UNKNOWN"),
-            ("/api/widgets/layout/apply", {"widget_id": "absent"}, 409, "WIDGET_NOT_FOUND"),
+            ("/api/widgets/layout/apply", {"widget_id": "absent"}, 404, "SERVICE_MODE_NOT_AVAILABLE"),
             ("/api/widgets/layout/nonsense", {}, 404, "UNKNOWN_LAYOUT_ACTION"),
         ]:
             with self.subTest(path=path, code=code):

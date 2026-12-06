@@ -9,6 +9,8 @@ from io import BytesIO
 import json
 import os
 import re
+import socket
+import struct
 from secrets import token_hex
 import stat
 from tarfile import TarInfo, open as open_tar
@@ -20,15 +22,18 @@ from zipfile import ZipFile
 from .widget_sdk import verify_release_payload
 from .reviewed_receiver_program import ReceiverProgram, receiver_program_for_archive, run_receiver_program
 from .service_access import AccessDenied
-from .service_channel import windows_source_socket
+from .service_channel import IP_UNICAST_IF, windows_source_socket
 
 _BRIDGE_PORT = 50140
 _BRIDGE_REPLY_LIMIT = 8192
+_COT_FORWARD_PORT = 4242
+_COT_MAX_FORWARD_BYTES = 32768
 
 
 MAPSTER_DESKTOP_ARCHIVE = 'ascent-mapster-bench-9bd2730.zip'
 # The presentation revisions contain the same reviewed lifecycle and installer files.
 _MAPSTER_MAX_PRESENTATIONS = {
+    'ascent-mapster-bench-2155fbe.zip': 'd6bdb8d1505ec2be7462cc4a3f18a413c56b3e2abadaff00c172cf32f6cd8af9',
     'ascent-mapster-bench-e1dfeb9.zip': '00e139155e57d8e1f940d69846e36a5590758a4ae0a28c1e02f3702798933bfe',
     'ascent-mapster-bench-700cbd4.zip': '6c0b298cf668414b34dae378727112d1a497eb42c1aa14c87b3de3fc2fcf00a3',
     'ascent-mapster-bench-1e5a0b3.zip': '019e30dc3fbd0f10f31d3d6f6196b564fe24f8e23e3fa0eb5e7dd76afe4c4ffa',
@@ -563,7 +568,7 @@ def _bridge_request(target, check, request, *, timeout, connect=None):
     if (request['cmd'] == 'get_map_status' and isinstance(reply, dict)
             and reply.get('ok') is False and reply.get('error') == 'MAP_STATUS_UNAVAILABLE'):
         raise AccessDenied('MAP_STATUS_UNAVAILABLE')
-    if (request['cmd'] in ('install_map', 'select_map') and isinstance(reply, dict)
+    if (request['cmd'] in ('install_map', 'select_map', 'clear_cot', 'get_map_rc_control', 'configure_map_rc') and isinstance(reply, dict)
             and reply.get('ok') is False and reply.get('cmd', request['cmd']) == request['cmd']
             and isinstance(reply.get('error'), str) and re.fullmatch(r'[A-Z][A-Z0-9_]{2,63}', reply['error'])):
         raise AccessDenied(reply['error'])
@@ -579,6 +584,74 @@ def read_mapster_renderer(target, check, *, connect=None):
     if reply.get('renderer') not in ('ACTIVE', 'IDLE'):
         raise AccessDenied('MAPSTER_BRIDGE_REPLY_INVALID')
     return reply
+
+
+def clear_mapster_markers(target, check, *, connect=None):
+    """Ask the bound receiver to clear dropped markers, retaining live contacts."""
+    reply = _bridge_request(target, check, {'cmd': 'clear_cot', 'scope': 'markers'},
+                            timeout=4, connect=connect)
+    if reply.get('scope') != 'markers' or reply.get('engine_running') is not True:
+        raise AccessDenied('MAPSTER_MARKER_CLEAR_UNCONFIRMED')
+    return {'ok': True, 'scope': 'markers',
+            'note': 'The receiver accepted the marker clear request.'}
+
+
+def forward_mapster_cot(target, check, data, *, socket_factory=None):
+    """Send one bounded datagram on the selected receiver's correlated interface."""
+    if not isinstance(data, bytes) or not 0 < len(data) <= _COT_MAX_FORWARD_BYTES:
+        raise AccessDenied('MAPSTER_COT_PACKET_INVALID')
+    if type(target.interface_index) is not int or not 0 < target.interface_index < 2**24:
+        raise AccessDenied('RECEIVER_INTERFACE_REQUIRED')
+    if socket_factory is None:
+        if os.name != 'nt':
+            raise AccessDenied('WINDOWS_RECEIVER_TRANSPORT_REQUIRED')
+        socket_factory = socket.socket
+    check()
+    stream = socket_factory(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        stream.setsockopt(socket.IPPROTO_IP, IP_UNICAST_IF, struct.pack('!I', target.interface_index))
+        stream.bind((target.source_ip, 0))
+        stream.settimeout(1)
+        check()
+        sent = stream.sendto(data, (target.host, _COT_FORWARD_PORT))
+        if sent != len(data):
+            raise AccessDenied('MAPSTER_COT_SEND_UNCONFIRMED')
+        check()
+    finally:
+        stream.close()
+    return {'ok': True, 'sent': len(data)}
+
+
+def read_mapster_rc_control(target, check, *, connect=None):
+    """Read the receiver-owned aircraft RC zoom record."""
+    reply = _bridge_request(target, check, {'cmd': 'get_map_rc_control'}, timeout=4, connect=connect)
+    config = reply.get('config')
+    if (reply.get('owner') != 'vrx_map_engine' or 'config' not in reply
+            or (config is not None and (
+                not isinstance(config, list) or len(config) != 37
+                or any(type(value) is not int or not 0 <= value <= 2147483647 for value in config)
+                or config[0] != 1 or config[2] not in (0, 1) or config[3] not in (1, 2)))):
+        raise AccessDenied('MAP_RC_SCHEMA_UNKNOWN')
+    return reply
+
+
+def apply_mapster_rc_control(target, check, *, revision, values, connect=None):
+    """Apply a bounded aircraft zoom record with revision and readback checks."""
+    if (type(revision) is not int or not 0 <= revision < 2147483647
+            or not isinstance(values, list) or len(values) != 35
+            or any(type(value) is not int or not 0 <= value <= 2147483647 for value in values)
+            or values[0] not in (0, 1) or values[1] not in (1, 2)):
+        raise AccessDenied('MAP_RC_BAD_CONFIG')
+    request = {'cmd': 'configure_map_rc', 'action': 'apply', 'expected_revision': revision}
+    request.update({f'field_{index}': value for index, value in enumerate(values, 2)})
+    reply = _bridge_request(target, check, request, timeout=4, connect=connect)
+    committed = reply.get('revision')
+    if type(committed) is not int or committed != revision + 1:
+        raise AccessDenied('MAP_RC_OUTCOME_UNKNOWN')
+    state = read_mapster_rc_control(target, check, connect=connect)
+    if state['config'] != [1, committed, *values]:
+        raise AccessDenied('MAP_RC_READBACK_MISMATCH')
+    return state
 
 
 def read_mapster_catalog(target, check, *, connect=None):

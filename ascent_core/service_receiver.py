@@ -15,6 +15,7 @@ from typing import Callable
 import secrets
 import shlex
 import sqlite3
+from subprocess import TimeoutExpired
 from threading import RLock
 import time
 from .picker_unload import PICKER_MAX_FILES as _PICKER_MAX_FILES
@@ -383,6 +384,64 @@ class ReceiverService:
             raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
         return target.binding, self._widget_target_document(target)
 
+    def mapster_forward_cot(self, *, reviewed_target, check_view, payload):
+        from .mapster_status import forward_mapster_cot
+        if not isinstance(payload, str) or len(payload) > 43692:
+            raise AccessDenied('MAPSTER_COT_PACKET_INVALID')
+        try:
+            data = b64decode(payload, validate=True)
+        except (ValueError, TypeError):
+            raise AccessDenied('MAPSTER_COT_PACKET_INVALID') from None
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                check_view()
+                enrollment.check()
+            return forward_mapster_cot(target, check, data)
+
+    def mapster_clear_markers(self, *, reviewed_target, check_view):
+        from .mapster_status import clear_mapster_markers
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                check_view()
+                enrollment.check()
+            check()
+            result = clear_mapster_markers(target, check)
+            check()
+            return result
+
+    def mapster_rc_control(self, *, reviewed_target, check_view, configuration=None):
+        """Use the selected enrolled receiver's RC zoom record with view revocation."""
+        from .mapster_status import apply_mapster_rc_control, read_mapster_rc_control
+
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                check_view()
+                enrollment.check()
+            check()
+            if configuration is None:
+                result = read_mapster_rc_control(target, check)
+            else:
+                if not isinstance(configuration, dict) or set(configuration) != {'revision', 'values'}:
+                    raise AccessDenied('MAP_RC_BAD_CONFIG')
+                result = apply_mapster_rc_control(target, check, **configuration)
+            check()
+            return result
+
     def mapster_catalog(self, *, reviewed_target):
         from .mapster_status import read_mapster_catalog
 
@@ -627,6 +686,22 @@ class ReceiverService:
         return {'receiver_id': target.binding.receiver_identity, 'boot_id': boot[1] if boot else None,
                 'observed_at_unix_ms': int(time.time() * 1000)}
 
+    def layout_bridge_capabilities(self, *, reviewed_target):
+        """Observe layout commands using the selected, enrolled receiver binding."""
+        from .mapster_status import _bridge_request
+
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = _bridge_request(target, enrollment.check, {'cmd': 'get_capabilities'}, timeout=4)
+            enrollment.check()
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return reply
+
     def mapster_renderer_status(self, *, reviewed_target):
         from .mapster_status import CLASSIC_OVERLAY_STATUS_COMMAND, read_mapster_renderer
 
@@ -642,11 +717,145 @@ class ReceiverService:
                 enrollment.check()
                 report = {**report, 'overlay_attached': overlay.get('rc') == 0
                           and overlay.get('stdout') == 'MAPSTER_OVERLAY_ATTACHED\n'}
-        return {'connected': True, 'widget_active': False,
+        cot = report.get('cot')
+        counters = ('joined_interfaces', 'mesh_datagrams', 'contacts')
+        if (not isinstance(cot, dict) or type(cot.get('observed')) is not bool
+                or any(type(cot.get(k)) is not int or not 0 <= cot[k] <= 2**64 - 1 for k in counters)):
+            cot = None
+        else:
+            cot = {k: cot[k] for k in ('observed', *counters)}
+        return {'connected': True, 'widget_active': False, 'cot': cot,
                 'overlay_attached': report.get('overlay_attached') is True,
                 'engine_publishing': report['renderer'] == 'ACTIVE', 'renderer': report['renderer'],
                 'map': report.get('active_map_name') or None, 'zoom_min': report.get('min_zoom'),
                 'zoom_max': report.get('max_zoom'), 'map_file_missing': report.get('map_file_missing') is True}
+
+    def apply_mapster_layout(self, *, reviewed_target, expected_boot_id, geometry, opacity):
+        """Send a reviewed Mapster rectangle and opacity through the enrolled bridge.
+
+        A bridge reply acknowledges control-file writes, not visible output. In
+        particular, geometry is two device writes and a failure can be partial.
+        """
+        from .mapster_status import _bridge_request, read_mapster_renderer
+
+        if (not isinstance(expected_boot_id, str)
+                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)
+                or not isinstance(geometry, dict) or set(geometry) != {'x', 'y', 'w', 'h'}
+                or any(type(geometry[k]) is not int for k in geometry)
+                or not 160 <= geometry['w'] <= 1920 or not 90 <= geometry['h'] <= 1080
+                or type(opacity) not in (int, float) or not 0 <= opacity <= 1):
+            raise AccessDenied('LAYOUT_REQUEST_INVALID')
+        binding = self.capture_mapster_view()
+        if binding[1] != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if binding != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            raise AccessDenied('LAYOUT_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply, session = self._read_widget_session(enrollment, target, ':', 5)
+            if reply.get('rc') != 0 or session.get('boot_id') != expected_boot_id:
+                raise AccessDenied('WIDGET_BOOT_CHANGED')
+            request = lambda doc: _bridge_request(target, enrollment.check, doc, timeout=4)
+            caps = request({'cmd': 'get_capabilities'})
+            if caps.get('version') != '0.2.0' or caps.get('supports_custom_widgets') is not True:
+                raise AccessDenied('LAYOUT_RUNTIME_UNQUALIFIED')
+            if read_mapster_renderer(target, enrollment.check).get('renderer') != 'ACTIVE':
+                raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
+            targets = caps.get('widget_geometry_targets')
+            if (caps.get('supports_widget_position') is not True
+                    or caps.get('supports_widget_resize') is not True
+                    or not isinstance(targets, list) or 'map-main' not in targets):
+                raise AccessDenied('MAPSTER_GEOMETRY_UNAVAILABLE')
+            if caps.get('supports_opacity') is not True:
+                raise AccessDenied('MAPSTER_OPACITY_UNAVAILABLE')
+            reply, session = self._read_widget_session(enrollment, target, ':', 5)
+            if reply.get('rc') != 0 or session.get('boot_id') != expected_boot_id:
+                raise AccessDenied('WIDGET_BOOT_CHANGED')
+            replies = {}
+            for action, doc in (
+                    ('geometry', {'cmd': 'set_widget_geometry', 'widget_id': 'map-main',
+                                  'x': geometry['x'], 'y': geometry['y'],
+                                  'width': geometry['w'], 'height': geometry['h']}),
+                    ('opacity', {'cmd': 'set_map_opacity', 'widget_id': 'map-main',
+                                 'opacity': round(opacity * 255)})):
+                try:
+                    if action == 'opacity':
+                        boot_reply, boot_session = self._read_widget_session(enrollment, target, ':', 5)
+                        if boot_reply.get('rc') != 0 or boot_session.get('boot_id') != expected_boot_id:
+                            raise AccessDenied('WIDGET_BOOT_CHANGED')
+                    reply = request(doc)
+                    if reply.get('widget_id') != 'map-main':
+                        raise AccessDenied('LAYOUT_ACK_INVALID')
+                    replies[action] = reply
+                except (AccessDenied, OSError, TimeoutError, TimeoutExpired) as exc:
+                    return {'acknowledged': replies, 'failed_action': action,
+                            'error': str(exc) if isinstance(exc, AccessDenied) else 'LAYOUT_TRANSPORT_FAILED',
+                            'effects': 'unknown'}
+            try:
+                enrollment.check()
+                reply, session = self._read_widget_session(enrollment, target, ':', 5)
+                if reply.get('rc') != 0 or session.get('boot_id') != expected_boot_id:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+            except (AccessDenied, OSError, TimeoutError, TimeoutExpired) as exc:
+                return {'acknowledged': replies, 'failed_action': 'session',
+                        'error': str(exc) if isinstance(exc, AccessDenied) else 'LAYOUT_TRANSPORT_FAILED',
+                        'effects': 'unknown'}
+        return {'acknowledged': replies}
+
+    def apply_picker_layout(self, *, reviewed_target, expected_boot_id, geometry):
+        """Send Picker geometry only; an acknowledgement is not visual readback."""
+        from .mapster_status import _bridge_request
+
+        if (not isinstance(expected_boot_id, str)
+                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)
+                or not isinstance(geometry, dict) or set(geometry) != {'x', 'y', 'w', 'h'}
+                or any(type(geometry[k]) is not int for k in geometry)
+                or not 160 <= geometry['w'] <= 1920 or not 90 <= geometry['h'] <= 1080):
+            raise AccessDenied('LAYOUT_REQUEST_INVALID')
+        binding = self.capture_mapster_view()
+        if binding[1] != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if binding != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            raise AccessDenied('LAYOUT_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def boot_check():
+                reply, session = self._read_widget_session(enrollment, target, ':', 5)
+                if reply.get('rc') != 0 or session.get('boot_id') != expected_boot_id:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+            boot_check()
+            inventory = self._picker_max_inventory(enrollment)
+            if not isinstance(inventory, dict) or inventory.get('state') != 'Loaded':
+                raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
+            caps = _bridge_request(target, enrollment.check, {'cmd': 'get_capabilities'}, timeout=4)
+            if caps.get('version') != '0.2.0' or caps.get('supports_custom_widgets') is not True:
+                raise AccessDenied('LAYOUT_RUNTIME_UNQUALIFIED')
+            targets = caps.get('widget_geometry_targets')
+            if (caps.get('supports_widget_position') is not True
+                    or caps.get('supports_widget_resize') is not True
+                    or not isinstance(targets, list) or 'picker' not in targets):
+                raise AccessDenied('PICKER_GEOMETRY_UNAVAILABLE')
+            boot_check()
+            replies = {}
+            try:
+                reply = _bridge_request(target, enrollment.check,
+                    {'cmd': 'set_widget_geometry', 'widget_id': 'picker',
+                     'x': geometry['x'], 'y': geometry['y'],
+                     'width': geometry['w'], 'height': geometry['h']}, timeout=4)
+                if reply.get('widget_id') != 'picker':
+                    raise AccessDenied('LAYOUT_ACK_INVALID')
+                replies['geometry'] = reply
+                enrollment.check()
+                boot_check()
+            except (AccessDenied, OSError, TimeoutError, TimeoutExpired) as exc:
+                return {'acknowledged': replies, 'failed_action': 'geometry' if not replies else 'session',
+                        'error': str(exc) if isinstance(exc, AccessDenied) else 'LAYOUT_TRANSPORT_FAILED',
+                        'effects': 'unknown'}
+        return {'acknowledged': replies}
 
     def picker_max_inventory(self, *, reviewed_target):
         self._require()
@@ -995,7 +1204,7 @@ class ReceiverService:
         bbid = change['target']
         if (change['target_powered'] is not True or not isinstance(bbid, str)
                 or not re.fullmatch(r'(?:[0-9A-F]{2}:){3}[0-9A-F]{2}', bbid)
-                or bbid in ('00:00:00:00', 'FF:FF:FF:FF')):
+                or bbid in (":".join(['00'] * 4), ":".join(['FF'] * 4))):
             raise AccessDenied('PICKER_SELECT_INVALID')
         check_view()
         fleet = self.picker_view_fleet(reviewed_target=reviewed_target)

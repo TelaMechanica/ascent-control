@@ -343,7 +343,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       (widgetReceiverReport.receiver.device_name==='Ascent_VRX'&&widgetReceiverReport.classic_handoff_verified===true));
   const netrunnerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='netrunner'&&item.kind==='monitor'&&item.source==='library'&&typeof item.name==='string');
-  const netrunnerPackage=netrunnerPackages.find(item=>item.client_link_capabilities===true)||
+  const netrunnerPackage=netrunnerPackages.find(item=>item.recovery_candidate===true)||
+    netrunnerPackages.find(item=>item.client_link_capabilities===true)||
     netrunnerPackages.find(item=>item.runtime_capabilities===true)||
     netrunnerPackages.find(item=>item.ap_defaults===true)||
     netrunnerPackages.find(item=>item.wifi_setup===true)||
@@ -374,7 +375,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     item?.id==='mapster'&&typeof item.name==='string'&&mapsterSources.includes(item.source)&&
     (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
   const mapsterFrom=(rows)=>mapsterSources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
-  const mapsterPackage=mapsterFrom(mapsterCandidates.filter(item=>item.refresh_scoped_capabilities===true))||
+  const mapsterPackage=mapsterFrom(mapsterCandidates.filter(item=>item.recovery_candidate===true))||
+    mapsterFrom(mapsterCandidates.filter(item=>item.refresh_scoped_capabilities===true))||
     mapsterLibraryView||mapsterFrom(mapsterCandidates.filter(item=>item.presentation===true))||
     mapsterFrom(mapsterCandidates.filter(item=>item.preferred===true))||mapsterFrom(mapsterCandidates);
   for(const view of Array.isArray(monitors)?monitors:[]){
@@ -4824,17 +4826,38 @@ async function reloadLayout(){
   if(!L.draft) layoutResetDraft();
 }
 
+async function reloadLayoutDiscovery(){
+  const L=layoutState(), context=pickerResultContext();
+  if(L.discoveryLoading)return L.discoveryPromise;
+  if(L.busy||L.mapLoading)return;
+  L.discoveryLoading=true; L.discoveryContext=context;
+  L.discovery=null; L.discoveryError=null;
+  L.discoveryPromise=(async()=>{try{
+    const d=await fetchJson('/api/widgets/layout/discovery',true,65000);
+    if(context!==pickerResultContext())return;
+    if(!d||d.error||d.ok===false){L.discoveryError=d?.message||d?.error||'Widget status unavailable.';return;}
+    L.discovery=d;
+  }finally{
+    L.discoveryReadAt=Date.now();
+    L.discoveryLoading=false;
+    if(state.view==='widgetlayout'&&layoutState()===L)render();
+  }})();
+  return L.discoveryPromise;
+}
+
 // Layout owns this observation; the disconnected builder never supplies it.
 async function reloadLayoutMap(){
   const L=layoutState(), context=pickerResultContext();
   if(L.mapLoading)return L.mapPromise;
+  if(L.busy||L.discoveryLoading)return;
   L.mapLoading=true; L.mapContext=context; L.mapReadAt=Date.now();
-  L.mapDoc=null; L.mapError=null;
+  L.mapDoc=null; L.mapError=null; L.mapReceiver=null; L.mapBootId=null;
   L.mapPromise=(async()=>{try{
-    const d=await fetchJson('/api/widgets/layout/map-status',true,12000);
+    const d=await fetchJson('/api/widgets/layout/map-status',true,30000);
     if(context!==pickerResultContext())return;
     if(!d||d.error||d.ok===false){L.mapError=d?.message||d?.error||'Receiver map status unavailable.';return;}
     L.mapDoc=d.vrx||null;
+    L.mapReceiver=d.receiver_context||null; L.mapBootId=d.boot_id||null;
   }finally{
     L.mapLoading=false;
     if(state.view==='widgetlayout'&&layoutState()===L)render();
@@ -4867,12 +4890,8 @@ function layoutResetDraft(){
   L.draft={display_profile:d.display_profile,
            customs:(d.custom_profiles||[]).map(p=>({id:p.id,name:p.name,width:p.width,height:p.height})),
            widgets:(d.widgets||[]).map(w=>JSON.parse(JSON.stringify(w)))};
-  /* MAPSTER IS NOT SOMETHING YOU ADD. It was behind an ADD MAPSTER button in
-     the canvas corner, which the bench read as "shouldn't that be implied" --
-     it is. This page exists to place the map widget; there is exactly one and
-     no way to make a second. An empty layout is seeded with it instead. */
-  if(!L.draft.widgets.length)
-    L.draft.widgets=[layoutDefaultWidget(L.draft.display_profile)];
+  // Saved drafts are independent of current receiver observations. Discovering
+  // a loaded widget never changes the draft or sends anything to the receiver.
   L.sel=L.draft.widgets.some(w=>w.id===L.sel)?L.sel:(L.draft.widgets[0]?.id||null);
   L.adapt=null; L.result=null; L.applied=null;
 }
@@ -4915,6 +4934,8 @@ function layoutSnapTargets(profile, axis){
 }
 
 /* ---- the canvas ---------------------------------------------------------- */
+
+const LAYOUT_CANVAS_MAX=760;
 
 /* The canvas now shares a row with WIDGET PROPERTIES (.split), so it has to fit
    HALF the content width, not a fixed 760 px -- a canvas wider than its column
@@ -5031,7 +5052,7 @@ function layoutZoomRow(current){
   const L=layoutState();
   const v=L.mapContext===pickerResultContext()?L.mapDoc:null;
   const lo=v?.zoom_min, hi=v?.zoom_max;
-  const retry='<button class="secondary" id="layoutReadMap">RETRY MAP STATUS</button>';
+  const retry=`<button class="secondary" id="layoutReadMap"${L.discoveryLoading||L.busy?' disabled':''}>RETRY MAP STATUS</button>`;
   if(L.mapLoading)return kvControl('Zoom on APPLY','<span class="muted">READING RECEIVER MAP…</span>');
   if(!v?.connected||!v?.map||v?.map_file_missing||!Number.isInteger(lo)||!Number.isInteger(hi)||lo<0||hi<lo||hi>30){
     return kvControl('Zoom on APPLY','<span class="muted">RECEIVER MAP RANGE UNAVAILABLE</span>'+retry)
@@ -5085,9 +5106,9 @@ function layoutPropsPanel(){
      fields stay in the stored document and keep their defaults; what is
      removed is the invitation to type into them. */
   if(w.type==='map') body+=layoutOpacityRow(d.opacity)
-    +layoutZoomRow(m.default_zoom);
+    +notice('Map zoom is not sent by Widget Layout. Use Mapster to change zoom.');
   if(findings.length) body+=notice('SAVED GEOMETRY: '+findings.join(' '),'warn');
-  return panel('WIDGET PROPERTIES',body+notice('Geometry controls send position and size. Other saved map preferences are not proof of receiver application.'));
+  return panel('WIDGET PROPERTIES',body+notice('Apply requests position and size for the selected widget. A receiver reply does not confirm visible output.'));
 }
 
 /* ---- profile + adaptation ------------------------------------------------ */
@@ -5166,9 +5187,9 @@ function layoutApplyPanel(){
      That was written when no adapter existed and was still printed after the
      bridge shipped -- stating as fact something the application no longer
      knows. It is said only when there is genuinely no link. */
-  if(!state.runtime?.connected){
-    body+=notice('Saving stores this layout on this computer. Sending it to a '
-      +'receiver needs the widget service connected, which it is not.');
+  if(!L.mapDoc?.connected){
+    body+=notice('Saving stores this layout on this computer. Read the selected '
+      +'receiver map status before applying Mapster placement.');
   }
   if(L.applied) body+=notice(esc(L.applied),'ok');
   if(L.result) body+=notice('APPLY RESULT — '+safeErr(L.result),'error');
@@ -5191,7 +5212,7 @@ function layoutApplyPanel(){
      APPLY now saves and then sends, in that order, and says which it did.
      REVERT TO DEFAULT puts the layout back to the centred default. */
   body+=`<div class="toolbar" style="justify-content:flex-start">`
-    +`<button class="action" id="layoutApply"${L.busy?' disabled':''}>${L.busy?'APPLYING…':'APPLY'}</button>`
+    +`<button class="action" id="layoutApply"${L.busy||L.discoveryLoading||L.mapLoading?' disabled':''}>${L.busy?'APPLYING…':'APPLY'}</button>`
     +`<button class="secondary" id="layoutSaveLocal"${L.busy?' disabled':''}>SAVE ON THIS COMPUTER</button>`
     +`<button class="secondary" id="layoutRevert"${L.busy?' disabled':''}>REVERT TO DEFAULT</button>`
     +`<span class="rf-hint">${dirty?'UNSAVED CHANGES':'NO UNSAVED CHANGES'}${d.updated_at?' — LAST SAVED '+esc(d.updated_at):''}</span></div>`;
@@ -5319,14 +5340,36 @@ function renderLayoutEditor(){
      scrolling." The canvas and the properties of the widget selected on it are
      used together, so they share a row; .split is the existing two-column rule
      and drops to one column on a narrow window. */
+  out+=L.busy?'<div inert aria-busy="true">':'<div>';
   out+=layoutMigrationPanel();
-  if(!(L.draft?.widgets||[]).some(w=>w.type==='picker'))out+='<button class="secondary" id="layoutAddPicker">ADD PICKER PLACEMENT</button>';
+  out+=layoutDiscoveryPanel();
   out+=`<div class="toolbar">${(L.draft?.widgets||[]).map(w=>`<button class="secondary" data-layout-select="${esc(w.id)}">${esc(w.type==='picker'?'VTX Picker':'Mapster')}</button>`).join('')}</div>`;
   out+=`<div class="split"><div>${layoutCanvasPanel()}</div><div>${layoutPropsPanel()}</div></div>`;
   out+=layoutApplyPanel();
   out+=layoutProfilePanel();
-  out+=runtimePanel();
+  out+='</div>';
   return out;
+}
+
+function layoutDiscoveryPanel(){
+  const L=layoutState(), current=L.discoveryContext===pickerResultContext()?L.discovery:null;
+  if(L.discoveryLoading)return panel('RECEIVER WIDGETS',notice('Reading widget status from the selected receiver…'));
+  if(!current)return panel('RECEIVER WIDGETS',notice(esc(L.discoveryError||'Receiver widget status has not been read.'),'warn')
+    +`<button class="secondary" id="layoutRefreshWidgets"${L.mapLoading||L.busy?' disabled':''}>RETRY WIDGET STATUS</button>`);
+  const states={running:'RUNNING',absent:'ABSENT',runtime_unavailable:'RUNTIME UNAVAILABLE',unknown:'UNKNOWN'};
+  const actionState={available:'REPORTED',not_advertised:'NOT REPORTED',unknown:'UNKNOWN',widget_not_running:'NOT RUNNING'};
+  const rows=(current.widgets||[]).map(w=>{
+    const name=w.id==='mapster'?'Mapster':w.id==='picker'?'Picker':null;
+    if(!name)return '';
+    const exists=(L.draft?.widgets||[]).some(item=>item.id===w.target);
+    const add=w.receiver_state==='running'&&!exists
+      ? `<button class="secondary" id="${w.id==='mapster'?'layoutAddMapster':'layoutAddPicker'}">ADD TO DRAFT</button>`:'';
+    const actions=Object.entries(w.actions||{}).map(([key,value])=>`${esc(key)}: ${esc(actionState[value.state]||'UNKNOWN')}`).join(' · ');
+    return `<tr><td>${esc(name)}</td><td>${esc(states[w.receiver_state]||'UNKNOWN')}</td><td>${actions}</td><td>${add}</td></tr>`;
+  }).join('');
+  return panel('RECEIVER WIDGETS',`<table><thead><tr><th>WIDGET</th><th>RECEIVER STATE</th><th>LAYOUT COMMANDS</th><th>DRAFT</th></tr></thead><tbody>${rows}</tbody></table>`
+    +notice('Commands are reported by the receiver, not confirmed visible. Apply rechecks the selected widget before sending.')
+    +`<button class="secondary" id="layoutRefreshWidgets"${L.mapLoading||L.busy?' disabled':''}>REFRESH WIDGET STATUS</button>`);
 }
 
 /* ---- interaction ---------------------------------------------------------
@@ -5369,6 +5412,7 @@ function layoutClampDraft(w){
 
 function layoutBeginDrag(ev, widgetId, handle){
   const L=layoutState(); const p=layoutProfile();
+  if(L.busy) return;
   const w=(L.draft?.widgets||[]).find(x=>x.id===widgetId);
   const canvas=$('#layoutCanvas');
   if(!w||!p||!p.usable||!canvas) return;
@@ -5381,6 +5425,7 @@ function layoutBeginDrag(ev, widgetId, handle){
   const ratio=start.g.h?start.g.w/start.g.h:1;
 
   const move=e=>{
+    if(L.busy)return;
     // Pointer delta is in canvas pixels; every value below is native.
     const dx=(e.clientX-start.mx)/scale, dy=(e.clientY-start.my)/scale;
     let g={...start.g};
@@ -5429,13 +5474,24 @@ function layoutBeginDrag(ev, widgetId, handle){
 }
 
 function bindLayoutEditor(){
+  if(layoutState().busy)return;
   $$('[data-layout-fit]').forEach(b=>b.addEventListener('click',()=>{
     const L=layoutState(),w=L.draft?.widgets.find(w=>w.id===b.dataset.layoutFit);
     layoutFitWidget(w);L.sel=w?.id||L.sel;L.result=null;L.applied=null;render();
   }));
   $('#layoutReadMap')?.addEventListener('click',()=>{reloadLayoutMap();render();});
+  $('#layoutRefreshWidgets')?.addEventListener('click',()=>{reloadLayoutDiscovery();render();});
+  $('#layoutAddMapster')?.addEventListener('click',()=>{
+    const L=layoutState(); if(L.discoveryContext!==pickerResultContext()||
+      !L.discovery?.widgets?.some(w=>w.id==='mapster'&&w.receiver_state==='running'))return;
+    if(L.draft.widgets.some(w=>w.id==='map-main'))return;
+    L.draft.widgets.push(layoutDefaultWidget(L.draft.display_profile));L.sel='map-main';render();
+  });
   $('#layoutAddPicker')?.addEventListener('click',()=>{
     const L=layoutState(),p=layoutProfile();if(!p?.usable)return;
+    if(L.discoveryContext!==pickerResultContext()||
+      !L.discovery?.widgets?.some(w=>w.id==='picker'&&w.receiver_state==='running')||
+      L.draft.widgets.some(w=>w.id==='picker'))return;
     const w=layoutDefaultWidget(L.draft.display_profile);
     w.id='picker';w.type='picker';w.geometry_px={x:0,y:0,w:Math.min(600,p.width),h:Math.min(90,p.height)};
     L.draft.widgets.push(w);L.sel='picker';render();
@@ -5457,9 +5513,12 @@ function bindLayoutEditor(){
   }));
   $('#layoutSaveLocal')?.addEventListener('click',async()=>{
     const L=layoutState();
+    if(L.busy)return;
+    L.busy=true; render();
     const d=await layoutPost('',{display_profile:L.draft.display_profile,custom_profiles:L.draft.customs,
       widgets:L.draft.widgets,migration_choice:L.migrationChoice});
-    if(d){L.doc=d.store;L.draft=null;layoutResetDraft();L.applied='Saved on this computer. Nothing was sent.';}render();
+    if(d){L.doc=d.store;L.draft=null;layoutResetDraft();L.applied='Saved on this computer. Nothing was sent.';}
+    L.busy=false;render();
   });
 
   const L=layoutState();
@@ -5560,25 +5619,43 @@ function bindLayoutEditor(){
 
   // ---- save / revert / apply ----------------------------------------------
   $('#layoutRevert')?.addEventListener('click',()=>{
-    const map=layoutDefaultWidget(L.draft.display_profile);
-    L.draft.widgets=L.draft.widgets.map(w=>w.type==='map'?map:w);
-    L.sel='map-main'; L.result=null; L.applied=null; render();
+    const selected=layoutSelected(), p=layoutProfile();
+    if(!selected)return;
+    const reset=layoutDefaultWidget(L.draft.display_profile);
+    reset.id=selected.id; reset.type=selected.type;
+    if(selected.type==='picker'&&p?.usable)
+      reset.geometry_px={x:0,y:0,w:Math.min(600,p.width),h:Math.min(90,p.height)};
+    L.draft.widgets=L.draft.widgets.map(w=>w.id===selected.id?reset:w);
+    L.result=null; L.applied=null; render();
   });
   $('#layoutApply')?.addEventListener('click',async()=>{
+    if(L.busy||L.discoveryLoading||L.mapLoading)return;
     /* SAVE, THEN SEND. apply reads the saved document, so sending without
        saving first sent the PREVIOUS layout and called it applied. */
-    const reviewedTarget=L.doc?.receiver_context;
+    const widgetId=L.sel, isMap=widgetId==='map-main';
+    if(!isMap&&widgetId!=='picker'){
+      L.error='Select a widget to apply its layout.'; render(); return;
+    }
+    const snapshot=isMap ? {receiver:L.mapReceiver,boot_id:L.mapBootId,context:L.mapContext}
+                         : {receiver:L.discovery?.receiver,boot_id:L.discovery?.boot_id,context:L.discoveryContext};
+    const reviewedTarget=snapshot.receiver, reviewedBoot=snapshot.boot_id;
+    if(!reviewedTarget?.device_id||!reviewedBoot||snapshot.context!==pickerResultContext()){
+      L.error='Read the selected receiver widget status before applying.'; render(); return;
+    }
+    if(!isMap&&!L.discovery?.widgets?.some(w=>w.id==='picker'&&w.receiver_state==='running')){
+      L.error='Picker is not confirmed running on this receiver.'; render(); return;
+    }
+    if(!window.confirm(`Apply ${isMap?'Mapster placement and opacity':'Picker placement'} to ${reviewedTarget.device_name} (serial ${reviewedTarget.serial_number})?`))return;
     L.busy=true; L.result=null; L.applied=null; L.applyDetails=null; render();
     const saved=await layoutPost('',{display_profile:L.draft.display_profile,
                                      custom_profiles:L.draft.customs,
                                      widgets:L.draft.widgets,migration_choice:L.migrationChoice});
     if(!saved){ L.busy=false; L.result=L.error; render(); return; }
     L.doc=saved.store; L.draft=null; layoutResetDraft();
-    const d=await layoutPost('apply',reviewedTarget?{expected_target:reviewedTarget}:{});
+    const d=await layoutPost('apply',{confirm:true,expected_target:reviewedTarget,expected_boot_id:reviewedBoot,widget_id:widgetId});
     L.applyDetails=d?.results||null;
     L.busy=false;
-    // A refusal is the adapter's own words, never a message composed here. With a
-    // bridge connected this is where zoom actually reaches the unit.
+    // A refusal is the adapter's own words, never a message composed here.
     if(!d){ L.result=L.error; }
     else if(d.applied){
       const done=(d.results||[]).flatMap(x=>x.applied).join(', ');
@@ -5586,14 +5663,14 @@ function bindLayoutEditor(){
       /* Say which of the two halves happened. "Saved" is always true by the
          time we are here; "sent" is only as much as the unit took. */
       L.applied=done
-        ? `Saved locally; receiver acknowledged: ${done}. Consumer geometry and reboot persistence require their separate observations. ${d.store_sync?.persisted?'Map geometry persistence acknowledged.':'Receiver persistence not confirmed.'}`
+        ? `Saved locally; receiver acknowledged: ${done}. Consumer geometry and reboot persistence require their separate observations. ${d.store_sync?.persisted?'Receiver persistence acknowledged.':'Receiver persistence not confirmed.'}`
         : 'Saved on this computer. Nothing needed sending to the receiver — '
           +'the placement is held here and the unit already matches it.';
+      if((d.results||[]).some(x=>(x.refused||[]).length)) L.result='Some actions were not confirmed. Their effects are unknown; inspect the receiver before retrying.';
     } else {
       L.applied=null;
       L.result=d.blocker||(d.results||[]).flatMap(x=>(x.refused||[]).concat(x.plan?.blocked||[])).map(x=>x.message||x.reason)[0]||d.note;
     }
-    await reloadRuntime();
     render();
   });
 }
@@ -5607,19 +5684,19 @@ async function layoutAdaptPreview(){
 
 function renderWidgetLayout(){
   const L=layoutState();
-  if(!L.mapLoading&&(!L.mapReadAt||L.mapContext!==pickerResultContext()||Date.now()-L.mapReadAt>30000))reloadLayoutMap();
+  if(!L.busy&&!L.mapLoading&&!L.discoveryLoading&&(!L.discoveryReadAt||L.discoveryContext!==pickerResultContext()))reloadLayoutDiscovery();
+  if(!L.busy&&!L.discoveryLoading&&!L.mapLoading&&(!L.mapReadAt||L.mapContext!==pickerResultContext()))reloadLayoutMap();
   if(!L.doc&&!L.error){
     $('#content').innerHTML=pageHead('WIDGET LAYOUT','SHARED RECEIVER GEOMETRY')+loadingValues();
     if(!L.loading){
       L.loading=true;
       void reloadLayout().finally(()=>{L.loading=false;if(state.view==='widgetlayout')render();});
-      void reloadRuntime().finally(()=>{if(state.view==='widgetlayout'&&L.doc)render();});
     }
     return;
   }
   if(L.error&&!L.doc){$('#content').innerHTML=pageHead('WIDGET LAYOUT','SHARED RECEIVER GEOMETRY')+notice(esc(L.error),'error');return;}
   $('#content').innerHTML=pageHead('WIDGET LAYOUT','SHARED RECEIVER GEOMETRY')+renderLayoutEditor();
-  bindLayoutEditor();bindRuntime();
+  bindLayoutEditor();
 }
 
 /* THE PICKER PAGE -- a widget alongside MAPSTER and NETRUNNER.

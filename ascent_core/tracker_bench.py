@@ -89,6 +89,8 @@ _UNIFIED_LEGACY = {
                             'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE),
 }
 _UNIFIED_RELEASES = {
+    'ascent-mapster-1.2.11.zip': ('ascent-mapster.zip', '1.2.11', reviewed_views.RECOVERY_MAPSTER),
+    'ascent-netrunner-2.10.11.zip': ('ascent-netrunner.zip', '2.10.11', reviewed_views.RECOVERY_NETRUNNER),
     'ascent-picker-1.2.9.zip': ('ascent-picker.zip', '1.2.9', reviewed_views.FLEET_PREVIEW_PICKER),
     'ascent-picker-1.2.8.zip': ('ascent-picker.zip', '1.2.8', reviewed_views.FLEET_PREVIEW_PICKER),
     'ascent-picker-1.2.7.zip': ('ascent-picker.zip', '1.2.7', reviewed_views.FLEET_PREVIEW_PICKER),
@@ -204,10 +206,15 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
                 item['shell_typography'] = True
             if monitor in (reviewed_views.LIBRARY_ACTIONS_MAPSTER, reviewed_views.FRESH_CAPABILITIES_MAPSTER, reviewed_views.CAPABILITIES_MAPSTER,
                            reviewed_views.CAPABILITIES_PICKER, reviewed_views.FLEET_PREVIEW_PICKER,
-                           reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER):
+                           reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER,
+                           reviewed_views.RECOVERY_NETRUNNER):
                 item['runtime_capabilities'] = True
             if monitor is reviewed_views.CLIENT_LINK_NETRUNNER:
                 item['client_link_capabilities'] = True
+            if monitor is reviewed_views.RECOVERY_NETRUNNER:
+                item['recovery_candidate'] = True
+            if monitor is reviewed_views.RECOVERY_MAPSTER:
+                item['recovery_candidate'] = True
             if monitor in (reviewed_views.FRESH_CAPABILITIES_MAPSTER, reviewed_views.LIBRARY_ACTIONS_MAPSTER):
                 item['refresh_scoped_capabilities'] = True
             if monitor is reviewed_views.RECEIVER_MAPSTER:

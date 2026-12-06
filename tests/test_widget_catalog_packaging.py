@@ -12,7 +12,8 @@ def test_only_curated_read_only_widget_modules_are_shipped():
     profile = json.loads((ROOT / 'release/public-payload.json').read_text())
     targets = {r['target'] for r in profile['files'] if r['target'].startswith('ascent_core/widget_')}
     expected = {'ascent_core/' + n + '.py' for n in
-                ('widget_sdk', 'widget_catalog', 'widget_catalog_io', 'widget_catalog_host')}
+                ('widget_sdk', 'widget_catalog', 'widget_catalog_io', 'widget_catalog_host',
+                 'widget_layout_discovery')}
     assert targets == expected
     links = {n.text.replace(chr(92), '/') for n in ET.parse(ROOT / 'src/Ascent.Desktop/Ascent.Desktop.csproj').iter('Link')}
     assert targets <= links
