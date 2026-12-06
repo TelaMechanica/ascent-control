@@ -2849,7 +2849,6 @@ echo NETRUNNER_STARTUP_SAVED
                 archive_state = 'invalid'
             archives.append({'id': release_id, 'version': pin['version'], 'state': archive_state})
             if pin['version'] == installed:
-                available.append({'id': release_id, 'version': installed, 'action': 'unload'})
                 continue
             if archive_state != 'verified':
                 continue
@@ -2875,28 +2874,9 @@ echo NETRUNNER_STARTUP_SAVED
         if reviewed_target != self._widget_target_document(target):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if action == 'unload':
-            _, supported = self._netrunner_releases(target, release_pins)
-            pin = supported.get(release_id) if isinstance(release_id, str) else None
-            if pin is None:
-                raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
-            transaction = secrets.token_hex(8)
-            with self.enrolled(target, key_type=None) as enrollment:
-                observed = self._transport.inspect_netrunner_tools(enrollment)
-                enrollment.check()
-                if observed != pin['files']:
-                    raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
-                self._settle_netrunner_ap_before_unload(enrollment)
-                self._clear_netrunner_client_address_before_unload(enrollment)
-                self._transport.remove_netrunner(
-                    enrollment, transaction=transaction, expected_files=observed,
-                    approved_backups=[entry['files'] for entry in supported.values()],
-                    startup_hashes=[entry['startup_sha256'] for entry in supported.values() if 'startup_sha256' in entry])
-                enrollment.check()
-                remaining = self._transport.inspect_netrunner_tools(enrollment)
-                enrollment.check()
-                if remaining != dict.fromkeys(pin['files']):
-                    raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
-            return transaction
+            # The existing removal transaction deletes boot.conf and wpa.conf.
+            # Refuse before touching the receiver until settings can be preserved.
+            raise AccessDenied('NETRUNNER_UNLOAD_NOT_SAFE')
         if action in ('install', 'update', 'rollback'):
             from .tracker_bench import prepare_netrunner_unified_release
             from .widget_sdk import read_release_payload

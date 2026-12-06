@@ -1074,8 +1074,8 @@
     {
       "source": "ascent_core/service_receiver.py",
       "target": "ascent_core/service_receiver.py",
-      "sha256": "cb1b6e2fe5a9f65ab9a9ff9af95c4a33067af5b668f2f095b541a86bc9f81652",
-      "bytes": 166155
+      "sha256": "a12b46b11463130aa450da0070aebe7a9b0b5364b176680c85fbe7be25ce94f3",
+      "bytes": 164870
     },
     {
       "source": "ascent_core/widget_sdk.py",
@@ -1104,8 +1104,8 @@
     {
       "source": "runtime/www/domains/widget_catalog.js",
       "target": "runtime/www/domains/widget_catalog.js",
-      "sha256": "b182424862845997acddc0e5df7a6fcc79086657bf671955ba285741c278acac",
-      "bytes": 37914
+      "sha256": "c4f1a8ea91eaec6ed716a31a6a1e5e4204244790e2b36a24047c19311f102798",
+      "bytes": 38143
     },
     {
       "source": "ascent_core/service_key_policy.py",
@@ -1182,8 +1182,8 @@
     {
       "source": "ascent_core/tracker_bench.py",
       "target": "ascent_core/tracker_bench.py",
-      "sha256": "fb9ea0c8610b30175975a065ac4b2fb5dc96758c33b4c8d176367de4bca150fd",
-      "bytes": 39182
+      "sha256": "b03df04f6073f8e39b311b05603dace2dea0b1e2c1c33eb0d65927ba85603af4",
+      "bytes": 39342
     },
     {
       "source": "ascent_core/reviewed_views.py",
@@ -1371,10 +1371,10 @@
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "40ca0f4127adab1b9b6cafd2796f7db1fe221303eee26728d879ef9acdb6d6d2",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "cb1b6e2fe5a9f65ab9a9ff9af95c4a33067af5b668f2f095b541a86bc9f81652",
+    "ascent_core/service_receiver.py": "a12b46b11463130aa450da0070aebe7a9b0b5364b176680c85fbe7be25ce94f3",
     "ascent_core/service_records.py": "f820aa940a69f4d3167d941995180f569fa4c9242ce32bea7526973f85f47960",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
-    "ascent_core/tracker_bench.py": "fb9ea0c8610b30175975a065ac4b2fb5dc96758c33b4c8d176367de4bca150fd",
+    "ascent_core/tracker_bench.py": "b03df04f6073f8e39b311b05603dace2dea0b1e2c1c33eb0d65927ba85603af4",
     "ascent_core/widget_catalog.py": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
     "ascent_core/widget_catalog_host.py": "b6bf44287722aba066dd19316cf254b30bdfc78f4f4c921c78644701556cc1ce",
     "ascent_core/widget_catalog_io.py": "a24c29c7d98150e39786b86bc10c96781eb814fe750efe87b5e89959c2fcf4f9",
@@ -1592,7 +1592,7 @@
     "runtime/www/assets/rc/svg/tbs_tango_2.svg": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
     "runtime/www/domains/rc_source.js": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
     "runtime/www/domains/rf_diagnostics.js": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-    "runtime/www/domains/widget_catalog.js": "b182424862845997acddc0e5df7a6fcc79086657bf671955ba285741c278acac",
+    "runtime/www/domains/widget_catalog.js": "c4f1a8ea91eaec6ed716a31a6a1e5e4204244790e2b36a24047c19311f102798",
     "runtime/www/i18n.js": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
     "runtime/www/i18n/en.json": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
     "runtime/www/i18n/ru.json": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",

@@ -305,6 +305,14 @@ function mount(request, options={}){
  assert(independent.root.textContent.includes('Picker'));
  assert(independent.root.textContent.includes('Mapster'));
  independent.page.close();
+ const protectedNetRunner=mount(async()=>({ok:true,receiver_session,receiver,installed_version:'2.10.2',
+   lifecycle:{schema:'ascent.widget.lifecycle.v1',receiver,widgets:{netrunner:{operations:{
+     unload:{available:false,offers:[],reason:'netrunner_unload_not_safe'}}}}}}),
+   {advanced:false,selectedTarget:receiver});
+ await flush();
+ assert(protectedNetRunner.root.textContent.includes('NetRunner cannot be safely unloaded by this version; saved Wi-Fi settings must be preserved.'));
+ assert(!button(protectedNetRunner.root,'Unload'));
+ protectedNetRunner.page.close();
  const unfamiliarMapster=mount(async()=>({ok:true,receiver_session,receiver,
    mapster_inventory:{ok:true,files_present:true,installed_version:'9.8.7',runtime_verified:false},
  }),{advanced:false,selectedTarget:receiver});

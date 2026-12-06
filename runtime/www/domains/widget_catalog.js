@@ -267,6 +267,8 @@
         const classicLoaded=classicReceiver&&report.classic_handoff_verified===true;
         const importedNetRunner=classicReceiver&&report.lifecycle?.widgets?.netrunner?.desktop_package_versions?.length>0;
         let netrunnerNotice=report.netrunner_status_error?'NetRunner status is unavailable for this receiver.':'';
+        if(report.lifecycle?.widgets?.netrunner?.operations?.unload?.reason==='netrunner_unload_not_safe')
+          netrunnerNotice='NetRunner cannot be safely unloaded by this version; saved Wi-Fi settings must be preserved.';
         if(importedNetRunner&&!classicLoaded&&Object.hasOwn(report,'classic_handoff_storage')){
           const card=report.classic_handoff_storage;
           if(card?.mounted===false)netrunnerNotice='NetRunner needs a mounted microSD card on Classic.';

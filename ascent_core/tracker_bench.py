@@ -296,6 +296,9 @@ def receiver_lifecycle(report, packages):
     netrunner_state = ('present' if installed or report.get('classic_handoff_verified') is True else
                        'absent' if report.get('files_present') is False else 'unknown')
     widget('netrunner', netrunner_state, installed, report.get('available_releases', ()))
+    if installed:
+        widgets['netrunner']['operations']['unload'] = {
+            'available': False, 'reason': 'netrunner_unload_not_safe', 'offers': []}
 
     picker = report.get('picker_inventory') or {}
     picker_state = {'Loaded': 'running', 'Absent': 'absent',

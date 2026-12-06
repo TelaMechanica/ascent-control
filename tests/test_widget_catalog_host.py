@@ -361,6 +361,9 @@ def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
     assert widgets['netrunner']['operations']['update']['offers'] == [
         {'release_id': 'netrunner-reviewed', 'receiver_payload_version': '2.10.3'},
     ]
+    report['available_releases'].append({'id': 'netrunner-reviewed', 'version': '2.10.2', 'action': 'unload'})
+    blocked_netrunner = receiver_lifecycle(report, [])['widgets']['netrunner']['operations']['unload']
+    assert blocked_netrunner == {'available': False, 'reason': 'netrunner_unload_not_safe', 'offers': []}
     assert not widgets['picker']['operations']['unload']['available']
     assert widgets['picker']['operations']['unload']['reason'] == 'picker_unload_not_safe'
     report['picker_inventory'] = {'state': 'Loaded', 'version': '1.2.1',

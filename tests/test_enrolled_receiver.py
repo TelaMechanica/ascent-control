@@ -313,11 +313,16 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
         {'id': release_id, 'version': '2.10.2', 'action': 'install'}]
     assert archive.read_bytes() == valid
 
+    monkeypatch.setattr(service._transport, 'inspect_netrunner_tools', lambda _: pin['files'])
+    installed_status = service.netrunner_widget_status(**args)
+    assert all(offer['action'] != 'unload' for offer in installed_status['available_releases'])
+    monkeypatch.setattr(service._transport, 'inspect_netrunner_tools', lambda _: dict.fromkeys(files))
+
     archive.write_bytes(b'replaced after status')
     with pytest.raises(PackageInvalid, match='digest differs'):
         service.apply_netrunner_widget_action(reviewed_target=status['receiver'],
             release_id=release_id, action='install', **args)
-    assert enrollment_checks == [target]
+    assert enrollment_checks == [target, target]
     status = service.netrunner_widget_status(**args)
     assert status['release_archives'][1]['state'] == 'invalid'
     assert status['available_releases'] == []
@@ -463,45 +468,19 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
         assert (root / 'wpa.conf').is_symlink()
 
 
-@pytest.mark.parametrize('case', ['binding_changed', 'unknown_files', 'network_busy', 'partial_removal', 'empty_inventory', 'missing_tool', 'removed'])
-def test_netrunner_unload_requires_current_binding_and_verified_removal(tmp_path, monkeypatch, case):
-    from contextlib import nullcontext
-
-    binding = ReceiverBinding(1, 'fixture', 'attached')
-    target = SimpleNamespace(binding=binding, device_name='Ascent_VRX_max_WF',
-                             serial_number='fixture', hardware='fixture', firmware='fixture',
-                             host='192.0.2.1', source_ip='192.0.2.2')
-    names = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
-    expected = dict.fromkeys(names, 'a' * 64)
-    readback = {'partial_removal': expected, 'empty_inventory': {}, 'missing_tool': dict.fromkeys(names[:-1])}
-    observed = iter([dict.fromkeys(names) if case == 'unknown_files' else expected,
-                     readback.get(case, dict.fromkeys(names))])
-    removed = []
-    transport = SimpleNamespace(inspect_netrunner_tools=lambda _: next(observed),
-                                remove_netrunner=lambda _, **kwargs: removed.append(kwargs))
+@pytest.mark.parametrize('device_name,hardware,firmware', [
+    ('Ascent_VRX_max_WF', 'fixture', 'fixture'),
+    ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10'),
+])
+def test_netrunner_unload_refuses_before_receiver_access(tmp_path, device_name, hardware, firmware):
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+        device_name=device_name, serial_number='fixture', hardware=hardware,
+        firmware=firmware, host='192.0.2.1', source_ip='192.0.2.2')
     service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
-                              enrollments=None, transport=transport, enabled=lambda: True)
-    monkeypatch.setattr(service, 'enrolled', lambda *_args, **_kwargs: nullcontext(SimpleNamespace(check=lambda: None)))
-    def settle(_):
-        if case == 'network_busy':
-            raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
-    monkeypatch.setattr(service, '_settle_netrunner_ap_before_unload', settle)
-    monkeypatch.setattr(service, '_clear_netrunner_client_address_before_unload', lambda _: None)
-    receiver = service._widget_target_document(target)
-    if case == 'binding_changed':
-        receiver['serial_number'] = 'other'
-    args = {'reviewed_target': receiver, 'library': tmp_path, 'release_id': 'fixture',
-            'release_pins': {'fixture': {'widget_id': 'netrunner', 'files': expected}}, 'action': 'unload'}
-    errors = {'binding_changed': 'RECEIVER_BINDING_CHANGED', 'unknown_files': 'NETRUNNER_INSTALLED_RELEASE_UNKNOWN',
-              'network_busy': 'NETRUNNER_AP_OWNERSHIP_UNVERIFIED',
-              **dict.fromkeys(readback, 'NETRUNNER_REMOVAL_UNCONFIRMED')}
-    if case in errors:
-        with pytest.raises(AccessDenied, match=errors[case]):
-            service.apply_netrunner_widget_action(**args)
-    else:
-        transaction = service.apply_netrunner_widget_action(**args)
-        assert transaction == removed[0]['transaction']
-    assert bool(removed) == (case in (*readback, 'removed'))
+        enrollments=None, transport=SimpleNamespace(), enabled=lambda: True)
+    with pytest.raises(AccessDenied, match='NETRUNNER_UNLOAD_NOT_SAFE'):
+        service.apply_netrunner_widget_action(reviewed_target=service._widget_target_document(target),
+            library=tmp_path, release_id='fixture', release_pins={}, action='unload')
 
 
 def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkeypatch):
