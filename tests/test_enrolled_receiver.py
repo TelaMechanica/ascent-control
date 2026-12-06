@@ -889,22 +889,16 @@ def test_picker_manager_distinguishes_exact_payload_from_live_owner(monkeypatch)
     trailer = 'running yes\nmapped no\nstartup yes\nPICKER_INVENTORY_COMPLETE\n'
     exact = {'rc': 0, 'stdout': inventory + trailer}
     owner = 'STATUS result=status lifecycle=1 loaded=1 busy=0 faulted=0'
-    for status, expected, lifecycle in (
-            (owner, 'Loaded', {'unload_available': True}),
-            (owner + ' loaded=0', 'Runtime unavailable',
-             {'unload_available': False, 'unload_reason': 'picker_owner_unverified'})):
+    for status, expected in ((owner, 'Loaded'), (owner + ' loaded=0', 'Runtime unavailable')):
         replies.extend([exact, {'rc': 0, 'stdout': status + '\n'}])
         assert service.picker_max_inventory(reviewed_target=binding) == {
-            'version': '1.2.1', 'state': expected, **lifecycle}
+            'version': '1.2.1', 'state': expected,
+            'unload_available': False, 'unload_reason': 'picker_unload_not_safe'}
     mapped = {'rc': 0, 'stdout': inventory + trailer.replace('mapped no', 'mapped yes')}
     replies.extend([mapped, {'rc': 0, 'stdout': owner + '\n'}])
     assert service.picker_max_inventory(reviewed_target=binding) == {
         'version': '1.2.1', 'state': 'Loaded', 'unload_available': False,
-        'unload_reason': 'picker_libraries_in_use'}
-    replies.extend([exact, {'rc': 0, 'stdout': owner.replace('busy=0', 'busy=1') + '\n'}])
-    assert service.picker_max_inventory(reviewed_target=binding)['unload_reason'] == 'picker_owner_busy'
-    replies.extend([exact, {'rc': 0, 'stdout': owner.replace('busy=0 ', '') + '\n'}])
-    assert service.picker_max_inventory(reviewed_target=binding)['unload_reason'] == 'picker_owner_unverified'
+        'unload_reason': 'picker_unload_not_safe'}
     unknown = inventory.replace(next(iter(_PICKER_MAX_FILES.values())), '0' * 64, 1)
     replies.append({'rc': 0, 'stdout': unknown + trailer})
     assert service.picker_max_inventory(reviewed_target=binding) == {'state': 'Unknown'}
@@ -951,14 +945,13 @@ def test_picker_upload_requires_a_pinned_asset_and_exact_receiver_receipt(monkey
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize('action, verified', [('install', True), ('install', False),
-                                                ('unload', True), ('unload', False)])
-def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, tmp_path, action, verified):
+@pytest.mark.parametrize('verified', [True, False])
+def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, tmp_path, verified):
     from contextlib import nullcontext
     from ascent_core import picker_unload, reviewed_receiver_program
     from ascent_core.service_receiver import _PICKER_MAX_FILES, _PICKER_MAX_INVENTORY, _PICKER_RUNTIME_STATUS
 
-    loading = action == 'install'
+    loading, action = True, 'install'
     (tmp_path / picker_unload.PICKER_MAX_BUNDLE).write_bytes(b'fixture')
     monkeypatch.setattr(reviewed_receiver_program, 'read_receiver_provider', lambda *_: b'fixture')
     monkeypatch.setattr(picker_unload, 'picker_max_program', lambda *_, **__: object())
@@ -1001,6 +994,20 @@ def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, 
     if loading or not verified:
         expected.append(_PICKER_RUNTIME_STATUS)
     assert calls == expected
+
+
+def test_picker_unload_refuses_before_receiver_or_package_access(tmp_path):
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    def unexpected(*args, **kwargs):
+        pytest.fail('unsafe unload accessed receiver or package')
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(
+                                  _run_reviewed_widget_command=unexpected), enabled=lambda: True)
+    with pytest.raises(AccessDenied, match='PICKER_UNLOAD_NOT_SAFE'):
+        service.apply_picker_max_action(reviewed_target=service._widget_target_document(target),
+                                        library=tmp_path, action='unload')
 
 
 def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_path):

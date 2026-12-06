@@ -361,11 +361,12 @@ def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
     assert widgets['netrunner']['operations']['update']['offers'] == [
         {'release_id': 'netrunner-reviewed', 'receiver_payload_version': '2.10.3'},
     ]
-    assert widgets['picker']['operations']['unload']['available']
+    assert not widgets['picker']['operations']['unload']['available']
+    assert widgets['picker']['operations']['unload']['reason'] == 'picker_unload_not_safe'
     report['picker_inventory'] = {'state': 'Loaded', 'version': '1.2.1',
-                                  'unload_available': False, 'unload_reason': 'picker_libraries_in_use'}
+                                  'unload_available': False, 'unload_reason': 'picker_unload_not_safe'}
     blocked = receiver_lifecycle(report, [])['widgets']['picker']['operations']['unload']
-    assert not blocked['available'] and blocked['reason'] == 'picker_libraries_in_use'
+    assert not blocked['available'] and blocked['reason'] == 'picker_unload_not_safe'
     assert widgets['picker']['operations']['update']['reason'] == 'no_reviewed_update'
     assert widgets['mapster']['receiver_payload_version'] is None
     assert widgets['mapster']['operations']['load']['available']

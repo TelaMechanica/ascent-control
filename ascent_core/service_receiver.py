@@ -1014,16 +1014,11 @@ class ReceiverService:
             absent = (all(value == 'absent' for value in files.values())
                       and lines[-4:-1] == ['running no', 'mapped no', 'startup no'])
             return {'state': 'Absent' if absent else 'Unknown'}
-        # The reviewed unload worker refuses while either Picker-owned shared
-        # library is mapped into a receiver process. Preserve that observation
-        # so Widget Manager does not offer an action known to be refused.
-        libraries_mapped = lines[-3] == 'mapped yes'
-        lifecycle = {'unload_available': False}
-        if libraries_mapped:
-            lifecycle['unload_reason'] = 'picker_libraries_in_use'
+        # The currently reviewed MAX removal worker deletes config/layout and
+        # removes the tap startup hook. It cannot implement a non-destructive
+        # widget unload and must not be offered as one, even if unmapped.
+        lifecycle = {'unload_available': False, 'unload_reason': 'picker_unload_not_safe'}
         if lines[-4] != 'running yes':
-            if not libraries_mapped:
-                lifecycle['unload_available'] = True
             return {'version': '1.2.1', 'state': 'Runtime unavailable', **lifecycle}
 
         current = self._transport._run_reviewed_widget_command(enrollment, _PICKER_RUNTIME_STATUS, 5)
@@ -1041,17 +1036,6 @@ class ReceiverService:
                 expected = {'result': 'status', 'lifecycle': '1', 'loaded': '1', 'faulted': '0'}
                 if all(fields.get(name) == value for name, value in expected.items()):
                     state = 'Loaded'
-                if not libraries_mapped:
-                    if (fields.get('result') == 'status' and fields.get('lifecycle') == '1'
-                            and fields.get('loaded') in ('0', '1') and fields.get('busy') == '0'
-                            and fields.get('faulted') == '0'):
-                        lifecycle['unload_available'] = True
-                    elif fields.get('busy') == '1':
-                        lifecycle['unload_reason'] = 'picker_owner_busy'
-                    else:
-                        lifecycle['unload_reason'] = 'picker_owner_unverified'
-        if not libraries_mapped and not lifecycle['unload_available']:
-            lifecycle.setdefault('unload_reason', 'picker_owner_unverified')
         return {'version': '1.2.1', 'state': state, **lifecycle}
 
     def apply_picker_max_action(self, *, reviewed_target, library, action):
@@ -1068,6 +1052,11 @@ class ReceiverService:
 
         if action not in ('install', 'unload'):
             raise AccessDenied('PICKER_ACTION_INVALID')
+        if action == 'unload':
+            # Existing provider's "unload" deletes configuration and layout
+            # and detaches the telemetry hook. Do not silently erase user data
+            # or another widget's provider through a lifecycle stop action.
+            raise AccessDenied('PICKER_UNLOAD_NOT_SAFE')
         loading = action == 'install'
         bundle = None
         try:
