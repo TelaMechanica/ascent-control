@@ -7,6 +7,24 @@ import pytest
 from test_service_local_http import app, server, request, TOKEN
 
 
+def test_receiver_release_links_only_verified_library_package_for_target_profile():
+    from ascent_core.tracker_bench import receiver_lifecycle
+    target = {'device_id': 'fixture', 'device_name': 'Ascent_VRX_max_WF'}
+    packages = [
+        {'id': 'mapster', 'version': '1.2.11', 'kind': 'unified', 'source': 'library',
+         'receiver_components': [{'profile': 'max', 'version': '1.2.2'}]},
+        {'id': 'mapster', 'version': '1.2.99', 'kind': 'unified', 'source': 'downloads',
+         'receiver_components': [{'profile': 'max', 'version': '9.9.9'}]},
+    ]
+    report = {'receiver': target, 'mapster_inventory': {'ok': True, 'files_present': True,
+              'installed_version': '1.2.2', 'runtime_verified': True}}
+    widget = receiver_lifecycle(report, packages)['widgets']['mapster']
+    assert widget['available_receiver_release'] == {'package_version': '1.2.11', 'receiver_version': '1.2.2'}
+    assert widget['operations']['update']['available'] is False
+    report['receiver'] = {**target, 'device_name': 'Ascent_VRX_Pro'}
+    assert receiver_lifecycle(report, packages)['widgets']['mapster']['available_receiver_release'] is None
+
+
 @pytest.mark.parametrize('change,error', [
     ('stable', None), ('classic', None), ('classic_stock', None), ('classic_unverified', None), ('boot', 'WIDGET_BOOT_CHANGED'),
     ('binding', 'RECEIVER_BINDING_CHANGED'), ('missing', 'WIDGET_BOOT_UNVERIFIED'),

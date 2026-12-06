@@ -307,6 +307,14 @@ function mount(request, options={}){
  assert(!button(lifecycleWidgets.root,'Unload'));
  assert(button(lifecycleWidgets.root,'Update 2.10.3'));
  lifecycleWidgets.page.close();
+ const matched=mount(async()=>({ok:true,receiver_session,receiver,installed_version:'2.10.2',
+  lifecycle:{schema:'ascent.widget.lifecycle.v1',receiver,widgets:{netrunner:{
+   available_receiver_release:{package_version:'2.10.11',receiver_version:'2.10.2'},operations:{}}}}}),
+  {advanced:false,selectedTarget:receiver});
+ await flush();
+ assert(matched.root.textContent.includes('package 2.10.11 includes VRX 2.10.2 · receiver version matches'));
+ assert(!button(matched.root,'Update 2.10.11'));
+ matched.page.close();
  for(const lifecycle of [null,{schema:'ascent.widget.lifecycle.v1',receiver,
   receiver_session:{...receiver_session,boot_id:'87654321-1234-1234-1234-123456789abc'},
   widgets:{netrunner:{operations:{unload:{available:true,offers:[

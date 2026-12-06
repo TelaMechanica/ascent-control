@@ -63,7 +63,7 @@
       if(destination===packageRows&&filename)row.title=filename;
       row.appendChild(node('td',name));
       row.appendChild(node('td',build));
-      const stateClass=destination===receiverRows?{Loaded:'good',Unloaded:'bad',Imported:'muted'}[state]:undefined;
+      const stateClass=destination===receiverRows?{Loaded:'good',Unloaded:'bad',Imported:'muted'}[state.split(' · ',1)[0]]:undefined;
       row.appendChild(node('td',state,stateClass));
       const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
       if(destination===desktopRows){
@@ -249,6 +249,18 @@
               }));
           });
         }
+        function receiverReleaseStatus(widgetId, base, observedVersion){
+          const lifecycle=report.lifecycle;
+          if(lifecycle?.schema!=='ascent.widget.lifecycle.v1'||!sameReceiver(lifecycle.receiver)||
+             lifecycle.receiver_session?.receiver_id!==report.receiver.device_id||
+             lifecycle.receiver_session?.boot_id!==bootId)return base;
+          const widget=lifecycle.widgets?.[widgetId], release=widget?.available_receiver_release;
+          if(!release||!/^\d+\.\d+\.\d+$/.test(release.package_version)||
+             !/^\d+\.\d+\.\d+$/.test(release.receiver_version))return base;
+          const relation=observedVersion===release.receiver_version?' · receiver version matches':
+            observedVersion&&widget?.operations?.update?.available!==true?' · receiver update unavailable':'';
+          return base+' · package '+release.package_version+' includes VRX '+release.receiver_version+relation;
+        }
         const archives=Array.isArray(report.release_archives)?report.release_archives:[];
         const imported=archives.find(item=>item?.state==='verified'&&typeof item.version==='string');
         const classicReceiver=report.receiver.device_name==='Ascent_VRX';
@@ -264,7 +276,7 @@
         }
         if(installed||classicLoaded||lastUnload||imported||importedNetRunner||report.files_present)
           packageRow('NetRunner',installed??lastUnload??imported?.version??'—',
-            installed||classicLoaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':importedNetRunner?(report.classic_handoff_assets==='absent'?'Not installed':'Unknown'):'Imported',
+            receiverReleaseStatus('netrunner',installed||classicLoaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':importedNetRunner?(report.classic_handoff_assets==='absent'?'Not installed':'Unknown'):'Imported',installed),
             lifecycleActions('netrunner'),null,receiverRows);
         const picker=report.picker_inventory;
         const pickerLifecycle=report.lifecycle?.widgets?.picker;
@@ -279,7 +291,7 @@
                 ...receiverActionTarget,release_id:'picker-max-1.2.1',version:picker.version})
             });
           }
-          packageRow('Picker',picker.version??'—',picker.state,pickerActions,null,receiverRows);
+          packageRow('Picker',picker.version??'—',receiverReleaseStatus('picker',picker.state,picker.version),pickerActions,null,receiverRows);
         }else if(picker?.state==='Absent'&&(lastPickerUnload||picker.load_available===true)){
           const version=report.lifecycle?.widgets?.picker?.operations?.load?.offers?.[0]?.receiver_payload_version;
           packageRow('Picker',lastPickerUnload||version||'—',lastPickerUnload?'Unloaded':'Imported',lifecycleActions('picker'),null,receiverRows);
@@ -289,7 +301,7 @@
         const mapster=report.mapster_inventory;
         if(mapster?.ok===true&&mapster.files_present===true&&
           mapster.installed_version===(report.receiver.device_name==='Ascent_VRX'?'1.2.5':'1.2.2')){
-          packageRow('Mapster',mapster.installed_version,mapster.runtime_verified===true?'Loaded':'Runtime unavailable',
+          packageRow('Mapster',mapster.installed_version,receiverReleaseStatus('mapster',mapster.runtime_verified===true?'Loaded':'Runtime unavailable',mapster.installed_version),
             lifecycleActions('mapster'),null,receiverRows);
         }else if(mapster?.ok===true&&mapster.files_present===false&&
           (lastMapsterUnload||mapster.unloaded_version||mapster.load_available===true)){

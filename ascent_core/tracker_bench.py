@@ -171,6 +171,12 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
                     else _netrunner_flat_archives(files[receiver], pins))
         files.update(prepared)
     item = {'id': widget, 'version': version, 'kind': 'unified', 'desktop_name': desktop}
+    # These are the receiver components whose archive digests were just checked,
+    # not an inference from the package's desktop release number.
+    if widget == 'netrunner':
+        item['receiver_components'] = _netrunner_profiles(files[receiver], pins, RECEIVER_BUNDLES[receiver][1])
+    else:
+        item['receiver_components'] = [{'profile': 'max', 'version': RECEIVER_BUNDLES[receiver][1]}]
     if review in (reviewed_views.FRESH_CAPABILITIES_MAPSTER, reviewed_views.LIBRARY_ACTIONS_MAPSTER):
         item['refresh_scoped_capabilities'] = True
     return item, files
@@ -262,11 +268,23 @@ def receiver_lifecycle(report, packages):
                       'operation_unavailable_for_receiver_state')
             by_action[action] = {'available': bool(offers), 'reason': None if offers else reason,
                                  'offers': offers}
+        name = report['receiver']['device_name'].lower()
+        profile = ('max' if name in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf')
+                   else 'pro' if name == 'ascent_vrx_pro' else 'classic' if name == 'ascent_vrx' else None)
+        releases = []
+        for package in packages:
+            if package.get('source') != 'library' or package.get('id') != widget_id or package.get('kind') != 'unified':
+                continue
+            for component in package.get('receiver_components', ()):
+                if component.get('profile') == profile:
+                    releases.append({'package_version': package['version'], 'receiver_version': component['version']})
+        releases.sort(key=lambda entry: tuple(map(int, entry['package_version'].split('.'))), reverse=True)
         widgets[widget_id] = {
             'desktop_package_versions': sorted({p['version'] for p in packages
                                                 if p['id'] == widget_id and p['kind'] == 'unified'}),
             'receiver_payload_version': version,
             'receiver_state': observed,
+            'available_receiver_release': releases[0] if releases else None,
             'operations': by_action,
         }
 

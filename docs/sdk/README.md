@@ -198,3 +198,39 @@ or write its widget-owned PC data while starting; data migration, crash recovery
 signed remote update discovery and general automatic rollback remain separate
 work. A receiver update still requires its own supported lifecycle operation and
 current target, boot, package and runtime checks.
+
+## Independent widget requirements for developers
+
+A widget is an independently distributed unit. Its package identifies the
+widget, package version, compatible host and receiver profiles, and the exact
+desktop and receiver components it contains. A package version identifies the
+whole release; component versions identify the actual executable payloads and
+may differ from the package version. Hashes bind component bytes to their
+reviewed identities. The host must not infer installed receiver software from
+the package version or from a successful desktop launch. MAX HF and MAX WF
+share a MAX profile; Classic and Pro require their own declared compatibility.
+
+The host owns Widget Manager's inventory and lifecycle. An imported package,
+a running PC view and an installed or running receiver component are separate
+observations. A widget must be loadable, unloadable and updatable without
+replacing or stopping other widgets. Receiver update offers require an observed
+target and boot, a compatible reviewed component, explicit action, bounded
+activation and an observed result. Preserve settings and identify any shared
+dependencies or interruptions. An unavailable or unverified update is not a
+successful update. Widgets own their feature settings and must not create a
+second lifecycle manager.
+
+Widget Layout is a shared host capability. It must discover which widgets are
+loaded through the Widget Manager or receiver and query their declared layout
+capabilities. Each layout-capable widget exposes independently addressable UI
+elements and the supported operations for each, such as moving, resizing and
+opacity. The host only offers operations reported for that element, and must
+bind changes to the selected receiver and current widget state. Mapster and
+Picker are the current layout participants. A widget's ordinary page is not
+the owner of Widget Layout.
+
+These are developer requirements, not a claim that the open SDK already
+provides a stable general-purpose receiver update or capability-discovery API.
+The currently implemented reviewed lifecycle and package checks are described
+above; general third-party receiver execution, signed update distribution,
+atomic migrations and universal rollback remain future work.
