@@ -10,12 +10,28 @@
       "reason": "format-validation-code"
     },
     {
+      "item_id": "88ecb7d5a7a95d123e074a142c547288701bc5f4c0fed7534e3bb854ac828f29",
+      "sha256": "42e2292ff3dba9a8f9174ab558d46de404a7846b3202cd36d9bcaec8d865d03f",
+      "findings": [
+        "computer-label"
+      ],
+      "reason": "public-product-prose"
+    },
+    {
       "item_id": "5c6da1bb7ab8adf3256015ddadc33358e7181c9f8faf0da0b2e4639db0b86fbb",
       "sha256": "f807cdb88f4468912d2f32900921a795de32d1f8466c73c77cb96aef3f67bd14",
       "findings": [
         "long-device-id"
       ],
       "reason": "binary-coincidence"
+    },
+    {
+      "item_id": "845befe43a2f542c88d7558ab8332f4cdc59b474f6dbd6c3aa637bf0c514906c",
+      "sha256": "1b4bb477d09bc19bee129ea0888a1501980d8c5def7b2fa70d076e8fda9fc9ba",
+      "findings": [
+        "computer-label"
+      ],
+      "reason": "public-product-prose"
     },
     {
       "item_id": "d82e89ea7ac1241462e0fd53685342ca562685fade8bca914643c31f214da3e4",
@@ -42,20 +58,21 @@
       "reason": "synthetic-test-fixture"
     },
     {
+      "item_id": "7cf3891d3f6f1134060f5ac08431cbe3b5073543ce79f10badaa4cbef5c97803",
+      "sha256": "35c7639f66c1fba2b280c7a20cf82a9f577da1740e6ea86465e47720dc52540c",
+      "findings": [
+        "bbid-shaped-value",
+        "device-address"
+      ],
+      "reason": "synthetic-test-fixture"
+    },
+    {
       "item_id": "f22335dd2018db513727b0d808a47b0fd094fcf1a5e3036d00c4c24949d33daf",
       "sha256": "be03d1b9048009579f407b1dd17ea977a6c602a172c11eb010cfe5e3723a2929",
       "findings": [
         "private-key-marker"
       ],
       "reason": "synthetic-test-fixture"
-    },
-    {
-      "item_id": "88ecb7d5a7a95d123e074a142c547288701bc5f4c0fed7534e3bb854ac828f29",
-      "sha256": "e5516798df041c1a60a31256120412e90698f94d933acbe58235789e73834dd9",
-      "findings": [
-        "computer-label"
-      ],
-      "reason": "public-product-prose"
     }
   ]
 }
