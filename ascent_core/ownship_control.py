@@ -78,10 +78,16 @@ done
 printf 'OWNSHIP_RUNNING %s\\n' "$running"
 if [ "$running" = 1 ] && [ -f /tmp/ascent_ownship_status ] && [ ! -L /tmp/ascent_ownship_status ] &&
    [ "$(wc -c < /tmp/ascent_ownship_status)" -le 256 ]; then
-  now=$(date +%s); modified=$(stat -c %Y /tmp/ascent_ownship_status)
-  case "$now:$modified" in *[!0-9:]*) exit 1;; esac
-  if [ "$now" -ge "$modified" ] && [ $((now-modified)) -le 3 ]; then
-    printf 'OWNSHIP_STATUS '; base64 < /tmp/ascent_ownship_status | tr -d '\\n'; echo
+  # MAX firmware has BusyBox date -r but no stat applet. If the reference
+  # timestamp cannot be read, retain config/runtime information and omit the
+  # observation rather than presenting an unverified or stale status.
+  if now=$(date +%s 2>/dev/null) && modified=$(date -r /tmp/ascent_ownship_status +%s 2>/dev/null); then
+    case "$now:$modified" in
+      :*|*:|*[!0-9:]*) ;;
+      *) if [ "$now" -ge "$modified" ] && [ $((now-modified)) -le 3 ]; then
+           printf 'OWNSHIP_STATUS '; base64 < /tmp/ascent_ownship_status | tr -d '\\n'; echo
+         fi;;
+    esac
   fi
 fi
 echo OWNSHIP_STATUS_END

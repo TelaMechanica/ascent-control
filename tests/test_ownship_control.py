@@ -1,6 +1,9 @@
 """Ownship config validation and on-disk compare-and-swap fixtures."""
 from hashlib import sha256
 from base64 import b64encode
+import os
+from pathlib import Path
+import shutil
 import subprocess
 from types import SimpleNamespace
 import pytest
@@ -95,3 +98,38 @@ def test_unqualified_transition_is_reported_as_blocked():
     status = b64encode(b'version=1\nstate=selection-unqualified\neligible=0\nsent=0\nfailed=0\n').decode()
     text = f'OWNSHIP_CONFIG {config}\nOWNSHIP_RUNNING 1\nOWNSHIP_STATUS {status}\nOWNSHIP_STATUS_END\n'
     assert control.parse_status(text, serial='unit-fixture')['observation']['state'] == 'selection-unqualified'
+
+
+@pytest.mark.parametrize(('reference', 'expected'), [
+    ('9998', 'disabled'), ('9996', None), ('10001', None), ('invalid', None), ('unsupported', None),
+])
+def test_receiver_status_uses_busybox_date_and_omits_unverified_observation(tmp_path, monkeypatch, reference, expected):
+    """A MAX-like PATH lacks stat; unsupported/stale time never claims freshness."""
+    root = tmp_path / 'ownship'; root.mkdir()
+    daemon = root / 'ascent_ownship'; daemon.write_bytes(b'fixture executable')
+    (root / 'config').write_bytes(payload(enabled=False))
+    status = tmp_path / 'ownship_status'
+    status.write_text('version=1\nstate=disabled\neligible=0\nsent=0\nfailed=0\n')
+    monkeypatch.setattr(control, 'ROOT', str(root))
+    monkeypatch.setattr(control, 'PARENTS', (str(tmp_path), str(tmp_path)))
+    monkeypatch.setattr(control, 'DAEMON_SHA256', sha256(daemon.read_bytes()).hexdigest())
+    fake_bin = tmp_path / 'bin'; fake_bin.mkdir()
+    for name in ('sha256sum', 'cut', 'wc', 'base64', 'tr'):
+        executable = shutil.which(name)
+        assert executable
+        (fake_bin / name).symlink_to(executable)
+    scripts = {
+        'pidof': '#!/bin/sh\necho 222\n',
+        'readlink': '#!/bin/sh\nprintf \'%s\\n\' ' + str(daemon) + '\n',
+        'date': '#!/bin/sh\nif [ "$1" = +%s ]; then echo 10000; exit 0; fi\n'
+                + ('exit 1\n' if reference == 'unsupported' else 'echo ' + reference + '\n'),
+    }
+    for name, script in scripts.items():
+        target = fake_bin / name; target.write_text(script); target.chmod(0o755)
+    command = control.status_command().replace('/tmp/ascent_ownship_status', str(status))
+    result = subprocess.run(['/bin/sh', '-c', command], capture_output=True, text=True,
+                            env={**os.environ, 'PATH': str(fake_bin)})
+    assert result.returncode == 0
+    report = control.parse_status(result.stdout, serial='unit-fixture')
+    assert report['running'] and report['configuration']['enabled'] is False
+    assert (report['observation'] or {}).get('state') == expected

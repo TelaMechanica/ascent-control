@@ -1236,8 +1236,8 @@
     {
       "source": "ascent_core/ownship_control.py",
       "target": "ascent_core/ownship_control.py",
-      "sha256": "39d2deef043c6f6cbc1dd24799dea24241e1b15166d459a3da866aab31dd1eaf",
-      "bytes": 8185
+      "sha256": "185a0ff32d1435142043ad87ec1ab366c36ed93daa571f578c91482629cf9b37",
+      "bytes": 8482
     },
     {
       "source": "ascent_core/ownship_package.py",
@@ -2223,14 +2223,15 @@
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
     "tools/verify_public_build.py": "14d9244e1d010b505b65580a0bc7d55aa8f0efbc1064d19148cfe9739eb82103",
     "tools/widget_sdk.py": "16059ebb7419f7fe5d3ed29356c96e194028fc3d9b48b22ae86e69d2f284bef4",
-    "ascent_core/ownship_control.py": "39d2deef043c6f6cbc1dd24799dea24241e1b15166d459a3da866aab31dd1eaf",
+    "ascent_core/ownship_control.py": "185a0ff32d1435142043ad87ec1ab366c36ed93daa571f578c91482629cf9b37",
     "ascent_core/ownship_package.py": "c4bba94e4290640b592731115166032b81ad51955356ed84a91b1e93a6aff4ef",
     "ascent_core/receiver_clock.py": "675a00788715cb12b8b8e927e9feb82268e99180d5d013aaeba771958954fa19",
     "tests/test_receiver_clock.py": "00e26b3fcb5c8d05ea62d10927a78f3c20500616a0add03cd388be3eecc97bf5",
     "tests/receiver_clock_render.cjs": "fb2548acdf6dfba40e7285cea0105d72da47a5c2735a3e28e813397049ccb971",
     "docs/NETRUNNER_MAX_AP_ADDRESS_2026-12-06.md": "3d447cbc92c8595b0f0802208ddf8a8cd992b8d27818ed9132380e4e87d2e697",
     "tests/test_netrunner_unified_update.py": "81c51ef636378b240b090f2c73f61281c2a3cf95f2872165c3fdbd5b604275f8",
-    "tests/test_reviewed_view_replacement.py": "b242878b1293012618a1ab56e885035042a530b71bf2ebc9fbcf1f771c44428b"
+    "tests/test_reviewed_view_replacement.py": "b242878b1293012618a1ab56e885035042a530b71bf2ebc9fbcf1f771c44428b",
+    "tests/test_ownship_control.py": "d7e4dd3d6ff42b04e59c6da744de1b0c4952f59e89493e5e35369c0463a8cbe1"
   },
   "release_channel": "public"
 }
