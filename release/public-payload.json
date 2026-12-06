@@ -2215,7 +2215,7 @@
     "tools/testing/interpreter_probe/Program.cs": "d1c8af9775cc2bef4fe4b468c2a9d43d7771159ed7ac0100ca3b7d44922bcd68",
     "tools/testing/widget_catalog_windows_worker.py": "a17f978e59a2a7779ce734f4999db4235e43fc0115d39f85971c5370062e23de",
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
-    "tools/verify_public_build.py": "7e9aeba7651bb7cb93e13549224479a6c911afa215cbdadb4f34fcc9b46e747b",
+    "tools/verify_public_build.py": "b2e1ebc691c8bb895cd50f1f481c347793e93d0b9fb25322c09051a94a5ef941",
     "tools/widget_sdk.py": "16059ebb7419f7fe5d3ed29356c96e194028fc3d9b48b22ae86e69d2f284bef4",
     "ascent_core/ownship_control.py": "ac90d167a0717ac906cdfdb6bc22741018b5172ce75499ca13e3d6c1703220c1",
     "ascent_core/ownship_package.py": "bf25f02d000ada02c88427b0b699216a802061d87089127ef9f3218766930acc"
