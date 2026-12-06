@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.50.6'
+APP_VERSION = '0.50.7'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -669,7 +669,11 @@ def netrunner_widget_status():
     from ascent_core.picker_unload import picker_max_load_available
     from ascent_core.service_access import AccessDenied
 
-    if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+    # Read-only status: wait out a transient in-flight read instead of instantly
+    # reporting DEVICE_BUSY (which made the panel's own poll/retry collide with
+    # itself and appear permanently busy). A real long-running mutation still
+    # fails busy after the timeout budget.
+    if not DEVICE_MUTATION_LOCK.acquire(timeout=WIDGET_READ_LOCK_TIMEOUT):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
     try:
         if DEVICE_OPERATION_STATE.get('active'):
@@ -857,6 +861,13 @@ DISCOVERY_LAST = {"captured_at": None, "inventory": None,
 DISCOVERY_SUMMARY_MAX_AGE = 5.0
 
 DEVICE_MUTATION_LOCK = threading.Lock()
+
+# A read-only receiver status check (the VRX-widgets panel's /api/widgets/manager
+# poll, i.e. "Retry receiver check") must not hard-fail "busy" on momentary lock
+# contention with another read or the panel's own auto-refresh. Wait briefly for a
+# transient holder to finish; a genuinely long mutation still reports busy after
+# this budget. Fixes the recurring DEVICE_BUSY wall, 2026-12-06.
+WIDGET_READ_LOCK_TIMEOUT = 10.0
 
 NETWORK_SESSION_LOCK = threading.Lock()
 
