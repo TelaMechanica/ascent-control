@@ -37,7 +37,8 @@ class Transport:
         return object()
     def consume(self, proof, target, fingerprint, client): pass
     def discard(self, proof): pass
-    def _run_reviewed_widget_command(self, enrollment, command, timeout):
+    def _run_reviewed_widget_command(self, enrollment, command, timeout, *, diagnose_auth=False):
+        assert diagnose_auth
         enrollment.check()
         if not self.authenticated: raise AccessDenied('SSH_READINESS_NOT_VERIFIED')
         return {'rc': 0, 'stdout': self.boots.pop(0) if self.boots else '00000000-0000-0000-0000-000000000001'}
@@ -128,6 +129,23 @@ def test_boot_change_aborts_recovery(context):
     transport.authenticated = True
     transport.boots = ['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002']
     with pytest.raises(AccessDenied, match='RECOVERY_BOOT_CHANGED'):
+        service.verify(observation['observation_id'], observation['host_fingerprint'], confirmed=True)
+    assert store.lookup(original.receiver_identity) == original
+    assert store.lookup(service._unit_identity(selector.target)) is None
+
+@pytest.mark.parametrize('rc,stdout,reason', [
+    (255, '', 'SSH_READINESS_NOT_VERIFIED'),
+    (1, '', 'RECOVERY_BOOT_UNVERIFIED'),
+    (0, 'invalid boot id', 'RECOVERY_BOOT_UNVERIFIED'),
+])
+def test_recovery_preserves_transport_and_boot_failure_categories(context, rc, stdout, reason):
+    service, store, selector, transport, original = context
+    def boot_read(enrollment, command, timeout, *, diagnose_auth=False):
+        assert diagnose_auth
+        return {'rc': rc, 'stdout': stdout}
+    transport._run_reviewed_widget_command = boot_read
+    observation = service.inspect(allow_recovery=True)
+    with pytest.raises(AccessDenied, match='^' + reason + '$'):
         service.verify(observation['observation_id'], observation['host_fingerprint'], confirmed=True)
     assert store.lookup(original.receiver_identity) == original
     assert store.lookup(service._unit_identity(selector.target)) is None

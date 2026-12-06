@@ -22,8 +22,12 @@ keys use the same algorithm.
 
 The current unit-scoped record is immutable: a later host-key change for that
 same scoped unit is blocked and still needs a separate reviewed rotation workflow.
-The boot check currently reports an unverified boot for a failed SSH connection,
-including rejected client credentials; it does not establish why SSH failed.
+A saved enrollment records a previous setup. The manual check displays a changed
+receiver identity when it observes a different host key. If a pinned connection
+receives an explicit public-key refusal, an administrator with working access to
+that receiver can authorize the existing PC public key displayed in AC+. A timeout
+leaves client authorization unknown. An authenticated boot read must return a
+valid boot identifier for the recovery to complete.
 The workflow is host-tested and the runtime was exercised during a selected MAX
 recovery; it is not a factory-fresh enrollment or a multi-platform hardware
 qualification. Selection and boot checks reduce races but cannot make a physical

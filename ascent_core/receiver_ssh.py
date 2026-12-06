@@ -89,33 +89,80 @@ def _option_path(path):
     return '"' + text + '"'
 
 
-def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5):
+def _server_refused_public_key(diagnostic, destination):
+    lines = diagnostic.splitlines()
+    if not lines:
+        return False
+    # OpenSSH prints a final methods list even when it could not use the
+    # credential. Require the client to send a public-key packet and then
+    # receive a fresh authentication failure packet from the selected peer.
+    sent = b'debug2: we sent a publickey packet, wait for reply'
+    try:
+        after_offer = lines[lines.index(sent) + 1:]
+    except ValueError:
+        return False
+    if not any(line.startswith(b'debug1: Authentications that can continue: ')
+               for line in after_offer):
+        return False
+    if any(marker in diagnostic.lower() for marker in
+           (b'load key ', b'no such identity:', b'no mutual signature',
+            b'signing failed', b'bad permissions', b'error in libcrypto')):
+        return False
+    ending = re.fullmatch(re.escape(destination) +
+                          rb': Permission denied \(([a-zA-Z0-9@._,-]+)\)\.?',
+                          lines[-1])
+    return bool(ending and b'publickey' in ending[1].split(b','))
+
+
+def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5,
+                     refusal_destination=None, readiness=False):
+    if refusal_destination is not None:
+        # Keep diagnostic output private. DEBUG2 identifies sent auth packets.
+        args = [args[0], '-vv', *args[1:]]
     data = bytearray(); oversized = Event()
+    stderr = bytearray(); diagnostic_truncated = Event()
     with subprocess.Popen(args, stdin=source, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
-        def drain(pipe, keep):
+        def drain_output():
             try:
-                while True:
-                    chunk = pipe.read(4096)
-                    if not chunk: break
-                    if keep:
-                        if len(data) + len(chunk) > 16384:
-                            oversized.set()
-                            process.kill()
-                            break
-                        data.extend(chunk)
+                while chunk := process.stdout.read(4096):
+                    if readiness:
+                        continue
+                    if len(data) + len(chunk) > 16384:
+                        oversized.set()
+                        process.kill()
+                        break
+                    data.extend(chunk)
             except OSError:
                 pass
-        threads = [Thread(target=drain, args=(process.stdout, True), daemon=True),
-                   Thread(target=drain, args=(process.stderr, False), daemon=True)]
+        def drain_diagnostic():
+            try:
+                while chunk := process.stderr.read(4096):
+                    if refusal_destination is None or diagnostic_truncated.is_set():
+                        continue
+                    if len(stderr) + len(chunk) > 16384:
+                        diagnostic_truncated.set()
+                        stderr.clear()
+                    else:
+                        stderr.extend(chunk)
+            except OSError:
+                diagnostic_truncated.set()
+        threads = [Thread(target=drain_output, daemon=True),
+                   Thread(target=drain_diagnostic, daemon=True)]
         for thread in threads: thread.start()
         try: result = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             process.kill(); process.wait()
+            if readiness:
+                raise
             raise AccessDenied('SSH_OBSERVATION_TIMEOUT') from None
         finally:
             for thread in threads: thread.join(timeout=1)
         if oversized.is_set(): raise AccessDenied('SSH_OBSERVATION_TOO_LARGE')
+        if (result == 255 and refusal_destination is not None and not threads[1].is_alive()
+                and not diagnostic_truncated.is_set()
+                and _server_refused_public_key(stderr, refusal_destination)):
+            raise AccessDenied('SSH_PUBLIC_KEY_REJECTED')
         return result, bytes(data)
 
 
@@ -971,13 +1018,17 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
                     code, output = self._capture([*args, command], env, source=source, timeout=30)
                 return {'rc': code, 'stdout': output.decode('ascii', errors='replace')}
 
-    def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
+    def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None, diagnose_auth=False):
         """Execute one step already verified by the host-owned program registry."""
         with self._authenticated_args(
             enrollment.target, enrollment.host_public_key, enrollment.credential,
             enrollment.check, stdin=source_data is not None, channel_timeout=timeout + 5
         ) as (args, env):
-            if source_data is None:
+            if diagnose_auth and source_data is None and self._capture is _capture_keyscan:
+                destination = f'{self._username}@{args[-1]}'.encode('ascii')
+                code, output = self._capture([*args, command], env, timeout=timeout,
+                                             refusal_destination=destination)
+            elif source_data is None:
                 code, output = self._capture([*args, command], env, timeout=timeout)
             else:
                 if not isinstance(source_data, bytes) or not 0 < len(source_data) <= 8192:
@@ -995,7 +1046,13 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
         host_fingerprint = host_key_fingerprint(host_public_key)
         client_fingerprint = host_key_fingerprint(credential.public_key)
         with self._authenticated_args(target, host_public_key, credential, check) as (args, env):
-            if self._run([*args, 'true'], env) != 0:
+            if self._run is _windows_run:
+                destination = f'{self._username}@{args[-1]}'.encode('ascii')
+                code, _ = _capture_keyscan([*args, 'true'], env, readiness=True,
+                                           refusal_destination=destination)
+            else:
+                code = self._run([*args, 'true'], env)
+            if code != 0:
                 raise AccessDenied('SSH_READINESS_NOT_VERIFIED')
         proof = AuthenticationProof(target.binding, host_fingerprint, client_fingerprint, time.monotonic(), self)
         with self._lock: self._proofs[id(proof)] = proof

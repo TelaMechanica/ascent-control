@@ -11,8 +11,8 @@ assert(normal.includes('ACTIVATE SERVICE MODE'));
 assert(!normal.includes('id="serviceActivate" disabled'));
 assert(!normal.includes('Credential type'));
 assert(!normal.includes('receiver fingerprint'));
-ui.state.serviceEnrollment={identity:JSON.stringify([true,null,null,null,null,'Ascent_VRX_Max','19.2.14',null]),label:'ACTIVE'};
-assert(ui.localServicePanel().includes('ACTIVE'));
+ui.state.serviceEnrollment={identity:JSON.stringify([true,null,null,null,null,'Ascent_VRX_Max','19.2.14',null]),label:'ENROLLMENT SAVED'};
+assert(ui.localServicePanel().includes('ENROLLMENT SAVED'));
 assert(!ui.localServicePanel().includes('id="serviceActivate"'));
 ui.state.serviceEnrollment.label='INACTIVE';
 assert(ui.localServicePanel().includes('id="serviceActivate"'));
@@ -137,9 +137,106 @@ async function checkKeyModeInvalidatesEnrollment(){
   const vm=require('vm');
   vm.runInContext(`renderSettings=()=>{};
     state.serviceKeyMode='portable';
-    state.serviceEnrollment={label:'ACTIVE'};`,run);
+    state.serviceEnrollment={label:'ENROLLMENT SAVED'};`,run);
   await vm.runInContext("setServiceKeyMode('windows_protected')",run);
   assert.equal(run.__ui.state.serviceKeyMode,'windows_protected');
   assert.equal(run.__ui.state.serviceEnrollment,null);
 }
 checkKeyModeInvalidatesEnrollment().catch(error=>{console.error(error);process.exitCode=1;});
+
+async function checkChangedReceiverIdentity(){
+  const vm=require('vm');
+  const run=boot({window:{confirm:()=>true},fetch:async path=>{
+    const doc=path.endsWith('/inspect')
+      ?{ok:true,trust_recovery:true,receiver_name:'Synthetic receiver',host_fingerprint:'SHA256:synthetic',observation_id:'observation'}
+      :{ok:false,error:'SSH_READINESS_NOT_VERIFIED'};
+    return {ok:doc.ok,json:async()=>doc};
+  }});
+  vm.runInContext('render=()=>{};',run);
+  const ui=run.__ui;
+  ui.state.app={local_credential_preparation:true};
+  ui.state.capabilities={connection_state:'connected_recognized',role:'ground'};
+  ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_Max',firmware:'19.2.14'}};
+  run.document.querySelector('#advanced').checked=true;
+  ui.localServiceState().doc={local_credential:{credential_present:true,public_key:'ssh-ed25519 synthetic'}};
+  ui.state.serviceEnrollment={identity:vm.runInContext('vendorRfIdentity()',run),label:'ENROLLMENT SAVED'};
+  await vm.runInContext("receiverServiceRequest('inspect')",run);
+  let html=ui.localServicePanel();
+  assert(html.includes('RECEIVER IDENTITY CHANGED'));
+  assert(!html.includes('>ACTIVE<'));
+  assert(!html.includes('id="serviceActivate"'));
+  assert(html.includes('saved record is preserved'));
+  assert(html.includes('COPY PUBLIC KEY'));
+  let copied=null;
+  run.navigator={clipboard:{writeText:async value=>{copied=value;}}};
+  vm.runInContext('bindLocalServicePanel()',run);
+  await run.document.querySelector('#serviceCopyPublicKey').onclick();
+  assert.equal(copied,'ssh-ed25519 synthetic');
+  await vm.runInContext("receiverServiceRequest('verify')",run);
+  html=ui.localServicePanel();
+  assert(html.includes('RECEIVER IDENTITY CHANGED'));
+  assert(html.includes('does not authorize it on the receiver'));
+  assert(!html.includes('>ACTIVE<'));
+  assert.match(vm.runInContext("humanError('SSH_PUBLIC_KEY_REJECTED')",run),/receiver rejected the selected PC public key/i);
+  assert.match(vm.runInContext("humanError('SSH_READINESS_NOT_VERIFIED')",run),/connection may have failed/i);
+  ui.state.activeConnection.serial_identity.device_name='Other receiver';
+  html=ui.localServicePanel();
+  assert(!html.includes('RECEIVER IDENTITY CHANGED'));
+}
+checkChangedReceiverIdentity().catch(error=>{console.error(error);process.exitCode=1;});
+
+async function checkExistingRecordHostKeyError(){
+  const vm=require('vm');
+  const run=boot({fetch:async path=>{
+    const doc=path.includes('view=enrollment')?{ok:true,enrolled:true}:{ok:false,error:'HOST_KEY_CHANGED'};
+    return {ok:doc.ok,json:async()=>doc};
+  }});
+  vm.runInContext('render=()=>{};',run);
+  const ui=run.__ui;
+  ui.state.app={local_credential_preparation:true};
+  ui.state.capabilities={connection_state:'connected_recognized',role:'ground'};
+  ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_Max',firmware:'19.2.17'}};
+  vm.runInContext('loadServiceEnrollment()',run);
+  await new Promise(resolve=>setImmediate(resolve));
+  let html=ui.localServicePanel();
+  assert(html.includes('ENROLLMENT SAVED'));
+  assert(!html.includes('>ACTIVE<'));
+  await vm.runInContext("receiverServiceRequest('inspect')",run);
+  html=ui.localServicePanel();
+  assert(html.includes('RECEIVER IDENTITY CHANGED'));
+  assert(!html.includes('ENROLLMENT SAVED'));
+  assert(!html.includes('id="serviceActivate"'));
+}
+checkExistingRecordHostKeyError().catch(error=>{console.error(error);process.exitCode=1;});
+
+async function checkSelectionTransitions(){
+  const vm=require('vm');
+  let resolveFetch;
+  const run=boot({fetch:()=>new Promise(resolve=>{resolveFetch=resolve;})});
+  vm.runInContext('render=()=>{};',run);
+  const ui=run.__ui;
+  ui.state.app={local_credential_preparation:true};
+  ui.state.capabilities={connection_state:'connected_recognized',role:'ground'};
+  run.document.querySelector('#advanced').checked=true;
+  vm.runInContext("setActiveConnection({connected:true,serial_identity:{device_name:'Receiver A',serial_number:'synthetic-a'}})",run);
+  const a=ui.localServiceState();
+  a.doc={local_credential:{credential_present:true,public_key:'ssh-ed25519 synthetic-public'}};
+  a.observation={receiver_name:'stale observation'};
+  a.receiverResult={receiver_name:'stale result'};
+  a.activation={ok:true,verification:{receiver_name:'stale activation'}};
+  a.error='stale receiver error';
+  vm.runInContext("setActiveConnection({connected:true,serial_identity:{device_name:'Receiver B',serial_number:'synthetic-b'}})",run);
+  let html=ui.localServicePanel();
+  for(const stale of ['stale observation','stale result','stale activation','stale receiver error'])assert(!html.includes(stale));
+  assert(html.includes('ssh-ed25519 synthetic-public'));
+  const pending=vm.runInContext("receiverServiceRequest('inspect')",run);
+  vm.runInContext("setActiveConnection({connected:true,serial_identity:{device_name:'Receiver A',serial_number:'synthetic-a'}})",run);
+  vm.runInContext("setActiveConnection({connected:true,serial_identity:{device_name:'Receiver B',serial_number:'synthetic-b'}})",run);
+  resolveFetch({ok:true,json:async()=>({ok:true,trust_recovery:true,receiver_name:'stale in-flight result',host_fingerprint:'synthetic',observation_id:'synthetic'})});
+  await pending;
+  html=ui.localServicePanel();
+  assert(!html.includes('stale in-flight result'));
+  assert(!html.includes('RECEIVER IDENTITY CHANGED'));
+  assert(html.includes('ssh-ed25519 synthetic-public'));
+}
+checkSelectionTransitions().catch(error=>{console.error(error);process.exitCode=1;});

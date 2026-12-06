@@ -77,9 +77,19 @@ def test_actual_observation_authentication_and_trust_commit(fixture_server,tmp_p
 def test_wrong_client_never_creates_trust_record(fixture_server,tmp_path):
     controller,transport,store,selector,_,_=compose(fixture_server,tmp_path,wrong_client=True)
     observation=controller.inspect()
-    with pytest.raises(AccessDenied,match='READINESS_NOT_VERIFIED'):
+    with pytest.raises(AccessDenied,match='^SSH_PUBLIC_KEY_REJECTED$'):
         controller.verify(observation['observation_id'],observation['host_fingerprint'],confirmed=True)
     assert store.lookup(selector.target.binding.receiver_identity) is None
+    assert not transport._proofs
+
+
+def test_recovery_boot_read_reports_wrong_client(fixture_server,tmp_path):
+    controller,transport,store,selector,_,credential=compose(fixture_server,tmp_path,wrong_client=True)
+    target=selector.target
+    host_key=(fixture_server[0]/'ecdsa-host.pub').read_text().strip()
+    with pytest.raises(AccessDenied,match='^SSH_PUBLIC_KEY_REJECTED$'):
+        controller._recovery_boot_id(target,host_key,credential,lambda:selector.check(target))
+    assert store.lookup(target.binding.receiver_identity) is None
     assert not transport._proofs
 
 

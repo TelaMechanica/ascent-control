@@ -1566,3 +1566,24 @@ def test_classic_picker_load_fails_closed_when_host_setup_does_not_become_loadab
         service.apply_picker_classic_action(
             reviewed_target=service._widget_target_document(target), library='lib',
             boot_id='00000000-0000-0000-0000-000000000001', action='install')
+
+
+_OFFER = b'debug2: we sent a publickey packet, wait for reply\n'
+_METHODS = b'debug1: Authentications that can continue: publickey,password\n'
+_DENIED = b'user@localhost: Permission denied (publickey,password).\r\n'
+
+
+@pytest.mark.parametrize('diagnostic,expected', [
+    (_OFFER + _METHODS + _DENIED, True),
+    (_METHODS + _DENIED, False),
+    (_METHODS + _OFFER + _DENIED, False),
+    (_METHODS + b'sign_and_send_pubkey: no mutual signature supported\n' + _DENIED, False),
+    (_OFFER + _METHODS + b'Load key "fixture": Permission denied\n' + _DENIED, False),
+    (_OFFER + _METHODS + b'user@localhost: Permission denied (password).', False),
+    (_OFFER + _METHODS + b'other@localhost: Permission denied (publickey).', False),
+    (_OFFER + _METHODS + _DENIED + b'Connection timed out', False),
+    (b'Permission denied', False),
+])
+def test_server_refusal_requires_offer_and_server_response(diagnostic, expected):
+    from ascent_core.receiver_ssh import _server_refused_public_key
+    assert _server_refused_public_key(diagnostic, b'user@localhost') is expected

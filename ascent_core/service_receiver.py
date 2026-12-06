@@ -315,7 +315,9 @@ class ReceiverService:
         # the readiness proof. Never turn this into a caller-provided command.
         enrollment = EnrolledReceiver(target, host_key, credential, check)
         result = self._transport._run_reviewed_widget_command(
-            enrollment, 'cat /proc/sys/kernel/random/boot_id', 5)
+            enrollment, 'cat /proc/sys/kernel/random/boot_id', 5, diagnose_auth=True)
+        if result.get('rc') == 255:
+            raise AccessDenied('SSH_READINESS_NOT_VERIFIED')
         value = (result.get('stdout') or '').strip().lower()
         if result.get('rc') != 0 or not re.fullmatch(
                 r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', value):
