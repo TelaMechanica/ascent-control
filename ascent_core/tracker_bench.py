@@ -454,6 +454,37 @@ def _netrunner_flat_archives(data, pins):
     return derived
 
 
+def reviewed_unified_component(library, widget, component_names):
+    """Read a reviewed Mapster/Picker component without extracting the ZIP.
+
+    Called only when the standalone component is absent. A corrupt newest
+    combined release is an error, not a reason to silently use an older one.
+    The complete release inventory is verified before any component is used.
+    """
+    if widget not in ('mapster', 'picker') or not component_names:
+        raise ValueError('Unsupported unified widget component')
+    names = sorted(
+        (name for name, release in _UNIFIED_RELEASES.items()
+         if _UNIFIED_LEGACY[release[0]][0] == widget),
+        key=lambda name: tuple(map(int, _UNIFIED_RELEASES[name][1].split('.'))),
+        reverse=True,
+    ) + [f'ascent-{widget}.zip']
+    with open_folder(library) as folder:
+        for name in names:
+            try:
+                entry = folder.stat(name)
+            except FileNotFoundError:
+                continue
+            data = folder.read(name, entry, MAX_CONSOLIDATED_BYTES)
+            item, components = _unified_widget(data, name, {})
+            if item['id'] != widget:
+                raise ValueError('Unexpected unified widget identity')
+            for component in component_names:
+                if component in components:
+                    return components[component]
+    raise FileNotFoundError('Reviewed widget component unavailable')
+
+
 def netrunner_unified_release(library, release_id, pins):
     """Read a pinned receiver release from a completely verified unified ZIP.
 

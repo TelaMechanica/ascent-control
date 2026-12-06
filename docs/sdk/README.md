@@ -199,6 +199,14 @@ signed remote update discovery and general automatic rollback remain separate
 work. A receiver update still requires its own supported lifecycle operation and
 current target, boot, package and runtime checks.
 
+For reviewed MAX Mapster and Picker releases, receiver lifecycle operations can
+read the exact pinned provider and receiver component from a verified combined
+ZIP when its separate component files are absent. Availability checks do not
+extract or install anything. A present but invalid component is rejected rather
+than replaced or silently bypassed. This supports the existing reviewed MAX
+Load and Unload operations; it does not add a receiver update transaction for
+an unreviewed or newer payload.
+
 ## Independent widget requirements for developers
 
 A widget is an independently distributed unit. Its package identifies the
@@ -234,3 +242,7 @@ provides a stable general-purpose receiver update or capability-discovery API.
 The currently implemented reviewed lifecycle and package checks are described
 above; general third-party receiver execution, signed update distribution,
 atomic migrations and universal rollback remain future work.
+
+The proposed [independent receiver update contract](RECEIVER_UPDATE_DESIGN.md)
+describes the release metadata, preimage, activation, recovery and evidence
+needed before a future Mapster or Picker receiver update can be offered.

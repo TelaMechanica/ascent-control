@@ -33,6 +33,7 @@ _COT_MAX_FORWARD_BYTES = 32768
 MAPSTER_DESKTOP_ARCHIVE = 'ascent-mapster-bench-9bd2730.zip'
 # The presentation revisions contain the same reviewed lifecycle and installer files.
 _MAPSTER_MAX_PRESENTATIONS = {
+    'ascent-mapster-bench-b7078c9.zip': '437b9295eca77f3fee3fc7ef38734178cbff7ebbba40d74478298b205a171ad2',
     'ascent-mapster-bench-65c5fc1.zip': '61cdd48b8993dc9b966339f82489f4e98b4283b6a1259d829a490995c0a5a29a',
     'ascent-mapster-bench-2155fbe.zip': 'd6bdb8d1505ec2be7462cc4a3f18a413c56b3e2abadaff00c172cf32f6cd8af9',
     'ascent-mapster-bench-e1dfeb9.zip': '00e139155e57d8e1f940d69846e36a5590758a4ae0a28c1e02f3702798933bfe',
@@ -88,16 +89,35 @@ _RECEIVER_FILES = {
 }
 
 
-def mapster_max_package_available(library):
+def mapster_max_provider(library):
+    """Use a standalone reviewed view or its verified combined release."""
+    from .reviewed_receiver_program import read_receiver_provider
     from .widget_catalog_io import open_folder
-    from .widget_sdk import MAX_ARCHIVE_BYTES
-
     try:
         with open_folder(library) as folder:
-            name = MAPSTER_MAX_RECEIVER_ARCHIVE
-            data = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+            return read_receiver_provider(folder, MAPSTER_MAX_PROVIDERS)
+    except FileNotFoundError:
+        from .tracker_bench import reviewed_unified_component
+        return reviewed_unified_component(library, 'mapster', MAPSTER_MAX_PROVIDERS)
+
+
+def mapster_max_receiver_package(library):
+    """Read a receiver component without writing extracted package files."""
+    from .widget_catalog_io import open_folder
+    from .widget_sdk import MAX_ARCHIVE_BYTES
+    try:
+        with open_folder(library) as folder:
+            return folder.read(MAPSTER_MAX_RECEIVER_ARCHIVE, folder.stat(MAPSTER_MAX_RECEIVER_ARCHIVE), MAX_ARCHIVE_BYTES)
+    except FileNotFoundError:
+        from .tracker_bench import reviewed_unified_component
+        return reviewed_unified_component(library, 'mapster', (MAPSTER_MAX_RECEIVER_ARCHIVE,))
+
+
+def mapster_max_package_available(library):
+    try:
+        data = mapster_max_receiver_package(library)
         return sha256(data).hexdigest() == _RECEIVER_ARCHIVE_DIGEST
-    except OSError:
+    except (OSError, ValueError):
         return False
 
 

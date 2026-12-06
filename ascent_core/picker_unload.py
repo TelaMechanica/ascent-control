@@ -91,18 +91,37 @@ def picker_max_load_assets(bundle):
     return {'picker-' + name: data for name, data in files.items()}
 
 
-def picker_max_load_available(library):
-    """Check the reviewed desktop provider and receiver bundle without contacting either."""
+def picker_max_provider(library):
+    """Read a reviewed provider, falling back only when no sidecar exists."""
+    from .reviewed_receiver_program import read_receiver_provider
     from .widget_catalog_io import open_folder
-    from .widget_sdk import MAX_ARCHIVE_BYTES
-
     try:
         with open_folder(library) as folder:
-            provider = read_receiver_provider(folder, PICKER_MAX_PROVIDERS)
-            bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
+            return read_receiver_provider(folder, PICKER_MAX_PROVIDERS)
+    except FileNotFoundError:
+        from .tracker_bench import reviewed_unified_component
+        return reviewed_unified_component(library, 'picker', PICKER_MAX_PROVIDERS)
+
+
+def picker_max_bundle(library):
+    from .widget_catalog_io import open_folder
+    from .widget_sdk import MAX_ARCHIVE_BYTES
+    try:
+        with open_folder(library) as folder:
+            return folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
+    except FileNotFoundError:
+        from .tracker_bench import reviewed_unified_component
+        return reviewed_unified_component(library, 'picker', (PICKER_MAX_BUNDLE,))
+
+
+def picker_max_load_available(library):
+    """Check the reviewed desktop provider and receiver bundle without contacting either."""
+    try:
+        provider = picker_max_provider(library)
+        bundle = picker_max_bundle(library)
         picker_max_program(provider, loading=True)
         return bool(picker_max_load_assets(bundle))
-    except (OSError, AccessDenied):
+    except (OSError, ValueError, AccessDenied):
         return False
 
 # Classic receiver revision 16 has payload version 1.2.0 inside the 1.2.8

@@ -604,12 +604,10 @@ class ReceiverService:
 
     def mapster_max_widget(self, *, reviewed_target, library, action, payload_library=None):
         from .mapster_status import (
-            ACTIVATE_COMMAND, MAPSTER_MAX_PROVIDERS, MAPSTER_MAX_RECEIVER_ARCHIVE,
-            build_mapster_max_transfer, read_mapster_renderer, run_mapster_max_inventory, run_mapster_max_unload,
+            ACTIVATE_COMMAND,
+            build_mapster_max_transfer, mapster_max_provider, mapster_max_receiver_package,
+            read_mapster_renderer, run_mapster_max_inventory, run_mapster_max_unload,
         )
-        from .reviewed_receiver_program import read_receiver_provider
-        from .widget_catalog_io import open_folder
-        from .widget_sdk import MAX_ARCHIVE_BYTES
 
         self._require()
         target = self._selector.capture()
@@ -621,18 +619,15 @@ class ReceiverService:
         if action not in ('status', 'unload', 'install'):
             raise AccessDenied('MAPSTER_ACTION_INVALID')
         try:
-            with open_folder(library) as folder:
-                archive = read_receiver_provider(folder, MAPSTER_MAX_PROVIDERS)
-        except OSError:
+            archive = mapster_max_provider(library)
+        except (OSError, ValueError):
             raise AccessDenied('MAPSTER_PROVIDER_REQUIRED') from None
         if action == 'install':
             if payload_library is None:
                 raise AccessDenied('MAPSTER_INSTALL_PACKAGES_REQUIRED')
             try:
-                name = MAPSTER_MAX_RECEIVER_ARCHIVE
-                with open_folder(payload_library) as folder:
-                    payload = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
-            except OSError:
+                payload = mapster_max_receiver_package(payload_library)
+            except (OSError, ValueError):
                 raise AccessDenied('MAPSTER_INSTALL_PACKAGES_REQUIRED') from None
             transfer = build_mapster_max_transfer(archive, payload)
 
@@ -1040,10 +1035,8 @@ class ReceiverService:
         return {'version': '1.2.1', 'state': state}
 
     def apply_picker_max_action(self, *, reviewed_target, library, action):
-        from .picker_unload import PICKER_MAX_BUNDLE, PICKER_MAX_PROVIDERS, picker_max_load_assets, picker_max_program
-        from .reviewed_receiver_program import read_receiver_provider, run_receiver_program
-        from .widget_catalog_io import open_folder
-        from .widget_sdk import MAX_ARCHIVE_BYTES
+        from .picker_unload import picker_max_bundle, picker_max_load_assets, picker_max_program, picker_max_provider
+        from .reviewed_receiver_program import run_receiver_program
 
         self._require()
         target = self._selector.capture()
@@ -1058,14 +1051,13 @@ class ReceiverService:
         loading = action == 'install'
         bundle = None
         try:
-            with open_folder(library) as folder:
-                archive = read_receiver_provider(folder, PICKER_MAX_PROVIDERS)
-                if loading:
-                    try:
-                        bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
-                    except OSError:
-                        raise AccessDenied('PICKER_PAYLOAD_REQUIRED') from None
-        except OSError:
+            archive = picker_max_provider(library)
+            if loading:
+                try:
+                    bundle = picker_max_bundle(library)
+                except (OSError, ValueError):
+                    raise AccessDenied('PICKER_PAYLOAD_REQUIRED') from None
+        except (OSError, ValueError):
             raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
 
         program = picker_max_program(archive, loading=loading)
