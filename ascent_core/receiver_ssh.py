@@ -774,6 +774,34 @@ tar -xf - -C "$stage"
             code, reply = self._capture([*args, staged_command], env, source=source, timeout=timeout)
         return {'rc': code, 'stdout': reply.decode('utf-8', errors='replace')}
 
+    def _install_reviewed_ownship_files(self, enrollment, transfer):
+        from .ownship_package import INSTALLER_SHA256
+        if not isinstance(transfer, bytes) or not 0 < len(transfer) <= 2 * 1024 * 1024:
+            raise AccessDenied('MAPSTER_OWNSHIP_TRANSFER_INVALID')
+        command = f'''set -e
+umask 077
+stage=$(mktemp -d /tmp/ascent-ownship.XXXXXX)
+cleanup() {{
+    rm -f "$stage/install-ownship-max.sh" "$stage/ascent_ownship" "$stage/supervisor.sh" "$stage/S99zmapster-ownship"
+    rmdir "$stage"
+}}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+tar -xf - -C "$stage"
+test "$(sha256sum "$stage/install-ownship-max.sh" | cut -d ' ' -f1)" = {INSTALLER_SHA256}
+sh "$stage/install-ownship-max.sh" "$stage"
+'''
+        with TemporaryFile() as source:
+            source.write(transfer)
+            source.seek(0)
+            with self._authenticated_args(
+                enrollment.target, enrollment.host_public_key, enrollment.credential,
+                enrollment.check, stdin=True, channel_timeout=65
+            ) as (args, env):
+                code, reply = self._capture([*args, command], env, source=source, timeout=60)
+        if code != 0 or reply.strip() != b'MAPSTER_OWNSHIP_FILES_VERIFIED':
+            raise AccessDenied('MAPSTER_OWNSHIP_INSTALL_UNCONFIRMED')
+
     def _install_reviewed_mapster_files(self, enrollment, transfer):
         from .mapster_status import INSTALLER_DIGEST
 

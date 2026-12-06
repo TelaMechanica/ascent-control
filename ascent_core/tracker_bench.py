@@ -91,6 +91,7 @@ _UNIFIED_LEGACY = {
 _UNIFIED_RELEASES = {
     'ascent-netrunner-2.10.12.zip': ('ascent-netrunner.zip', '2.10.12', reviewed_views.MAX_DIAGNOSTIC_NETRUNNER),
     'ascent-mapster-1.2.12.zip': ('ascent-mapster.zip', '1.2.12', reviewed_views.CLEAR_MAPSTER),
+    'ascent-mapster-1.2.13.zip': ('ascent-mapster.zip', '1.2.13', reviewed_views.OWNSHIP_MAPSTER),
     'ascent-mapster-1.2.11.zip': ('ascent-mapster.zip', '1.2.11', reviewed_views.RECOVERY_MAPSTER),
     'ascent-netrunner-2.10.11.zip': ('ascent-netrunner.zip', '2.10.11', reviewed_views.RECOVERY_NETRUNNER),
     'ascent-picker-1.2.9.zip': ('ascent-picker.zip', '1.2.9', reviewed_views.FLEET_PREVIEW_PICKER),
@@ -143,6 +144,9 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
         from .picker_unload import CLASSIC_PICKER_KIT, CLASSIC_PICKER_DIGEST
         expected[CLASSIC_PICKER_KIT] = CLASSIC_PICKER_DIGEST
     if widget == 'mapster':
+        if version == '1.2.13':
+            from .ownship_package import ARCHIVE_NAME, ARCHIVE_SHA256
+            expected[ARCHIVE_NAME] = ARCHIVE_SHA256
         from .mapster_status import (CLASSIC_STATUS_ARCHIVE, CLASSIC_LOAD_ARCHIVE, CLASSIC_UNLOAD_ARCHIVE,
                                      CLASSIC_RESTORE_ARCHIVE, _CLASSIC_STATUS_PROGRAM, _CLASSIC_LOAD_PROGRAM,
                                      _CLASSIC_UNLOAD_PROGRAM, _CLASSIC_RESTORE_DIGEST)

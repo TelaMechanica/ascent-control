@@ -419,6 +419,68 @@ class ReceiverService:
             check()
             return result
 
+    def capture_ownship_view(self):
+        """Capture a qualified receiver for the independent Ownship service."""
+        self._require()
+        target = self._selector.capture()
+        name = target.device_name.lower()
+        max_target = name in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf')
+        pro_target = (name == 'ascent_vrx_pro' and target.firmware == 'Ascent_VRX_Pro_18_21_10'
+                      and target.hardware == 'Ascent-VRX-Pro-V3.0-6.0')
+        if not target.serial_number or not (max_target or pro_target):
+            raise AccessDenied('OWNSHIP_PROFILE_UNSUPPORTED')
+        return target.binding, self._widget_target_document(target)
+
+    def ownship_configuration(self, *, reviewed_target, check_view, configuration=None):
+        """Read or CAS-write only this selected receiver's independent Ownship config."""
+        from . import ownship_control as ownship
+
+        if reviewed_target != self.capture_ownship_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                check_view()
+                enrollment.check()
+            check()
+            if configuration is None:
+                reply, session = self._read_widget_session(enrollment, target, ownship.status_command(), 10)
+                check()
+                if reply.get('rc') != 0 or not session.get('boot_id'):
+                    raise AccessDenied('OWNSHIP_STATUS_UNAVAILABLE')
+                try:
+                    report = ownship.parse_status(reply.get('stdout'), serial=target.serial_number)
+                except ValueError:
+                    raise AccessDenied('OWNSHIP_STATUS_UNAVAILABLE') from None
+                return {'ok': True, 'receiver_session': session, **report}
+            fields = {'enabled', 'callsign', 'stale_seconds', 'ring', 'revision', 'expected_boot_id'}
+            if not isinstance(configuration, dict) or set(configuration) != fields:
+                raise AccessDenied('OWNSHIP_CONFIG_INVALID')
+            try:
+                data = ownship.config_bytes(target.serial_number, **{k: configuration[k] for k in
+                    ('enabled', 'callsign', 'stale_seconds', 'ring')})
+                command = ownship.apply_command(data, configuration['revision'], secrets.token_hex(8),
+                                                ownship.DAEMON_SHA256, serial=target.serial_number)
+            except (ValueError, TypeError):
+                raise AccessDenied('OWNSHIP_CONFIG_INVALID') from None
+            before, session = self._read_widget_session(enrollment, target, ':', 5)
+            check()
+            if before.get('rc') != 0 or not session.get('boot_id') or session['boot_id'] != configuration['expected_boot_id']:
+                raise AccessDenied('WIDGET_BOOT_CHANGED')
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 15)
+            check()
+            expected = 'OWNSHIP_CONFIG_WRITTEN ' + hashlib.sha256(data).hexdigest() + '\n'
+            if reply.get('rc') != 0 or reply.get('stdout') != expected:
+                raise AccessDenied('OWNSHIP_CONFIG_UNCONFIRMED')
+            after, current = self._read_widget_session(enrollment, target, ':', 5)
+            check()
+            if after.get('rc') != 0 or current.get('boot_id') != session['boot_id']:
+                raise AccessDenied('OWNSHIP_CONFIG_UNCONFIRMED')
+            return {'ok': True, 'saved': True, 'revision': hashlib.sha256(data).hexdigest(),
+                    'receiver_session': current, 'note': 'Saved on the receiver; runtime observation is separate.'}
+
     def mapster_rc_control(self, *, reviewed_target, check_view, configuration=None):
         """Use the selected enrolled receiver's RC zoom record with view revocation."""
         from .mapster_status import apply_mapster_rc_control, read_mapster_rc_control
@@ -650,6 +712,61 @@ class ReceiverService:
                 return reply
 
             return run_mapster_classic_industrial_reload(status, load, restore, execute, stage)
+
+    def mapster_ownship_install(self, *, reviewed_target, check_view, library):
+        from .ownship_package import ARCHIVE_NAME, build_transfer
+        from .widget_catalog_io import open_folder
+        from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid
+
+        self._require()
+        check_view()
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if not self.mapster_max_runtime_verified(reviewed_target=reviewed_target):
+            raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
+        try:
+            with open_folder(library) as folder:
+                archive = folder.read(ARCHIVE_NAME, folder.stat(ARCHIVE_NAME), MAX_ARCHIVE_BYTES)
+            transfer = build_transfer(archive)
+        except (OSError, PackageInvalid, ValueError):
+            raise AccessDenied('MAPSTER_OWNSHIP_PACKAGE_UNAVAILABLE') from None
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            self._transport._install_reviewed_ownship_files(enrollment, transfer)
+            enrollment.check()
+            check_view()
+        # A fresh install starts disabled. Preserve any existing user config.
+        observed = self.ownship_configuration(reviewed_target=reviewed_target, check_view=check_view)
+        if observed.get('installed') and observed.get('configuration') is None:
+            self.ownship_configuration(reviewed_target=reviewed_target, check_view=check_view,
+                configuration={'enabled': False, 'callsign': '', 'stale_seconds': 30, 'ring': 'tx',
+                               'revision': 'absent', 'expected_boot_id': observed['receiver_session']['boot_id']})
+        self.mapster_ownship_start(reviewed_target=reviewed_target, check_view=check_view)
+        return {'ok': True, 'state': 'installed', 'note': 'Installed; transmission readiness is reported separately.'}
+
+    def mapster_ownship_start(self, *, reviewed_target, check_view):
+        from .ownship_package import HOOK_SHA256
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        command = (
+            'set -e; hook=/etc/init.d/S99zmapster-ownship; '
+            'test -f "$hook"; test ! -L "$hook"; '
+            f'test "$(sha256sum "$hook" | cut -d " " -f1)" = {HOOK_SHA256}; '
+            'sh "$hook"; echo MAPSTER_OWNSHIP_START_REQUESTED'
+        )
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            result = self._transport._run_reviewed_widget_command(enrollment, command, 10)
+            enrollment.check()
+            check_view()
+        if result.get('rc') != 0 or result.get('stdout') != 'MAPSTER_OWNSHIP_START_REQUESTED\n':
+            raise AccessDenied('MAPSTER_OWNSHIP_START_UNCONFIRMED')
 
     def mapster_max_runtime_verified(self, *, reviewed_target):
         from .mapster_status import RUNTIME_STATUS_COMMAND, read_mapster_renderer

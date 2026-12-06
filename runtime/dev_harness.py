@@ -6608,9 +6608,10 @@ class Handler(SimpleHTTPRequestHandler):
             return {'ok': True, 'copied': copied}
         if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
             source = body.get('source', 'library')
-            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip', 'ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.5.zip', 'ascent-mapster-1.2.6.zip', 'ascent-mapster-1.2.7.zip', 'ascent-mapster-1.2.8.zip', 'ascent-mapster-1.2.9.zip', 'ascent-mapster-1.2.11.zip', 'ascent-mapster-1.2.12.zip') and source in ('application', 'application_widgets'):
+            if body['name'] in ('ascent-mapster.zip', 'ascent-mapster-1.2.3.zip', 'ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.5.zip', 'ascent-mapster-1.2.6.zip', 'ascent-mapster-1.2.7.zip', 'ascent-mapster-1.2.8.zip', 'ascent-mapster-1.2.9.zip', 'ascent-mapster-1.2.11.zip', 'ascent-mapster-1.2.12.zip', 'ascent-mapster-1.2.13.zip') and source in ('application', 'application_widgets'):
                 tracker_bench.import_candidate(roots, library, source, body['name'], pins)
                 view = {
+                    'ascent-mapster-1.2.13.zip': reviewed_views.OWNSHIP_MAPSTER,
                     'ascent-mapster-1.2.12.zip': reviewed_views.CLEAR_MAPSTER,
                     'ascent-mapster-1.2.11.zip': reviewed_views.RECOVERY_MAPSTER,
                     'ascent-mapster-1.2.9.zip': reviewed_views.LIBRARY_ACTIONS_MAPSTER,
@@ -6629,7 +6630,7 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('Invalid reviewed widget source')
                 config_root = local_settings.config_root() / 'WidgetViewData'
                 options = {}
-                if review in (reviewed_views.CURRENT_MAPSTER, reviewed_views.RECOVERY_MAPSTER, reviewed_views.PRESENTATION_MAPSTER,
+                if review in (reviewed_views.CURRENT_MAPSTER, reviewed_views.OWNSHIP_MAPSTER, reviewed_views.RECOVERY_MAPSTER, reviewed_views.PRESENTATION_MAPSTER,
                               reviewed_views.INDUSTRIAL_MAPSTER, reviewed_views.RECEIVER_MAPSTER, reviewed_views.CAPABILITIES_MAPSTER,
                               reviewed_views.FRESH_CAPABILITIES_MAPSTER, reviewed_views.LIBRARY_ACTIONS_MAPSTER) and SERVICE_MODE_AVAILABLE:
                     from ascent_core.service_access import AccessDenied
@@ -6712,6 +6713,16 @@ class Handler(SimpleHTTPRequestHandler):
                             return read_mapster_receiver(lambda **target: mapster_service.mapster_rc_control(
                                 **target, check_view=check_view))
 
+                        def mapster_ownship(body, check_view):
+                            try:
+                                if body == {'action': 'install'}:
+                                    return read_mapster_receiver(lambda **target: mapster_service.mapster_ownship_install(
+                                        **target, check_view=check_view, library=library))
+                                return read_mapster_receiver(lambda **target: mapster_service.ownship_configuration(
+                                    **target, check_view=check_view, configuration=body))
+                            except AccessDenied as error:
+                                return {'ok': False, 'error': str(error)}
+
                         def mapster_clear_markers(body, check_view):
                             if not isinstance(body, dict) or set(body) != {'scope'} or body['scope'] not in ('markers', 'all'):
                                 return {'ok': False, 'error': 'MAPSTER_REQUEST_INVALID'}
@@ -6746,7 +6757,7 @@ class Handler(SimpleHTTPRequestHandler):
                                    'mapster_select': select_mapster, 'mapster_visibility': mapster_visibility,
                                    'mapster_deploy': deploy_mapster, 'mapster_rc_read': mapster_rc_read,
                                    'mapster_rc_apply': mapster_rc_apply, 'mapster_clear_markers': mapster_clear_markers,
-                                   'mapster_cot_forward': mapster_cot_forward}
+                                   'mapster_cot_forward': mapster_cot_forward, 'mapster_ownship': mapster_ownship}
                 if review.widget == 'mapster' and 'binding' not in options:
                     try:
                         cot_binding, cot_forward = _ethernet_cot_capability()

@@ -1036,6 +1036,16 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\ownship_control.py">
+      <Link>ascent_core\ownship_control.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\ascent_core\ownship_package.py">
+      <Link>ascent_core\ownship_package.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\receiver_ssh.py">
       <Link>ascent_core\receiver_ssh.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

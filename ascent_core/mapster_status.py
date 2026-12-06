@@ -504,8 +504,15 @@ root=/opt/ascent
 state=/usrdata/ascent/widget_state
 marker=$state/mapster.unloaded
 saved=$root/.mapster-unload-lock/marker
+start_ownship_if_installed() {
+    hook=/etc/init.d/S99zmapster-ownship
+    if [ -f "$hook" ] && [ ! -L "$hook" ] &&
+       [ "$(sha256sum "$hook" | cut -d ' ' -f1)" = 1949c7390853b5f8c2433be7914e9fb9ebf06e1f8e0a97a87dfc53809605a388 ]; then
+        sh "$hook" >/dev/null 2>&1 || :
+    fi
+}
 
-if mapster_running; then echo MAPSTER_RUNTIME_RUNNING; exit 0; fi
+if mapster_running; then start_ownship_if_installed; echo MAPSTER_RUNTIME_RUNNING; exit 0; fi
 test "$(readlink -f "$root")" = "$root"
 test "$(readlink -f "$state")" = "$state"
 if ! mkdir "$root/.mapster-unload-lock"; then echo MAPSTER_RECEIVER_LOCK_HELD; exit 0; fi
@@ -528,7 +535,7 @@ test ! -L "$root/ascent-start.sh"
 test "$(sha256sum "$root/ascent-start.sh" | cut -d ' ' -f1)" = """ + _RECEIVER_FILES['payload/ascent-start.sh'] + """
 "$root/ascent-start.sh" >/dev/null 2>&1
 for attempt in 1 2 3 4 5; do
-    if mapster_running; then active=yes; echo MAPSTER_RUNTIME_RUNNING; exit 0; fi
+    if mapster_running; then active=yes; start_ownship_if_installed; echo MAPSTER_RUNTIME_RUNNING; exit 0; fi
     sleep 1
 done
 exit 1
