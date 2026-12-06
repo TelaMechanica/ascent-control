@@ -71,6 +71,56 @@ def test_marker_clear_requires_receiver_acknowledgment(monkeypatch):
         mapster_status.clear_mapster_markers(None, lambda: None)
 
 
+def test_clear_all_forwards_only_explicit_scope_and_checks_ack(monkeypatch):
+    seen = []
+    def bridge(target, check, request, **kwargs):
+        check()
+        seen.append(request)
+        return {'scope': request['scope'], 'engine_running': True}
+    monkeypatch.setattr(mapster_status, '_bridge_request', bridge)
+    result = mapster_status.clear_mapster_markers(None, lambda: None, scope='all')
+    assert seen == [{'cmd': 'clear_cot', 'scope': 'all'}]
+    assert result['scope'] == 'all'
+    assert 'not confirmed' in result['note']
+    with pytest.raises(AccessDenied, match='MAPSTER_REQUEST_INVALID'):
+        mapster_status.clear_mapster_markers(None, lambda: None, scope='contacts')
+    assert len(seen) == 1
+    monkeypatch.setattr(mapster_status, '_bridge_request', lambda *a, **k: {'scope': 'markers', 'engine_running': True})
+    with pytest.raises(AccessDenied, match='MAPSTER_MARKER_CLEAR_UNCONFIRMED'):
+        mapster_status.clear_mapster_markers(None, lambda: None, scope='all')
+
+
+def test_clear_view_allowlists_scopes_and_requires_bound_receiver():
+    from io import BytesIO
+    from urllib.request import Request
+    code = reviewed_views._MAPSTER_HOST_ONLY
+    section = code.split('if clear_markers_url:', 1)[1].split('if rc_url:', 1)[0]
+    seen = []
+    class MapTileError(Exception):
+        pass
+    class Client:
+        def open(self, request, timeout):
+            seen.append(json.loads(request.data))
+            return BytesIO(b'{"ok": true}')
+    bound = [True]
+    server = SimpleNamespace(POST_HANDLERS={})
+    ns = {'map_service': SimpleNamespace(maptiles=SimpleNamespace(MapTileError=MapTileError)),
+          'widget_server': server, 'receiver_bound': lambda: bound[0],
+          'clear_markers_url': 'http://localhost/clear', 'status_token': 'fixture',
+          'status_client': Client(), 'Request': Request, 'json': json}
+    exec(dedent(section), ns)
+    handler = server.POST_HANDLERS['/api/maps/clear-cot']
+    assert handler({'scope': 'markers'})['ok']
+    assert handler({'scope': 'all'})['ok']
+    for invalid in ({'scope': 'contacts'}, {'scope': 'all', 'extra': True}, None):
+        with pytest.raises(MapTileError):
+            handler(invalid)
+    bound[0] = False
+    with pytest.raises(MapTileError):
+        handler({'scope': 'all'})
+    assert seen == [{'scope': 'markers'}, {'scope': 'all'}]
+
+
 def test_cot_forward_binds_only_selected_interface_and_target():
     calls = []
     class Socket:

@@ -586,14 +586,16 @@ def read_mapster_renderer(target, check, *, connect=None):
     return reply
 
 
-def clear_mapster_markers(target, check, *, connect=None):
-    """Ask the bound receiver to clear dropped markers, retaining live contacts."""
-    reply = _bridge_request(target, check, {'cmd': 'clear_cot', 'scope': 'markers'},
+def clear_mapster_markers(target, check, *, scope='markers', connect=None):
+    """Publish a bounded clear request; bridge acknowledgment is not engine consumption."""
+    if scope not in ('markers', 'all'):
+        raise AccessDenied('MAPSTER_REQUEST_INVALID')
+    reply = _bridge_request(target, check, {'cmd': 'clear_cot', 'scope': scope},
                             timeout=4, connect=connect)
-    if reply.get('scope') != 'markers' or reply.get('engine_running') is not True:
+    if reply.get('scope') != scope or reply.get('engine_running') is not True:
         raise AccessDenied('MAPSTER_MARKER_CLEAR_UNCONFIRMED')
-    return {'ok': True, 'scope': 'markers',
-            'note': 'The receiver accepted the marker clear request.'}
+    return {'ok': True, 'scope': scope,
+            'note': 'The receiver accepted the request; engine consumption is not confirmed.'}
 
 
 def forward_mapster_cot(target, check, data, *, socket_factory=None):

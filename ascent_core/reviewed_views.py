@@ -387,8 +387,8 @@ if status_url:
 
 if clear_markers_url:
     def clear_markers(body):
-        if body != {'scope': 'markers'} or not receiver_bound():
-            raise map_service.maptiles.MapTileError('MAPSTER_REQUEST_INVALID', 'Select the receiver and choose dropped points.')
+        if not isinstance(body, dict) or set(body) != {'scope'} or body['scope'] not in ('markers', 'all') or not receiver_bound():
+            raise map_service.maptiles.MapTileError('MAPSTER_REQUEST_INVALID', 'Select the receiver and choose a valid clear action.')
         request = Request(clear_markers_url, data=json.dumps(body).encode(), headers={
             'X-Ascent-Widget-Read': status_token, 'Content-Type': 'application/json'})
         try:

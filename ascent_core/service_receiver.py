@@ -403,7 +403,7 @@ class ReceiverService:
                 enrollment.check()
             return forward_mapster_cot(target, check, data)
 
-    def mapster_clear_markers(self, *, reviewed_target, check_view):
+    def mapster_clear_markers(self, *, reviewed_target, check_view, scope='markers'):
         from .mapster_status import clear_mapster_markers
         if reviewed_target != self.capture_mapster_view():
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
@@ -415,7 +415,7 @@ class ReceiverService:
                 check_view()
                 enrollment.check()
             check()
-            result = clear_mapster_markers(target, check)
+            result = clear_mapster_markers(target, check, scope=scope)
             check()
             return result
 

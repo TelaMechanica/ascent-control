@@ -6689,11 +6689,11 @@ class Handler(SimpleHTTPRequestHandler):
                                 **target, check_view=check_view))
 
                         def mapster_clear_markers(body, check_view):
-                            if body != {'scope': 'markers'}:
+                            if not isinstance(body, dict) or set(body) != {'scope'} or body['scope'] not in ('markers', 'all'):
                                 return {'ok': False, 'error': 'MAPSTER_REQUEST_INVALID'}
                             try:
                                 return read_mapster_receiver(lambda **target: mapster_service.mapster_clear_markers(
-                                    **target, check_view=check_view))
+                                    **target, check_view=check_view, scope=body['scope']))
                             except AccessDenied as error:
                                 return {'ok': False, 'error': str(error)}
 
