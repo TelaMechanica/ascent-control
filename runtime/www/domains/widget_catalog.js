@@ -130,7 +130,7 @@
     const desktopBody=node('div',undefined,'panel-body');
     const desktopTable=node('table');
     desktopTable.style.tableLayout='fixed';
-    desktopTable.appendChild(packageHeader('Desktop package version'));
+    desktopTable.appendChild(packageHeader('PC package version'));
     desktopTable.appendChild(desktopRows);
     desktopBody.appendChild(node('h3','PC widget tools'));
     desktopBody.appendChild(desktopTable);
@@ -350,8 +350,8 @@
         onLoadedWidgets?.({tracker:result.tracker,declarative,monitors,packages:result.packages});
         const isPreviewAction=typeof body?.sha256==='string';
         packageStatus.textContent=action==='import'?'Package is in the Widgets library.':
-          action==='load'?(isPreviewAction?'Widget preview loaded.':'Desktop view loaded.'):
-          action==='unload'?(isPreviewAction?'Widget preview unloaded.':'Desktop view unloaded.'):
+          action==='load'?(isPreviewAction?'Widget preview loaded.':'PC widget started.'):
+          action==='unload'?(isPreviewAction?'Widget preview unloaded.':'PC widget stopped.'):
           (result.packages.length||result.tracker?.loaded||declarative.length||monitors.length)?'':'No supported widget ZIPs found.';
         const packages=new Map();
         for(const item of result.packages){
@@ -360,16 +360,17 @@
           if(!packages.has(key)||item.source==='library')packages.set(key,item);
         }
         const activeTracker=result.tracker?.loaded===true?result.tracker:null;
-        const trackerActions=activeTracker?[{label:'Close Tracker',action:'unload',body:{}}]:[];
+        const trackerActions=activeTracker?[{label:'Stop Tracker on PC',action:'unload',body:{}}]:[];
         if(typeof activeTracker?.url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(activeTracker.url))
-          trackerActions.unshift({label:'Open Tracker',run:()=>onOpenMonitor?.('tracker')});
+          trackerActions.unshift({label:'Go to Tracker',run:()=>onOpenMonitor?.('tracker')});
         let trackerListed=false;
         const listedPreviews=new Set();
         const listedMonitors=new Set();
         function monitorActions(view){
-          const actions=[{label:'Close desktop view',action:'unload',body:{name:view.name}}];
+          const name=titles[view.id]||'widget';
+          const actions=[{label:'Stop '+name+' on PC',action:'unload',body:{name:view.name}}];
           if(view.id!=='netrunner'&&typeof view.url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))
-            actions.unshift({label:'Open desktop view',run:()=>onOpenMonitor?.(view.id)});
+            actions.unshift({label:'Go to '+name,run:()=>onOpenMonitor?.(view.id)});
           return actions;
         }
         const newestUnified=new Map();
@@ -398,13 +399,13 @@
 
           let desktopState='Ready';
           if(tracker){
-            desktopState='Open';trackerListed=true;actions.push(...trackerActions);
+            desktopState='Running on PC';trackerListed=true;actions.push(...trackerActions);
           }else if(item.kind==='host'){
             actions.push({label:'Open Tracker',run:()=>onOpenMonitor?.('tracker')});
           }else if(monitor){
-            desktopState='Open';listedMonitors.add(monitor);actions.push(...monitorActions(monitor));
+            desktopState='Running on PC';listedMonitors.add(monitor);actions.push(...monitorActions(monitor));
           }else if(item.kind==='monitor'&&item.id!=='netrunner'){
-            actions.push({label:'Load desktop view',action:'load',body:{name:item.name}});
+            actions.push({label:'Start '+name+' on PC',action:'load',body:{name:item.name}});
           }else if(preview){
             desktopState='Preview loaded';listedPreviews.add(preview);
             actions.push({label:'Unload preview',action:'unload',body:{id:preview.id,sha256:preview.sha256}});
@@ -425,22 +426,22 @@
           const name=titles[item.id], actions=[];
           let state;
           if(!desktop){
-            state='Desktop files need preparation';
-            actions.push({label:'Prepare desktop view',action:'import',body:{source:'library',name:item.name}});
+            state='PC widget needs preparation';
+            actions.push({label:'Prepare '+name+' on PC',action:'import',body:{source:'library',name:item.name}});
           }else if(active?.name===desktop.name){
-            state='Desktop view open · build '+String(active.build||'unknown');listedMonitors.add(active);
+            state='Running on PC';listedMonitors.add(active);
             actions.push(...monitorActions(active));
           }else{
-            state=active?'Desktop update available · current build '+String(active.build||'unknown'):'Desktop view ready';
-            actions.push({label:active?'Update desktop view':'Open desktop view',action:'load',
+            state=active?'PC widget update available':'Ready on PC';
+            actions.push({label:active?'Update '+name+' on PC':'Start '+name+' on PC',action:'load',
                           body:{name:desktop.name,source:'library'}});
           }
           packageRow(name,item.version,state,actions,null,desktopRows);
         }
-        if(activeTracker&&!trackerListed)packageRow('Tracker','','Open',trackerActions,null,desktopRows);
+        if(activeTracker&&!trackerListed)packageRow('Tracker','','Running on PC',trackerActions,null,desktopRows);
         for(const view of monitors){
           if(view&&Object.hasOwn(titles,view.id)&&!listedMonitors.has(view)&&!newestUnified.has(view.id))
-            packageRow(titles[view.id],view.build,'Open',monitorActions(view),null,desktopRows);
+            packageRow(titles[view.id],view.build,'Running on PC',monitorActions(view),null,desktopRows);
         }
         for(const view of declarative){
           if(!view||typeof view.id!=='string'||typeof view.text!=='string'||typeof view.display_name!=='string'

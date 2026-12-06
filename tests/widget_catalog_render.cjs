@@ -219,13 +219,13 @@ function mount(request, options={}){
  },{advanced:false,observePackages:true,onLoadedWidgets:value=>{monitorNavigation=value;},onOpenMonitor:id=>{openedMonitor=id;}});
  await flush();
  assert(!monitorNavigation.monitors.length);
- await button(monitor.root,'Load desktop view').onclick();
+ await button(monitor.root,'Start Picker on PC').onclick();
  assert.equal(monitorNavigation.monitors[0].id,'picker');
  assert(!walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));
- await button(monitor.root,'Open desktop view').onclick();
+ await button(monitor.root,'Go to Picker').onclick();
  assert.equal(openedMonitor,'picker');
  assert(!button(monitor.root,'Unload'));
- await button(monitor.root,'Close desktop view').onclick();
+ await button(monitor.root,'Stop Picker on PC').onclick();
  assert(!monitorNavigation.monitors.length);
  monitor.page.close();
 
@@ -247,13 +247,30 @@ function mount(request, options={}){
     monitors:activeDesktop?[{id:'picker',name:activeDesktop,build:'2f9a278',url:'http://127.0.0.1:43211/'}]:[]};
  },{advanced:false,observePackages:true});
  await flush();
- assert(button(combined.root,'Prepare desktop view'));
- await button(combined.root,'Prepare desktop view').onclick();await flush();
- assert(button(combined.root,'Open desktop view'));
- await button(combined.root,'Open desktop view').onclick();await flush();
- assert(combined.root.textContent.includes('Desktop view open'));
+ assert(button(combined.root,'Prepare Picker on PC'));
+ await button(combined.root,'Prepare Picker on PC').onclick();await flush();
+ assert(button(combined.root,'Start Picker on PC'));
+ await button(combined.root,'Start Picker on PC').onclick();await flush();
+ assert(combined.root.textContent.includes('Running on PC'));
+ assert(button(combined.root,'Go to Picker'));
+ assert(button(combined.root,'Stop Picker on PC'));
+ assert(!button(combined.root,'Start Picker on PC'));
  assert(!desktopRequests.some(([path])=>path.endsWith('/manager/action')),'desktop preparation never updates receiver');
  combined.page.close();
+
+ let mapsterDestination;
+ const runningMapster=mount(async()=>({ok:true,packages:[
+  {id:'mapster',version:'1.2.13',kind:'unified',source:'library',name:'ascent-mapster-1.2.13.zip',desktop_name:'mapster-view.zip'},
+  {id:'mapster',version:'fixture',kind:'monitor',source:'library',name:'mapster-view.zip',preferred:true}],
+  monitors:[{id:'mapster',name:'mapster-view.zip',build:'fixture',url:'http://127.0.0.1:43212/'}]
+ }),{advanced:false,observePackages:true,onOpenMonitor:id=>{mapsterDestination=id;}});
+ await flush();
+ assert(runningMapster.root.textContent.includes('Running on PC'));
+ assert(!button(runningMapster.root,'Start Mapster on PC'));
+ await button(runningMapster.root,'Go to Mapster').onclick();
+ assert.equal(mapsterDestination,'mapster');
+ assert(button(runningMapster.root,'Stop Mapster on PC'));
+ runningMapster.page.close();
 
  let replaced=null;
  const update=mount(async(path,method,body)=>{
@@ -264,8 +281,8 @@ function mount(request, options={}){
      monitors:[{id:'picker',name:'old-picker.zip',build:'old',url:'http://127.0.0.1:43211/'}]};
  },{advanced:false,observePackages:true});
  await flush();
- assert(update.root.textContent.includes('Desktop update available'));
- await button(update.root,'Update desktop view').onclick();
+ assert(update.root.textContent.includes('PC widget update available'));
+ await button(update.root,'Update Picker on PC').onclick();
  assert.deepEqual(replaced,{name:'ascent-picker-bench-2f9a278.zip',source:'library'});
  update.page.close();
 
