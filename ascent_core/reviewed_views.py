@@ -401,8 +401,8 @@ CURRENT_PICKER = replace(
 )
 
 CURRENT_NETRUNNER = replace(
-    _NETRUNNER, revision='2a0472f8962e289b0e621ffff3de775976c7590c',
-    digest='c4418d0b047f667e69565213dcfccadf026e0d32b5f87900f3ce0da3118b8087',
+    _NETRUNNER, revision='d6cee1a96da706308dc2eb40963ccf5a70a44337',
+    digest='0971318348ee7e4d983726611bcada1cae6da11a61b03e9012edde221e92e1bc',
     files=_NETRUNNER.files + ('host/widget_versions.py',),
 )
 

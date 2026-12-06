@@ -86,7 +86,7 @@ _UNIFIED_LEGACY = {
     'ascent-picker.zip': ('picker', '1.2.1', reviewed_views.CURRENT_PICKER,
                          'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip'),
     'ascent-netrunner.zip': ('netrunner', '2.10.2', reviewed_views.CURRENT_NETRUNNER,
-                            'ascent-netrunner-bench-2a0472f.zip', NETRUNNER_BUNDLE),
+                            'ascent-netrunner-bench-d6cee1a.zip', NETRUNNER_BUNDLE),
 }
 _UNIFIED_RELEASES = {
     'ascent-picker-1.2.9.zip': ('ascent-picker.zip', '1.2.9', reviewed_views.FLEET_PREVIEW_PICKER),
