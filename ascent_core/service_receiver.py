@@ -364,7 +364,7 @@ class ReceiverService:
         return credential
 
     @contextmanager
-    def enrolled(self, target, *, key_type):
+    def enrolled(self, target, *, key_type, retained_stores=()):
         """Bind a trusted host operation to existing enrollment and selection."""
         self._require()
         self._selector.check(target)
@@ -390,7 +390,21 @@ class ReceiverService:
             if host_key_fingerprint(credential.public_key) == record.client_fingerprint:
                 break
         else:
-            raise AccessDenied('ENROLLMENT_CREDENTIAL_CHANGED')
+            for store in retained_stores if key_type is None else ():
+                try:
+                    credential = store.load()
+                except CredentialError as error:
+                    if str(error) != 'CREDENTIAL_NOT_PRESENT':
+                        raise
+                    continue
+                if host_key_fingerprint(credential.public_key) != record.client_fingerprint:
+                    continue
+                algorithm = credential.public_key.split()[0]
+                kind = {'ssh-ed25519':'ed25519', 'ecdsa-sha2-nistp256':'ecdsa'}.get(algorithm)
+                require_compatible_key_type(kind, target.device_name, target.firmware)
+                break
+            else:
+                raise AccessDenied('ENROLLMENT_CREDENTIAL_CHANGED')
         active = True
 
         def check():
@@ -437,6 +451,63 @@ class ReceiverService:
             def execute(command, timeout):
                 return self._transport._run_reviewed_widget_command(enrollment, command, timeout)
             return sync_max_clock(execute, check)
+
+    def tracker_home(self, request, *, selection_check, retained_stores=()):
+        from .tracker_home_worker import elevation
+        self._require()
+        if not isinstance(request, dict) or not (
+            request == {'action': 'read'} or
+            (request.get('action') == 'set' and set(request) == {'action', 'revision', 'home_msl_m'}
+             and isinstance(request['revision'], str) and re.fullmatch('[a-f0-9]{64}', request['revision'])
+             and elevation(request['home_msl_m']))):
+            raise AccessDenied('TRACKER_HOME_INVALID')
+        target = self._selector.capture()
+        if not target.serial_number or target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_wf', 'ascent_vrx_max_hf'):
+            raise AccessDenied('TRACKER_HOME_PROFILE_UNSUPPORTED')
+        selection_check()
+        with self.enrolled(target, key_type=None, retained_stores=retained_stores) as enrollment:
+            # Bind the opaque configuration revision to this receiver and its saved host key.
+            scope = (self._unit_identity(target), enrollment.host_public_key, enrollment.credential.public_key,
+                     target.binding.selection_epoch, target.binding.receiver_identity)
+            seed = hashlib.sha256(json.dumps(scope, separators=(',', ':')).encode()).hexdigest()
+            run = ('r=/usrdata/ascent/widgets/tracker; '
+                   'test -x "$r/python/bin/python3.11" || { echo TRACKER_ABSENT; exit 0; }; '
+                   'test "$(readlink -f "$r/python/bin/python3.11")" = "$r/python/bin/python3.11" || exit 1; '
+                   'cd / && LD_LIBRARY_PATH="$r/python/lib" PYTHONHOME="$r/python" PYTHONPATH= '
+                   'exec "$r/python/bin/python3.11" -P -s -S -B - ' + seed)
+            if request['action'] == 'set':
+                run += ' ' + request['revision'] + ' ' + repr(float(request['home_msl_m']))
+            worker = Path(__file__).with_name('tracker_home_worker.py').read_bytes()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, run, 50, source_data=worker)
+            enrollment.check()
+            selection_check()
+            if reply.get('rc') == 0 and reply.get('stdout', '').strip() == 'TRACKER_ABSENT':
+                raise AccessDenied('TRACKER_HOME_NOT_INSTALLED')
+            if reply.get('rc') != 0:
+                raise AccessDenied('TRACKER_HOME_STATE_UNVERIFIED')
+            try:
+                result = json.loads(reply['stdout'])
+                if result.get('ok') is False and result.get('error') in {
+                        'TRACKER_HOME_BUSY', 'TRACKER_HOME_CHANGED', 'TRACKER_HOME_CONFIG_INVALID',
+                        'TRACKER_HOME_INVALID', 'TRACKER_HOME_NOT_INSTALLED', 'TRACKER_HOME_GEOID_REQUIRED',
+                        'TRACKER_HOME_STATE_UNVERIFIED', 'TRACKER_HOME_ROLLBACK_UNCONFIRMED',
+                        'TRACKER_HOME_PREVIOUS_RESTORED'}:
+                    raise AccessDenied(result['error'])
+                keys = {'ok', 'home_msl_m', 'geoid_mode', 'crsf_msl', 'running', 'revision'}
+                if request['action'] == 'set':
+                    keys.add('readback_verified')
+                    if result.get('readback_verified') is not True or result.get('home_msl_m') != request['home_msl_m']:
+                        raise ValueError()
+                if (set(result) != keys or result['ok'] is not True or
+                        not isinstance(result['revision'], str) or not re.fullmatch('[a-f0-9]{64}', result['revision'])
+                        or result['geoid_mode'] not in ('fixed', 'egm96', 'unset')
+                        or not (result['home_msl_m'] is None or elevation(result['home_msl_m']))
+                        or type(result['crsf_msl']) is not bool or type(result['running']) is not bool):
+                    raise ValueError()
+                return result
+            except (KeyError, ValueError, TypeError, AttributeError):
+                raise AccessDenied('TRACKER_HOME_STATE_UNVERIFIED') from None
 
     def mapster_forward_cot(self, *, reviewed_target, check_view, payload):
         from .mapster_status import forward_mapster_cot

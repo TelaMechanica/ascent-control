@@ -32,6 +32,7 @@ internal static class ServiceHostRequestPolicy
             ("GET", "/api/widgets/local/catalog") => true,
             ("GET", "/api/widgets/manager") => true,
             ("POST", "/api/widgets/manager/action") => true,
+            ("POST", "/api/widgets/tracker/home") => true,
             ("GET", "/api/widgets/layout/map-status") => true,
             ("GET", "/api/widgets/layout/discovery") => true,
             ("POST", "/api/widgets/layout/apply") => true,

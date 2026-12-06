@@ -19,6 +19,7 @@ if (args.Length == 1 && args[0] == "token-policy")
     foreach (var entry in new[] {
         ("GET", "/api/widgets/local/catalog"), ("POST", "/api/widgets/local/rescan"), ("POST", "/api/widgets/local/open-folder"),
         ("GET", "/api/widgets/packages/discover"), ("POST", "/api/widgets/packages/import"),
+        ("POST", "/api/widgets/tracker/home"),
         ("GET", "/api/widgets/layout/map-status"), ("GET", "/api/widgets/layout/discovery"), ("POST", "/api/widgets/layout/apply"),
         ("POST", "/api/widgets/packages/load"), ("POST", "/api/widgets/packages/unload"),
         ("GET", "/api/vtx-recovery"), ("POST", "/api/vtx-recovery/action"),

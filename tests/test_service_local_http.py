@@ -229,3 +229,13 @@ def test_mapster_desktop_keeps_receiver_tabs_behind_verified_runtime(monkeypatch
     assert ('mapster_binding' in calls[0]) is bound
     if bound:
         assert calls[0]['binding'] == captured
+
+
+def test_tracker_home_requires_edition_desktop_and_same_origin(server, monkeypatch):
+    path = '/api/widgets/tracker/home'
+    monkeypatch.setattr(app, '_tracker_home_request', lambda body: ({'ok': True}, 200))
+    assert request(server, 'POST', path, body={'action':'read'})[0] == 403
+    assert request(server, 'POST', path, token=TOKEN, origin='http://other.invalid', body={'action':'read'})[0] == 403
+    assert request(server, 'POST', path, token=TOKEN, body={'action':'read'})[0] == 200
+    monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', False)
+    assert request(server, 'POST', path, token=TOKEN, body={'action':'read'})[0] == 404

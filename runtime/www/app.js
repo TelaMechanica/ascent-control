@@ -463,6 +463,29 @@ function syncWidgetPresentation(frame,url){
     advanced:advancedOn()
   },new URL(url).origin);
 }
+async function handleTrackerHomeRequest(event){
+  const msg=event.data;
+  if(!msg||msg.type!=='ascent:tracker:home'||state.view!=='loaded-widget:tracker')return;
+  const view=loadedWidgetPages.get('loaded-widget:tracker');
+  const frame=document.querySelector('#content iframe[data-widget-frame]');
+  if(!view?.url||!frame||frame.contentWindow!==event.source||frame.getAttribute('src')!==view.url||
+      new URL(view.url).origin!==event.origin||typeof msg.requestId!=='string'||
+      !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(msg.requestId))return;
+  const request={action:msg.action};
+  let result={ok:false,error:'TRACKER_HOME_INVALID'};
+  if(msg.action==='read'||(msg.action==='set'&&Number.isFinite(msg.home_msl_m)&&
+      typeof msg.revision==='string'&&/^[0-9a-f]{64}$/.test(msg.revision))){
+    if(msg.action==='set')Object.assign(request,{home_msl_m:msg.home_msl_m,revision:msg.revision});
+    result=await fetchJson('/api/widgets/tracker/home',true,60000,'Tracker settings readback unavailable.',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
+    if(result?.ok!==true)result={ok:false,error:/^[A-Z0-9_]{1,80}$/.test(result?.error||'')?
+      result.error:'TRACKER_HOME_STATE_UNVERIFIED'};
+  }
+  if(frame.isConnected&&frame.contentWindow===event.source&&state.view==='loaded-widget:tracker')
+    event.source.postMessage({type:'ascent:tracker:home:result',requestId:msg.requestId,result},event.origin);
+}
+window.addEventListener?.('message',handleTrackerHomeRequest);
+
 function renderLoadedWidget(view){
   if(view.embedded&&view.url){
     const content=$('#content');

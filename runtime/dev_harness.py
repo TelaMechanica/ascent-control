@@ -526,6 +526,35 @@ def _fcc_request(action, body=None):
         DEVICE_MUTATION_LOCK.release()
 
 
+def _tracker_home_request(body):
+    from ascent_core import tracker_bench
+    if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+        return {'ok': False, 'error': 'DEVICE_BUSY'}, 409
+    try:
+        if HOST_STATE.get('shutting_down') or DEVICE_OPERATION_STATE.get('active'):
+            return {'ok': False, 'error': 'DEVICE_BUSY'}, 409
+        view = tracker_bench.view.status()
+        target = SESSION.device
+        if view.get('loaded') is not True:
+            return {'ok': False, 'error': 'TRACKER_VIEW_REQUIRED'}, 409
+        if target is None or getattr(target, 'network_target', None) is not None:
+            return {'ok': False, 'error': 'TRACKER_SELECTED_USB_REQUIRED'}, 409
+        def check():
+            if SESSION.device is not target or tracker_bench.view.status() != view or HOST_STATE.get('shutting_down'):
+                raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        root = local_settings.config_root()
+        retained = (ProtectedCredentialStore(root / 'service-credentials-v1'),
+                    ProtectedCredentialStore(root / 'service-credentials-p256-v1'),
+                    PortableKeyStore(root / 'Keys'))
+        return _receiver_service().tracker_home(body, selection_check=check, retained_stores=retained), 200
+    except (AccessDenied, CredentialError) as error:
+        return {'ok': False, 'error': str(error)}, 409
+    except (OSError, subprocess.TimeoutExpired):
+        return {'ok': False, 'error': 'TRACKER_HOME_STATE_UNVERIFIED'}, 409
+    finally:
+        DEVICE_MUTATION_LOCK.release()
+
+
 def _receiver_service():
     global _RECEIVER_SERVICE
     if _RECEIVER_SERVICE is None:
@@ -7443,6 +7472,22 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._allow_local_request(write=True):
             return
         p = urlparse(self.path).path
+        if p == '/api/widgets/tracker/home':
+            if not self._require_service_mode() or not self._require_host_session():
+                return
+            try:
+                lengths = self.headers.get_all('Content-Length', [])
+                if (self.path != p or len(lengths) != 1 or not 0 < int(lengths[0]) <= 1024 or
+                        self.headers.get_all('Transfer-Encoding', []) or
+                        self.headers.get_content_type() != 'application/json'):
+                    raise ValueError()
+                body = self._read_json_body()
+            except (ValueError, UnicodeError):
+                self.json_response({'ok': False, 'error': 'TRACKER_HOME_INVALID'}, 400)
+                return
+            result, status = _tracker_home_request(body)
+            self.json_response(result, status)
+            return
         if p == '/api/acplus/fcc/apply':
             if not self._require_service_mode() or not self._require_host_session():
                 return

@@ -246,3 +246,16 @@ atomic migrations and universal rollback remain future work.
 The proposed [independent receiver update contract](RECEIVER_UPDATE_DESIGN.md)
 describes the release metadata, preimage, activation, recovery and evidence
 needed before a future Mapster or Picker receiver update can be offered.
+
+## Tracker home elevation
+
+The admitted Tracker desktop view owns the elevation field and its units. In AC+
+the view asks its embedding host for the selected USB MAX's setting using
+`ascent:tracker:home` window messages. Both sides check the sending window and
+exact origin. The request contains a UUID `requestId` and an `action` of `read`
+or `set`. A set also supplies finite `home_msl_m` in metres above mean sea
+level and the opaque `revision` returned by the preceding read. The host
+returns `ascent:tracker:home:result` with the same request ID. A successful
+set includes `readback_verified: true`; a changed revision requires a fresh
+read. The existing geoid configuration, CRSF altitude setting and receiver
+service run state are preserved. Receiver credentials stay with AC+.

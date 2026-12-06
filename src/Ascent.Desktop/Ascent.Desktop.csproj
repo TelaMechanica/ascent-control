@@ -1066,6 +1066,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\tracker_home_worker.py">
+      <Link>ascent_core\tracker_home_worker.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\service_receiver.py">
       <Link>ascent_core\service_receiver.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
