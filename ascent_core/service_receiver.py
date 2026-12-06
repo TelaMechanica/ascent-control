@@ -268,6 +268,8 @@ class Observation:
     public_key: str
     fingerprint: str
     expires: float
+    recovery: bool = False
+    prior_record: object = None
 
 
 @dataclass(frozen=True, repr=False)
@@ -292,7 +294,35 @@ class ReceiverService:
     def _require(self):
         if self._enabled() is not True: raise AccessDenied('SERVICE_MODE_PROVIDER_UNAVAILABLE')
 
-    def inspect(self):
+    def _unit_identity(self, target):
+        facts = (getattr(target, 'device_name', None), getattr(target, 'serial_number', None),
+                 getattr(target, 'hardware', None))
+        if not all(isinstance(v, str) and v.strip() for v in facts):
+            raise AccessDenied('RECOVERY_RECEIVER_IDENTITY_REQUIRED')
+        return 'unit-v1:' + hashlib.sha256(json.dumps(facts, separators=(',', ':')).encode()).hexdigest()
+
+    def _record_identity(self, target):
+        # Prefer an explicitly recovered unit record; retain existing container
+        # records without moving or replacing them.
+        try:
+            scoped = self._unit_identity(target)
+        except AccessDenied:
+            return target.binding.receiver_identity
+        return scoped if self._enrollments.lookup(scoped) is not None else target.binding.receiver_identity
+
+    def _recovery_boot_id(self, target, host_key, credential, check):
+        # Two separate strictly host-pinned authenticated read-only checks bracket
+        # the readiness proof. Never turn this into a caller-provided command.
+        enrollment = EnrolledReceiver(target, host_key, credential, check)
+        result = self._transport._run_reviewed_widget_command(
+            enrollment, 'cat /proc/sys/kernel/random/boot_id', 5)
+        value = (result.get('stdout') or '').strip().lower()
+        if result.get('rc') != 0 or not re.fullmatch(
+                r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', value):
+            raise AccessDenied('RECOVERY_BOOT_UNVERIFIED')
+        return value
+
+    def inspect(self, *, allow_recovery=False):
         self._require()
         target = self._selector.capture()
         def check():
@@ -300,19 +330,24 @@ class ReceiverService:
         public_key = self._transport.observe(target, check)
         self._selector.check(target)
         fingerprint = host_key_fingerprint(public_key)
-        existing = self._enrollments.lookup(target.binding.receiver_identity)
-        if existing and host_key_fingerprint(existing.host_public_key) != fingerprint:
-            raise AccessDenied('HOST_KEY_CHANGED')
+        identity = self._record_identity(target)
+        existing = self._enrollments.lookup(identity)
+        recovery = bool(existing and host_key_fingerprint(existing.host_public_key) != fingerprint)
+        if recovery:
+            if not allow_recovery: raise AccessDenied('HOST_KEY_CHANGED')
+            # Refuse a second replacement of an existing per-unit record.
+            scoped = self._unit_identity(target)
+            if self._enrollments.lookup(scoped) is not None: raise AccessDenied('HOST_KEY_CHANGED')
         token = secrets.token_urlsafe(24)
         now = time.monotonic()
         with self._lock:
             self._observations = {k:v for k,v in self._observations.items() if v.expires > now}
             if len(self._observations) >= 8: self._observations.clear()
-            self._observations[token] = Observation(target, public_key, fingerprint, now+60)
+            self._observations[token] = Observation(target, public_key, fingerprint, now+60, recovery, existing)
         return {'observation_id':token, 'host_fingerprint':fingerprint,
                 'host_key_algorithm':public_key.split()[0], 'receiver_name':target.device_name,
-                'firmware':target.firmware, 'trusted_record_present':existing is not None,
-                'ssh_authenticated':False, 'initial_access_available':False,
+                'firmware':target.firmware, 'trusted_record_present':existing is not None and not recovery,
+                'ssh_authenticated':False, 'initial_access_available':False, 'trust_recovery': recovery,
                 'compatible_client_key_types':compatible_key_types(target.device_name, target.firmware)}
 
     def _load_compatible_credential(self, target, key_type):
@@ -331,7 +366,7 @@ class ReceiverService:
         """Bind a trusted host operation to existing enrollment and selection."""
         self._require()
         self._selector.check(target)
-        identity = target.binding.receiver_identity
+        identity = self._record_identity(target)
         record = self._enrollments.lookup(identity)
         if record is None:
             raise AccessDenied('RECEIVER_ENROLLMENT_REQUIRED')
@@ -3102,9 +3137,12 @@ echo NETRUNNER_AP_STOPPED
             raise AccessDenied('RECEIVER_FINGERPRINT_CONFIRMATION_CHANGED')
         target = observation.target
         self._selector.check(target)
+        if observation.recovery and self._enrollments.lookup(target.binding.receiver_identity) != observation.prior_record:
+            raise AccessDenied('RECEIVER_ENROLLMENT_CHANGED')
         credential = self._load_compatible_credential(target, key_type)
         client_fingerprint = host_key_fingerprint(credential.public_key)
-        existing = self._enrollments.lookup(target.binding.receiver_identity)
+        identity = self._unit_identity(target) if observation.recovery else self._record_identity(target)
+        existing = self._enrollments.lookup(identity)
         if existing and (existing.client_fingerprint != client_fingerprint or
                          host_key_fingerprint(existing.host_public_key) != observation.fingerprint):
             raise AccessDenied('ENROLLMENT_CREDENTIAL_CHANGED')
@@ -3112,12 +3150,22 @@ echo NETRUNNER_AP_STOPPED
             self._require(); self._selector.check_selection(target)
         proof = None
         try:
+            boot = self._recovery_boot_id(target, observation.public_key, credential, check) if observation.recovery else None
+            if observation.recovery: self._selector.check(target)
             proof = self._transport.authenticate(target, observation.public_key, credential, check)
             self._selector.check(target)
             check()
             self._transport.consume(proof, target, observation.fingerprint, client_fingerprint)
             check()
-            record = ReceiverEnrollment(target.binding.receiver_identity, observation.public_key, client_fingerprint)
+            if observation.recovery and self._enrollments.lookup(target.binding.receiver_identity) != observation.prior_record:
+                raise AccessDenied('RECEIVER_ENROLLMENT_CHANGED')
+            if observation.recovery:
+                if self._recovery_boot_id(target, observation.public_key, credential, check) != boot:
+                    raise AccessDenied('RECOVERY_BOOT_CHANGED')
+                self._selector.check(target)
+                if self._enrollments.lookup(target.binding.receiver_identity) != observation.prior_record:
+                    raise AccessDenied('RECEIVER_ENROLLMENT_CHANGED')
+            record = ReceiverEnrollment(identity, observation.public_key, client_fingerprint)
             self._enrollments.save_new(record)
             try:
                 self._selector.check(target)

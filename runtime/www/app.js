@@ -3181,14 +3181,16 @@ function localServicePanel(){
       if(observed){
         body+=kv('Observed receiver',observed.receiver_name)+kv('Observed firmware',observed.firmware||'Not reported');
         body+=kv('Observed SSH host fingerprint',observed.host_fingerprint);
+        if(observed.trust_recovery)body+='<div class="notice warn">This fingerprint differs from the saved record. The existing record will be kept. Compare this fingerprint with an independently trusted reference for this receiver before continuing.</div>';
         body+='<p>SSH authentication has not been established by this observation.</p>';
       }
       body+=`<div class="actions"><button id="serviceReceiverInspect" ${w.busy?'disabled':''}>Read selected receiver fingerprint</button>`;
       body+=`<button id="serviceReceiverVerify" ${w.busy||!observed||checked!==true||incompatible?'disabled':''}>Confirm fingerprint and check SSH</button></div>`;
+      if(observed?.trust_recovery)body+=`<div class="actions"><button id="serviceReceiverTofu" ${w.busy||checked!==true||incompatible?'disabled':''}>Trust this USB receiver without a reference</button></div>`;
       if(checked!==true)body+='<p>Check or create the local credential before attempting SSH authentication.</p>';
       if(w.receiverResult){
         body+=kv('Last completed SSH check',w.receiverResult.receiver_name);
-        body+='<p>Pinned SSH authentication and the fixed no-op completed for that receiver. Its trust record was saved on this PC. This result is not a live session or authorization for receiver changes.</p>';
+        body+='<p>Pinned SSH authentication completed for that receiver. Its trust record was saved on this PC. This result is not a live session or authorization for receiver changes.</p>';
       }
     }
   }
@@ -3216,7 +3218,12 @@ async function localServiceRequest(action='status'){
 async function receiverServiceRequest(action){
   const w=localServiceState();if(w.busy)return;
   const observed=w.observation;
-  if(action==='verify'&&(!observed||!window.confirm('Confirm that this SSH fingerprint matches your trusted reference for '+observed.receiver_name+': '+observed.host_fingerprint+'? This attempts a fixed SSH no-op; it does not install keys.')))return;
+  if(action==='verify'&&(!observed||!window.confirm('Confirm that this SSH fingerprint matches your trusted reference for '+observed.receiver_name+': '+observed.host_fingerprint+'? This checks SSH authentication'+(observed.trust_recovery?' and reads the receiver boot identifier':' with a fixed no-op')+'; it does not install keys.')))return;
+  if(action==='verify-tofu'){
+    if(!observed?.trust_recovery)return;
+    if(!window.confirm('You do not have an independently trusted fingerprint. USB selection and observing this fingerprint do not prove the receiver identity. An impostor could be trusted. Continue?'))return;
+    if(!window.confirm('Trust the currently observed key for the selected USB receiver without an independent reference? This will check SSH authentication and read the boot identifier. The existing trust record will be kept.'))return;
+  }
   const body=action==='inspect'?{}:{observation_id:observed.observation_id,host_fingerprint:observed.host_fingerprint,confirmed:true,key_type:w.keyType};
   w.busy=true;w.phase=action==='inspect'?'Reading selected receiver SSH fingerprint':'Checking pinned SSH authentication';w.error=null;w.receiverResult=null;
   if(action==='inspect')w.observation=null;
@@ -3294,6 +3301,7 @@ function bindLocalServicePanel(){
   $('#serviceVerifyExisting')?.addEventListener('click',verifyExistingClassicKey);
   $('#serviceReceiverInspect')?.addEventListener('click',()=>receiverServiceRequest('inspect'));
   $('#serviceReceiverVerify')?.addEventListener('click',()=>receiverServiceRequest('verify'));
+  $('#serviceReceiverTofu')?.addEventListener('click',()=>receiverServiceRequest('verify-tofu'));
   $('#serviceActivate')?.addEventListener('click',()=>localServiceActivate());
   $('#serviceProceed')?.addEventListener('click',()=>localServiceActivate(true));
   $('#serviceLocalCheck')?.addEventListener('click',()=>localServiceRequest());

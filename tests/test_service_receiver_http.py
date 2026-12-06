@@ -28,7 +28,9 @@ def test_receiver_readiness_respects_existing_operation_lock(server,monkeypatch)
 
 def test_observation_route_is_explicit_and_not_authentication(server,monkeypatch):
     class Controller:
-        def inspect(self):return {'ssh_authenticated':False,'initial_access_available':False}
+        def inspect(self, *, allow_recovery=False):
+            assert allow_recovery is True
+            return {'ssh_authenticated':False,'initial_access_available':False}
     monkeypatch.setattr(app,'_receiver_service',Controller)
     status,doc=request(server,'POST','/api/service-mode/local/receiver/inspect',token=TOKEN,body={})
     assert status==200 and doc=={'ok':True,'ssh_authenticated':False,'initial_access_available':False}
