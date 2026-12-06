@@ -36,8 +36,12 @@ function managerReport(report){
   offer('netrunner',item.action==='install'?'load':item.action,item.id,item.version);
  const picker=report.picker_inventory;
  if(picker?.state==='Absent'&&picker.load_available)offer('picker','load','picker-max-1.2.1','1.2.1');
- if(['Loaded','Runtime unavailable'].includes(picker?.state)&&picker.version==='1.2.1')
+ if(['Loaded','Runtime unavailable'].includes(picker?.state)&&picker.version==='1.2.1'&&picker.unload_available!==false)
   offer('picker','unload','picker-max-1.2.1',picker.version);
+ if(picker?.unload_available===false&&picker.unload_reason==='picker_libraries_in_use'){
+  widgets.picker??={operations:{}};
+  widgets.picker.operations.unload={available:false,offers:[],reason:'picker_libraries_in_use'};
+ }
  const mapster=report.mapster_inventory,classic=report.receiver.device_name==='Ascent_VRX';
  const version=classic?'1.2.5':'1.2.2',release=classic?'mapster-classic-1.2.5':'mapster-max-1.2.2';
  if(mapster?.ok&&mapster.files_present===false&&mapster.load_available)offer('mapster','load',release,version);
@@ -299,6 +303,13 @@ function mount(request, options={}){
  assert(independent.root.textContent.includes('Picker'));
  assert(independent.root.textContent.includes('Mapster'));
  independent.page.close();
+ const mappedPicker=mount(async()=>({ok:true,receiver_session,receiver,
+   picker_inventory:{state:'Loaded',version:'1.2.1',unload_available:false,
+     unload_reason:'picker_libraries_in_use'}}),{advanced:false,selectedTarget:receiver});
+ await flush();
+ assert(mappedPicker.root.textContent.includes('Picker cannot be unloaded while receiver software is using its telemetry or display library.'));
+ assert(!button(mappedPicker.root,'Unload'));
+ mappedPicker.page.close();
  let checkFailed=true;
  const retry=mount(async()=>checkFailed
    ? {ok:false,error:'NETRUNNER_INVENTORY_UNVERIFIED'}

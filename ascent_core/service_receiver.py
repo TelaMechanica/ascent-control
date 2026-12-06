@@ -1014,8 +1014,17 @@ class ReceiverService:
             absent = (all(value == 'absent' for value in files.values())
                       and lines[-4:-1] == ['running no', 'mapped no', 'startup no'])
             return {'state': 'Absent' if absent else 'Unknown'}
+        # The reviewed unload worker refuses while either Picker-owned shared
+        # library is mapped into a receiver process. Preserve that observation
+        # so Widget Manager does not offer an action known to be refused.
+        libraries_mapped = lines[-3] == 'mapped yes'
+        lifecycle = {'unload_available': False}
+        if libraries_mapped:
+            lifecycle['unload_reason'] = 'picker_libraries_in_use'
         if lines[-4] != 'running yes':
-            return {'version': '1.2.1', 'state': 'Runtime unavailable'}
+            if not libraries_mapped:
+                lifecycle['unload_available'] = True
+            return {'version': '1.2.1', 'state': 'Runtime unavailable', **lifecycle}
 
         current = self._transport._run_reviewed_widget_command(enrollment, _PICKER_RUNTIME_STATUS, 5)
         enrollment.check()
@@ -1032,7 +1041,18 @@ class ReceiverService:
                 expected = {'result': 'status', 'lifecycle': '1', 'loaded': '1', 'faulted': '0'}
                 if all(fields.get(name) == value for name, value in expected.items()):
                     state = 'Loaded'
-        return {'version': '1.2.1', 'state': state}
+                if not libraries_mapped:
+                    if (fields.get('result') == 'status' and fields.get('lifecycle') == '1'
+                            and fields.get('loaded') in ('0', '1') and fields.get('busy') == '0'
+                            and fields.get('faulted') == '0'):
+                        lifecycle['unload_available'] = True
+                    elif fields.get('busy') == '1':
+                        lifecycle['unload_reason'] = 'picker_owner_busy'
+                    else:
+                        lifecycle['unload_reason'] = 'picker_owner_unverified'
+        if not libraries_mapped and not lifecycle['unload_available']:
+            lifecycle.setdefault('unload_reason', 'picker_owner_unverified')
+        return {'version': '1.2.1', 'state': state, **lifecycle}
 
     def apply_picker_max_action(self, *, reviewed_target, library, action):
         from .picker_unload import picker_max_bundle, picker_max_load_assets, picker_max_program, picker_max_provider
@@ -1109,7 +1129,7 @@ class ReceiverService:
                 raise AccessDenied(error)
             observed = self._picker_max_inventory(enrollment)
             expected = {'version': '1.2.1', 'state': 'Loaded'} if loading else {'state': 'Absent'}
-            if observed != expected:
+            if not isinstance(observed, dict) or any(observed.get(key) != value for key, value in expected.items()):
                 raise AccessDenied(error)
 
     def picker_view_binding(self):

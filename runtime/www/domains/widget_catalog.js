@@ -319,9 +319,16 @@
         };
         const reason=pickerLifecycle?.operations?.load?.reason;
         const classicPickerNotice=importedClassicPicker&&Object.hasOwn(pickerLoadReasons,reason)?pickerLoadReasons[reason]:'';
+        const pickerUnloadReasons={
+          picker_libraries_in_use:'Picker cannot be unloaded while receiver software is using its telemetry or display library.',
+          picker_owner_busy:'Picker is busy; its receiver state must be idle before it can be unloaded.',
+          picker_owner_unverified:'AC+ could not verify that Picker can be unloaded safely.'
+        };
+        const unloadReason=pickerLifecycle?.operations?.unload?.reason;
+        const pickerUnloadNotice=Object.hasOwn(pickerUnloadReasons,unloadReason)?pickerUnloadReasons[unloadReason]:'';
         const statusNotice=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
         const rebootNotice=mapsterRebootRequired&&!actionProblem?'Restart the receiver to finish applying the Mapster startup change.':'';
-        receiverNotice.textContent=[statusNotice,rebootNotice,netrunnerNotice,classicPickerNotice].filter(Boolean).join(' ');
+        receiverNotice.textContent=[statusNotice,rebootNotice,netrunnerNotice,classicPickerNotice,pickerUnloadNotice].filter(Boolean).join(' ');
       }catch(problem){
         if(!closed){
           onReceiverReport?.(null);

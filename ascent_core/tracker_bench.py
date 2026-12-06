@@ -307,7 +307,9 @@ def receiver_lifecycle(report, packages):
     )
     if picker_max and picker_state == 'absent' and picker.get('load_available') is True:
         picker_offers.append({'action': 'install', 'id': 'picker-max-1.2.1', 'version': '1.2.1'})
-    elif picker_max and picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
+    elif (picker_max and picker_version == '1.2.1' and
+          picker_state in ('running', 'runtime_unavailable') and
+          picker.get('unload_available') is True):
         picker_offers.append({'action': 'unload', 'id': 'picker-max-1.2.1', 'version': picker_version})
     classic_ready = (report['receiver']['device_name'] == 'Ascent_VRX'
                      and picker.get('shared_layout_verified') is True)
@@ -320,6 +322,9 @@ def receiver_lifecycle(report, packages):
     widget('picker', picker_state, picker_version, picker_offers,
            unavailable_reason=(picker.get('lifecycle_reason', 'classic_picker_lifecycle_unavailable')
                                if report['receiver']['device_name'].lower() == 'ascent_vrx' and not classic_ready else None))
+    picker_unload_reason = picker.get('unload_reason')
+    if picker_max and picker_unload_reason in ('picker_libraries_in_use', 'picker_owner_busy', 'picker_owner_unverified'):
+        widgets['picker']['operations']['unload']['reason'] = picker_unload_reason
 
     if 'mapster_inventory' in report:
         mapster = report['mapster_inventory'] or {}

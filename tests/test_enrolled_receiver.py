@@ -888,10 +888,23 @@ def test_picker_manager_distinguishes_exact_payload_from_live_owner(monkeypatch)
     inventory = ''.join(f'{name} {digest}\n' for name, digest in _PICKER_MAX_FILES.items())
     trailer = 'running yes\nmapped no\nstartup yes\nPICKER_INVENTORY_COMPLETE\n'
     exact = {'rc': 0, 'stdout': inventory + trailer}
-    owner = 'STATUS result=status lifecycle=1 loaded=1 faulted=0'
-    for status, expected in ((owner, 'Loaded'), (owner + ' loaded=0', 'Runtime unavailable')):
+    owner = 'STATUS result=status lifecycle=1 loaded=1 busy=0 faulted=0'
+    for status, expected, lifecycle in (
+            (owner, 'Loaded', {'unload_available': True}),
+            (owner + ' loaded=0', 'Runtime unavailable',
+             {'unload_available': False, 'unload_reason': 'picker_owner_unverified'})):
         replies.extend([exact, {'rc': 0, 'stdout': status + '\n'}])
-        assert service.picker_max_inventory(reviewed_target=binding) == {'version': '1.2.1', 'state': expected}
+        assert service.picker_max_inventory(reviewed_target=binding) == {
+            'version': '1.2.1', 'state': expected, **lifecycle}
+    mapped = {'rc': 0, 'stdout': inventory + trailer.replace('mapped no', 'mapped yes')}
+    replies.extend([mapped, {'rc': 0, 'stdout': owner + '\n'}])
+    assert service.picker_max_inventory(reviewed_target=binding) == {
+        'version': '1.2.1', 'state': 'Loaded', 'unload_available': False,
+        'unload_reason': 'picker_libraries_in_use'}
+    replies.extend([exact, {'rc': 0, 'stdout': owner.replace('busy=0', 'busy=1') + '\n'}])
+    assert service.picker_max_inventory(reviewed_target=binding)['unload_reason'] == 'picker_owner_busy'
+    replies.extend([exact, {'rc': 0, 'stdout': owner.replace('busy=0 ', '') + '\n'}])
+    assert service.picker_max_inventory(reviewed_target=binding)['unload_reason'] == 'picker_owner_unverified'
     unknown = inventory.replace(next(iter(_PICKER_MAX_FILES.values())), '0' * 64, 1)
     replies.append({'rc': 0, 'stdout': unknown + trailer})
     assert service.picker_max_inventory(reviewed_target=binding) == {'state': 'Unknown'}
