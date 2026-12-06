@@ -26,7 +26,7 @@ _BRIDGE_PORT = 50140
 _BRIDGE_REPLY_LIMIT = 8192
 
 
-MAPSTER_DESKTOP_ARCHIVE = 'ascent-mapster-bench-2671451.zip'
+MAPSTER_DESKTOP_ARCHIVE = 'ascent-mapster-bench-9bd2730.zip'
 # The presentation revisions contain the same reviewed lifecycle and installer files.
 _MAPSTER_MAX_PRESENTATIONS = {
     'ascent-mapster-bench-e1dfeb9.zip': '00e139155e57d8e1f940d69846e36a5590758a4ae0a28c1e02f3702798933bfe',
@@ -38,7 +38,7 @@ _MAPSTER_MAX_PRESENTATIONS = {
 }
 MAPSTER_MAX_PROVIDERS = (*_MAPSTER_MAX_PRESENTATIONS, MAPSTER_DESKTOP_ARCHIVE)
 _MAPSTER_MAX_STATUS = ReceiverProgram(
-    'ece1aa644ab4e5b2e75e65e02620221c23e0bfb5ae214f1bb62b6a70bbe18139',
+    '4bb2715c30daa0b9a70e83a3dc41250f801010f96ca75c6221e6c858883d03a3',
     ('host/mapster_lifecycle.py',),
     'mapster_lifecycle',
     'status',

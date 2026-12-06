@@ -388,8 +388,8 @@ if re.fullmatch(r'http://127[.]0[.]0[.]1:[0-9]{1,5}', parent_origin):
 _EMBEDDED_HANDLERS = {'mapster': 'MapsterHandler', 'netrunner': 'NetrunnerHandler', 'picker': 'PickerHandler'}
 
 CURRENT_MAPSTER = replace(
-    _MAPSTER, revision='2671451f8ef26736e7898f9e92f5fc6fce2a132c',
-    digest='ece1aa644ab4e5b2e75e65e02620221c23e0bfb5ae214f1bb62b6a70bbe18139',
+    _MAPSTER, revision='9bd2730b73e29db8177b8d96dabd872a30839e4b',
+    digest='4bb2715c30daa0b9a70e83a3dc41250f801010f96ca75c6221e6c858883d03a3',
     files=_MAPSTER.files + ('host/caddx_display_profiles.py', 'host/caddx_widget_config.py',
                             'host/mapster_lifecycle.py'),
 )
@@ -401,8 +401,8 @@ CURRENT_PICKER = replace(
 )
 
 CURRENT_NETRUNNER = replace(
-    _NETRUNNER, revision='d6cee1a96da706308dc2eb40963ccf5a70a44337',
-    digest='0971318348ee7e4d983726611bcada1cae6da11a61b03e9012edde221e92e1bc',
+    _NETRUNNER, revision='2a0472f8962e289b0e621ffff3de775976c7590c',
+    digest='c4418d0b047f667e69565213dcfccadf026e0d32b5f87900f3ce0da3118b8087',
     files=_NETRUNNER.files + ('host/widget_versions.py',),
 )
 
