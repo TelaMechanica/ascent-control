@@ -935,7 +935,8 @@ def netrunner_widget_action(body):
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         transaction = service.apply_netrunner_widget_action(
             reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
-            release_id=body.get('release_id'), release_pins=pins, action=body['action'])
+            release_id=body.get('release_id'), release_pins=pins, action=body['action'],
+            expected_boot_id=session['boot_id'])
         return {'ok': True, 'widget_id': 'netrunner', 'action': body['action'], 'transaction_id': transaction}
     except PackageInvalid:
         return {'ok': False, 'error': 'WIDGET_ARCHIVE_INVALID'}

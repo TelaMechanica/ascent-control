@@ -1,5 +1,6 @@
 from hashlib import sha256
 from threading import Event
+from time import monotonic, sleep
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -113,7 +114,13 @@ def test_staged_broker_refuses_calls_until_admitted():
         with urlopen(request, timeout=2) as response:
             assert response.status == 200
         assert calls == ['read']
-        assert bridge.try_quiesce()
+        # The response headers can arrive just before the server releases the
+        # request guard. Quiescing may correctly refuse that in-flight request;
+        # wait for its bounded completion instead of racing the worker thread.
+        deadline = monotonic() + 2
+        while not bridge.try_quiesce():
+            assert monotonic() < deadline
+            sleep(0.01)
         bridge.finish_retire()
         with pytest.raises(HTTPError) as error:
             urlopen(request, timeout=2)

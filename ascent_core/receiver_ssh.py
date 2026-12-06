@@ -319,8 +319,12 @@ class ReadinessSsh:
         if code != 0 or output.strip() != b'NETRUNNER_BUNDLE_VERIFIED':
             raise AccessDenied('NETRUNNER_BUNDLE_UNCONFIRMED')
 
-    def activate_netrunner_stage(self, enrollment, *, transaction, expected_files, expected_current):
+    def activate_netrunner_stage(self, enrollment, *, transaction, expected_files, expected_current,
+                                expected_boot_id=None):
         """Activate a verified bundle with a compare-and-swap check on live files."""
+        if expected_boot_id is not None and (not isinstance(expected_boot_id, str) or
+                not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)):
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
         names = _NETRUNNER_TOOLS
         if set(expected_files) != set(names) or (expected_current and set(expected_current) != set(names)):
             raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
@@ -351,9 +355,11 @@ class ReadinessSsh:
             moves.append(f'chmod 755 {path}; mv -f {path} {live}')
         lock = f'{root}/.install-lock'
         unlock = f'rmdir {lock}'
+        boot_check = ([f'test "$(cat /proc/sys/kernel/random/boot_id)" = {expected_boot_id}']
+                      if expected_boot_id is not None else [])
         command = '; '.join([
             'set -e', 'umask 077', f'test ! -L {root}', f'test "$(readlink -f {root})" = {root}',
-            f'mkdir {lock}', f"trap '{unlock}' 0", *tests, f'mkdir {backup}', *copy,
+            *boot_check, f'mkdir {lock}', f"trap '{unlock}' 0", *tests, f'mkdir {backup}', *copy,
             "trap '" + '; '.join(['set +e', *restore, unlock]) + "' 0",
             "trap 'exit 73' HUP INT TERM", *moves, 'sync',
             f"trap '{unlock}' 0", 'echo NETRUNNER_BUNDLE_ACTIVATED',

@@ -453,6 +453,51 @@ def _netrunner_flat_archives(data, pins):
         raise ValueError('NetRunner bundle inventory differs') from error
     return derived
 
+
+def netrunner_unified_release(library, release_id, pins):
+    """Read a pinned receiver release from a completely verified unified ZIP.
+
+    Discovery is read-only. A present but invalid newer package is refused rather
+    than silently replaced by an older package, and the entire package inventory
+    is checked before returning the separately pinned receiver bytes.
+    """
+    from .widget_sdk import verify_release_payload
+
+    pin = pins.get(release_id)
+    if not isinstance(pin, dict) or release_id not in NETRUNNER_VARIANTS.values():
+        return None
+    names = sorted(
+        (name for name, release in _UNIFIED_RELEASES.items()
+         if release[0] == 'ascent-netrunner.zip'),
+        key=lambda name: tuple(map(int, _UNIFIED_RELEASES[name][1].split('.'))),
+        reverse=True,
+    ) + ['ascent-netrunner.zip']
+    with open_folder(library) as folder:
+        for name in names:
+            try:
+                info = folder.stat(name)
+            except FileNotFoundError:
+                continue
+            try:
+                data = folder.read(name, info, MAX_CONSOLIDATED_BYTES)
+                _, components = _unified_widget(data, name, pins)
+            except (ValueError, PackageInvalid) as error:
+                raise PackageInvalid('Unified NetRunner package is invalid') from error
+            archive = components.get(release_id + '.zip')
+            if archive is not None:
+                verify_release_payload(archive, archive_digest=pin['sha256'],
+                                       file_digests=pin['files'])
+                return archive
+    return None
+
+
+def prepare_netrunner_unified_release(library, release_id, pins):
+    """Publish a missing reviewed component only after an explicit action."""
+    archive = netrunner_unified_release(library, release_id, pins)
+    if archive is None:
+        raise FileNotFoundError('Reviewed NetRunner receiver release unavailable')
+    return _store(Path(library), release_id + '.zip', archive)
+
 def import_candidate(roots, library, source, name, pins):
     if source not in ('library', 'downloads', 'application', 'application_widgets'):
         raise ValueError('Unknown widget source')

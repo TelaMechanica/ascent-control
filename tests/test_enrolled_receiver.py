@@ -192,10 +192,11 @@ def test_complete_netrunner_package_is_staged_through_one_enrollment(monkeypatch
     assert installed == starting_inventory
 
 
-@pytest.mark.parametrize('failure', [None, 'stale', 'interrupted'])
+@pytest.mark.parametrize('failure', [None, 'stale', 'interrupted', 'boot'])
 def test_activate_netrunner_bundle_preserves_previous_files_on_failure(tmp_path, monkeypatch, failure):
     from contextlib import contextmanager
     import hashlib
+    from pathlib import Path
     import subprocess
     from ascent_core import receiver_ssh
 
@@ -225,6 +226,12 @@ def test_activate_netrunner_bundle_preserves_previous_files_on_failure(tmp_path,
     enrollment = SimpleNamespace(target=None, host_public_key=None, credential=None, check=None)
     hashes = lambda files: {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
     args = {'transaction': transaction, 'expected_files': hashes(new), 'expected_current': hashes(old)}
+    if failure == 'boot':
+        current_boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        other_boot = '00000000-0000-0000-0000-000000000000'
+        if current_boot == other_boot:
+            other_boot = '11111111-1111-1111-1111-111111111111'
+        args['expected_boot_id'] = other_boot
     if failure:
         with pytest.raises(AccessDenied, match='ACTIVATION_UNCONFIRMED'):
             ssh.activate_netrunner_stage(enrollment, **args)

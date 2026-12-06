@@ -2812,6 +2812,7 @@ echo NETRUNNER_STARTUP_SAVED
 
     def netrunner_widget_status(self, *, library, release_pins):
         from .widget_sdk import PackageInvalid, read_release_payload
+        from .tracker_bench import netrunner_unified_release
 
         self._require()
         target = self._selector.capture()
@@ -2838,7 +2839,11 @@ echo NETRUNNER_STARTUP_SAVED
                                      archive_digest=pin['sha256'], file_digests=pin['files'])
                 archive_state = 'verified'
             except FileNotFoundError:
-                archive_state = 'missing'
+                try:
+                    archive_state = ('verified' if netrunner_unified_release(root, release_id, release_pins)
+                                     is not None else 'missing')
+                except (OSError, PackageInvalid):
+                    archive_state = 'invalid'
             except (OSError, PackageInvalid):
                 archive_state = 'invalid'
             archives.append({'id': release_id, 'version': pin['version'], 'state': archive_state})
@@ -2859,8 +2864,12 @@ echo NETRUNNER_STARTUP_SAVED
         return {'receiver': self._widget_target_document(target), 'installed_version': installed,
                 'files_present': present, 'available_releases': available, 'release_archives': archives}
 
-    def apply_netrunner_widget_action(self, *, reviewed_target, library, release_id, release_pins, action):
+    def apply_netrunner_widget_action(self, *, reviewed_target, library, release_id, release_pins, action,
+                                      expected_boot_id=None):
         self._require()
+        if expected_boot_id is not None and (not isinstance(expected_boot_id, str) or
+                not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)):
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
         target = self._selector.capture()
         if reviewed_target != self._widget_target_document(target):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
@@ -2887,8 +2896,21 @@ echo NETRUNNER_STARTUP_SAVED
                 if remaining != dict.fromkeys(pin['files']):
                     raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
             return transaction
+        if action in ('install', 'update', 'rollback'):
+            from .tracker_bench import prepare_netrunner_unified_release
+            from .widget_sdk import read_release_payload
+            _, supported = self._netrunner_releases(target, release_pins)
+            pin = supported.get(release_id) if isinstance(release_id, str) else None
+            if pin is None:
+                raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
+            archive = Path(library) / (release_id + '.zip')
+            try:
+                read_release_payload(archive, archive_digest=pin['sha256'], file_digests=pin['files'])
+            except FileNotFoundError:
+                prepare_netrunner_unified_release(library, release_id, release_pins)
         return self.apply_selected_netrunner_download(expected_binding=target.binding, key_type=None,
-            library=library, release_id=release_id, release_pins=release_pins, action=action)
+            library=library, release_id=release_id, release_pins=release_pins, action=action,
+            expected_boot_id=expected_boot_id)
 
     def _settle_netrunner_ap_before_unload(self, enrollment):
         command = (
@@ -2986,7 +3008,7 @@ echo NETRUNNER_AP_STOPPED
 """
 
     def apply_selected_netrunner_download(self, *, expected_binding, key_type, library,
-                                         release_id, release_pins, action):
+                                         release_id, release_pins, action, expected_boot_id=None):
         """Resolve a local widget download using the current enrolled receiver."""
         self._require()
         target = self._selector.capture()
@@ -3004,10 +3026,11 @@ echo NETRUNNER_AP_STOPPED
             raise AccessDenied('WIDGET_DOWNLOAD_REQUIRED')
         versions = {entry['version']: entry['files'] for entry in supported.values()}
         return self.apply_netrunner_download(target, key_type=key_type, archive=archive,
-            archive_digest=pin['sha256'], version=pin['version'], approved_versions=versions, action=action)
+            archive_digest=pin['sha256'], version=pin['version'], approved_versions=versions, action=action,
+            expected_boot_id=expected_boot_id)
 
     def apply_netrunner_download(self, target, *, key_type, archive, archive_digest,
-                                 version, approved_versions, action):
+                                 version, approved_versions, action, expected_boot_id=None):
         """Stage and apply a receiver-profile release selected by the application."""
         from .widget_sdk import stage_release_payload
 
@@ -3017,11 +3040,15 @@ echo NETRUNNER_AP_STOPPED
         with stage_release_payload(archive, archive_digest=archive_digest, file_digests=pins) as staged:
             verified_files = {name: (staged / name).read_bytes() for name in pins}
             return self.manage_netrunner_release(target, key_type=key_type, verified_files=verified_files,
-                version=version, approved_versions=approved_versions, action=action)
+                version=version, approved_versions=approved_versions, action=action,
+                expected_boot_id=expected_boot_id)
 
     def manage_netrunner_release(self, target, *, key_type, verified_files,
-                                 version, approved_versions, action):
+                                 version, approved_versions, action, expected_boot_id=None):
         """Use an application-owned release and the receiver's observed installed version."""
+        if expected_boot_id is not None and (not isinstance(expected_boot_id, str) or
+                not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)):
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
         if action not in ('install', 'update', 'rollback'):
             raise AccessDenied('NETRUNNER_ACTION_INVALID')
         names = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
@@ -3048,9 +3075,18 @@ echo NETRUNNER_AP_STOPPED
                 if requested == previous or (requested > previous) != (action == 'update'):
                     raise AccessDenied('NETRUNNER_RELEASE_DIRECTION_INVALID')
                 expected = observed
-            return self._install_netrunner_tools(enrollment, verified_files, digests, expected)
+            transaction = self._install_netrunner_tools(enrollment, verified_files, digests, expected,
+                                                       expected_boot_id=expected_boot_id)
+            if expected_boot_id is not None:
+                reply, session = self._read_widget_session(enrollment, target, ':', 5)
+                if reply.get('rc') != 0 or not session.get('boot_id'):
+                    raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+                if session['boot_id'] != expected_boot_id:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+            return transaction
 
-    def _install_netrunner_tools(self, enrollment, verified_files, digests, expected_current):
+    def _install_netrunner_tools(self, enrollment, verified_files, digests, expected_current,
+                                 *, expected_boot_id=None):
         """Transfer and activate an application-verified package within one enrollment."""
         transaction = secrets.token_hex(8)
         self._transport.prepare_netrunner_stage(enrollment)
@@ -3058,8 +3094,10 @@ echo NETRUNNER_AP_STOPPED
             self._transport.stage_netrunner_tool(enrollment, filename=name,
                 transaction=transaction, payload=verified_files[name], expected_digest=digests[name])
         self._transport.verify_netrunner_stage(enrollment, transaction=transaction, expected_files=digests)
-        self._transport.activate_netrunner_stage(enrollment, transaction=transaction,
-            expected_files=digests, expected_current=expected_current)
+        activation = {'transaction': transaction, 'expected_files': digests, 'expected_current': expected_current}
+        if expected_boot_id is not None:
+            activation['expected_boot_id'] = expected_boot_id
+        self._transport.activate_netrunner_stage(enrollment, **activation)
         enrollment.check()
         observed = self._transport.inspect_netrunner_tools(enrollment)
         enrollment.check()
