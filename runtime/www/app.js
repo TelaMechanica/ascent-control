@@ -387,9 +387,9 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     if(['picker','mapster'].includes(view.id)&&view.receiver&&widgetReceiverKey(view.receiver)!==key)continue;
     if(view.id==='picker'&&receiverPicker&&(!pickerLoaded||widgetReceiverKey(view.receiver)!==key||
       (pickerPackage&&view.name!==pickerPackage.name)))continue;
-    if(view.id==='mapster'&&mapsterPackage?.refresh_scoped_capabilities===true&&
+    if(view.id==='mapster'&&(mapsterPackage?.recovery_candidate===true||mapsterPackage?.refresh_scoped_capabilities===true)&&
       (mapsterPackage.desktop_name||mapsterPackage.name)!==view.name)continue;
-    if(view.id==='mapster'&&!mapsterPackage?.refresh_scoped_capabilities&&
+    if(view.id==='mapster'&&!mapsterPackage?.recovery_candidate&&!mapsterPackage?.refresh_scoped_capabilities&&
       mapsterLibraryView&&mapsterLibraryView.name!==view.name)continue;
     if(view.id==='mapster'&&!view.receiver){
       if(loadedWidgetPages.get('loaded-widget:mapster')?.scope)continue;

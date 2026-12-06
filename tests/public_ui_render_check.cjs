@@ -256,6 +256,13 @@ ui.syncLoadedWidgetMenu({packages:[oldMapster,freshMapster],monitors:[
 ]});
 ok(vm.runInContext("loadedWidgetPages.get('loaded-widget:mapster')?.url",ctx)==='http://127.0.0.1:43211/',
   'Mapster accepts the running desktop view from the preferred unified ZIP');
+const recoveryMapster={id:'mapster',kind:'monitor',name:'fixture-mapster-recovery.zip',
+  source:'library',presentation:true,recovery_candidate:true};
+ui.syncLoadedWidgetMenu({packages:[oldMapster,recoveryMapster],monitors:[
+  {id:'mapster',name:recoveryMapster.name,url:'http://127.0.0.1:43214/'},
+]});
+ok(vm.runInContext("loadedWidgetPages.get('loaded-widget:mapster')?.url",ctx)==='http://127.0.0.1:43214/',
+  'Mapster accepts the selected recovery view even when an older view remains imported');
 ui.syncLoadedWidgetMenu({});
 const mapsterName='fixture-mapster.zip';
 const mapsterPackage={id:'mapster',kind:'monitor',name:mapsterName,source:'application_widgets',preferred:true};
