@@ -136,9 +136,14 @@
     desktopPanel.appendChild(desktopBody);
     let desktopAttached=false;
     function sameReceiver(receiver){
-      return !!receiver&&receiver.device_name===selectedTarget.device_name&&
-        receiver.serial_number===selectedTarget.serial_number&&
-        receiver.hardware===selectedTarget.hardware&&receiver.firmware===selectedTarget.firmware;
+      // A receiver's identity is device_name + serial_number (serial is per-unit and unique).
+      // firmware and hardware are resolved by two paths (the cmd-60 identity the UI selects on
+      // vs the Service Mode read the backend returns) that legitimately format the SAME firmware
+      // differently, so an exact match on them rejected a unit's own report on a Max ("Could not
+      // verify widgets on the selected receiver"). Match on identity.
+      return !!receiver&&!!receiver.serial_number&&
+        receiver.device_name===selectedTarget.device_name&&
+        receiver.serial_number===selectedTarget.serial_number;
     }
     async function refreshReceiver(operation){
       if(!selectedTarget||closed||receiverBusy)return;
