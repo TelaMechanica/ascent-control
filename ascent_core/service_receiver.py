@@ -235,6 +235,20 @@ class ReceiverService:
     def _require(self):
         if self._enabled() is not True: raise AccessDenied('SERVICE_MODE_PROVIDER_UNAVAILABLE')
 
+    def sync_max_clock(self, *, selection_check):
+        from . import max_wf_rtc
+        self._require()
+        selection_check()
+        target = self._selector.capture()
+        with self.enrolled(target, key_type=None) as enrollment:
+            def execute(command, timeout, *, source_data=None):
+                selection_check()
+                result = self._transport._run_reviewed_widget_command(
+                    enrollment, command, timeout, source_data=source_data)
+                selection_check()
+                return result
+            return max_wf_rtc.recover(enrollment, execute)
+
     def inspect(self):
         self._require()
         target = self._selector.capture()

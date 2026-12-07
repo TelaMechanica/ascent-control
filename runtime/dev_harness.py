@@ -541,6 +541,73 @@ def _receiver_service():
     return _RECEIVER_SERVICE
 
 
+_CLOCK_SYNC_LOCK = threading.Lock()
+_CLOCK_SYNC = {'target': None, 'state': 'not_connected', 'retry_at': 0.0}
+
+
+def _clock_sync_tick():
+    from ascent_core.service_access import AccessDenied
+    if not SERVICE_MODE_AVAILABLE:
+        return
+    target = SESSION.device
+    identity = (getattr(target, 'identity', None) or {}) if target else {}
+    name = str(identity.get('device_name') or '').lower()
+    with _CLOCK_SYNC_LOCK:
+        if target is not _CLOCK_SYNC['target']:
+            _CLOCK_SYNC.update(target=target, state='pending' if target else 'not_connected', retry_at=0.0)
+        if target is None:
+            return
+        if getattr(target, 'network_target', None) is not None or (name != 'ascent_vrx_max_wf'
+                or identity.get('firmware') != 'Ascent_VRX_Max_19_2_17'):
+            _CLOCK_SYNC.update(state='not_supported', retry_at=0.0)
+            return
+        if _CLOCK_SYNC['state'] in ('syncing', 'synchronized', 'write_unconfirmed') or time.monotonic() < _CLOCK_SYNC['retry_at']:
+            return
+        _CLOCK_SYNC.update(state='syncing', retry_at=0.0)
+
+    def work():
+        state = 'unavailable'
+        if DEVICE_MUTATION_LOCK.acquire(blocking=False):
+            try:
+                if DEVICE_OPERATION_STATE.get('active') or HOST_STATE.get('shutting_down'):
+                    state = 'busy'
+                else:
+                    def check_selection():
+                        if SESSION.device is not target or HOST_STATE.get('shutting_down'):
+                            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+                    result = _receiver_service().sync_max_clock(selection_check=check_selection)
+                    state = 'synchronized' if result.get('state') == 'synchronized' else 'unavailable'
+            except AccessDenied as error:
+                code = str(error)
+                if code in ('RECEIVER_CLOCK_WRITE_UNCONFIRMED', 'RECEIVER_CLOCK_READBACK_UNCONFIRMED'):
+                    state = 'write_unconfirmed'
+                elif code in ('RECEIVER_ENROLLMENT_REQUIRED', 'ENROLLMENT_CREDENTIAL_CHANGED'):
+                    state = 'needs_enrollment'
+                elif code == 'PC_CLOCK_UNTRUSTED':
+                    state = 'pc_clock_invalid'
+                else:
+                    state = 'unavailable'
+            except Exception:
+                # Background status must settle even on an unexpected transport
+                # failure. Do not expose raw exceptions or device identifiers.
+                state = 'unavailable'
+            finally:
+                DEVICE_MUTATION_LOCK.release()
+        else:
+            state = 'busy'
+        with _CLOCK_SYNC_LOCK:
+            if _CLOCK_SYNC['target'] is target:
+                _CLOCK_SYNC.update(state=state, retry_at=time.monotonic() + (2 if state == 'busy' else 30))
+    threading.Thread(target=work, daemon=True, name='AscentReceiverClock').start()
+
+
+def _clock_sync_status():
+    with _CLOCK_SYNC_LOCK:
+        if SESSION.device is not _CLOCK_SYNC['target']:
+            return {'state': 'pending' if SESSION.device else 'not_connected'}
+        return {'state': _CLOCK_SYNC['state'], 'rtc_retention': 'unverified'}
+
+
 def _selected_service_credential(kind):
     if local_settings.service_key_mode() == 'portable':
         # One portable key serves every receiver kind; its algorithm is intrinsic to the file.
@@ -3258,6 +3325,7 @@ def connect_network_profile(profile_id: str) -> dict:
     return {**SESSION.state_document()['active'], 'identity_proven': False, 'rpc_connected': bool((observed.get('qos') or {}).get('connected') or observed.get('status')), 'captured_at': utc_now()}
 
 def connection_inventory() -> dict:
+    _clock_sync_tick()
     # One shared short-TTL refresh feeds the 1 Hz discovery poll and every live
     # transport resolution, instead of each paying for its own PowerShell pair.
     snap = INVENTORY_CACHE.get()
@@ -3574,6 +3642,7 @@ def connect_host(candidate_id: str | None) -> dict:
             SESSION.record_rf_success(bands)
         elif isinstance(bands, dict):
             SESSION.record_rf_failure(bands)
+        _clock_sync_tick()
         c = SESSION.live_candidate() or c
     else:
         SESSION.clear()
@@ -6778,7 +6847,11 @@ class Handler(SimpleHTTPRequestHandler):
             # The authoritative device/session document. Stable identity is stored;
             # ifIndex, IPv4, adapter status and the COM number in `candidate` are
             # re-resolved by ContainerId against current Windows state on this request.
-            self.json_response(SESSION.state_document())
+            _clock_sync_tick()
+            document = SESSION.state_document()
+            if isinstance(document.get('active'), dict):
+                document['active']['clock_sync'] = _clock_sync_status()
+            self.json_response(document)
             return
         if p == "/api/rf-bands":
             self.json_response(rf_band_table())
