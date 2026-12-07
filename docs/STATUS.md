@@ -1,5 +1,9 @@
 # Current status
 
+## MAX WF 19.2.17 clock recovery
+
+One enrolled MAX WF recovered UTC after a timed five-minute power interruption. The AC+ connection path checks Linux, the RK817, the stock UTC+8 calendar and the installed boot hook. The public host and receiver tests cover lost and healthy clock states. [Commissioning and hardware scope](MAX_WF_CLOCK_RECOVERY.md)
+
 ## Embedded Picker recovery
 
 The embedded Picker restores the enrolled receiver path for manual selection, the Industrial candidate-slot read behavior, one-time migration of

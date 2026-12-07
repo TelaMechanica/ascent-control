@@ -931,6 +931,21 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\max_wf_rtc.py">
+      <Link>ascent_core\max_wf_rtc.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\tools\max_rtc\commission.sh">
+      <Link>tools\max_rtc\commission.sh</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\tools\max_rtc\S99y-ascent-rtc">
+      <Link>tools\max_rtc\S99y-ascent-rtc</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\service_access.py">
       <Link>ascent_core\service_access.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
