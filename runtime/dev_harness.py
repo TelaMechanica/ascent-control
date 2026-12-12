@@ -110,7 +110,7 @@ if not re.fullmatch(r'[a-f0-9]{64}', _HOST_SESSION_TOKEN):
     _HOST_SESSION_TOKEN = ''
 if str(ROOT.parent) not in sys.path:
     sys.path.insert(0, str(ROOT.parent))
-from ascent_core.receiver_profiles import receiver_profile_fields, resolve_receiver_profile
+from ascent_core.receiver_profiles import receiver_profile_fields, reported_receiver_family, resolve_receiver_profile
 from ascent_core.service_credentials import (CredentialError, ProtectedCredentialStore,
                                              PortableKeyStore, generate_windows_credential)
 
@@ -6654,10 +6654,11 @@ class Handler(SimpleHTTPRequestHandler):
 
                     options = {'binding': binding,
                                'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins))}
-                    if binding[1]['device_name'] != 'Ascent_VRX':
+                    family = reported_receiver_family(binding[1]['device_name'])
+                    if family in ('pro', 'max'):
                         options.update(netrunner_rtsp=receiver_rtsp, netrunner_rtsp_update=update_rtsp,
                                        netrunner_startup=read_startup)
-                    if binding[1]['device_name'] in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max'):
+                    if family == 'max':
                         options.update(netrunner_startup_install=install_startup,
                                        netrunner_startup_save=save_startup, netrunner_ap_channels=read_channels,
                                        netrunner_scan=scan_wifi, netrunner_prepare_wifi=prepare_wifi,

@@ -26,13 +26,28 @@ class _Profile:
 
 # Keys are complete reported model names. The version lists describe observed
 # model/firmware pairs and carry no evidence about supported operations.
-_MODELS = {
-    "ascent_vrx": _Profile("classic", None, ("19.2.14",), "ecdsa", revision="4"),
-    "ascent_vrx_pro": _Profile("pro", None, ("18.21.10",), "ed25519", revision="4"),
-    "ascent_vrx_max": _Profile("max", None, (), "ed25519", revision="5"),
-    "ascent_vrx_max_wf": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17"), "ed25519", revision="5"),
-    "ascent_vrx_max_hf": _Profile("max", "hf", ("18.21.7", "19.2.14"), "ed25519", revision="5"),
+_REPORTED_MODELS = {
+    "Ascent_VRX": _Profile("classic", None, ("19.2.14",), "ecdsa", revision="4"),
+    "Ascent_VRX_pro": _Profile("pro", None, ("18.21.10",), "ed25519", revision="4"),
+    "Ascent_VRX_Max": _Profile("max", None, (), "ed25519", revision="5"),
+    "Ascent_VRX_max_WF": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17"), "ed25519", revision="5"),
+    "Ascent_VRX_max_HF": _Profile("max", "hf", ("18.21.7", "19.2.14"), "ed25519", revision="5"),
 }
+
+_MODELS = {name.lower(): profile for name, profile in _REPORTED_MODELS.items()}
+
+
+def reported_receiver_family(name, *, ignore_case=False):
+    """Match a device report without accepting the display resolver's aliases.
+
+    Picker accepts case variations. NetRunner requires the exact reported name.
+    The calling provider still verifies its board, firmware and release pins.
+    """
+    if not isinstance(name, str) or not name.isascii():
+        return None
+    model = _MODELS.get(name.lower()) if ignore_case else _REPORTED_MODELS.get(name)
+    return model.family if model else None
+
 
 _FIRMWARE_FAMILIES = {
     "ascent_g_gnd": "classic",

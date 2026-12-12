@@ -145,3 +145,18 @@ def test_max_platform_references_survive_firmware_filtering_without_crossing_rad
             shared = [f for f in facts if f["basis"] == "family_reference"]
             assert all(f["kind"] in {"soc", "uart", "wifi_driver", "wifi_module_family"} for f in shared)
             assert all("board" not in f and "firmware" not in f for f in shared)
+
+
+def test_widget_device_names_preserve_each_providers_matching_rules():
+    from ascent_core.receiver_profiles import reported_receiver_family
+
+    for name, family in (("Ascent_VRX", "classic"), ("Ascent_VRX_pro", "pro"),
+                         ("Ascent_VRX_Max", "max"), ("Ascent_VRX_max_WF", "max"),
+                         ("Ascent_VRX_max_HF", "max")):
+        assert reported_receiver_family(name) == family
+        assert reported_receiver_family(name.upper()) is None
+        assert reported_receiver_family(name.upper(), ignore_case=True) == family
+    for alias in ("Ascent VRX Max WF", "Ascent-VRX-Max-HF", " Ascent_VRX", "Ascent_VRX_Max "):
+        assert resolve_receiver_profile(alias).get("family")
+        assert reported_receiver_family(alias) is None
+        assert reported_receiver_family(alias, ignore_case=True) is None

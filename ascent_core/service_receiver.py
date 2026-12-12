@@ -18,7 +18,7 @@ import sqlite3
 from threading import RLock
 import time
 from .picker_unload import PICKER_MAX_FILES as _PICKER_MAX_FILES
-from .receiver_profiles import receiver_profile_fields, resolve_receiver_profile
+from .receiver_profiles import receiver_profile_fields, reported_receiver_family, resolve_receiver_profile
 from .service_access import AccessDenied
 from .service_credentials import CredentialError
 from .service_enrollment import ReceiverEnrollment
@@ -365,7 +365,7 @@ class ReceiverService:
         target = self._selector.capture()
         if reviewed_target != self._widget_target_document(target):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        if target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+        if reported_receiver_family(target.device_name, ignore_case=True) != 'max':
             return None
         with self.enrolled(target, key_type=None) as enrollment:
             return self._picker_max_inventory(enrollment)
@@ -422,7 +422,7 @@ class ReceiverService:
         if reviewed_target != self._widget_target_document(target):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if (not target.serial_number or
-                target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
+                reported_receiver_family(target.device_name, ignore_case=True) != 'max'):
             raise AccessDenied('PICKER_RECEIVER_UNSUPPORTED')
 
         if action not in ('install', 'unload'):
@@ -495,8 +495,7 @@ class ReceiverService:
     def picker_view_binding(self):
         self._require()
         target = self._selector.capture()
-        if (not target.serial_number or target.device_name.lower()
-                not in ('ascent_vrx', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf', 'ascent_vrx_max')):
+        if not target.serial_number or reported_receiver_family(target.device_name, ignore_case=True) not in ('classic', 'max'):
             raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
         return target.binding, self._widget_target_document(target)
 
@@ -662,7 +661,7 @@ class ReceiverService:
         bound = self.picker_view_binding()
         if bound[1] != reviewed_target:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        if bound[1]['device_name'].lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+        if reported_receiver_family(bound[1]['device_name'], ignore_case=True) != 'max':
             raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
         if visible is not None and type(visible) is not bool:
             raise AccessDenied('PICKER_CONFIG_INVALID')
@@ -722,7 +721,7 @@ class ReceiverService:
     def netrunner_view_binding(self, release_pins):
         self._require()
         target = self._selector.capture()
-        if target.device_name == 'Ascent_VRX':
+        if reported_receiver_family(target.device_name) == 'classic':
             if not target.serial_number:
                 raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
         else:
@@ -879,7 +878,7 @@ fi
         target = self._selector.capture()
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        classic = target.device_name == 'Ascent_VRX' and bool(target.serial_number)
+        classic = reported_receiver_family(target.device_name) == 'classic' and bool(target.serial_number)
         release_profile, releases = ('classic', {}) if classic else self._netrunner_releases(target, release_pins)
         handoff = None
         with self.enrolled(target, key_type=None) as enrollment:
@@ -1989,11 +1988,12 @@ echo NETRUNNER_STARTUP_SAVED
         if not target.serial_number:
             raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
 
-        if target.device_name == 'Ascent_VRX_pro':
+        family = reported_receiver_family(target.device_name)
+        if family == 'pro':
             if (target.hardware, target.firmware) != ('Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10'):
                 raise AccessDenied('NETRUNNER_PROFILE_UNSUPPORTED')
             profile = 'pro-18.21.10'
-        elif target.device_name in ('Ascent_VRX_max_HF', 'Ascent_VRX_max_WF', 'Ascent_VRX_Max'):
+        elif family == 'max':
             profile = 'max'
         else:
             raise AccessDenied('NETRUNNER_PROFILE_UNSUPPORTED')
@@ -2026,7 +2026,7 @@ echo NETRUNNER_STARTUP_SAVED
 
         self._require()
         target = self._selector.capture()
-        if target.device_name == 'Ascent_VRX' and target.serial_number:
+        if reported_receiver_family(target.device_name) == 'classic' and target.serial_number:
             with self.enrolled(target, key_type=None) as enrollment:
                 handoff = self._read_netrunner_classic_handoff(enrollment)
             return {'receiver': self._widget_target_document(target), 'installed_version': None,
