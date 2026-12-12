@@ -1154,8 +1154,8 @@
       "target": "ascent_core/service_receiver.py"
     },
     {
-      "bytes": 12725,
-      "sha256": "3097799788b32bc41ef5cc1ca1257dd16a7cca2b028b7e1b916a406132665b0e",
+      "bytes": 12952,
+      "sha256": "84a83bbb6739cf84101e7aa228f4f5c9c777eb5890ec78f7244b9e7d6ddb12aa",
       "source": "ascent_core/receiver_profiles.py",
       "target": "ascent_core/receiver_profiles.py"
     },
@@ -1333,7 +1333,7 @@
     "ascent_core/first_access_session.py": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
     "ascent_core/picker_unload.py": "4dc97e1b3e777059ff129245781a6bddd93eafa213fe3e1cec781a754af7c747",
-    "ascent_core/receiver_profiles.py": "3097799788b32bc41ef5cc1ca1257dd16a7cca2b028b7e1b916a406132665b0e",
+    "ascent_core/receiver_profiles.py": "84a83bbb6739cf84101e7aa228f4f5c9c777eb5890ec78f7244b9e7d6ddb12aa",
     "ascent_core/receiver_ssh.py": "7fae121472d44fd0916d14d42fffcf9ab63ec7d8c5e02c09e6f2ddf7dbc524a6",
     "ascent_core/reviewed_receiver_program.py": "94351f2e66007753d1d3f75cda1a42e4105e2637c20eede4639467124137eaae",
     "ascent_core/reviewed_views.py": "cef01b06d63c257152903ca65a564711a2ab4170b1e062bd03cb8d489acd54b9",
@@ -1386,7 +1386,7 @@
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "c30da8d0c84f442858a09bef03012bf1c091da10a1a4700b764c5fcd8aad9f95",
     "docs/sdk/PUBLISHER_TRUST.md": "681143d4ebf1c41280d7698a89ab21e8b710efbf87d404d70cd1f13343ca70fe",
-    "docs/sdk/README.md": "20a3ada5dadf6f849669383bb49db2e07c6c22e6f6aad22cb646e205eb8b7fb4",
+    "docs/sdk/README.md": "18d7ad9e33ae804215905ff0496ac6ffa3b5f0bcad775d84b65418a67d11a7d1",
     "docs/sdk/runtime-capabilities.schema.json": "dae8a53fbac658d64172ff1390586a84f9e98c94cc1740b90f7aa8c2b73f0a74",
     "docs/sdk/runtime_reference.py": "2e2705d461369c5355de1eda6198fc824dc69b67f4f2891445ce02385c063693",
     "firmware/hdpro/README.md": "2137ae7da86a6f723765d08549495585f3a93ac4bbdd16dca7a8b13b806f0b0c",
@@ -1634,7 +1634,7 @@
     "tests/test_public_license.py": "b8f3bfc678a017b394aa050b14e3722996bb513c6da16ce00dee658659839262",
     "tests/test_public_live_interaction.py": "63795ed51cffe7d8fcbe708ea710a7e149f50eac7090c4057b81bfb0034cd0cf",
     "tests/test_public_runtime_resources.py": "39042ab438151bf9bf0d8c6cefe4b99b8f456834f343dded16e3e6cd9091fca6",
-    "tests/test_receiver_profiles.py": "0d55a5175f0dac87933feffd8cd8bdaffb0edf13845996feef3432f1b4ceda13",
+    "tests/test_receiver_profiles.py": "f8fbab6e48ccab2347c1a6e30815d48618f6fd1b1b5f50da0c3b23d997ed8c20",
     "tests/test_receiver_service_integration.py": "dfaf07eb5b8212ae4827431172022f9e9354b59e4c10366be51df7ae9db4d686",
     "tests/test_relay_network_control.py": "dd05b014c3eae57cd5891c8eac804e4818e81fffdef58e1677e9fff787a08425",
     "tests/test_rf_band_plans.py": "7d8675cc25eff9275a14ef8cdd2e2524d9453c9e4719f576edfd3245e60e2af4",

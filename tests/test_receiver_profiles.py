@@ -6,9 +6,9 @@ def test_observed_receiver_firmware_pairs():
     for raw_name, firmware, family, variant, revision in (
         ("Ascent_VRX", "Ascent_G_Gnd_19_2_14", "classic", None, "4"),
         ("Ascent_VRX_pro", "Ascent_VRX_Pro_18_21_10", "pro", None, "4"),
-        ("Ascent_VRX_max_WF", "Ascent_VRX_Max_19_2_4", "max", "wf", "5"),
-        ("Ascent_VRX_Max_WF", "Ascent_VRX_Max_19_2_14", "max", "wf", "5"),
-        ("Ascent VRX Max WF", "V19.2.17", "max", "wf", "5"),
+        ("Ascent_VRX_max_WF", "Ascent_VRX_Max_19_2_4", "max", "wf", "6"),
+        ("Ascent_VRX_Max_WF", "Ascent_VRX_Max_19_2_14", "max", "wf", "6"),
+        ("Ascent VRX Max WF", "V19.2.17", "max", "wf", "6"),
         ("ascent-vrx-max-hf", "18.21.7", "max", "hf", "5"),
         ("Ascent_VRX_max_HF", "Ascent_VRX_Max_19_2_14", "max", "hf", "5"),
     ):
@@ -24,7 +24,7 @@ def test_observed_receiver_firmware_pairs():
 def test_version_observations_belong_to_a_specific_model():
     for name, version, variant, revision in (
         ("Ascent_VRX_Max", "19.2.14", None, "5"),
-        ("Ascent_VRX_Max_WF", "18.21.7", "wf", "5"),
+        ("Ascent_VRX_Max_WF", "18.21.7", "wf", "6"),
         ("Ascent_VRX_Max_HF", "19.2.17", "hf", "5"),
         ("Ascent_VRX_Max_HF", "Ascent_VRX_Max_0_0_1", "hf", "5"),
     ):
@@ -160,3 +160,19 @@ def test_widget_device_names_preserve_each_providers_matching_rules():
         assert resolve_receiver_profile(alias).get("family")
         assert reported_receiver_family(alias) is None
         assert reported_receiver_family(alias, ignore_case=True) is None
+
+
+def test_max_regional_evidence_is_a_scoped_readback_not_live_state():
+    for variant, version in (("WF", "19.2.17"), ("WF", "19.2.14"), ("WF", "19.2.4"),
+                             ("HF", "19.2.14"), ("HF", "18.21.7")):
+        profile = resolve_receiver_profile("Ascent_VRX_max_" + variant, version)
+        facts = receiver_profile_fields(profile, version)["receiver_hardware"]["facts"]
+        rows = [row for row in facts if row["kind"] == "regional_mode_evidence"]
+        if (variant, version) == ("WF", "19.2.17"):
+            row, = rows
+            assert row["board"] == "V2.2-10.0" and row["firmware"] == version
+            assert row["evidence"] == "wf-regional-readback"
+            assert row["basis"] == "unit_observation"
+        else:
+            assert not rows
+        assert not any(row["kind"] in ("fcc_enabled", "observed_mode") for row in facts)

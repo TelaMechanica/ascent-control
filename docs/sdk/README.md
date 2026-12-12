@@ -323,6 +323,11 @@ AIC8800 family and aic8800_fdrv driver reference. A scoped observation takes
 precedence, such as the AIC8800DC module on WF 19.2.17. Baseband and RF board
 observations retain their variant scope. Read current AP state separately.
 
+A `regional_mode_evidence` row records a past qualification. On Max WF
+19.2.17 the host read the FCC flag and expanded table status twice. Use a
+fresh receiver observation for current state. The shared WF and HF read
+path does not transfer a result between variants or authorize changes.
+
 A board qualifier identifies the board in that source.
 It does not establish that the connected unit has that board revision. The
 offline catalog also includes records whose source did not establish a firmware

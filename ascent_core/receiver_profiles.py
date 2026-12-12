@@ -31,7 +31,7 @@ _REPORTED_MODELS = {
     "Ascent_VRX": _Profile("classic", None, ("19.2.14",), "ecdsa", revision="4"),
     "Ascent_VRX_pro": _Profile("pro", None, ("18.21.10",), "ed25519", revision="4"),
     "Ascent_VRX_Max": _Profile("max", None, (), "ed25519", revision="5"),
-    "Ascent_VRX_max_WF": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17"), "ed25519", revision="5",
+    "Ascent_VRX_max_WF": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17"), "ed25519", revision="6",
         regional_read_board="Ascent-VRX-Max-V2.2-10.0"),
     "Ascent_VRX_max_HF": _Profile("max", "hf", ("18.21.7", "19.2.14"), "ed25519", revision="5",
         regional_read_board="Ascent-VRX-Max-V2.2-3.0"),
@@ -208,6 +208,9 @@ _HARDWARE = {
             ("cpu_online", "4", None),
             ("network_phy", "Realtek RTL8211F", "ethernet"),
             ("storage", "256 MiB SPI NAND", None),
+        )),
+        _Evidence("wf-regional-readback", "unit_observation", "19.2.17", "V2.2-10.0", (
+            ("regional_mode_evidence", "FCC flag and expanded table status read twice on a tested unit", "regional_settings"),
         )),
         _Evidence("wf-radio-enumeration", "unit_observation", "19.2.17", "V2.2-10.0", (
             ("wifi_module", "AIC8800DC", None),
