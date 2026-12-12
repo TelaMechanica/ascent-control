@@ -44,7 +44,10 @@ and release review are pending.
 Widget Manager uses the shared model profile to select the Picker inventory
 provider. Max-specific release offers require a matching receiver session and
 a positive inventory result. A missing model or conflicting identity leaves
-the affected package actions unavailable.
+the affected package actions unavailable. The sidebar shows receiver-owned
+Picker and NetRunner pages from the same inventory used by Widget Manager.
+The manager reads Picker overlay actions and their release IDs from that report.
+A host-only Picker preview can open independently of receiver inventory.
 
 ## Embedded Picker recovery
 

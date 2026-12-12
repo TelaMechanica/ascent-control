@@ -220,13 +220,20 @@ _MAPSTER_RELEASES = {
 }
 
 
+def picker_page_source(profile):
+    """Choose the desktop page's data source independently of installation or access."""
+    if profile.get('status') == 'ambiguous':
+        return None
+    return 'receiver' if profile.get('family') in ('classic', 'max') else 'local_preview'
+
+
 def receiver_lifecycle(report, packages):
     """Project manager observations into the same offer format for each widget."""
     widgets = {}
 
-    def widget(widget_id, observed, version, candidates):
+    def widget(widget_id, observed, version, candidates, extra_actions=()):
         by_action = {}
-        for action in ('load', 'update', 'unload', 'rollback'):
+        for action in ('load', 'update', 'unload', 'rollback', *extra_actions):
             offers = [{'release_id': item['id'], 'receiver_payload_version': item['version']}
                       for item in candidates
                       if ('load' if item['action'] == 'install' else item['action']) == action]
@@ -244,29 +251,42 @@ def receiver_lifecycle(report, packages):
             'operations': by_action,
         }
 
-    installed = report.get('installed_version')
-    netrunner_state = ('present' if installed or report.get('classic_handoff_verified') is True else
-                       'absent' if report.get('files_present') is False else 'unknown')
-    widget('netrunner', netrunner_state, installed, report.get('available_releases', ()))
-
     receiver = report['receiver']
     session = report.get('receiver_session') or {}
-    family = None
-    if (session.get('boot_id') and session.get('receiver_id')
-            and session['receiver_id'] == receiver.get('device_id')):
-        profile = resolve_receiver_profile(receiver.get('device_name'), receiver.get('firmware'))
-        family = profile.get('family')
+    bound = bool(session.get('boot_id') and session.get('receiver_id')
+                 and session['receiver_id'] == receiver.get('device_id'))
+    profile = resolve_receiver_profile(receiver.get('device_name'), receiver.get('firmware')) if bound else {}
+    family = profile.get('family')
+    installed = report.get('installed_version')
+    netrunner_state = 'unknown'
+    valid_observation = bound and profile.get('status') != 'ambiguous'
+    classic_handoff = family == 'classic' and report.get('classic_handoff_verified') is True
+    if valid_observation:
+        if (isinstance(installed, str) and installed) or classic_handoff:
+            netrunner_state = 'present'
+        elif report.get('files_present') is False:
+            netrunner_state = 'absent'
+    widget('netrunner', netrunner_state, installed,
+           report.get('available_releases', ()) if valid_observation else ())
 
     picker = report.get('picker_inventory') or {}
-    picker_state = {'Loaded': 'running', 'Absent': 'absent',
-                    'Runtime unavailable': 'runtime_unavailable'}.get(picker.get('state'), 'unknown')
+    source = picker_page_source(profile) if bound else None
+    picker_state = 'unknown'
+    if source == 'receiver':
+        picker_state = {'Loaded': 'running', 'Absent': 'absent',
+                        'Runtime unavailable': 'runtime_unavailable'}.get(picker.get('state'), 'unknown')
     picker_version = picker.get('version')
     picker_offers = []
     if family == 'max' and picker_state == 'absent' and picker.get('load_available') is True:
         picker_offers.append({'action': 'install', 'id': 'picker-max-1.2.1', 'version': '1.2.1'})
     elif family == 'max' and picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
         picker_offers.append({'action': 'unload', 'id': 'picker-max-1.2.1', 'version': picker_version})
-    widget('picker', picker_state, picker_version, picker_offers)
+        visible = picker.get('visible')
+        if picker_state == 'running' and isinstance(visible, bool):
+            picker_offers.append({'action': 'hide' if visible else 'show', 'id': 'picker-max-1.2.1', 'version': picker_version})
+    widget('picker', picker_state, picker_version, picker_offers, extra_actions=('show', 'hide'))
+    if source:
+        widgets['picker']['page_source'] = source
 
     if 'mapster_inventory' in report:
         mapster = report['mapster_inventory'] or {}

@@ -150,16 +150,25 @@ ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[],declarative:[]});
 const netrunnerMonitor={id:'netrunner',url:'http://127.0.0.1:43213/'};
 ui.syncLoadedWidgetMenu({monitors:[netrunnerMonitor]});
 ok(!items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Running desktop view alone does not expose NetRunner');
-const widgetTarget={device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
-ui.state.activeConnection={connected:true,serial_identity:widgetTarget};
+const widgetTarget={device_id:'fixture-device',device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
+const bootId='12345678-1234-1234-1234-123456789abc';
+const reportFor=(receiver,{network='unknown',picker='unknown',source='receiver'}={})=>{
+  const session={receiver_id:receiver.device_id,boot_id:bootId};
+  return {ok:true,receiver,receiver_session:session,lifecycle:{schema:'ascent.widget.lifecycle.v1',
+    receiver:{...receiver},receiver_session:{...session},widgets:{
+      netrunner:{receiver_state:network},picker:{page_source:source,receiver_state:picker}}}};
+};
+const accept=vm.runInContext('acceptWidgetReceiverReport',ctx);
+const connect=vm.runInContext('setActiveConnection',ctx);
+const activeNetRunner=()=>vm.runInContext("loadedWidgetPages.get('loaded-widget:netrunner')",ctx);
+const selectedPicker=()=>vm.runInContext("loadedWidgetPages.get('loaded-widget:picker')",ctx);
 ui.state.app={service_mode_available:true};
 ui.state.capabilities={role:'receiver'};
-ctx.widgetTargetFixture=widgetTarget;
-vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:{...widgetTargetFixture,serial_number:'other'},installed_version:'2.10.2'});",ctx);
-ok(!items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'A report for another receiver does not expose NetRunner');
-vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:'2.10.2'});",ctx);
+connect({connected:true,serial_identity:widgetTarget});
+accept(reportFor({...widgetTarget,serial_number:'other'},{network:'present'}));
+ok(!activeNetRunner(),'A report for another receiver does not expose NetRunner');
+accept(reportFor(widgetTarget,{network:'present'}));
 ok(items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Verified receiver installation exposes NetRunner');
-const activeNetRunner=()=>vm.runInContext("loadedWidgetPages.get('loaded-widget:netrunner')",ctx);
 ok(!activeNetRunner()?.url,'An unbound NetRunner page cannot represent a verified receiver');
 const oldNetRunnerPackage={id:'netrunner',kind:'monitor',source:'library',name:'old-netrunner.zip'};
 const currentNetRunnerPackage={...oldNetRunnerPackage,name:'current-netrunner.zip',preferred:true};
@@ -167,48 +176,63 @@ ui.syncLoadedWidgetMenu({packages:[oldNetRunnerPackage]});
 ok(!activeNetRunner()?.packageName,'NetRunner does not start a package that cannot bind to the receiver');
 ui.syncLoadedWidgetMenu({packages:[oldNetRunnerPackage,currentNetRunnerPackage]});
 ok(activeNetRunner()?.packageName===currentNetRunnerPackage.name,'NetRunner selects the receiver-bound desktop package');
-ui.syncLoadedWidgetMenu({monitors:[{...netrunnerMonitor,receiver:{...widgetTarget,serial_number:'other'}}]});
-ok(!activeNetRunner()?.url,'NetRunner does not reuse a page bound to another receiver');
+ui.syncLoadedWidgetMenu({monitors:[{...netrunnerMonitor,receiver:{...widgetTarget,device_id:'other'}}]});
+ok(!activeNetRunner()?.url,'NetRunner does not reuse a page bound to another device ID');
 ui.syncLoadedWidgetMenu({monitors:[{...netrunnerMonitor,receiver:widgetTarget}]});
 ok(activeNetRunner()?.url===netrunnerMonitor.url,'NetRunner embeds the page bound to the selected receiver');
-vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:null});",ctx);
-ok(!items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Verified removal hides NetRunner');
-vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:'2.10.2'});",ctx);
-ui.state.activeConnection={connected:false};
-vm.runInContext('refreshWidgetReceiverReport();',ctx);
-ok(!items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Disconnect clears the NetRunner entry');
-const classicTarget={...widgetTarget,device_name:'Ascent_VRX',serial_number:'classic-fixture'};
-ctx.classicTargetFixture=classicTarget;
-ui.state.activeConnection={connected:true,serial_identity:classicTarget};
+accept({...reportFor(widgetTarget),installed_version:'2.10.2',classic_handoff_verified:true});
+ok(!activeNetRunner(),'Raw installation and handoff fields cannot override an unknown lifecycle state');
+accept(reportFor(widgetTarget,{network:'present'}));
+connect(null);
+ok(!activeNetRunner(),'Disconnect clears the NetRunner entry');
+const classicTarget={...widgetTarget,device_name:'Ascent VRX',serial_number:'classic-fixture',device_id:'classic-id'};
+connect({connected:true,serial_identity:classicTarget});
 ui.syncLoadedWidgetMenu({monitors:[{...netrunnerMonitor,name:currentNetRunnerPackage.name,receiver:classicTarget}],packages:[currentNetRunnerPackage]});
-vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:classicTargetFixture,installed_version:null,classic_handoff_verified:false});",ctx);
-ok(!activeNetRunner(),'Unverified Classic handoff does not expose NetRunner');
-vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:classicTargetFixture,installed_version:null,classic_handoff_verified:true});",ctx);
-ok(activeNetRunner()?.url===netrunnerMonitor.url,'Verified Classic handoff opens the receiver-bound NetRunner page');
-ui.state.activeConnection={connected:true,serial_identity:widgetTarget};
-vm.runInContext('refreshWidgetReceiverReport();',ctx);
+accept(reportFor(classicTarget,{network:'present'}));
+ok(activeNetRunner()?.url===netrunnerMonitor.url,'A bound Classic handoff can use the host-recognized model spelling');
+connect({connected:true,serial_identity:widgetTarget});
 ok(!activeNetRunner(),'Switching away clears Classic NetRunner before the new receiver replies');
-vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,installed_version:null,classic_handoff_verified:true});",ctx);
-ok(!activeNetRunner(),'MAX cannot use a Classic verification flag to open NetRunner');
+
 const pickerPackage={id:'picker',kind:'monitor',source:'library',name:'current-picker.zip',preferred:true};
 const pickerMonitor={id:'picker',name:pickerPackage.name,url:'http://127.0.0.1:43214/',receiver:widgetTarget};
-const selectedPicker=()=>vm.runInContext("loadedWidgetPages.get('loaded-widget:picker')",ctx);
-ui.syncLoadedWidgetMenu({packages:[pickerPackage],monitors:[pickerMonitor]});
-ok(!selectedPicker(),'An unverified MAX Picker view is hidden');
-vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,picker_inventory:{state:'Loaded'}});",ctx);
+const preview={id:'picker',display_name:'Picker SDK preview',text:'Fixture'};
+ui.syncLoadedWidgetMenu({packages:[pickerPackage],monitors:[pickerMonitor],declarative:[preview]});
+ok(!selectedPicker(),'Pending receiver observation hides both the receiver page and its host fallback');
+accept(reportFor(widgetTarget,{picker:'running'}));
 ok(selectedPicker()?.url===pickerMonitor.url,'Loaded MAX opens only its bound Picker page');
 ui.syncLoadedWidgetMenu({packages:[pickerPackage]});
 ok(selectedPicker()?.packageName===pickerPackage.name,'Loaded MAX can open the current Picker package from the sidebar');
-vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:widgetTargetFixture,picker_inventory:{state:'Runtime unavailable'}});",ctx);
-ok(!selectedPicker(),'Unavailable runtime clears the MAX Picker shortcut');
-ui.state.activeConnection={connected:true,serial_identity:classicTarget};
+accept({...reportFor(widgetTarget,{picker:'runtime_unavailable'}),picker_inventory:{state:'Loaded'}});
+ok(!selectedPicker(),'Unavailable lifecycle state clears the MAX Picker shortcut despite a raw loaded flag');
+for(const corrupt of [
+  report=>{report.lifecycle.schema='invalid';},
+  report=>{report.lifecycle.receiver.device_id='other';},
+  report=>{report.lifecycle.receiver.serial_number='other';},
+  report=>{report.receiver_session.receiver_id='other';},
+  report=>{report.lifecycle.receiver_session.boot_id='87654321-1234-1234-1234-123456789abc';},
+  report=>{report.receiver_session.boot_id=report.lifecycle.receiver_session.boot_id='invalid';},
+]){
+  const bad=reportFor(widgetTarget,{picker:'running',network:'present'});
+  corrupt(bad);
+  accept(bad);
+  ok(!activeNetRunner()&&!selectedPicker(),'Invalid receiver or boot correlation clears both shortcuts');
+}
+connect({connected:true,serial_identity:classicTarget});
 ui.syncLoadedWidgetMenu({packages:[pickerPackage],monitors:[{...pickerMonitor,receiver:classicTarget}]});
-ok(!selectedPicker(),'An unverified Classic Picker view is hidden');
-vm.runInContext("acceptWidgetReceiverReport({ok:true,receiver:classicTargetFixture,picker_inventory:{state:'Loaded'}});",ctx);
-ok(selectedPicker()?.url===pickerMonitor.url,'Verified Classic opens the same embedded Picker page');
-ui.state.activeConnection={connected:true,serial_identity:widgetTarget};
-vm.runInContext('acceptWidgetReceiverReport(null);',ctx);
-ok(!selectedPicker(),'Switching receivers clears Classic Picker');
+accept(reportFor(classicTarget,{picker:'running'}));
+ok(selectedPicker()?.url===pickerMonitor.url,'A bound Classic runtime opens the reviewed Picker page');
+const proTarget={...widgetTarget,device_name:'Ascent_VRX_Pro',device_id:'pro-fixture',serial_number:'pro-fixture'};
+connect({connected:true,serial_identity:proTarget});
+ui.syncLoadedWidgetMenu({monitors:[{...pickerMonitor,receiver:proTarget}],declarative:[preview]});
+ok(!selectedPicker(),'A newly selected Pro waits for page-source evidence');
+accept(reportFor(proTarget,{source:'local_preview',picker:'running'}));
+ok(selectedPicker()?.text===preview.text&&!selectedPicker()?.url,'Pro can open a desktop preview without representing a receiver monitor');
+connect({connected:true,serial_identity:classicTarget});
+connect({connected:true,serial_identity:proTarget});
+ok(!selectedPicker(),'Switching away and back invalidates the earlier Pro observation');
+ui.state.app={service_mode_available:false};
+ui.syncLoadedWidgetMenu({declarative:[preview]});
+ok(selectedPicker()?.text===preview.text,'AC keeps its host-only preview with a receiver attached');
 ui.syncLoadedWidgetMenu({});
 
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
@@ -283,7 +307,56 @@ trackerContent.replaceChildren=(...children)=>{trackerContent.children=children;
 trackerHost.__ui.syncLoadedWidgetMenu({packages:[trackerPackage]});
 ok(trackerItems.length===1&&trackerRequests.length===0,'Imported Tracker is available in the sidebar');
 trackerItems[0].onclick();
-setImmediate(()=>{
+async function checkDesktopPreviewPolicy(){
+  const replies=[];
+  const host=boot({fetch:path=>new Promise(resolve=>{
+    if(path==='/api/device-capabilities')replies.push(doc=>resolve({ok:true,json:async()=>doc}));
+  })});
+  const menu=host.document.querySelector('#widgetsMenu');
+  menu.querySelectorAll=()=>[];menu.appendChild=()=>{};
+  const state=host.__ui.state;
+  state.app={service_mode_available:true};
+  state.capabilities={role:'receiver'};
+  const select=vm.runInContext('setActiveConnection',host);
+  const read=vm.runInContext('readDeviceCapabilities',host);
+  const entry=()=>vm.runInContext("loadedWidgetPages.get('loaded-widget:picker')",host);
+  const hint={role:'receiver',product:{raw:proTarget.device_name},picker_page_source:'local_preview'};
+  select({connected:true,serial_identity:proTarget});
+  host.__ui.syncLoadedWidgetMenu({declarative:[preview]});
+  const older=read();
+  vm.runInContext('widgetCatalogPage={close(){globalThis.catalogClosed=true;}}',host);
+  select({connected:true,serial_identity:classicTarget});
+  ok(host.catalogClosed,'Switching devices closes the previous manager before a late inventory reply');
+  select({connected:true,serial_identity:proTarget});
+  replies.shift()(hint);await older;
+  ok(!entry(),'A late desktop preview hint is discarded after switching away and back');
+  const first=read(),latest=read();
+  const replyFirst=replies.shift(),replyLatest=replies.shift();
+  replyLatest({...hint,picker_page_source:'receiver'});await latest;
+  replyFirst(hint);await first;
+  ok(!entry(),'An older hint cannot replace a newer receiver-owned policy');
+  const current=read();
+  replies.shift()(hint);await current;
+  ok(entry()?.text===preview.text,'A current desktop hint admits the Pro preview without Service Mode inventory');
+  const withdraw=read();
+  replies.shift()({role:'receiver',product:{raw:proTarget.device_name}});await withdraw;
+  ok(!entry(),'A fresh report that omits its page source withdraws the pending preview');
+  for(const role of ['air','camera_hub']){
+    const target={...proTarget,device_name:'fixture-'+role};
+    select({connected:true,serial_identity:target});
+    const ready=read();
+    replies.shift()({role,connection_state:'connected_recognized',product:{raw:target.device_name}});
+    await ready;
+    ok(entry()?.text===preview.text,'A recognized '+role+' keeps the local Picker preview');
+    const unresolved=read();
+    replies.shift()({role:'unknown',connection_state:'connected_unrecognized',product:{raw:target.device_name}});
+    await unresolved;
+    ok(!entry(),'An unresolved role cannot carry the previous preview');
+  }
+
+}
+setImmediate(async()=>{
+ await checkDesktopPreviewPolicy();
  const [open]=mapsterRequests;
  ok(open?.[0]==='/api/widgets/packages/load'&&JSON.parse(open[1].body).name===mapsterName&&JSON.parse(open[1].body).source==='application_widgets'&&
     mapsterContent.children[0]?.src==='http://127.0.0.1:43210/','Selecting Mapster starts the reviewed package and embeds its pane');

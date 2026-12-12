@@ -331,6 +331,15 @@ observed state, imported desktop package versions, verified receiver payload
 version, and offered Load, Update, Unload and Rollback operations for each widget.
 Its `receiver_session` identifies the receiver boot and the observation time.
 The host discards the status if the receiver or boot changes during inventory.
+The Picker record can carry `page_source`. A value of `receiver` requires a
+bound `running` observation for the desktop shortcut. A value of
+`local_preview` permits a local desktop preview. The desktop can also obtain
+this preview choice from the current selection's `picker_page_source` in
+`/api/device-capabilities`. NetRunner's receiver shortcut follows its bound
+`present` observation, including a verified Classic handoff with unknown
+payload version. A reviewed Max Picker with an observed overlay visibility
+can offer the corresponding `show` or `hide` operation.
+
 An available operation carries the exact release ID and receiver payload version
 for that offer. An unavailable operation carries a reason code.
 

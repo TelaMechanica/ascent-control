@@ -18,6 +18,25 @@
     PACKAGE_LIMIT:'Folder has too many ZIP packages. No complete catalog is available.',
     BYTE_LIMIT:'Package bytes exceed the scan limit. No complete catalog is available.'
   });
+  function sameReceiver(receiver, target){
+    return !!target&&typeof receiver?.device_name==='string'&&!!receiver.device_name&&
+      typeof receiver.serial_number==='string'&&!!receiver.serial_number&&
+      receiver.device_name===target.device_name&&receiver.serial_number===target.serial_number&&
+      receiver.hardware===target.hardware&&receiver.firmware===target.firmware;
+  }
+  function receiverBoot(report){
+    const id=report?.receiver?.device_id,session=report?.receiver_session;
+    return typeof id==='string'&&id&&session?.receiver_id===id&&typeof session.boot_id==='string'&&
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(session.boot_id) ? session.boot_id : null;
+  }
+  function boundWidgets(report){
+    const lifecycle=report?.lifecycle,boot=receiverBoot(report);
+    if(report?.ok!==true||!boot||lifecycle?.schema!=='ascent.widget.lifecycle.v1'||
+       !sameReceiver(lifecycle.receiver,report.receiver)||lifecycle.receiver.device_id!==report.receiver.device_id||
+       lifecycle.receiver_session?.receiver_id!==report.receiver.device_id||lifecycle.receiver_session?.boot_id!==boot||
+       !lifecycle.widgets||typeof lifecycle.widgets!=='object'||Array.isArray(lifecycle.widgets))return null;
+    return lifecycle.widgets;
+  }
   function mount({root, document, request, advanced=false, onLoadedWidgets, onOpenMonitor, onReceiverReport, selectedTarget=null, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
@@ -130,11 +149,6 @@
     desktopBody.appendChild(desktopTable);
     desktopPanel.appendChild(desktopBody);
     let desktopAttached=false;
-    function sameReceiver(receiver){
-      return !!receiver&&receiver.device_name===selectedTarget.device_name&&
-        receiver.serial_number===selectedTarget.serial_number&&
-        receiver.hardware===selectedTarget.hardware&&receiver.firmware===selectedTarget.firmware;
-    }
     async function refreshReceiver(operation){
       if(!selectedTarget||closed||receiverBusy)return;
       receiverBusy=true;
@@ -158,49 +172,57 @@
         }
         const report=await request('/api/widgets/manager','GET');
         if(closed)return;
-        if(report?.ok!==true||!sameReceiver(report.receiver))throw Error('Could not verify widgets on the selected receiver.');
-        const bootId=report.receiver_session?.boot_id;
-        if(report.receiver_session?.receiver_id!==report.receiver.device_id||
-           typeof bootId!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(bootId))
-          throw Error('Could not verify the receiver boot.');
+        if(report?.ok!==true||!sameReceiver(report.receiver,selectedTarget))throw Error('Could not verify widgets on the selected receiver.');
+        const bootId=receiverBoot(report);
+        if(!bootId)throw Error('Could not verify the receiver boot.');
         const receiverActionTarget={expected_target:report.receiver,expected_boot_id:bootId};
         if(operation&&!actionProblem&&operation.expected_boot_id!==bootId)
           actionProblem='The receiver restarted before the widget change could be verified.';
         onReceiverReport?.(report);
-        const installed=typeof report.installed_version==='string'?report.installed_version:null;
+        const widgets=boundWidgets(report);
+        const netrunner=widgets?.netrunner;
+        if(lastUnload&&(lastUnload.bootId!==bootId||netrunner?.receiver_state!=='absent'))lastUnload=null;
+        const loaded=netrunner?.receiver_state==='present';
+        const installed=loaded&&typeof netrunner.receiver_payload_version==='string'?netrunner.receiver_payload_version:null;
+        const picker=widgets?.picker;
+        const receiverPicker=picker?.page_source==='receiver';
+        const pickerState=receiverPicker?picker.receiver_state:null;
+        const pickerVersion=receiverPicker&&typeof picker.receiver_payload_version==='string'?picker.receiver_payload_version:null;
+        if(lastPickerUnload&&(lastPickerUnload.bootId!==bootId||pickerState!=='absent'))lastPickerUnload=null;
         if(operation&&!actionProblem){
           if(operation.widget_id==='picker'){
             const observed=report.picker_inventory;
             if(operation.action==='unload'){
-              if(observed?.state==='Absent')lastPickerUnload=operation.version;
+              if(pickerState==='absent'&&observed?.state==='Absent')lastPickerUnload={bootId,version:operation.version};
               else actionProblem='The receiver did not verify Picker removal.';
             }else if(operation.action==='show'||operation.action==='hide'){
-              if(observed?.visible!==(operation.action==='show'))
+              if(pickerState!=='running'||pickerVersion!==operation.version||observed?.visible!==(operation.action==='show'))
                 actionProblem='The receiver did not verify Picker visibility.';
-            }else if(observed?.state==='Loaded'&&observed.version===operation.version){
+            }else if(pickerState==='running'&&pickerVersion===operation.version&&
+                     observed?.state==='Loaded'&&observed.version===operation.version){
               lastPickerUnload=null;
             }else actionProblem='The receiver did not verify the Picker runtime.';
           }else if(operation.action==='unload'){
-            if(!installed&&report.files_present===false)lastUnload=operation.version;
+            if(netrunner?.receiver_state==='absent'&&report.files_present===false)lastUnload={bootId,version:operation.version};
             else actionProblem='The receiver did not verify removal.';
           }else if(installed===operation.version){
             lastUnload=null;
           }else actionProblem='The receiver did not verify the requested version.';
         }
-        const labels={install:'Load',update:'Update',rollback:'Roll back',unload:'Unload'};
+        const labels={install:'Load',update:'Update',rollback:'Roll back',unload:'Unload',show:'Show overlay',hide:'Hide overlay'};
         function lifecycleActions(widgetId){
-          const lifecycle=report.lifecycle;
-          if(lifecycle?.schema!=='ascent.widget.lifecycle.v1'||!sameReceiver(lifecycle.receiver)||
-             lifecycle.receiver?.device_id!==report.receiver.device_id||
-             lifecycle.receiver_session?.receiver_id!==report.receiver.device_id||
-             lifecycle.receiver_session?.boot_id!==bootId)return [];
-          const operations=report.lifecycle.widgets?.[widgetId]?.operations;
-          return [['load','install'],['update','update'],['rollback','rollback'],['unload','unload']].flatMap(([name,action])=>{
+          const operations=widgets?.[widgetId]?.operations;
+          const actions=[['load','install'],['update','update'],['rollback','rollback'],['unload','unload']];
+          if(widgetId==='picker'&&pickerState==='running'){
+            actions.unshift(['show','show'],['hide','hide']);
+          }
+          return actions.flatMap(([name,action])=>{
             const entry=operations?.[name];
             if(entry?.available!==true||!Array.isArray(entry.offers))return [];
             return entry.offers.filter(offer=>typeof offer?.release_id==='string'&&typeof offer.receiver_payload_version==='string')
               .map(offer=>({
-                label:action==='unload'?'Unload':labels[action]+' '+offer.receiver_payload_version,
+                action,version:offer.receiver_payload_version,
+                label:['install','update','rollback'].includes(action)?labels[action]+' '+offer.receiver_payload_version:labels[action],
                 run:()=>refreshReceiver({widget_id:widgetId,action,confirm:true,...receiverActionTarget,
                   release_id:offer.release_id,version:offer.receiver_payload_version})
               }));
@@ -208,24 +230,21 @@
         }
         const archives=Array.isArray(report.release_archives)?report.release_archives:[];
         const imported=archives.find(item=>item?.state==='verified'&&typeof item.version==='string');
-        const classicLoaded=report.receiver.device_name==='Ascent_VRX'&&report.classic_handoff_verified===true;
-        if(installed||classicLoaded||lastUnload||imported||report.files_present)
-          packageRow('NetRunner',installed??lastUnload??imported?.version??'—',
-            installed||classicLoaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':'Imported',
+        if(loaded||lastUnload||imported||report.files_present)
+          packageRow('NetRunner',loaded?(installed??'—'):(lastUnload?.version??imported?.version??'—'),
+            loaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':'Imported',
             lifecycleActions('netrunner'),null,receiverRows);
-        const picker=report.picker_inventory;
-        if(picker&&['Loaded','Runtime unavailable','Unknown'].includes(picker.state)){
-          const pickerActions=lifecycleActions('picker');
-          if(picker.state==='Loaded'&&picker.version==='1.2.1'&&typeof picker.visible==='boolean'){
-            pickerActions.unshift({
-              label:picker.visible?'Hide overlay':'Show overlay',
-              run:()=>refreshReceiver({widget_id:'picker',action:picker.visible?'hide':'show',confirm:true,
-                ...receiverActionTarget,release_id:'picker-max-1.2.1',version:picker.version})
-            });
+        if(receiverPicker){
+          const actions=lifecycleActions('picker');
+          if(pickerState==='running'||pickerState==='runtime_unavailable'){
+            packageRow('Picker',pickerVersion??'—',pickerState==='running'?'Loaded':'Runtime unavailable',actions,null,receiverRows);
+          }else if(pickerState==='absent'){
+            const load=actions.find(entry=>entry.action==='install');
+            if(lastPickerUnload||load)
+              packageRow('Picker',lastPickerUnload?.version??load.version,lastPickerUnload?'Unloaded':'Imported',actions,null,receiverRows);
+          }else{
+            packageRow('Picker','—','Unknown',[],null,receiverRows);
           }
-          packageRow('Picker',picker.version??'—',picker.state,pickerActions,null,receiverRows);
-        }else if(picker?.state==='Absent'&&(lastPickerUnload||picker.load_available===true)){
-          packageRow('Picker','1.2.1',lastPickerUnload?'Unloaded':'Imported',lifecycleActions('picker'),null,receiverRows);
         }
         receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){
@@ -426,5 +445,5 @@
     refreshReceiver();
     return {close(){closed=true;epoch++;clearTimer();}};
   }
-  global.AscentWidgetCatalog=Object.freeze({mount});
+  global.AscentWidgetCatalog=Object.freeze({mount,boundWidgets});
 })(globalThis);

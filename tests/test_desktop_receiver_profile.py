@@ -31,14 +31,19 @@ def test_desktop_profile_uses_the_selected_receiver(session):
     session.connect(candidate={"id": "fixture"}, identity=MAX_WF)
     selected = host.device_capabilities()
     assert selected["receiver_profile"]["definition_id"] == "vrx.max.wf"
+    assert selected["picker_page_source"] == "receiver"
     assert selected["receiver_profile"]["status"] == "matched"
     assert selected["receiver_hardware"]["definition_id"] == "vrx.max.wf"
 
     session.set_identity({**MAX_WF, "firmware": "Ascent_VRX_Pro_18_21_10"})
     conflict = host.device_capabilities()
     assert conflict["receiver_profile"] == {"status": "ambiguous"}
+    assert "picker_page_source" not in conflict
     assert "receiver_hardware" not in conflict
     assert conflict["pages"] == selected["pages"]
+
+    session.set_identity(PRO)
+    assert host.device_capabilities()["picker_page_source"] == "local_preview"
 
     session.connect(candidate={"id": "ethernet", "network_target": {"kind": "max"}}, identity={})
     assert "receiver_profile" not in host.device_capabilities()
@@ -76,6 +81,7 @@ def test_profile_is_bound_to_one_selection_generation(session, monkeypatch, tran
         assert session.device is original
     assert session.generation > generation
     assert "receiver_profile" not in response
+    assert "picker_page_source" not in response
     assert "receiver_hardware" not in response
 
 

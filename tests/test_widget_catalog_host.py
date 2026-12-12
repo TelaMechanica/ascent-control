@@ -416,3 +416,50 @@ def test_widget_release_offers_match_receiver_profile_and_session(name, firmware
     assert offers('mapster') == []
     report['mapster_inventory'].update(stock=True, load_available=True, unload_available=True)
     assert offers('mapster') == []
+
+
+@pytest.mark.parametrize('model,firmware,bound,source,handoff', [
+    ('Ascent_VRX', '19.2.14', True, 'receiver', 'present'),
+    ('Ascent VRX Max WF', '19.2.14', True, 'receiver', 'unknown'),
+    ('Ascent_VRX_Pro', '18.21.10', True, 'local_preview', 'unknown'),
+    ('Unrecognized', '', True, 'local_preview', 'unknown'),
+    ('Ascent_VRX', 'Ascent_VRX_Pro_18_21_10', True, None, 'unknown'),
+    ('Ascent_VRX', '19.2.14', False, None, 'unknown'),
+])
+def test_widget_page_observations_require_their_provider_and_binding(model, firmware, bound, source, handoff):
+    from ascent_core.tracker_bench import receiver_lifecycle
+
+    report = {'receiver': {'device_name': model, 'firmware': firmware, 'device_id': 'fixture'},
+              'receiver_session': {'receiver_id': 'fixture' if bound else 'other', 'boot_id': 'boot'},
+              'classic_handoff_verified': True, 'picker_inventory': {'state': 'Loaded'}}
+    widgets = receiver_lifecycle(report, [])['widgets']
+    assert widgets['netrunner']['receiver_state'] == handoff
+    assert widgets['picker'].get('page_source') == source
+    assert widgets['picker']['receiver_state'] == ('running' if source == 'receiver' else 'unknown')
+
+
+@pytest.mark.parametrize('model,state,version,visible,expected', [
+    ('Ascent_VRX_Max_HF', 'Loaded', '1.2.1', False, 'show'),
+    ('Ascent_VRX_Max_WF', 'Loaded', '1.2.1', True, 'hide'),
+    ('Ascent_VRX_Max', 'Loaded', '1.2.1', None, None),
+    ('Ascent_VRX_Max', 'Loaded', '1.2.1', 1, None),
+    ('Ascent_VRX_Max', 'Loaded', '1.2.0', False, None),
+    ('Ascent_VRX_Max', 'Runtime unavailable', '1.2.1', True, None),
+    ('Ascent_VRX', 'Loaded', '1.2.1', True, None),
+    ('Ascent_VRX_Pro', 'Loaded', '1.2.1', True, None),
+])
+def test_only_reviewed_max_visibility_observation_offers_overlay_change(model, state, version, visible, expected):
+    from ascent_core.tracker_bench import receiver_lifecycle
+
+    report = {'receiver': {'device_name': model, 'device_id': 'fixture'},
+              'receiver_session': {'receiver_id': 'fixture', 'boot_id': 'boot'},
+              'picker_inventory': {'state': state, 'version': version, 'visible': visible}}
+    for bound in (True, False):
+        if not bound:
+            report['receiver_session']['boot_id'] = None
+        operations = receiver_lifecycle(report, [])['widgets']['picker']['operations']
+        for action in ('show', 'hide'):
+            admitted = bound and expected == action
+            assert operations[action]['available'] == admitted
+            assert operations[action]['offers'] == ([{'release_id': 'picker-max-1.2.1', 'receiver_payload_version': version}]
+                                                    if admitted else [])

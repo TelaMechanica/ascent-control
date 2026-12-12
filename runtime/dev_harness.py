@@ -1140,6 +1140,10 @@ def device_capabilities() -> dict:
     elif dev is not None and doc["role"] == device_capability.ROLE_RECEIVER:
         profile = resolve_receiver_profile(raw, identity.get("firmware"))
         fields = receiver_profile_fields(profile, identity.get("firmware"))
+        from ascent_core.tracker_bench import picker_page_source
+        source = picker_page_source(profile)
+        if source:
+            fields['picker_page_source'] = source
         if SESSION.generation == generation:
             doc.update(fields)
     return doc

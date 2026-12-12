@@ -27,7 +27,8 @@ function managerReport(report){
   if(!report.lifecycle)return report;
   return {...report,lifecycle:{receiver_session:report.receiver_session,...report.lifecycle}};
  }
- const widgets={};
+ const widgets={netrunner:{operations:{},receiver_payload_version:report.installed_version??null,
+  receiver_state:report.installed_version?'present':report.files_present===false?'absent':'unknown'}};
  function offer(widget,action,release_id,receiver_payload_version){
   widgets[widget]??={operations:{}};
   widgets[widget].operations[action]={available:true,offers:[{release_id,receiver_payload_version}]};
@@ -35,6 +36,8 @@ function managerReport(report){
  for(const item of report.available_releases??[])
   offer('netrunner',item.action==='install'?'load':item.action,item.id,item.version);
  const picker=report.picker_inventory;
+ if(picker)widgets.picker={page_source:'receiver',operations:{},receiver_payload_version:picker.version??null,
+  receiver_state:({Loaded:'running',Absent:'absent','Runtime unavailable':'runtime_unavailable'})[picker.state]??'unknown'};
  if(picker?.state==='Absent'&&picker.load_available)offer('picker','load','picker-max-1.2.1','1.2.1');
  if(['Loaded','Runtime unavailable'].includes(picker?.state)&&picker.version==='1.2.1')
   offer('picker','unload','picker-max-1.2.1',picker.version);
@@ -234,7 +237,7 @@ function mount(request, options={}){
  const receiver={device_id:'fixture-id',device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
  const lifecycleWidgets=mount(async()=>({ok:true,receiver_session,receiver,installed_version:'2.10.2',
   available_releases:[{id:'old-unload',version:'2.10.2',action:'unload'}],
-  lifecycle:{schema:'ascent.widget.lifecycle.v1',receiver,widgets:{netrunner:{operations:{
+  lifecycle:{schema:'ascent.widget.lifecycle.v1',receiver,widgets:{netrunner:{receiver_state:'present',receiver_payload_version:'2.10.2',operations:{
    unload:{available:false,offers:[]},update:{available:true,offers:[
     {release_id:'reviewed-update',receiver_payload_version:'2.10.3'}]}
   }}}}}),{advanced:false,selectedTarget:receiver});
@@ -242,24 +245,49 @@ function mount(request, options={}){
  assert(!button(lifecycleWidgets.root,'Unload'));
  assert(button(lifecycleWidgets.root,'Update 2.10.3'));
  lifecycleWidgets.page.close();
- for(const lifecycle of [null,{schema:'ascent.widget.lifecycle.v1',receiver,
-  receiver_session:{...receiver_session,boot_id:'87654321-1234-1234-1234-123456789abc'},
-  widgets:{netrunner:{operations:{unload:{available:true,offers:[
-   {release_id:'netrunner-max-2.10.2',receiver_payload_version:'2.10.2'}]}}}}}]){
+ const offeredActions={netrunner:{receiver_state:'present',receiver_payload_version:'2.10.2',
+  operations:{unload:{available:true,offers:[{release_id:'reviewed-unload',receiver_payload_version:'2.10.2'}]}}},
+  picker:{page_source:'receiver',receiver_state:'running',receiver_payload_version:'1.2.1',
+   operations:{show:{available:true,offers:[{release_id:'reviewed-overlay',receiver_payload_version:'1.2.1'}]}}}};
+ const bound={schema:'ascent.widget.lifecycle.v1',receiver,receiver_session,widgets:offeredActions};
+ const verified={ok:true,receiver,receiver_session,lifecycle:bound};
+ const {boundWidgets}=ctx.AscentWidgetCatalog;
+ assert.strictEqual(boundWidgets(verified),offeredActions);
+ for(const invalid of [null,{...verified,ok:false},{...verified,receiver_session:null},
+  {...verified,receiver_session:{...receiver_session,receiver_id:'other-id'}},
+  {...verified,lifecycle:{...bound,schema:'another-schema'}},
+  {...verified,lifecycle:{...bound,widgets:[]}},
+  {...verified,lifecycle:{...bound,receiver:{...receiver,device_name:'another-model'}}},
+  {...verified,lifecycle:{...bound,receiver:{...receiver,hardware:'another-board'}}},
+  {...verified,lifecycle:{...bound,receiver:{...receiver,firmware:'another-version'}}}])
+  assert.strictEqual(boundWidgets(invalid),null);
+ const invalidSession={receiver_id:receiver.device_id,boot_id:'malformed'};
+ assert.strictEqual(boundWidgets({...verified,receiver_session:invalidSession,
+  lifecycle:{...bound,receiver_session:invalidSession}}),null);
+ for(const lifecycle of [null,{...bound,receiver:{...receiver,serial_number:'another-unit'}},
+  {...bound,receiver:{...receiver,device_id:'another-id'}},
+  {...bound,receiver_session:{...receiver_session,receiver_id:'another-id'}},
+  {...bound,receiver_session:{...receiver_session,boot_id:'87654321-1234-1234-1234-123456789abc'}}]){
   const view=mount(async()=>({ok:true,receiver,receiver_session,lifecycle,installed_version:'2.10.2',
-   available_releases:[{id:'netrunner-max-2.10.2',version:'2.10.2',action:'unload'}]}),
+   files_present:true,picker_inventory:{state:'Loaded',version:'1.2.1',visible:false},
+   available_releases:[{id:'old-unload',version:'2.10.2',action:'unload'}]}),
    {advanced:false,selectedTarget:receiver});
-  await flush();assert(!button(view.root,'Unload'));view.page.close();
+  await flush();
+  const row=walk(view.root).find(node=>node.tagName==='tr'&&node.textContent.startsWith('NetRunner'));
+  assert(row?.textContent.includes('Unknown'));
+  assert(!button(view.root,'Unload'));
+  assert(!button(view.root,'Show overlay'));
+  assert(!walk(view.root).some(node=>node.tagName==='tr'&&node.textContent.startsWith('Picker')));
+  view.page.close();
  }
 
-
  for(const scenario of ['removed','unconfirmed','wrong receiver','restarted']){
-  let action,removed=false;
+  let action,removed=false,rebooted=false;
   const widgets=mount(async(path,method,body)=>{
    if(path.endsWith('/manager/action')){
     assert.equal(method,'POST');action=body;removed=scenario==='removed';return {ok:true};
    }
-   const session=action&&scenario==='restarted'
+   const session=rebooted||(action&&scenario==='restarted')
      ? {...receiver_session,boot_id:'87654321-1234-1234-1234-123456789abc'} : receiver_session;
    return {ok:true,receiver_session:session,receiver:scenario==='wrong receiver'?{...receiver,serial_number:'other'}:receiver,
     installed_version:removed?null:'2.10.2',files_present:!removed,
@@ -282,6 +310,11 @@ function mount(request, options={}){
    if(scenario==='restarted')
     assert(widgets.root.textContent.includes('The receiver restarted before the widget change could be verified.'));
    else if(!removed)assert(widgets.root.textContent.includes('The receiver did not verify removal.'));
+   if(removed){
+    rebooted=true;
+    await button(widgets.root,'Scan for widgets').onclick();
+    assert(!walk(widgets.root).some(node=>node.textContent==='Unloaded'));
+   }
   }
   widgets.page.close();
  }
@@ -295,15 +328,34 @@ function mount(request, options={}){
   pickerWidgets.page.close();
  }
 
+ const pickerStatus=(page,receiverState)=>({page_source:page,receiver_state:receiverState,
+  receiver_payload_version:'bound-version',operations:{load:{available:true,offers:[
+   {release_id:'bound-picker-package',receiver_payload_version:'offered-version'}]}}});
+ for(const [page,receiverState,label,version] of [
+  ['receiver','running','Loaded','bound-version'],['receiver','runtime_unavailable','Runtime unavailable','bound-version'],
+  ['receiver','unknown','Unknown','—'],['receiver','absent','Imported','offered-version'],['local_preview','running',null,null],
+ ]){
+  const manager=mount(async()=>({ok:true,receiver,receiver_session,
+   picker_inventory:{state:'Loaded',version:'unbound-version'},
+   lifecycle:{...bound,widgets:{picker:pickerStatus(page,receiverState)}}}),{advanced:false,selectedTarget:receiver});
+  await flush();
+  const row=walk(manager.root).find(node=>node.tagName==='tr'&&node.textContent.startsWith('Picker'));
+  if(label){assert.equal(row.children[1].textContent,version);assert.equal(row.children[2].textContent,label);}
+  else assert(!row);
+  if(!label||label==='Unknown')assert(!button(manager.root,'Load offered-version'));
+  manager.page.close();
+ }
+
  for(const finalState of ['Absent','Unknown']){
-  let action;
+  let action,rebooted=false;
   const pickerWidgets=mount(async(path,method,body)=>{
    if(path.endsWith('/manager/action')){
     assert.equal(method,'POST');
     action=body;
     return {ok:true};
    }
-   return {ok:true,receiver_session,receiver,picker_inventory:action?{state:finalState}:{state:'Loaded',version:'1.2.1'}};
+   const session=rebooted?{...receiver_session,boot_id:'87654321-1234-1234-1234-123456789abc'}:receiver_session;
+   return {ok:true,receiver_session:session,receiver,picker_inventory:action?{state:finalState}:{state:'Loaded',version:'1.2.1'}};
   },{advanced:false,selectedTarget:receiver});
   await flush();
   await button(pickerWidgets.root,'Unload').onclick();
@@ -314,6 +366,11 @@ function mount(request, options={}){
   assert.equal(action.confirm,true);
   assert.equal(walk(pickerWidgets.root).some(node=>node.textContent==='Unloaded'&&node.className==='bad'),finalState==='Absent');
   if(finalState==='Unknown')assert(pickerWidgets.root.textContent.includes('The receiver did not verify Picker removal.'));
+  if(finalState==='Absent'){
+   rebooted=true;
+   await button(pickerWidgets.root,'Scan for widgets').onclick();
+   assert(!walk(pickerWidgets.root).some(node=>node.textContent==='Unloaded'));
+  }
   pickerWidgets.page.close();
  }
 
@@ -365,25 +422,39 @@ function mount(request, options={}){
    pickerVisible=body.action==='show';
    return {ok:true};
   }
-  return {ok:true,receiver_session,receiver,picker_inventory:{state:'Loaded',version:'1.2.1',visible:pickerVisible}};
+  const action=pickerVisible?'hide':'show';
+  return {ok:true,receiver_session,receiver,picker_inventory:{state:'Loaded',version:'fixture-version',visible:pickerVisible},
+   lifecycle:{...bound,widgets:{picker:{page_source:'receiver',receiver_state:'running',receiver_payload_version:'fixture-version',operations:{[action]:{available:true,offers:[
+    {release_id:'reviewed-overlay',receiver_payload_version:'fixture-version'}]}}}}}};
  },{advanced:false,selectedTarget:receiver});
  await flush();
  await button(visibility.root,'Hide overlay').onclick();
  assert.equal(visibilityAction.action,'hide');
  assert.equal(visibilityAction.expected_target.serial_number,receiver.serial_number);
+ assert.equal(visibilityAction.release_id,'reviewed-overlay');
+ assert.equal(visibilityAction.expected_boot_id,bootId);
  assert(button(visibility.root,'Show overlay'));
+ await button(visibility.root,'Show overlay').onclick();
+ assert.equal(visibilityAction.action,'show');
+ assert(button(visibility.root,'Hide overlay'));
  visibility.page.close();
 
  failed.page.close();
 
  const classic={...receiver,device_name:'Ascent_VRX'};
- const classicWidgets=mount(async()=>({ok:true,receiver_session,receiver:classic,
-  installed_version:null,classic_handoff_verified:true,available_releases:[]}),
-  {advanced:false,selectedTarget:classic});
- await flush();
- assert(walk(classicWidgets.root).some(node=>node.textContent==='Loaded'&&node.className==='good'));
- assert(!button(classicWidgets.root,'Unload'));
- classicWidgets.page.close();
+ for(const [state,rawHandoff] of [['present',false],['unknown',true]]){
+  const classicWidgets=mount(async()=>({ok:true,receiver_session,receiver:classic,
+   installed_version:null,classic_handoff_verified:rawHandoff,available_releases:[],
+   release_archives:[{state:'verified',version:'fixture-local-version'}],
+   lifecycle:{...bound,receiver:classic,widgets:{netrunner:{receiver_state:state,receiver_payload_version:null,operations:{}}}}}),
+   {advanced:false,selectedTarget:classic});
+  await flush();
+  assert.equal(walk(classicWidgets.root).some(node=>node.textContent==='Loaded'&&node.className==='good'),state==='present');
+  const row=walk(classicWidgets.root).find(node=>node.tagName==='tr'&&node.textContent.startsWith('NetRunner'));
+  assert.equal(row.textContent.includes('fixture-local-version'),state!=='present');
+  assert(!button(classicWidgets.root,'Unload'));
+  classicWidgets.page.close();
+ }
 
  const consolidated=mount(async()=>({ok:true,packages:[
   {id:'picker',name:'ascent-picker.zip',source:'library',kind:'unified',version:'1.2.1'},
