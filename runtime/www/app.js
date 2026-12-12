@@ -19,6 +19,8 @@ const hx = v => typeof v === 'number' ? `0x${v.toString(16).toUpperCase().padSta
 const safeErr = v => { const x=String(v??'').replace(/[A-Z]:\\[^:\r\n]+/gi,'<local-path>').replace(/\\\\[^:\r\n]+/g,'<network-path>'); if(/failed to fetch/i.test(x)) return 'LOCAL RUNTIME REQUEST FAILED'; return x.slice(0,240); };
 
 const ERROR_SENTENCES = {
+  WIDGET_STOP_UNCONFIRMED: 'Service Mode is off. Some desktop widget views could not confirm shutdown.',
+  SERVICE_MODE_DISABLED: 'Service Mode is off for this desktop session.',
   CLIENT_KEY_ALGORITHM_INCOMPATIBLE: 'The selected credential type is incompatible with this receiver. Check the supported credential type under Advanced.',
   CLIENT_KEY_ALGORITHM_MISMATCH: 'The stored key algorithm does not match the selected credential type. Existing keys were preserved; check the selected credential before trying again.',
   SSH_READINESS_NOT_VERIFIED: 'SSH authentication or its fixed no-op did not complete. The matching client public key must already be authorized on this receiver. No receiver trust record was created by this attempt.',
@@ -295,7 +297,7 @@ let widgetPackageSnapshot={}, widgetReceiverReport=null, widgetReceiverGeneratio
 let pickerPreviewSelection=null, pickerPreviewRequest=0;
 function selectedWidgetTarget(){
   const receiver=ident();
-  return state.activeConnection?.connected===true&&state.app?.service_mode_available===true&&
+  return state.activeConnection?.connected===true&&state.app?.service_mode_available===true&&state.app.service_mode_enabled!==false&&
     state.capabilities?.role==='receiver'&&receiver?.serial_number?receiver:null;
 }
 function widgetReceiverKey(target){
@@ -355,7 +357,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const pickerSource=widgets?.picker?.page_source;
   const pickerLoaded=pickerSource==='receiver'&&widgets.picker.receiver_state==='running';
   const selection=widgetSelectionKey(state.activeConnection);
-  const localPicker=!selection||state.app?.service_mode_available!==true||
+  const localPicker=!selection||state.app?.service_mode_enabled===false||state.app?.service_mode_available!==true||
     (!key&&state.activeConnection?.network_target)||pickerSource==='local_preview'||
     (!pickerSource&&pickerPreviewSelection===selection);
   const boundMonitor=receiver=>!!receiverReport&&widgetReceiverKey(receiver)===key&&
@@ -762,7 +764,7 @@ function renderRf(){
 }
 
 function fccControlPanel(){
-  if(state.app?.service_mode_available!==true)return '';
+  if(state.app?.service_mode_available!==true||state.app.service_mode_enabled===false)return '';
   const identity=vendorRfIdentity();
   const f=state.fccControl?.identity===identity?state.fccControl:null;
   if(!f?.doc){
@@ -2915,7 +2917,7 @@ function backgroundImagePanel(){
     body+=`<img alt="Prepared no-signal background" style="max-width:100%;height:auto" src="data:image/jpeg;base64,${esc(p.jpeg_base64)}">`
       +`<div class="toolbar"><button class="action" id="backgroundSave">SAVE JPEG</button><span>${esc(p.filename)}</span></div>`;
   }
-  if(state.app?.background_receiver_stage&&w.prepared?.preparation_id){
+  if(state.app?.background_receiver_stage&&state.app.service_mode_enabled!==false&&w.prepared?.preparation_id){
     body+=`<button class="secondary" id="backgroundStage"${w.busy?' disabled':''}>SEND TO RECEIVER</button>`;
   }
   if(w.busy)body+=`<div role="status"><progress aria-label="Working on background image"></progress></div>`;
@@ -3029,7 +3031,43 @@ async function readDeviceCapabilities(){
 
 const SERVICE_ACTIVATION_PROGRESS='Activating Service Mode…';
 
+async function setDesktopServiceMode(enabled){
+  const w=localServiceState();
+  if(w.busy)return;
+  w.busy=true;
+  w.error=null;
+  w.phase=enabled?'Enabling Service Mode…':'Disabling Service Mode…';
+  render();
+  try{
+    const response=await fetch('/api/service-mode/local/enabled',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled})
+    });
+    const result=await response.json();
+    if(result.enabled!==enabled||(!result.ok&&result.error!=='WIDGET_STOP_UNCONFIRMED'))
+      throw new Error(humanError(result.error||'Service Mode change unconfirmed.'));
+    state.app.service_mode_enabled=enabled;
+    state.localService=result.ok?null:{busy:false,error:humanError(result.error)};
+    state.manualService=null;
+    state.serviceEnrollment=null;
+    state.fccControl=null;
+    pickerPreviewRequest++;
+    pickerPreviewSelection=null;
+    closeWidgetCatalogPage();
+    widgetPackageSnapshot={...widgetPackageSnapshot,
+      monitors:(widgetPackageSnapshot.monitors||[]).filter(view=>!view.receiver)};
+    acceptWidgetReceiverReport(null);
+    if(enabled)refreshWidgetReceiverReport();
+  }catch(error){
+    w.error=humanError(error.message||error);
+  }finally{
+    w.busy=false;
+    w.phase=null;
+    render();
+  }
+}
+
 function loadServiceEnrollment(){
+  if(state.app?.service_mode_enabled===false)return;
   const identity=vendorRfIdentity(), w=localServiceState(),manual=manualServiceState();
   const previous=state.serviceEnrollment;
   if(previous?.identity===identity&&previous.activation===w.activation&&previous.verification===manual.receiverResult)return;
@@ -3047,6 +3085,12 @@ function localServicePanel(){
   if(!state.app?.local_credential_preparation||(!receiverSelected&&!advanced))return '';
   const w=localServiceState(),manual=manualServiceState();
   let body='';
+  if(state.app.service_mode_enabled===false){
+    body=notice('Service Mode is off for this desktop session. Receiver enrollment and saved keys are preserved.');
+    if(w.error)body+=notice(w.error,'warn');
+    body+=`<button id="serviceEnable" ${w.busy?'disabled':''}>ENABLE SERVICE MODE</button>`;
+    return panel('SERVICE MODE',body);
+  }
   if(receiverSelected){
     if(w.blocker){
       body='<div class="notice warn">Automatic Service Mode setup is not available for this receiver and firmware: '+esc(w.blocker)+'. The receiver was not changed. If this receiver already authorizes your key, use the manual verification under Advanced.</div>';
@@ -3116,6 +3160,10 @@ function localServicePanel(){
     }
   }
   if(receiverSelected){
+    if(state.app.service_mode_enabled===true){
+      body+=`<button class="secondary" id="serviceDisable" ${w.busy?'disabled':''}>DISABLE SERVICE MODE</button>`;
+      body+='<p>Disabling closes receiver-connected widget views for this desktop session and keeps your keys.</p>';
+    }
     const status=state.serviceEnrollment;
     const label=status?.identity===vendorRfIdentity()?status.label:'CHECKING…';
     body=kv('Enrollment',val(label,label==='ACTIVE'?'good':label==='INACTIVE'?'muted':'warnc'),false)+body;
@@ -3206,6 +3254,8 @@ function bindLocalServicePanel(){
   });
   $('#serviceReceiverInspect')?.addEventListener('click',onCurrentSelection(()=>receiverServiceRequest('inspect')));
   $('#serviceReceiverVerify')?.addEventListener('click',onCurrentSelection(()=>receiverServiceRequest('verify')));
+  $('#serviceEnable')?.addEventListener('click',()=>setDesktopServiceMode(true));
+  $('#serviceDisable')?.addEventListener('click',()=>setDesktopServiceMode(false));
   $('#serviceActivate')?.addEventListener('click',()=>localServiceActivate());
   $('#serviceProceed')?.addEventListener('click',()=>localServiceActivate(true));
   $('#serviceLocalCheck')?.addEventListener('click',onCurrentSelection(()=>localServiceRequest()));

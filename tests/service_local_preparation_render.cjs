@@ -209,3 +209,30 @@ async function checkManualProfile(){
   console.log('Manual credential defaults, overrides and selection changes passed');
 }
 checkManualProfile().catch(error=>{console.error(error);process.exitCode=1;});
+
+async function checkDesktopServiceMode(){
+  const run=boot({fetch:async(path,options)=>{
+    assert.equal(path,'/api/service-mode/local/enabled');
+    assert.equal(options.method,'POST');
+    return {ok:true,json:async()=>({ok:true,enabled:JSON.parse(options.body).enabled})};
+  }});
+  vm.runInContext('render=()=>{}; refreshWidgetReceiverReport=()=>{};',run);
+  const toggle=vm.runInContext('setDesktopServiceMode',run);
+  const flow=run.__ui;
+  flow.state.app={local_credential_preparation:true,service_mode_enabled:true,service_mode_available:true};
+  flow.state.capabilities={connection_state:'connected_recognized',role:'receiver'};
+  flow.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_Max_WF',serial_number:'fixture'}};
+  assert(flow.localServicePanel().includes('DISABLE SERVICE MODE'));
+  flow.state.serviceEnrollment={label:'ACTIVE'};
+  flow.state.manualService={observation:{id:'old'}};
+  await toggle(false);
+  assert.equal(flow.state.serviceEnrollment,null);
+  assert.equal(flow.state.manualService,null);
+  const disabled=flow.localServicePanel();
+  assert(disabled.includes('ENABLE SERVICE MODE'));
+  assert(!disabled.includes('ACTIVATE SERVICE MODE'));
+  await toggle(true);
+  assert(flow.localServicePanel().includes('ACTIVATE SERVICE MODE'));
+  assert(!flow.localServicePanel().includes('Already set up'));
+}
+checkDesktopServiceMode().catch(error=>{console.error(error);process.exitCode=1;});

@@ -21,6 +21,7 @@ if (args.Length == 1 && args[0] == "token-policy")
         ("GET", "/api/widgets/packages/discover"), ("POST", "/api/widgets/packages/import"),
         ("POST", "/api/widgets/packages/load"), ("POST", "/api/widgets/packages/unload"),
         ("GET", "/api/vtx-recovery"), ("POST", "/api/vtx-recovery/action"),
+        ("POST", "/api/service-mode/local/enabled"),
         ("POST", "/api/service-mode/local/activate")
     })
     {

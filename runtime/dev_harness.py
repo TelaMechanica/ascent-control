@@ -142,6 +142,8 @@ def local_service_preparation(*, create=False, body=None):
 # Trusted host composition only. No request may choose an endpoint, credential
 # path, login or command. Construction performs no receiver I/O.
 _RECEIVER_SERVICE = None
+_SERVICE_MODE_ENABLED = True
+_SERVICE_MODE_LOCK = threading.RLock()
 
 
 def _service_mode_identify():
@@ -467,6 +469,8 @@ def local_service_activate(body=None):
     try:
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
+        if not _SERVICE_MODE_ENABLED:
+            return {'ok': False, 'error': 'SERVICE_MODE_DISABLED'}
         # First access opens the serial port; stand discovery down so it does not
         # race the tool for the exclusive COM handle while a run is in flight.
         DEVICE_OPERATION_STATE.update({'active': True, 'operation_id': 'service_mode_activate',
@@ -522,7 +526,45 @@ def _fcc_request(action, body=None):
         DEVICE_MUTATION_LOCK.release()
 
 
+def set_desktop_service_mode(body, views):
+    """End desktop access without changing enrollment or receiver state."""
+    global _SERVICE_MODE_ENABLED, _RECEIVER_SERVICE
+    if set(body) != {'enabled'} or type(body['enabled']) is not bool:
+        return {'ok': False, 'error': 'INVALID_SERVICE_REQUEST'}
+    if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+        return {'ok': False, 'error': 'DEVICE_BUSY'}
+    try:
+        if DEVICE_OPERATION_STATE.get('active') or HOST_STATE.get('shutting_down'):
+            return {'ok': False, 'error': 'DEVICE_BUSY'}
+        with _SERVICE_MODE_LOCK:
+            _SERVICE_MODE_ENABLED = body['enabled']
+            if not _SERVICE_MODE_ENABLED:
+                # Retire pending observations and captured widget callbacks even
+                # if the same receiver is enabled again during this process.
+                _RECEIVER_SERVICE = None
+                cleanup_failed = False
+                for view in views.status():
+                    if 'receiver' in view:
+                        try:
+                            views.unload(view['name'])
+                        except (OSError, subprocess.TimeoutExpired):
+                            cleanup_failed = True
+                if cleanup_failed:
+                    return {'ok': False, 'enabled': False, 'error': 'WIDGET_STOP_UNCONFIRMED'}
+            return {'ok': True, 'enabled': _SERVICE_MODE_ENABLED}
+    finally:
+        DEVICE_MUTATION_LOCK.release()
+
+
 def _receiver_service():
+    from ascent_core.service_access import AccessDenied
+    with _SERVICE_MODE_LOCK:
+        if not _SERVICE_MODE_ENABLED:
+            raise AccessDenied('SERVICE_MODE_DISABLED')
+        return _current_receiver_service()
+
+
+def _current_receiver_service():
     global _RECEIVER_SERVICE
     if _RECEIVER_SERVICE is None:
         import receiver_identity
@@ -531,14 +573,16 @@ def _receiver_service():
         from ascent_core.receiver_ssh import ReadinessSsh
         from ascent_core.service_enrollment import ProtectedEnrollments
         from ascent_core.service_receiver import ReceiverService
-        _RECEIVER_SERVICE = ReceiverService(
+        service = ReceiverService(
             selector=SelectedReceiver(session=SESSION, resolve_identity=receiver_identity.resolve,
                 classify=device_capability.classify, endpoint=lambda: HOST_CFG['ground']),
             credentials=_selected_service_credential,
             enrollments=ProtectedEnrollments(local_settings.config_root() / 'receiver-trust-v1'),
             transport=ReadinessSsh(channel=SelectedSshChannel()),
-            enabled=lambda: os.name == 'nt' and bool(_HOST_SESSION_TOKEN) and not HOST_STATE['shutting_down'],
+            enabled=lambda: service is _RECEIVER_SERVICE and _SERVICE_MODE_ENABLED
+                            and os.name == 'nt' and bool(_HOST_SESSION_TOKEN) and not HOST_STATE['shutting_down'],
             rtsp_baseline_db=local_settings.config_root() / 'netrunner-rtsp-baselines.sqlite3')
+        _RECEIVER_SERVICE = service
     return _RECEIVER_SERVICE
 
 
@@ -6651,7 +6695,13 @@ class Handler(SimpleHTTPRequestHandler):
             self.json_response({'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}, 400)
             return
         try:
-            self.json_response(self._local_widget_package_request(action))
+            # Serialize view binding and registration with desktop disable.
+            if action == 'load':
+                with _SERVICE_MODE_LOCK:
+                    result = self._local_widget_package_request(action)
+            else:
+                result = self._local_widget_package_request(action)
+            self.json_response(result)
         except (OSError, ValueError, TypeError):
             self.json_response({'ok': False, 'error': 'WIDGET_OPERATION_UNCONFIRMED'}, 409)
 
@@ -6763,6 +6813,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "version": APP_VERSION,
                 "edition": APP_EDITION,
                 "service_mode_available": SERVICE_MODE_AVAILABLE,
+                "service_mode_enabled": SERVICE_MODE_AVAILABLE and _SERVICE_MODE_ENABLED,
                 "background_receiver_stage": SERVICE_MODE_AVAILABLE and bool(_HOST_SESSION_TOKEN) and os.name == "nt",
                 "local_credential_preparation": SERVICE_MODE_AVAILABLE and bool(_HOST_SESSION_TOKEN) and os.name == "nt",
                 "mode": "operation-qualified",
@@ -7068,6 +7119,16 @@ class Handler(SimpleHTTPRequestHandler):
             if not self._require_service_mode(): return
             if not self._require_host_session(): return
             result = local_service_preparation(create=True, body=self._read_json_body())
+            self.json_response(result, 200 if result.get('ok') else 409)
+            return
+        if p == '/api/service-mode/local/enabled':
+            if not self._require_service_mode() or not self._require_host_session(): return
+            try:
+                body = self._read_json_body()
+            except (ValueError, UnicodeError):
+                self.json_response({'ok': False, 'error': 'INVALID_SERVICE_REQUEST'}, 400)
+                return
+            result = set_desktop_service_mode(body, self.server.reviewed_widget_views)
             self.json_response(result, 200 if result.get('ok') else 409)
             return
         if p == '/api/service-mode/local/activate':

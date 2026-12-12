@@ -154,6 +154,7 @@ def test_ac_edition_hides_service_mode_endpoints(server, monkeypatch):
                          ('POST', '/api/service-mode/local/credential'),
                          ('POST', '/api/service-mode/local/receiver/inspect'),
                          ('POST', '/api/service-mode/local/prepare'),
+                         ('POST', '/api/service-mode/local/enabled'),
                          ('POST', '/api/service-mode/local/activate')]:
         status, doc = request(server, method, path, token=TOKEN, body={'confirmed': True})
         assert status == 404 and doc['error'] == 'SERVICE_MODE_NOT_AVAILABLE'
@@ -185,3 +186,59 @@ def test_saved_enrollment_is_scoped_to_desktop_and_selected_receiver(server, mon
     path = '/api/service-mode/local/status?view=enrollment'
     assert request(server, 'GET', path)[0] == 403
     assert request(server, 'GET', path, token=TOKEN) == (200, {'ok': True, 'enrolled': enrolled})
+
+
+def test_desktop_disable_ends_bound_views_and_retires_service(server, monkeypatch, tmp_path):
+    from ascent_core.service_access import AccessDenied
+
+    path = '/api/service-mode/local/enabled'
+    monkeypatch.setattr(app, '_SERVICE_MODE_ENABLED', True)
+    monkeypatch.setattr(app, '_RECEIVER_SERVICE', None)
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    monkeypatch.setattr(app, '_build_activation_orchestrator', lambda *_: pytest.fail('unexpected activation'))
+    views = server.reviewed_widget_views
+    active = [{'name': 'bound', 'receiver': {}}, {'name': 'local'}]
+    monkeypatch.setattr(views, 'status', lambda: list(active))
+    monkeypatch.setattr(views, 'unload', lambda name: active.remove({'name': name, 'receiver': {}}))
+
+    off = {'enabled': False}
+    assert request(server, 'POST', path, body=off)[0] == 403
+    for body in ({}, {'enabled': 0}, {'enabled': 'false'}, {**off, 'receiver': 'unexpected'}):
+        assert request(server, 'POST', path, token=TOKEN, body=body)[0] == 409
+    with app.DEVICE_MUTATION_LOCK:
+        assert request(server, 'POST', path, token=TOKEN, body=off)[1]['error'] == 'DEVICE_BUSY'
+    assert app._SERVICE_MODE_ENABLED and len(active) == 2
+
+    for _ in range(10):
+        previous = app._receiver_service()
+        assert request(server, 'POST', path, token=TOKEN, body=off) == (200, {'ok': True, **off})
+        assert active == [{'name': 'local'}]
+        assert request(server, 'GET', '/api/app')[1]['service_mode_enabled'] is False
+        assert app.local_service_activate({})['error'] == 'SERVICE_MODE_DISABLED'
+        assert app.receiver_readiness_request('inspect', {})['error'] == 'SERVICE_MODE_DISABLED'
+        with pytest.raises(AccessDenied, match='SERVICE_MODE_DISABLED'):
+            app._receiver_service()
+        assert request(server, 'POST', path, token=TOKEN, body={'enabled': True}) == (
+            200, {'ok': True, 'enabled': True})
+        assert app._receiver_service() is not previous
+        with pytest.raises(AccessDenied, match='SERVICE_MODE_PROVIDER_UNAVAILABLE'):
+            previous._require()
+
+
+def test_disable_preserves_off_state_if_a_bound_view_fails_to_stop(server, monkeypatch):
+    monkeypatch.setattr(app, '_SERVICE_MODE_ENABLED', True)
+    monkeypatch.setattr(app, '_RECEIVER_SERVICE', None)
+    views = server.reviewed_widget_views
+    monkeypatch.setattr(views, 'status', lambda: [{'name': name, 'receiver': {}} for name in ('first', 'second')])
+    attempted = []
+
+    def unload(name):
+        attempted.append(name)
+        if name == 'first':
+            raise OSError('fixture')
+
+    monkeypatch.setattr(views, 'unload', unload)
+    status, doc = request(server, 'POST', '/api/service-mode/local/enabled', token=TOKEN, body={'enabled': False})
+    assert status == 409 and doc == {'ok': False, 'enabled': False, 'error': 'WIDGET_STOP_UNCONFIRMED'}
+    assert attempted == ['first', 'second']
+    assert not app._SERVICE_MODE_ENABLED
