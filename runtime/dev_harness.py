@@ -1105,8 +1105,7 @@ def device_capabilities() -> dict:
     read SCANNING…. NO DEVICE, SCANNING and DETECTED are now distinct states and all
     three show the host-local pages only.
     """
-    dev = SESSION.device
-    identity = dict(dev.identity or {}) if dev else {}
+    generation, dev, identity = SESSION.identity_snapshot()
     raw = identity.get("device_name")
     disc = discovery_summary()
     state = device_capability.derive_connection_state(
@@ -1136,8 +1135,10 @@ def device_capabilities() -> dict:
                    identity_proven=False, transport="ethernet",
                    visible=[p for p in doc["pages"] if doc["pages"][p]["visible"]],
                    hidden=[p for p in doc["pages"] if not doc["pages"][p]["visible"]])
-    elif dev is not None and SESSION.device is dev and doc["role"] == device_capability.ROLE_RECEIVER:
-        doc["receiver_profile"] = resolve_receiver_profile(raw, identity.get("firmware"))
+    elif dev is not None and doc["role"] == device_capability.ROLE_RECEIVER:
+        profile = resolve_receiver_profile(raw, identity.get("firmware"))
+        if SESSION.generation == generation:
+            doc["receiver_profile"] = profile
     return doc
 
 def utc_now() -> str:

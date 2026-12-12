@@ -8,7 +8,10 @@ Picker and NetRunner can receive the same description for their current receiver
 and boot. Widget authors can inspect the catalog offline with
 `python tools/widget_sdk.py profiles`. See the [SDK contract](sdk/README.md#receiver-hardware-profiles).
 
-The host suite passed 1,303 tests with 25 skips and 96 passing subtests.
+The desktop captures the selected identity and its session generation together.
+A material refresh, replacement or disconnect withdraws the profile from an
+in-flight observation, including a swap back to the original receiver.
+The host suite passed 1,314 tests with 25 skips and 96 passing subtests.
 Both edition stamps passed an isolated payload check. The reviewed Picker and
 NetRunner revisions passed the session fixtures. Their current standalone
 checkouts still need reconciliation before repinning. Physical qualification

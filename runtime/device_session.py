@@ -571,6 +571,12 @@ class DeviceSession:
         """Current session generation (see _generation). Capture before an async read."""
         return self._generation
 
+    def identity_snapshot(self) -> tuple[int, SelectedDevice | None, dict]:
+        """Read the selection epoch and its identity together, without device I/O."""
+        with self._lock:
+            device = self._device
+            return self._generation, device, dict(device.identity) if device is not None else {}
+
     def still_present(self, inventory: dict | None) -> bool:
         """Is the selected device still in this inventory?
 
