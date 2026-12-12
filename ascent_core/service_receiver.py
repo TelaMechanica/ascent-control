@@ -905,11 +905,12 @@ fi
                 digest = inventory.get('wpa_cli')
                 if isinstance(digest, str) and re.fullmatch('[a-f0-9]{64}', digest):
                     # Some builds expose the pinned supplicant even when iw is unavailable.
+                    # Keep errexit local so a missing supplicant still yields the boot marker.
                     command = (
-                        'set -e; tool=/usrdata/ascent/netrunner/wpa_cli; '
+                        '( set -e; tool=/usrdata/ascent/netrunner/wpa_cli; '
                         'test ! -L "$tool"; test -x "$tool"; '
                         f'test "$(sha256sum "$tool" | cut -d " " -f 1)" = {digest}; '
-                        '"$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status'
+                        '"$tool" -p /tmp/ascent_wpa_ctrl -i wlan0 status )'
                     )
                     status, fallback_session = self._read_widget_session(enrollment, target, command, 6)
                     enrollment.check()

@@ -610,6 +610,29 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
     report = service.netrunner_view_network(selected, pins)
     assert report['observed_access_point'] == {'state': 'enabled', 'interface': 'wlan0'}
     assert report['observed_wifi_mode'] is None and report['observed_wifi'] == {}
+    # Execute the actual shell control flow. A Max running an AP may have
+    # no client supplicant, so the pinned status tool exits nonzero.
+    import shutil
+    import subprocess
+    if shutil.which('sh'):
+        def offline_client(enrollment, command, timeout):
+            if 'iw dev wlan0 info' in command:
+                return persistent_ap_status(enrollment, command, timeout)
+            start = command.index('tool=/usrdata/ascent/netrunner/wpa_cli')
+            end = command.index('wlan0 status') + len('wlan0 status')
+            script = (command[:start] + 'false' + command[end:]).replace(
+                'cat /proc/sys/kernel/random/boot_id', 'echo ' + primary_boot)
+            result = subprocess.run(['sh', '-c', script], capture_output=True, text=True, timeout=timeout)
+            assert result.returncode == 1
+            return {'rc': result.returncode, 'stdout': result.stdout}
+
+        transport._run_reviewed_widget_command = offline_client
+        offline = service.netrunner_view_network(selected, pins)
+        assert offline['observed_access_point'] == report['observed_access_point']
+        assert offline['receiver_profile'] == report['receiver_profile']
+        assert offline['observed_wifi_mode'] is None
+        transport._run_reviewed_widget_command = persistent_ap_status
+
     other_boot = fallback_boot
     assert 'observed_access_point' not in service.netrunner_view_network(selected, pins)
     primary_boot = other_boot = 'unavailable'
