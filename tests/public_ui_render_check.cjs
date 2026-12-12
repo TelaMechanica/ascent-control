@@ -121,7 +121,7 @@ ok(items.length===0,'no widget names appear before a view is loaded');
 const widgetText='<img src=x onerror=synthetic()>';
 ui.syncLoadedWidgetMenu({tracker:{loaded:true,url:'http://127.0.0.1:43210/'},
  declarative:[{id:'fixture',display_name:'Fixture',text:widgetText}]});
-ok(items.map(item=>item.textContent).join(',')==='Tracker,Fixture'&&!items[0].href,
+ok(items.map(item=>item.textContent).join(',')==='TRACKER,FIXTURE'&&!items[0].href,
  'Tracker uses an in-app navigation button');
 const widgetContent=ctx.document.querySelector('#content');
 widgetContent.querySelector=()=>null;
@@ -130,14 +130,14 @@ items[0].onclick();
 ok(ui.state.view==='loaded-widget:tracker'&&widgetContent.children[0]?.src==='http://127.0.0.1:43210/',
  'Running Tracker opens inside the app');
 items[1].onclick();
-ok(ui.state.view==='loaded-widget:fixture'&&widgetContent.children[1].textContent===widgetText,
+ok(ui.state.view==='loaded-widget:fixture'&&widgetContent.children[0].textContent==='FIXTURE'&&widgetContent.children[1].textContent===widgetText,
  'loaded SDK view opens its own page and renders literal text');
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},declarative:[]});
 ok(items.length===0&&ui.state.view==='device','Unload removes the navigation entry and clears the selected view');
 ui.syncLoadedWidgetMenu({tracker:{loaded:false},monitors:[
  {id:'picker',url:'http://127.0.0.1:43212/'},{id:'netrunner',url:'https://example.invalid/'}],
  declarative:[{id:'picker',display_name:'Picker SDK preview',text:'Fixture'}]});
-ok(items.length===1&&items[0].textContent==='Picker'&&typeof items[0].onclick==='function'&&!items[0].href,
+ok(items.length===1&&items[0].textContent==='PICKER'&&typeof items[0].onclick==='function'&&!items[0].href,
  'reviewed loopback desktop views get one navigation button and foreign URLs are refused');
 widgetContent.querySelector=()=>null;
 items[0].onclick();
@@ -168,7 +168,7 @@ connect({connected:true,serial_identity:widgetTarget});
 accept(reportFor({...widgetTarget,serial_number:'other'},{network:'present'}));
 ok(!activeNetRunner(),'A report for another receiver does not expose NetRunner');
 accept(reportFor(widgetTarget,{network:'present'}));
-ok(items.some(item=>item.dataset.view==='loaded-widget:netrunner'),'Verified receiver installation exposes NetRunner');
+ok(items.some(item=>item.dataset.view==='loaded-widget:netrunner'&&item.textContent==='NETRUNNER'),'Verified receiver installation exposes NetRunner');
 ok(!activeNetRunner()?.url,'An unbound NetRunner page cannot represent a verified receiver');
 const oldNetRunnerPackage={id:'netrunner',kind:'monitor',source:'library',name:'old-netrunner.zip'};
 const currentNetRunnerPackage={...oldNetRunnerPackage,name:'current-netrunner.zip',preferred:true};
@@ -285,7 +285,7 @@ mapsterContent.querySelector=()=>null;
 mapsterContent.replaceChildren=(...children)=>{mapsterContent.children=children;};
 mapster.__ui.syncLoadedWidgetMenu({packages:[
  {...mapsterPackage,name:'fixture-older.zip',source:'library',preferred:false},mapsterPackage]});
-ok(mapsterItems.length===1&&mapsterRequests.length===0,'Application-folder Mapster is offered without launching it');
+ok(mapsterItems.length===1&&mapsterItems[0].textContent==='MAPSTER'&&mapsterRequests.length===0,'Application-folder Mapster is offered without launching it');
 mapsterItems[0].onclick();
 const trackerName='ascent-tracker-standalone-0.1.4.zip';
 const trackerPackage={id:'tracker',name:trackerName,source:'library',kind:'host',version:'0.1.4'};
