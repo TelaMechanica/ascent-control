@@ -32,10 +32,12 @@ def test_desktop_profile_uses_the_selected_receiver(session):
     selected = host.device_capabilities()
     assert selected["receiver_profile"]["definition_id"] == "vrx.max.wf"
     assert selected["receiver_profile"]["status"] == "matched"
+    assert selected["receiver_hardware"]["definition_id"] == "vrx.max.wf"
 
     session.set_identity({**MAX_WF, "firmware": "Ascent_VRX_Pro_18_21_10"})
     conflict = host.device_capabilities()
     assert conflict["receiver_profile"] == {"status": "ambiguous"}
+    assert "receiver_hardware" not in conflict
     assert conflict["pages"] == selected["pages"]
 
     session.connect(candidate={"id": "ethernet", "network_target": {"kind": "max"}}, identity={})
@@ -68,11 +70,13 @@ def test_profile_is_bound_to_one_selection_generation(session, monkeypatch, tran
     if transition == "unchanged":
         assert session.generation == generation
         assert response["receiver_profile"]["definition_id"] == "vrx.max.wf"
+        assert response["receiver_hardware"]["definition_id"] == "vrx.max.wf"
         return
     if transition in ("refresh", "round-trip"):
         assert session.device is original
     assert session.generation > generation
     assert "receiver_profile" not in response
+    assert "receiver_hardware" not in response
 
 
 def test_identity_refresh_while_resolving_profile(session, monkeypatch):

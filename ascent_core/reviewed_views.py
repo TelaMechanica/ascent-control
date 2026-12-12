@@ -210,7 +210,7 @@ def operation(connected, eligible=True, reason='receiver_state_required'):
         return {'available': False, 'reason': 'host_binding_unavailable'}
     return {'available': bool(eligible), 'reason': None if eligible else reason}
 
-def capability_document(session, operations, profile=None):
+def capability_document(session, operations, profile=None, hardware=None):
     if not session or not session.get('boot_id'):
         operations = {name: {'available': False, 'reason': 'receiver_boot_unverified'}
                       for name in operations}
@@ -218,6 +218,11 @@ def capability_document(session, operations, profile=None):
                 'operations': operations}
     if profile is not None and session and session.get('receiver_id') and session.get('boot_id'):
         document['receiver_profile'] = profile
+        if (isinstance(hardware, dict) and isinstance(profile, dict) and profile.get('status') == 'matched'
+                and hardware.get('schema') == 'ascent.receiver-hardware.v1'
+                and hardware.get('definition_id') == profile.get('definition_id')
+                and hardware.get('definition_revision') == profile.get('definition_revision')):
+            document['receiver_hardware'] = hardware
     return document
 
 """
@@ -257,7 +262,8 @@ class PickerRuntimeView:
             if status.get('result') != 'status':
                 raise ValueError('Unexpected Picker reply')
             status['runtime_capabilities'] = picker_capabilities(
-                report.get('receiver_session'), status, report.get('receiver_profile'))
+                report.get('receiver_session'), status, report.get('receiver_profile'),
+                report.get('receiver_hardware'))
             return status
         except (OSError, ValueError, KeyError):
             raise OSError('Could not read Picker runtime on the selected receiver.') from None
@@ -329,12 +335,12 @@ def fleet_aliases():
 if aliases_url:
     picker_app.fleet_entries = fleet_aliases
 
-def picker_capabilities(session, runtime, profile=None):
+def picker_capabilities(session, runtime, profile=None, hardware=None):
     ready = runtime is not None and not runtime.get('busy') and not runtime.get('faulted')
     return capability_document(session, {
         'picker.select': operation(select_url, ready, 'picker_runtime_not_ready'),
         'picker.config.apply': operation(config_apply_url, ready, 'picker_runtime_not_ready'),
-    }, profile)
+    }, profile, hardware)
 
 def picker_document(host_only=False, *, status_only=False):
     report = (picker_app.runtime_status(runtime_view) if status_only else
@@ -419,7 +425,8 @@ def wifi_capabilities(network):
                                      'owned_access_point_required'),
         'wifi.ap.stop': operation(ap_stop_url, pending, 'owned_access_point_required'),
     }
-    return capability_document(session, operations, network.get('receiver_profile'))
+    return capability_document(session, operations, network.get('receiver_profile'),
+                               network.get('receiver_hardware'))
 
 def network_document(self, body=None):
     document = offline_document(self, body)

@@ -13,7 +13,7 @@ from ascent_core.widget_sdk import (
 )
 from ascent_core.widget_catalog_io import open_folder
 from ascent_core.widget_catalog import scan_folder
-from ascent_core.receiver_profiles import profile_definitions
+from ascent_core.receiver_profiles import hardware_catalog, profile_definitions
 
 
 def build_example(output):
@@ -43,16 +43,17 @@ def check_candidate(path, expected_sha256):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('contract', 'profiles', 'example', 'validate', 'catalog', 'check'))
+    parser.add_argument('action', choices=('contract', 'profiles', 'hardware', 'example', 'validate', 'catalog', 'check'))
     parser.add_argument('package', nargs='?', type=Path)
     parser.add_argument('--sha256', help='Expected archive SHA-256 for check')
     args = parser.parse_args()
     if args.sha256 is not None and (args.action != 'check' or not re.fullmatch(r'[0-9a-f]{64}', args.sha256)):
         parser.error('--sha256 requires check and 64 lowercase hexadecimal characters')
-    if args.action in ('contract', 'profiles'):
+    reports = {'contract': package_contract, 'profiles': profile_definitions, 'hardware': hardware_catalog}
+    if args.action in reports:
         if args.package is not None:
             parser.error(f'{args.action} does not take a package')
-        result = package_contract() if args.action == 'contract' else profile_definitions()
+        result = reports[args.action]()
         print(json.dumps(result, sort_keys=True))
         raise SystemExit(0)
     if args.package is None:

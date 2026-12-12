@@ -281,6 +281,11 @@ def test_wifi_capabilities_require_a_boot_and_actual_operation_binding():
     network = {'receiver_session': session, 'observed_wifi_mode': 'CLIENT',
                'observed_wifi': {'associated': True}}
     result = capabilities(network)
+    from ascent_core.receiver_profiles import receiver_profile_fields, resolve_receiver_profile
+    fields = receiver_profile_fields(resolve_receiver_profile('Ascent_VRX_Pro', '18.21.10'), '18.21.10')
+    assert capabilities({**network, **fields}) == {**result, **fields}
+    wrong = {**fields['receiver_hardware'], 'definition_revision': 'another-revision'}
+    assert 'receiver_hardware' not in capabilities({**network, **fields, 'receiver_hardware': wrong})
     assert 'receiver_profile' not in result
     profile = {'status': 'ambiguous'}
     assert capabilities({**network, 'receiver_profile': profile}) == {**result, 'receiver_profile': profile}
@@ -322,6 +327,11 @@ def test_picker_forwards_only_the_current_session_profile():
         return document['runtime_capabilities']
 
     old = capabilities()
+    from ascent_core.receiver_profiles import receiver_profile_fields, resolve_receiver_profile
+    fields = receiver_profile_fields(resolve_receiver_profile('Ascent_VRX_Pro', '18.21.10'), '18.21.10')
+    observation.update(fields)
+    assert capabilities() == {**old, **fields}
+    observation.pop('receiver_hardware')
     assert 'receiver_profile' not in old
     profile = {'status': 'unknown'}
     observation['receiver_profile'] = profile

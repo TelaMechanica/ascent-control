@@ -301,6 +301,16 @@ strings describe the scope of that fact. Keep these qualifiers with the value
 when displaying it. A widget can select the kinds it understands and ignore
 future kinds. An empty list or an absent kind leaves that detail unknown.
 
+The current host publishes historical reference facts only for a matched model and
+its observed firmware. A board qualifier identifies the board in that source.
+It does not establish that the connected unit has that board revision. The
+offline catalog also includes records whose source did not establish a firmware
+version. For example, `wifi_driver` identifies software, `wifi_module` identifies
+an observed module and `wifi_module_family` can be less specific than either.
+A `service_credential_class` records documented compatibility, while a
+`service_mode_prerequisite` with basis `host_policy` describes the named host
+operation. Neither reports a credential installed on the connected receiver.
+
 A recorded hardware fact describes evidence for a definition. Use live
 `operations` for controls, including when a fact concerns a Service Mode
 prerequisite. The host owns current selection, authorization and execution.

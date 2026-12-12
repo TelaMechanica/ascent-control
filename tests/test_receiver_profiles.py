@@ -1,5 +1,5 @@
 """Offline checks of the display-only receiver model contract."""
-from ascent_core.receiver_profiles import profile_definitions, resolve_receiver_profile
+from ascent_core.receiver_profiles import hardware_catalog, profile_definitions, receiver_profile_fields, resolve_receiver_profile
 
 
 def test_observed_receiver_firmware_pairs():
@@ -14,7 +14,7 @@ def test_observed_receiver_firmware_pairs():
     ):
         definition_id = f"vrx.{family}.{variant}" if variant else f"vrx.{family}"
         assert resolve_receiver_profile(raw_name, firmware) == {
-            "status": "matched", "definition_id": definition_id, "definition_revision": "1",
+            "status": "matched", "definition_id": definition_id, "definition_revision": "2",
             "family": family, "variant": variant,
         }
 
@@ -29,7 +29,7 @@ def test_version_observations_belong_to_a_specific_model():
         assert resolve_receiver_profile(name, version) == {
             "status": "unqualified_firmware", "family": "max", "variant": variant,
             "definition_id": f"vrx.max.{variant}" if variant else "vrx.max",
-            "definition_revision": "1",
+            "definition_revision": "2",
         }
 
 
@@ -38,7 +38,7 @@ def test_malformed_and_missing_firmware_preserve_only_model_identification():
                      "Ascent_G_Gnd_19_2_14.img", "Other_Model_19_2_14", "１９.２.１４"):
         assert resolve_receiver_profile("Ascent_VRX", firmware) == {
             "status": "unqualified_firmware", "family": "classic", "variant": None,
-            "definition_id": "vrx.classic", "definition_revision": "1",
+            "definition_id": "vrx.classic", "definition_revision": "2",
         }
 
 
@@ -70,3 +70,37 @@ def test_catalog_descriptors_are_detached_and_match_the_resolver():
     catalog[0].clear()
     assert all(p.keys() == {"family", "variant", "definition_id", "definition_revision"}
                for p in profile_definitions())
+
+def test_offline_inventory_preserves_model_and_evidence_scope():
+    definitions = {d["definition_id"]: d for d in hardware_catalog()}
+    assert set(definitions) == {p["definition_id"] for p in profile_definitions()}
+    def values(model, kind):
+        return {f["value"] for f in definitions[model]["facts"] if f["kind"] == kind}
+    assert values("vrx.max.wf", "wifi_module") == {"AIC8800DC"}
+    assert values("vrx.max.hf", "wifi_module_family") == {"AIC8800"}
+    assert not values("vrx.max.hf", "wifi_module")
+    assert not values("vrx.max", "uart")
+    assert all(d["schema"] == "ascent.receiver-hardware.v1" for d in definitions.values())
+    assert all(fact["evidence"] and fact["basis"] for d in definitions.values() for fact in d["facts"])
+    definitions["vrx.pro"]["facts"].clear()
+    assert next(d["facts"] for d in hardware_catalog() if d["definition_id"] == "vrx.pro")
+
+
+def test_live_inventory_uses_only_current_model_and_firmware_evidence():
+    def fields(name, fw):
+        return receiver_profile_fields(resolve_receiver_profile(name, fw), fw)
+    classic = fields("Ascent_VRX", "19.2.14")["receiver_hardware"]["facts"]
+    assert any(f["kind"] == "soc_family" and f["value"] == "Artosyn AR9311-class"
+               and f["basis"] == "firmware_device_tree" for f in classic)
+    assert any(f["kind"] == "cpu_core" and f["value"] == "Arm Cortex-A53" for f in classic)
+    assert not any(f["kind"] == "soc" for f in classic)
+    for fw in ("19.2.17", "Ascent_VRX_Max_19_2_17"):
+        result = fields("Ascent_VRX_Max_WF", fw)
+        facts = result["receiver_hardware"]["facts"]
+        assert all(f.get("firmware") == "19.2.17" or f["basis"] == "host_policy" for f in facts)
+        assert any(f["kind"] == "wifi_module" and f["value"] == "AIC8800DC" for f in facts)
+        assert result["receiver_profile"]["definition_revision"] == result["receiver_hardware"]["definition_revision"]
+    for name, fw in (("Ascent_VRX_Max_WF", "0.0.1"), ("Ascent_VRX_Max_WF", None),
+                     ("Ascent_VRX_Max", "19.2.17"), ("future", "19.2.17"),
+                     ("Ascent_VRX_Max_WF", "Ascent_VRX_Pro_18_21_10")):
+        assert "receiver_hardware" not in fields(name, fw)

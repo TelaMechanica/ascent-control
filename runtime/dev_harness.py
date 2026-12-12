@@ -110,7 +110,7 @@ if not re.fullmatch(r'[a-f0-9]{64}', _HOST_SESSION_TOKEN):
     _HOST_SESSION_TOKEN = ''
 if str(ROOT.parent) not in sys.path:
     sys.path.insert(0, str(ROOT.parent))
-from ascent_core.receiver_profiles import resolve_receiver_profile
+from ascent_core.receiver_profiles import receiver_profile_fields, resolve_receiver_profile
 from ascent_core.service_credentials import (CredentialError, ProtectedCredentialStore,
                                              PortableKeyStore, generate_windows_credential)
 
@@ -1137,8 +1137,9 @@ def device_capabilities() -> dict:
                    hidden=[p for p in doc["pages"] if not doc["pages"][p]["visible"]])
     elif dev is not None and doc["role"] == device_capability.ROLE_RECEIVER:
         profile = resolve_receiver_profile(raw, identity.get("firmware"))
+        fields = receiver_profile_fields(profile, identity.get("firmware"))
         if SESSION.generation == generation:
-            doc["receiver_profile"] = profile
+            doc.update(fields)
     return doc
 
 def utc_now() -> str:

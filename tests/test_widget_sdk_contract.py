@@ -44,6 +44,14 @@ def test_cli_lists_public_model_definitions_without_a_receiver():
         assert set(row) <= {"family", "variant", "definition_id", "definition_revision"}
 
 
+def test_cli_lists_scoped_catalog_without_a_receiver():
+    from ascent_core.receiver_profiles import hardware_catalog
+    result = run_sdk("hardware")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == hardware_catalog()
+    assert run_sdk("hardware", "folder").returncode == 2
+
+
 @pytest.mark.parametrize("arguments", [("profiles", "folder"), ("contract", "folder"), ("check",), ("validate",), ("catalog",), ("example",)])
 def test_cli_rejects_wrong_path_cardinality(arguments):
     assert run_sdk(*arguments).returncode == 2

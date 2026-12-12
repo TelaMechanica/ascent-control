@@ -8,7 +8,7 @@ class _Profile:
     family: str
     variant: str | None
     observed_versions: tuple[str, ...]
-    revision: str = "1"
+    revision: str = "2"
 
     def descriptor(self):
         definition_id = f"vrx.{self.family}"
@@ -71,3 +71,140 @@ def resolve_receiver_profile(raw_name, firmware=None):
         return {"status": "ambiguous"}
     status = "matched" if version in profile.observed_versions else "unqualified_firmware"
     return {"status": status, **profile.descriptor()}
+
+# A record describes what its source established on the specified sample or image.
+# A missing fact has no attested value. Never infer one from a related model.
+@dataclass(frozen=True)
+class _Evidence:
+    reference: str
+    basis: str
+    firmware: str | None
+    board: str | None
+    facts: tuple[tuple[str, str, str | None], ...]
+
+    def observations(self):
+        for kind, value, role in self.facts:
+            fact = dict(kind=kind, value=value, basis=self.basis, evidence=self.reference)
+            if self.firmware:
+                fact["firmware"] = self.firmware
+            if self.board:
+                fact["board"] = self.board
+            if role:
+                fact["role"] = role
+            yield fact
+
+
+_HARDWARE = {
+    "vrx.classic": (
+        _Evidence("classic-ground-image", "firmware_artifact", "18.21.8", "Gnd485 / CX485", (
+            ("soc_family", "Artosyn AR9311-class", None),
+            ("baseband_family", "Artosyn AR8030 family", None),
+        )),
+        _Evidence("classic-19-2-14-device-tree", "firmware_device_tree", "19.2.14", "Proxima Development Board", (
+            ("soc_family", "Artosyn AR9311-class", None),
+            ("cpu_core", "Arm Cortex-A53", None),
+            ("cpu_nodes", "2", None),
+        )),
+        _Evidence("classic-board-photos", "board_photograph", None, "CX485 industrial ground", (
+            ("board_marking", "CX485_SOC_V1.1_2025-07-17", "mainboard"),
+            ("board_marking", "CX4856_RF_BOARD_V2.2", "rf_daughterboard"),
+            ("memory_marking", "GigaDevice GDQ2BFAA", None),
+        )),
+        _Evidence("wifi-study-classic", "unit_observation", "19.2.14", "FPV-Ascent-Gnd-485-V1.1-1.0", (
+            ("platform", "Artosyn Gnd485", None),
+            ("cpu_architecture", "AArch64", None),
+            ("kernel", "Linux 4.9.38", None),
+            ("wifi_driver", "rtl8188fu", None),
+        )),
+        _Evidence("wifi-study-classic", "operator_identification", "19.2.14", "FPV-Ascent-Gnd-485-V1.1-1.0", (
+            ("wifi_chipset", "RTL8188FTV", None),
+        )),
+        _Evidence("classic-baseband-artifact", "firmware_artifact", None, None, (
+            ("baseband_family", "Artosyn AR8030 family", None),
+        )),
+        _Evidence("classic-enrollment-review", "documented_compatibility", "19.2.14", None, (
+            ("service_credential_class", "ECDSA P-256", "enrolled_service_operations"),
+        )),
+        _Evidence("classic-rc-observation", "unit_observation", "19.2.14", None, (
+            ("uart", "UART4", "rc_input"),
+        )),
+    ),
+    "vrx.pro": (
+        _Evidence("pro-board-survey", "unit_observation", "18.21.10", None, (
+            ("soc", "Rockchip RK3568", None),
+            ("baseband", "Artosyn AR8030", None),
+            ("uart", "UART0", "rc_input"),
+        )),
+        _Evidence("pro-enrollment-review", "unit_observation", "18.21.10", None, (
+            ("service_credential_class", "Ed25519", "enrolled_service_operations"),
+        )),
+        _Evidence("wifi-study-pro", "stock_module", "18.21.10", "Ascent-VRX-Pro-V3.0-1.0", (
+            ("wifi_driver", "RTL8189FU", None),
+        )),
+    ),
+    "vrx.max": (
+        _Evidence("max-family-taxonomy", "family_reference", None, None, (
+            ("soc", "Rockchip RK3568", None),
+        )),
+    ),
+    "vrx.max.wf": (
+        _Evidence("wf-board-observation", "unit_observation", "19.2.14", "V2.2-10.0", (
+            ("soc", "Rockchip RK3568", None),
+            ("uart", "UART0", "front_panel"),
+        )),
+        _Evidence("wf-rc-observation", "unit_observation", None, "RF board 160", (
+            ("uart", "UART2", "rc_input"),
+        )),
+        _Evidence("wf-radio-enumeration", "unit_observation", "19.2.17", "V2.2-10.0", (
+            ("wifi_module", "AIC8800DC", None),
+            ("wifi_driver", "aic8800_fdrv", None),
+        )),
+    ),
+    "vrx.max.hf": (
+        _Evidence("hf-board-matrix", "unit_observation", "18.21.7", "V2.2-3.0", (
+            ("soc", "Rockchip RK3568", None),
+        )),
+        _Evidence("hf-image-comparison", "firmware_artifact", None, None, (
+            ("baseband", "Artosyn AR8030", None),
+        )),
+        _Evidence("wifi-study-hf", "documented_platform", "19.2.14", None, (
+            ("soc", "Rockchip RK3568", None),
+        )),
+        _Evidence("wifi-study-hf", "stock_module", "19.2.14", None, (
+            ("wifi_module_family", "AIC8800", None),
+        )),
+    ),
+}
+
+
+# This is the prerequisite of the named host operation on every model. Other
+# operations (including first-time setup) have their own requirements.
+_MANAGED_STATUS_POLICY = _Evidence("service-session-policy", "host_policy", None, None, (
+    ("service_mode_prerequisite", "enrolled_credential", "managed_widget_status"),
+))
+
+
+def _inventory(profile, records):
+    return {
+        "schema": "ascent.receiver-hardware.v1",
+        "definition_id": profile["definition_id"],
+        "definition_revision": profile["definition_revision"],
+        "facts": [fact for record in (*records, _MANAGED_STATUS_POLICY) for fact in record.observations()],
+    }
+
+
+def hardware_catalog():
+    """Offline reference for every definition and documented firmware observation."""
+    return [_inventory(profile, _HARDWARE[profile["definition_id"]])
+            for profile in profile_definitions()]
+
+
+def receiver_profile_fields(profile, firmware):
+    """Project only historical facts for the observed firmware of an identified model."""
+    fields = {"receiver_profile": profile}
+    if profile.get("status") != "matched":
+        return fields
+    _, version = _firmware_identity(firmware)
+    records = _HARDWARE[profile["definition_id"]]
+    fields["receiver_hardware"] = _inventory(profile, (row for row in records if row.firmware == version))
+    return fields

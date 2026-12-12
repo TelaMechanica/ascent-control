@@ -18,7 +18,7 @@ import sqlite3
 from threading import RLock
 import time
 from .picker_unload import PICKER_MAX_FILES as _PICKER_MAX_FILES
-from .receiver_profiles import resolve_receiver_profile
+from .receiver_profiles import receiver_profile_fields, resolve_receiver_profile
 from .service_access import AccessDenied
 from .service_credentials import CredentialError
 from .service_enrollment import ReceiverEnrollment
@@ -538,7 +538,8 @@ class ReceiverService:
     def _widget_profile(target, session):
         if (session.get('boot_id') and session.get('receiver_id')
                 and session['receiver_id'] == target.binding.receiver_identity):
-            return {'receiver_profile': resolve_receiver_profile(target.device_name, target.firmware)}
+            profile = resolve_receiver_profile(target.device_name, target.firmware)
+            return receiver_profile_fields(profile, target.firmware)
         return {}
 
     def picker_view_runtime(self, *, reviewed_target):

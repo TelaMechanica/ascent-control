@@ -1,5 +1,14 @@
 # Current status
 
+## Receiver hardware inventory
+
+The shared catalog includes board- and firmware-scoped observations for Classic,
+Pro and both identified Max variants. `python tools/widget_sdk.py hardware`
+prints the offline catalog, including family-only observations. Hosts attach
+matching historical facts to the current selection and the SDK can consume
+them on an identified receiver and boot. Existing widgets retain their live
+operation checks. Hardware qualification remains with the operator.
+
 ## Receiver model profiles in AC and AC+
 
 Implementation `eadf0e4` adds one revisioned catalog for Classic, Pro, Max,

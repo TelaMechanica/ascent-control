@@ -526,6 +526,7 @@ def test_netrunner_profiles_use_the_selected_model_and_firmware(monkeypatch, nam
     assert observation['observed_wifi_mode'] == 'CLIENT'
     assert observation['receiver_profile'] == resolve_receiver_profile(name, firmware)
     assert observation['receiver_profile']['status'] == expected
+    assert ('receiver_hardware' in observation) == (expected == 'matched')
 
 
 def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkeypatch):
