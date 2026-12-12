@@ -94,3 +94,83 @@ def test_widget_discards_profile_with_its_operation_on_stale_reply(change, reaso
     context = {**CONTEXT, **change}
     assert REFERENCE['receiver_profile'](reply, **context) is None
     assert REFERENCE['scan_control'](reply, **context) == (False, reason)
+
+
+FACT = {'kind': 'fixture.future_kind', 'value': 'fixture-value',
+        'basis': 'recorded', 'evidence': 'opaque-evidence-reference'}
+
+
+def hardware_observation(*, available=False, status='matched'):
+    reply = observation(available)
+    reply['receiver_profile'] = {'status': status, **MODEL}
+    reply['receiver_hardware'] = {
+        'schema': REFERENCE['HARDWARE_SCHEMA'], 'definition_id': MODEL['definition_id'],
+        'definition_revision': MODEL['definition_revision'],
+        'facts': [dict(FACT, firmware='fixture-firmware', board='fixture-board', role='fixture-role')],
+    }
+    return reply
+
+
+@pytest.mark.parametrize('status', ['matched', 'unqualified_firmware'])
+def test_scoped_inventory_keeps_future_kinds_and_leaves_operation_independent(status):
+    reply = hardware_observation(status=status)
+    VALIDATOR.validate(reply)
+    assert REFERENCE['receiver_hardware'](reply, **CONTEXT) == reply['receiver_hardware']
+    assert REFERENCE['scan_control'](reply, **CONTEXT) == (False, 'fixture_unavailable')
+    reply['receiver_hardware']['facts'] = []
+    VALIDATOR.validate(reply)
+    assert REFERENCE['receiver_hardware'](reply, **CONTEXT)['facts'] == []
+
+
+@pytest.mark.parametrize('profile', [None, {'status': 'ambiguous'}, {'status': 'unknown'}])
+def test_hardware_needs_an_identified_profile(profile):
+    reply = hardware_observation(available=True)
+    if profile is None:
+        del reply['receiver_profile']
+    else:
+        reply['receiver_profile'] = profile
+    assert not VALIDATOR.is_valid(reply)
+    assert REFERENCE['receiver_hardware'](reply, **CONTEXT) is None
+    assert REFERENCE['scan_control'](reply, **CONTEXT) == (True, None)
+
+
+@pytest.mark.parametrize('change', [
+    {'schema': 'future-document'}, {'facts': None}, {'facts': [None]},
+    {'facts': [{'kind': 'fixture.future_kind'}]}, {'facts': [{**FACT, 'basis': ''}]},
+    {'facts': [{**FACT, 'board': 1}]}, {'facts': [{**FACT, 'role': ''}]},
+    {'facts': [{**FACT, 'firmware': None}]},
+])
+def test_invalid_hardware_record_leaves_available_operation_intact(change):
+    reply = hardware_observation(available=True)
+    reply['receiver_hardware'].update(change)
+    assert not VALIDATOR.is_valid(reply)
+    assert REFERENCE['receiver_hardware'](reply, **CONTEXT) is None
+    assert REFERENCE['scan_control'](reply, **CONTEXT) == (True, None)
+
+
+@pytest.mark.parametrize('field', ['definition_id', 'definition_revision'])
+def test_hardware_requires_exact_agreement_with_opaque_profile_tokens(field):
+    reply = hardware_observation()
+    reply['receiver_hardware'][field] += '-different'
+    assert REFERENCE['receiver_hardware'](reply, **CONTEXT) is None
+
+
+@pytest.mark.parametrize('change', [
+    {'current_generation': 2}, {'receiver': 'different'}, {'boot': 'next-boot'},
+])
+def test_reference_discards_hardware_on_late_reply_receiver_swap_or_reboot(change):
+    reply = hardware_observation()
+    assert REFERENCE['receiver_hardware'](reply, **{**CONTEXT, **change}) is None
+
+
+def test_older_hosts_can_omit_inventory_and_unbound_hosts_must_withhold_it():
+    reply = hardware_observation(available=True)
+    legacy = dict(reply)
+    del legacy['receiver_hardware']
+    VALIDATOR.validate(legacy)
+    assert REFERENCE['receiver_hardware'](legacy, **CONTEXT) is None
+    assert REFERENCE['scan_control'](legacy, **CONTEXT) == (True, None)
+    reply['receiver_session']['boot_id'] = None
+    reply['operations'] = {}
+    assert not VALIDATOR.is_valid(reply)
+    assert REFERENCE['receiver_hardware'](reply, **CONTEXT) is None

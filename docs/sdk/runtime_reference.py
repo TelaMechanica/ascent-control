@@ -5,6 +5,7 @@ from html import escape
 from pathlib import Path
 
 SCHEMA = 'ascent.widget.runtime-capabilities.v1'
+HARDWARE_SCHEMA = 'ascent.receiver-hardware.v1'
 OPERATION = 'wifi.client.scan'
 
 
@@ -45,6 +46,33 @@ def receiver_profile(reply, *, request_generation, current_generation, receiver,
             return None
         result['variant'] = variant
     return result
+
+
+def receiver_hardware(reply, *, request_generation, current_generation, receiver, boot):
+    """Return read-only facts matching the profile and the widget's current session."""
+    profile = receiver_profile(reply, request_generation=request_generation,
+                               current_generation=current_generation, receiver=receiver, boot=boot)
+    if not profile or profile['status'] not in ('matched', 'unqualified_firmware'):
+        return None
+    inventory = reply.get('receiver_hardware')
+    if not isinstance(inventory, dict) or inventory.get('schema') != HARDWARE_SCHEMA:
+        return None
+    for key in ('definition_id', 'definition_revision'):
+        if inventory.get(key) != profile[key]:
+            return None
+    if not isinstance(inventory.get('facts'), list):
+        return None
+    facts = []
+    required = ('kind', 'value', 'basis', 'evidence')
+    for fact in inventory['facts']:
+        if not isinstance(fact, dict) or not all(key in fact for key in required):
+            return None
+        fields = {key: fact[key] for key in (*required, 'firmware', 'board', 'role') if key in fact}
+        if any(not isinstance(value, str) or not value for value in fields.values()):
+            return None
+        facts.append(fields)
+    return {'schema': HARDWARE_SCHEMA, 'definition_id': profile['definition_id'],
+            'definition_revision': profile['definition_revision'], 'facts': facts}
 
 
 def scan_control(reply, *, request_generation, current_generation, receiver, boot):
