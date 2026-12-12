@@ -1154,8 +1154,8 @@
       "target": "ascent_core/service_receiver.py"
     },
     {
-      "bytes": 8633,
-      "sha256": "281acb249ff9fa1817756d57a25424f366fefa1e8e5ab71d36ba323b771cdd88",
+      "bytes": 10202,
+      "sha256": "3ba2407d2291b43eccfdfb2f4d2a0dc25dfbecc6925acd4cd1ed1800f3098c04",
       "source": "ascent_core/receiver_profiles.py",
       "target": "ascent_core/receiver_profiles.py"
     },
@@ -1333,7 +1333,7 @@
     "ascent_core/first_access_session.py": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
     "ascent_core/picker_unload.py": "4dc97e1b3e777059ff129245781a6bddd93eafa213fe3e1cec781a754af7c747",
-    "ascent_core/receiver_profiles.py": "281acb249ff9fa1817756d57a25424f366fefa1e8e5ab71d36ba323b771cdd88",
+    "ascent_core/receiver_profiles.py": "3ba2407d2291b43eccfdfb2f4d2a0dc25dfbecc6925acd4cd1ed1800f3098c04",
     "ascent_core/receiver_ssh.py": "7fae121472d44fd0916d14d42fffcf9ab63ec7d8c5e02c09e6f2ddf7dbc524a6",
     "ascent_core/reviewed_receiver_program.py": "94351f2e66007753d1d3f75cda1a42e4105e2637c20eede4639467124137eaae",
     "ascent_core/reviewed_views.py": "82ea1a63381185f314f41fe44a8c4159d041a1d408ed2b92b3cea08632857080",
@@ -1634,7 +1634,7 @@
     "tests/test_public_license.py": "b8f3bfc678a017b394aa050b14e3722996bb513c6da16ce00dee658659839262",
     "tests/test_public_live_interaction.py": "63795ed51cffe7d8fcbe708ea710a7e149f50eac7090c4057b81bfb0034cd0cf",
     "tests/test_public_runtime_resources.py": "39042ab438151bf9bf0d8c6cefe4b99b8f456834f343dded16e3e6cd9091fca6",
-    "tests/test_receiver_profiles.py": "b4225ebc5cc23a46de96f8ee834c04a244e773d2a3ea8128825386ab534297a8",
+    "tests/test_receiver_profiles.py": "76bd4eae523eb386726035ce58bb780cdf3fc7cf8584ae6497fd2e678112db52",
     "tests/test_receiver_service_integration.py": "dfaf07eb5b8212ae4827431172022f9e9354b59e4c10366be51df7ae9db4d686",
     "tests/test_relay_network_control.py": "dd05b014c3eae57cd5891c8eac804e4818e81fffdef58e1677e9fff787a08425",
     "tests/test_rf_band_plans.py": "7d8675cc25eff9275a14ef8cdd2e2524d9453c9e4719f576edfd3245e60e2af4",

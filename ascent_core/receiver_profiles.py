@@ -138,6 +138,13 @@ _HARDWARE = {
             ("baseband", "Artosyn AR8030", None),
             ("uart", "UART0", "rc_input"),
         )),
+        _Evidence("pro-stock-device-tree", "firmware_device_tree", "18.21.10", "pro-rk3568", (
+            ("cpu_core", "Arm Cortex-A55", None),
+            ("cpu_nodes", "4", None),
+        )),
+        _Evidence("pro-regional-review", "archived_qualification", "18.21.10", None, (
+            ("regional_mode_evidence", "Restore baseline verified on a tested unit", "regional_settings"),
+        )),
         _Evidence("pro-enrollment-review", "unit_observation", "18.21.10", None, (
             ("service_credential_class", "Ed25519", "enrolled_service_operations"),
         )),
@@ -158,6 +165,14 @@ _HARDWARE = {
         _Evidence("wf-rc-observation", "unit_observation", None, "RF board 160", (
             ("uart", "UART2", "rc_input"),
         )),
+        _Evidence("wf-boot-hardware", "unit_observation", "19.2.17", "V2.2-10.0", (
+            ("soc", "Rockchip RK3568", None),
+            ("baseband_module", "Artosyn AR8030", None),
+            ("cpu_core", "Arm Cortex-A55", None),
+            ("cpu_online", "4", None),
+            ("network_phy", "Realtek RTL8211F", "ethernet"),
+            ("storage", "256 MiB SPI NAND", None),
+        )),
         _Evidence("wf-radio-enumeration", "unit_observation", "19.2.17", "V2.2-10.0", (
             ("wifi_module", "AIC8800DC", None),
             ("wifi_driver", "aic8800_fdrv", None),
@@ -167,8 +182,24 @@ _HARDWARE = {
         _Evidence("hf-board-matrix", "unit_observation", "18.21.7", "V2.2-3.0", (
             ("soc", "Rockchip RK3568", None),
         )),
-        _Evidence("hf-image-comparison", "firmware_artifact", None, None, (
-            ("baseband", "Artosyn AR8030", None),
+        _Evidence("hf-device-tree", "firmware_device_tree", "19.2.14", "V2.2-3.0", (
+            ("cpu_core", "Arm Cortex-A55", None),
+            ("cpu_nodes", "4", None),
+            ("uart", "UART6", "diagnostic_console"),
+        )),
+        _Evidence("hf-interface-survey", "unit_observation", None, None, (
+            ("uart", "UART0", None),
+            ("uart", "UART2", "telemetry"),
+        )),
+        _Evidence("hf-board-readback", "unit_observation", "19.2.14", "V2.2-3.0", (
+            ("rf_board_code", "48", None),
+            ("board_label", "FPV_SKY_RF_420_6500", "rf_board"),
+        )),
+        _Evidence("hf-radio-observation", "loaded_driver", "19.2.14", None, (
+            ("wifi_driver", "aic8800_fdrv", None),
+        )),
+        _Evidence("hf-image-comparison", "firmware_artifact", "19.2.14", None, (
+            ("baseband_stack", "Artosyn AR8030 family", None),
         )),
         _Evidence("wifi-study-hf", "documented_platform", "19.2.14", None, (
             ("soc", "Rockchip RK3568", None),

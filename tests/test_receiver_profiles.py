@@ -79,6 +79,11 @@ def test_offline_inventory_preserves_model_and_evidence_scope():
     assert values("vrx.max.wf", "wifi_module") == {"AIC8800DC"}
     assert values("vrx.max.hf", "wifi_module_family") == {"AIC8800"}
     assert not values("vrx.max.hf", "wifi_module")
+    assert values("vrx.max.hf", "uart") == {"UART0", "UART2", "UART6"}
+    assert values("vrx.max.wf", "baseband_module") == {"Artosyn AR8030"}
+    assert values("vrx.pro", "cpu_core") == {"Arm Cortex-A55"}
+    assert values("vrx.pro", "regional_mode_evidence") == {"Restore baseline verified on a tested unit"}
+    assert not values("vrx.max", "regional_mode_evidence")
     assert not values("vrx.max", "uart")
     assert all(d["schema"] == "ascent.receiver-hardware.v1" for d in definitions.values())
     assert all(fact["evidence"] and fact["basis"] for d in definitions.values() for fact in d["facts"])
