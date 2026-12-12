@@ -346,9 +346,10 @@ def test_picker_forwards_only_the_current_session_profile():
 def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
     from ascent_core.tracker_bench import receiver_lifecycle
 
-    receiver = {'device_name': 'Ascent_VRX_max_WF', 'serial_number': 'fixture'}
+    receiver = {'device_name': 'Ascent_VRX_max_WF', 'serial_number': 'fixture', 'device_id': 'fixture'}
     report = {
         'receiver': receiver, 'installed_version': '2.10.2',
+        'receiver_session': {'receiver_id': 'fixture', 'boot_id': 'fixture-boot'},
         'available_releases': [{'id': 'netrunner-reviewed', 'version': '2.10.3', 'action': 'update'}],
         'picker_inventory': {'state': 'Loaded', 'version': '1.2.1'},
         'mapster_inventory': {'ok': True, 'files_present': False, 'load_available': True},
@@ -373,3 +374,45 @@ def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
     assert widgets['mapster']['operations']['load']['offers'][0]['receiver_payload_version'] == '1.2.2'
     report['picker_inventory'] = {'state': 'Unknown', 'version': '1.2.1'}
     assert all(not offer['available'] for offer in receiver_lifecycle(report, [])['widgets']['picker']['operations'].values())
+
+
+@pytest.mark.parametrize('name,firmware,receiver_id,boot,family', [
+    ('Ascent_VRX', '19.2.14', 'fixture', 'boot', 'classic'),
+    ('Ascent_VRX_Max', None, 'fixture', 'boot', 'max'),
+    ('Ascent_VRX_MAX_WF', '19.2.4', 'fixture', 'boot', 'max'),
+    ('Ascent_VRX_Max_HF', '18.21.7', 'fixture', 'boot', 'max'),
+    ('Ascent_VRX_Pro', '18.21.10', 'fixture', 'boot', None),
+    ('Unknown', None, 'fixture', 'boot', None),
+    (None, '19.2.14', 'fixture', 'boot', None),
+    ('Ascent_VRX_Max_HF', 'Ascent_VRX_Pro_18_21_10', 'fixture', 'boot', None),
+    ('Ascent_VRX_Max_WF', None, 'another-unit', 'boot', None),
+    ('Ascent_VRX_Max_WF', None, 'fixture', None, None),
+    ('Ascent_VRX_Max_WF', None, None, None, None),
+])
+@pytest.mark.parametrize('action', ['load', 'unload'])
+def test_widget_release_offers_match_receiver_profile_and_session(name, firmware, receiver_id, boot, family, action):
+    from ascent_core.tracker_bench import receiver_lifecycle
+
+    version = '1.2.5' if family == 'classic' else '1.2.2'
+    loaded = action == 'unload'
+    receiver = {'device_id': 'fixture', 'firmware': firmware}
+    if name:
+        receiver['device_name'] = name
+    report = {
+        'receiver': receiver,
+        'receiver_session': {'receiver_id': receiver_id, 'boot_id': boot},
+        'picker_inventory': {'state': 'Loaded' if loaded else 'Absent', 'version': '1.2.1', 'load_available': True},
+        'mapster_inventory': {'ok': True, 'files_present': loaded, 'installed_version': version if loaded else None,
+                              'load_available': True, 'unload_available': True},
+    }
+    def offers(widget):
+        return receiver_lifecycle(report, [])['widgets'][widget]['operations'][action]['offers']
+
+    assert offers('picker') == ([{'release_id': 'picker-max-1.2.1', 'receiver_payload_version': '1.2.1'}]
+                                if family == 'max' else [])
+    assert offers('mapster') == ([{'release_id': f'mapster-{family}-{version}', 'receiver_payload_version': version}]
+                                 if family else [])
+    report['mapster_inventory'][action + '_available'] = False
+    assert offers('mapster') == []
+    report['mapster_inventory'].update(stock=True, load_available=True, unload_available=True)
+    assert offers('mapster') == []

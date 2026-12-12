@@ -663,17 +663,19 @@ def netrunner_widget_status():
         service = _receiver_service()
         binding, initial_session = service.widget_manager_session()
         report = service.netrunner_widget_status(library=local_settings.widget_library_root(), release_pins=pins)
+        target = report['receiver']
+        family = resolve_receiver_profile(target.get('device_name'), target.get('firmware')).get('family')
+        picker = None
         try:
-            target = report['receiver']
-            if target['device_name'] == 'Ascent_VRX':
+            if family == 'classic':
                 picker = service.picker_classic_runtime(reviewed_target=target)
-            else:
+            elif family == 'max':
                 picker = service.picker_max_inventory(reviewed_target=target)
         except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
             picker = None
-        if picker and picker.get('state') == 'Absent':
+        if family == 'max' and picker and picker.get('state') == 'Absent':
             picker['load_available'] = picker_max_load_available(local_settings.widget_library_root())
-        elif picker and picker.get('state') == 'Loaded' and picker.get('version') == '1.2.1':
+        elif family == 'max' and picker and picker.get('state') == 'Loaded' and picker.get('version') == '1.2.1':
             try:
                 picker.update(service.picker_max_visibility(reviewed_target=target))
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):

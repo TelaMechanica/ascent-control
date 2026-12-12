@@ -7,11 +7,18 @@ import pytest
 from test_service_local_http import app, server, request, TOKEN
 
 
-@pytest.mark.parametrize('change,error', [
-    ('stable', None), ('boot', 'WIDGET_BOOT_CHANGED'),
-    ('binding', 'RECEIVER_BINDING_CHANGED'), ('missing', 'WIDGET_BOOT_UNVERIFIED'),
+@pytest.mark.parametrize('model,firmware,provider,change,error', [
+    ('Ascent_VRX_Pro', '18.21.10', None, 'stable', None),
+    ('Ascent_VRX', '19.2.14', 'classic', 'stable', None),
+    ('Ascent_VRX_Max_WF', '19.2.14', 'max', 'stable', None),
+    ('Ascent_VRX_Max_HF', 'Ascent_VRX_Pro_18_21_10', None, 'stable', None),
+    ('Unknown', '', None, 'stable', None),
+    ('Ascent_VRX_Max', 'fixture', 'max', 'boot', 'WIDGET_BOOT_CHANGED'),
+    ('Ascent_VRX_Max', 'fixture', 'max', 'binding', 'RECEIVER_BINDING_CHANGED'),
+    ('Ascent_VRX_Max', 'fixture', 'max', 'missing', 'WIDGET_BOOT_UNVERIFIED'),
 ])
-def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch, tmp_path, change, error):
+def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch, tmp_path,
+                                                            model, firmware, provider, change, error):
     from contextlib import nullcontext
     from types import SimpleNamespace
     from ascent_core.service_access import ReceiverBinding
@@ -20,8 +27,8 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
     boot = '12345678-1234-1234-1234-123456789abc'
     other = '87654321-1234-1234-1234-123456789abc'
     first = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
-                            device_name='Ascent_VRX_Pro', serial_number='fixture',
-                            hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+                            device_name=model, serial_number='fixture',
+                            hardware='fixture', firmware=firmware, host='fixture', source_ip=None)
     last = SimpleNamespace(**vars(first)) if change == 'binding' else first
     if change == 'binding':
         last.binding = ReceiverBinding(2, 'fixture', 'attached')
@@ -41,11 +48,20 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
     monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(SimpleNamespace(check=lambda: None)))
     receiver = service._widget_target_document(first)
     monkeypatch.setattr(service, 'netrunner_widget_status', lambda **_: {'receiver': receiver})
-    monkeypatch.setattr(service, 'picker_max_inventory', lambda **_: None)
+    observed = []
+    def inventory(family, target):
+        assert target == receiver
+        observed.append(family)
+        return {'state': 'Absent'}
+    monkeypatch.setattr(service, 'picker_max_inventory', lambda reviewed_target: inventory('max', reviewed_target))
+    monkeypatch.setattr(service, 'picker_classic_runtime', lambda reviewed_target: inventory('classic', reviewed_target))
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
     code, report = request(server, 'GET', '/api/widgets/manager', token=TOKEN)
 
+    assert observed == ([provider] if provider else [])
+    if not error and provider == 'classic':
+        assert 'load_available' not in report['picker_inventory']
     assert len(commands) == 2
     if error:
         assert (code, report) == (409, {'ok': False, 'error': error})

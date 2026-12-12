@@ -41,6 +41,11 @@ NetRunner revisions passed the session fixtures. Their current standalone
 checkouts still need reconciliation before repinning. Physical qualification
 and release review are pending.
 
+Widget Manager uses the shared model profile to select the Picker inventory
+provider. Max-specific release offers require a matching receiver session and
+a positive inventory result. A missing model or conflicting identity leaves
+the affected package actions unavailable.
+
 ## Embedded Picker recovery
 
 The embedded Picker restores the enrolled receiver path for manual selection, the Industrial candidate-slot read behavior, one-time migration of

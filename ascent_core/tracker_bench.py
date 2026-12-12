@@ -12,6 +12,7 @@ from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 from . import reviewed_views
+from .receiver_profiles import resolve_receiver_profile
 from .widget_catalog_io import open_folder
 from .widget_catalog import _inspect, _safe_name
 from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid
@@ -211,6 +212,14 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
     return data, item, None
 
 
+# Package review is separate from the hardware catalog. Each entry applies only
+# when the corresponding inventory provider has verified the current receiver.
+_MAPSTER_RELEASES = {
+    'classic': ('mapster-classic-1.2.5', '1.2.5'),
+    'max': ('mapster-max-1.2.2', '1.2.2'),
+}
+
+
 def receiver_lifecycle(report, packages):
     """Project manager observations into the same offer format for each widget."""
     widgets = {}
@@ -240,33 +249,40 @@ def receiver_lifecycle(report, packages):
                        'absent' if report.get('files_present') is False else 'unknown')
     widget('netrunner', netrunner_state, installed, report.get('available_releases', ()))
 
+    receiver = report['receiver']
+    session = report.get('receiver_session') or {}
+    family = None
+    if (session.get('boot_id') and session.get('receiver_id')
+            and session['receiver_id'] == receiver.get('device_id')):
+        profile = resolve_receiver_profile(receiver.get('device_name'), receiver.get('firmware'))
+        family = profile.get('family')
+
     picker = report.get('picker_inventory') or {}
     picker_state = {'Loaded': 'running', 'Absent': 'absent',
                     'Runtime unavailable': 'runtime_unavailable'}.get(picker.get('state'), 'unknown')
     picker_version = picker.get('version')
     picker_offers = []
-    if picker_state == 'absent' and picker.get('load_available') is True:
+    if family == 'max' and picker_state == 'absent' and picker.get('load_available') is True:
         picker_offers.append({'action': 'install', 'id': 'picker-max-1.2.1', 'version': '1.2.1'})
-    elif picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
+    elif family == 'max' and picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
         picker_offers.append({'action': 'unload', 'id': 'picker-max-1.2.1', 'version': picker_version})
     widget('picker', picker_state, picker_version, picker_offers)
 
     if 'mapster_inventory' in report:
         mapster = report['mapster_inventory'] or {}
-        classic = report['receiver']['device_name'] == 'Ascent_VRX'
-        version = '1.2.5' if classic else '1.2.2'
-        release = 'mapster-classic-1.2.5' if classic else 'mapster-max-1.2.2'
+        reviewed_release = _MAPSTER_RELEASES.get(family)
         installed = mapster.get('installed_version')
         mapster_state = 'unknown'
         offers = []
-        if mapster.get('ok') is True:
+        if reviewed_release and mapster.get('ok') is True and mapster.get('stock') is not True:
+            release, version = reviewed_release
             if mapster.get('files_present') is False:
                 mapster_state = 'absent'
                 if mapster.get('load_available') is True:
                     offers.append({'action': 'install', 'id': release, 'version': version})
             elif mapster.get('files_present') is True and installed == version:
                 mapster_state = 'running' if mapster.get('runtime_verified') is True else 'runtime_unavailable'
-                if not classic or mapster.get('unload_available') is True:
+                if mapster.get('unload_available', family == 'max') is True:
                     offers.append({'action': 'unload', 'id': release, 'version': version})
         widget('mapster', mapster_state, installed, offers)
     return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
