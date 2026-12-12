@@ -93,7 +93,8 @@ def test_live_inventory_uses_only_current_model_and_firmware_evidence():
     assert any(f["kind"] == "soc_family" and f["value"] == "Artosyn AR9311-class"
                and f["basis"] == "firmware_device_tree" for f in classic)
     assert any(f["kind"] == "cpu_core" and f["value"] == "Arm Cortex-A53" for f in classic)
-    assert not any(f["kind"] == "soc" for f in classic)
+    assert any(f["kind"] == "baseband_stack" and f["value"] == "Artosyn AR8030 family" for f in classic)
+    assert not any(f["kind"] in ("soc", "baseband") for f in classic)
     for fw in ("19.2.17", "Ascent_VRX_Max_19_2_17"):
         result = fields("Ascent_VRX_Max_WF", fw)
         facts = result["receiver_hardware"]["facts"]

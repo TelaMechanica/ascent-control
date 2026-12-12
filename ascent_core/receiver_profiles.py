@@ -105,6 +105,9 @@ _HARDWARE = {
             ("cpu_core", "Arm Cortex-A53", None),
             ("cpu_nodes", "2", None),
         )),
+        _Evidence("classic-19-2-14-baseband-stack", "firmware_artifact", "19.2.14", "Gnd485 / CX485", (
+            ("baseband_stack", "Artosyn AR8030 family", None),
+        )),
         _Evidence("classic-board-photos", "board_photograph", None, "CX485 industrial ground", (
             ("board_marking", "CX485_SOC_V1.1_2025-07-17", "mainboard"),
             ("board_marking", "CX4856_RF_BOARD_V2.2", "rf_daughterboard"),
