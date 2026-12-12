@@ -596,8 +596,8 @@
       "target": "runtime/operation_audit.py"
     },
     {
-      "bytes": 3719,
-      "sha256": "aaed8e7597b336df45e0a942b18c458c0a11cd1579c1e1ec14aa49c4ed409b1e",
+      "bytes": 4064,
+      "sha256": "524ae99ae8832474fd2be61cb1823e2e3e1e09bd073806d3f4c582bebb7562c2",
       "source": "runtime/receiver_capabilities.py",
       "target": "runtime/receiver_capabilities.py"
     },
@@ -1313,7 +1313,7 @@
     ".github/ISSUE_TEMPLATE/task.yml": "0f5481014431e47898bb2011c031fb7b71f5f135aeec1c095e42d7ead775e114",
     ".github/pull_request_template.md": "daf7d4ab194d78ebb4e6f617cfc91a88e02785a2bd2cb16448eaa742578b22cc",
     ".github/workflows/contracts.yml": "4fe41bc29bc09b631403e0d2dfc1098a1ed98dfb652bc302ae3d16a83716d086",
-    ".github/workflows/widget-distributions.yml": "b5d6291a555b7d320a580ddea9087c9b0068528c963eb0912282eea9af5cab56",
+    ".github/workflows/widget-distributions.yml": "042f669c0648847bc9f840a650d823669b73f0eb03d674bede709132aa986ec8",
     ".github/workflows/windows-msi.yml": "1e383647e46afc4708b783d89c3025fb22fe187e4b43237efc5053e7c31e126e",
     ".github/workflows/windows-publish.yml": "26a6be92040c43657c914789c8098220f2be1dbc458050e60e4696923eff04ad",
     ".gitignore": "646249430452f00fc0f9e4a084c888527b7ede53f1f171c97d0ed844c0f7f7fa",
@@ -1382,7 +1382,7 @@
     "docs/SHARED_SOURCE_IMPORT.json": "76206d3ceab3302c76e17a3afd2531f6e06b41655c5c932dc7f1236793b993ee",
     "docs/SOURCE_REVIEW.md": "6f08de97f00d27fc1a8094d516cee51032bc696b671de1b930b6822c5fe9a731",
     "docs/STANDALONE_WIDGET_INVENTORY.md": "aacfd6823d1741077fa54a17a71c797ca9e6d7da3dfc8d1668aaf98fca8aba87",
-    "docs/STATUS.md": "0d126b17989b2e1922e4c4de152a8a8b4ba94d36b810e64ae56421632855c4c2",
+    "docs/STATUS.md": "cecb8b38952998d60a799349617fe3eae084c36e4202829fbb8863f007e37a98",
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "c30da8d0c84f442858a09bef03012bf1c091da10a1a4700b764c5fcd8aad9f95",
     "docs/sdk/PUBLISHER_TRUST.md": "681143d4ebf1c41280d7698a89ab21e8b710efbf87d404d70cd1f13343ca70fe",
@@ -1454,7 +1454,7 @@
     "release/gstreamer-metadata/licenses/LGPL-2.1.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
     "release/gstreamer-metadata/licenses/NOTICE-GStreamer.txt": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
     "release/gstreamer-metadata/licenses/plugin-licenses.json": "ad6a3c526ab3481ecee5499a2d6fc576a3533b68d0a6a8b70c6516c29136aa13",
-    "release/privacy-findings.json": "f192f38c8564f0b0d55c2e1d83686f57f62ac76ecae6d242d652efab448206d8",
+    "release/privacy-findings.json": "b6e14701e67fb368333a7c0bc2e649096890be17d2e519f163d2cb0c5441248c",
     "release/product-bases.json": "387c7079da8c8a93a19cafaad859d791a161375e2deea3997cbfd81ef38d3816",
     "requirements-dev.txt": "fa19d50fe5f84c4f365dea3ad6fddc850e1350ccd7b4c5eb753e379f8243129d",
     "runtime/Configure-AscentRNDIS.ps1": "7d966358e078213ed1ea4c6f964f78f24ecca59620af98c505c31584affc905e",
@@ -1504,7 +1504,7 @@
     "runtime/max_ethernet.py": "387d64d6eac14e312514839f9db75b3886aacca386c192110799f9309356e415",
     "runtime/netrunner-download-pins.json": "2985a5c575b3f68dd529d9ea1603d4cd826a192ed0547e4950fdae1caf77a065",
     "runtime/operation_audit.py": "1686c3fc4f9c210aeedc61038ae780b66ec3061e4d267af21e0ae7d8d211a5a7",
-    "runtime/receiver_capabilities.py": "aaed8e7597b336df45e0a942b18c458c0a11cd1579c1e1ec14aa49c4ed409b1e",
+    "runtime/receiver_capabilities.py": "524ae99ae8832474fd2be61cb1823e2e3e1e09bd073806d3f4c582bebb7562c2",
     "runtime/receiver_identity.py": "b30d1893bfe0b2607b0d2ff0c7e016c3dcb92567003b2bc8777b730d9a9c9efc",
     "runtime/regional_rf_mode.py": "a992243f42fbc9ab804dfcfe2bfb8a84d830c656fc6ca10f905a166e6d7c66b5",
     "runtime/rf_band_plans.py": "f6e1ee2ffb2ef6efc5a03f87fb59406f1270cb328fc5adb02ae0f3f2530727e2",
@@ -1607,7 +1607,7 @@
     "tests/test_camera_source_contract.py": "a9d358feb5c9ac1ec7926aafd59caf0099c2f37d2e3c4f704ed3bd2036d5f82f",
     "tests/test_crsf_and_osd.py": "d03e85be1ae926500cacf199ce0cb48f9287ea07c348df3b716239061f8162b1",
     "tests/test_desktop_interpreter_probe.py": "799bde3309c6a898fe1c63db54c4ae8d6430ae3067ff5c950da36780646bd40e",
-    "tests/test_desktop_receiver_profile.py": "abc4da2e3501b6a455dc0b9dc46141d165701e241cf01a2f60a8117d4729a57b",
+    "tests/test_desktop_receiver_profile.py": "8c26166e13d91f5365ac4549ac9d1c92a139b836f8a06d6268910ed94a5fa999",
     "tests/test_device_config.py": "31d1c9e3d35f1bc3242566792cd9dc074e7a7d27cd1f691a07785199e6d950ea",
     "tests/test_device_session_integration.py": "10419db5e4acb5c221f56993234e818a08401bd96e7621d0badd3b5d94c5d9fc",
     "tests/test_enrolled_receiver.py": "1298f0158c3e56498c26cab8fb6989279729860640ea128fd3b30b47c30b62fb",
@@ -2195,7 +2195,9 @@
     "tools/testing/widget_catalog_windows_worker.py": "a17f978e59a2a7779ce734f4999db4235e43fc0115d39f85971c5370062e23de",
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
     "tools/verify_public_build.py": "ba0166df917476f8cfc46cf2b34e33f7a31ace9a2b7f187b4aa27db41e26cff4",
-    "tools/widget_sdk.py": "85e100bd184b26202db5c5378f6be5f7c5012a346be697104203783abb6dd766"
+    "tools/widget_sdk.py": "85e100bd184b26202db5c5378f6be5f7c5012a346be697104203783abb6dd766",
+    "tools/widget_sources/netrunner.commit": "b2f8f8a7bd7e0b3c4b7a5480b558d2d301be1503033a755510af7b0976964305",
+    "tools/widget_sources/picker.commit": "3f83f3445b3722981e4aae4baf8039b1a9d8358d7fd428aaf4c18bef85270e2b"
   },
   "version": "0.50.4"
 }

@@ -9,6 +9,15 @@ matching historical facts to the current selection and the SDK can consume
 them on an identified receiver and boot. Existing widgets retain their live
 operation checks. Hardware qualification remains with the operator.
 
+Video diagnostics also consult the shared profile and a separate stock-image
+reference for the selected firmware. An unqualified model and firmware pair
+leaves the reference unknown. Live streaming status requires its own evidence.
+
+The distribution checks build Picker and NetRunner from public commits with
+the same Git trees as their reviewed revisions. Each job verifies the original
+commit object and the complete source tree before rebuilding. The package
+importer checks the desktop and receiver archives against their pinned digests.
+
 ## Receiver model profiles in AC and AC+
 
 Implementation `eadf0e4` adds one revisioned catalog for Classic, Pro, Max,

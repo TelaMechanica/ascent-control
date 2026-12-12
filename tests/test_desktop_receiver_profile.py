@@ -90,3 +90,37 @@ def test_identity_refresh_while_resolving_profile(session, monkeypatch):
 
     monkeypatch.setattr(host, "resolve_receiver_profile", refresh_before_returning_profile)
     assert "receiver_profile" not in host.device_capabilities()
+
+
+@pytest.mark.parametrize("name,firmware,driver", [
+    ("Ascent_VRX_Pro", "Ascent_VRX_Pro_18_21_10", "RTL8189FU"),
+    ("Ascent VRX Max WF", "Ascent_VRX_Max_19_2_4", "AIC8800"),
+    ("Ascent_VRX_Max_WF", "V19.2.14", "AIC8800"),
+    ("ascent-vrx-max-hf", "19.2.14", "AIC8800"),
+    ("Ascent_VRX_Max_WF", "19.2.17", None),
+    ("Ascent_VRX_Max_HF", "19.2.4", None),
+    ("Ascent_VRX_Max", "19.2.14", None),
+    ("Ascent_VRX", "19.2.14", None),
+    ("Ascent_VRX_Max_WF_backup", "19.2.14", None),
+    ("Ascent_VRX_Max_WF", "Ascent_G_Gnd_19_2_14", None),
+    ("Ascent_VRX_Pro", "Ascent_VRX_Pro_18_21_10.img", None),
+    ("Ascent_Gnd485", "19.2.4", None),
+])
+def test_video_reference_for_selected_receiver(session, name, firmware, driver):
+    session.connect(candidate={"id": "fixture"}, identity={"device_name": name, "firmware": firmware})
+    metadata = host.vendor_rf_metadata()
+    video = metadata["video"]
+    assert video["wifi_driver"] == driver
+    if driver:
+        assert video["scope"] == "static_reference_firmware"
+        assert video["rtsp_stack"] == "SmolRTSP"
+        assert video["uvc_code_present"] is True
+    else:
+        assert video["scope"] == "unqualified_reference"
+        assert video["rtsp_stack"] is None
+        assert video["uvc_code_present"] is None
+    for key in ("current_board_subtype", "rtsp_listening", "uvc_enabled", "uvc_streaming"):
+        assert video[key] is None
+    assert video["uvc_rtsp_concurrency"] == "hardware_unverified"
+    if name == "Ascent_Gnd485":
+        assert metadata["profile"]["name"] == "Gnd48519.2.4 reference layout"
