@@ -319,6 +319,12 @@ A `service_credential_class` records documented compatibility, while a
 `service_mode_prerequisite` with basis `host_policy` describes the named host
 operation. Neither reports a credential installed on the connected receiver.
 
+For onboard flash, `storage` describes the observed medium and includes capacity
+only when the source established it. `storage_controller` describes interfaces
+in the firmware device tree. `storage_logical_extent` gives the size of the
+addressable medium on the observed unit. Read the current mount and free-space
+report for available space on a selected volume.
+
 A recorded hardware fact describes evidence for a definition. Use live
 `operations` for controls, including when a fact concerns a Service Mode
 prerequisite. The host owns current selection, authorization and execution.

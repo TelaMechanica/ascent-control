@@ -9,7 +9,12 @@ matching historical facts to the current selection and the SDK can consume
 them on an identified receiver and boot. Existing widgets retain their live
 operation checks. Hardware qualification remains with the operator.
 
-Hardware profile revision 3 supplies the Service Mode client key type for each
+Revision 4 of the Classic, Pro and Max HF definitions adds scoped storage
+observations. Classic reports firmware-described controller interfaces, Pro
+reports SPI NAND, and HF reports NAND and its observed logical extent. Max WF
+retains its measured flash capacity. Generic Max has no verified medium.
+
+Hardware profile revision 3 introduced the Service Mode client key type for each
 identified receiver. Classic selects ECDSA P-256. Pro, Max, Max WF and Max HF
 select Ed25519. The same choice applies when firmware is missing or new.
 The advanced manual credential view uses the profile for its initial choice.

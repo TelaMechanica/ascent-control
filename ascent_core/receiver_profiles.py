@@ -27,11 +27,11 @@ class _Profile:
 # Keys are complete reported model names. The version lists describe observed
 # model/firmware pairs and carry no evidence about supported operations.
 _MODELS = {
-    "ascent_vrx": _Profile("classic", None, ("19.2.14",), "ecdsa"),
-    "ascent_vrx_pro": _Profile("pro", None, ("18.21.10",), "ed25519"),
+    "ascent_vrx": _Profile("classic", None, ("19.2.14",), "ecdsa", revision="4"),
+    "ascent_vrx_pro": _Profile("pro", None, ("18.21.10",), "ed25519", revision="4"),
     "ascent_vrx_max": _Profile("max", None, (), "ed25519"),
     "ascent_vrx_max_wf": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17"), "ed25519"),
-    "ascent_vrx_max_hf": _Profile("max", "hf", ("18.21.7", "19.2.14"), "ed25519"),
+    "ascent_vrx_max_hf": _Profile("max", "hf", ("18.21.7", "19.2.14"), "ed25519", revision="4"),
 }
 
 _FIRMWARE_FAMILIES = {
@@ -106,6 +106,7 @@ _HARDWARE = {
             ("soc_family", "Artosyn AR9311-class", None),
             ("cpu_core", "Arm Cortex-A53", None),
             ("cpu_nodes", "2", None),
+            ("storage_controller", "QSPI with SPI NOR and SPI NAND slots", None),
         )),
         _Evidence("classic-19-2-14-baseband-stack", "firmware_artifact", "19.2.14", "Gnd485 / CX485", (
             ("baseband_stack", "Artosyn AR8030 family", None),
@@ -138,6 +139,7 @@ _HARDWARE = {
         _Evidence("pro-board-survey", "unit_observation", "18.21.10", None, (
             ("soc", "Rockchip RK3568", None),
             ("baseband", "Artosyn AR8030", None),
+            ("storage", "SPI NAND", None),
             ("uart", "UART0", "rc_input"),
         )),
         _Evidence("pro-stock-device-tree", "firmware_device_tree", "18.21.10", "pro-rk3568", (
@@ -196,6 +198,10 @@ _HARDWARE = {
         _Evidence("hf-board-readback", "unit_observation", "19.2.14", "V2.2-3.0", (
             ("rf_board_code", "48", None),
             ("board_label", "FPV_SKY_RF_420_6500", "rf_board"),
+        )),
+        _Evidence("hf-storage-readback", "unit_observation", "19.2.14", "V2.2-3.0", (
+            ("storage", "NAND", None),
+            ("storage_logical_extent", "255.5 MiB", None),
         )),
         _Evidence("hf-radio-observation", "loaded_driver", "19.2.14", None, (
             ("wifi_driver", "aic8800_fdrv", None),
