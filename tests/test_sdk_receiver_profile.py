@@ -62,6 +62,31 @@ def test_producer_schema_rejects_incomplete_and_misleading_claims(profile):
     assert not VALIDATOR.is_valid(dict(observation(), receiver_profile=profile))
 
 
+@pytest.mark.parametrize('status', ['matched', 'unqualified_firmware'])
+@pytest.mark.parametrize('algorithm', ['ecdsa', 'ed25519'])
+def test_service_algorithm_round_trips_without_offering_an_operation(status, algorithm):
+    profile = {'status': status, **MODEL, 'service_client_key_type': algorithm}
+    reply = dict(observation(), receiver_profile=profile)
+    VALIDATOR.validate(reply)
+    assert REFERENCE['receiver_profile'](reply, **CONTEXT) == profile
+    assert REFERENCE['scan_control'](reply, **CONTEXT) == (False, 'fixture_unavailable')
+
+
+@pytest.mark.parametrize('value', [None, {}, 'future-algorithm'])
+def test_widget_ignores_an_unrecognized_algorithm_and_preserves_model(value):
+    profile = {'status': 'matched', **MODEL}
+    reply = dict(observation(), receiver_profile=dict(profile, service_client_key_type=value))
+    assert not VALIDATOR.is_valid(reply)
+    assert REFERENCE['receiver_profile'](reply, **CONTEXT) == profile
+
+
+@pytest.mark.parametrize('status', ['unknown', 'ambiguous'])
+def test_unresolved_profile_cannot_recommend_a_client_key_type(status):
+    reply = dict(observation(), receiver_profile={'status': status, 'service_client_key_type': 'ecdsa'})
+    assert not VALIDATOR.is_valid(reply)
+    assert REFERENCE['receiver_profile'](reply, **CONTEXT) == {'status': status}
+
+
 def test_new_widget_ignores_unreadable_or_future_profile_fields():
     reply = observation(True)
     for invalid in ({'status': 'future-outcome'}, {'status': 'matched', 'family': 'fixture'},

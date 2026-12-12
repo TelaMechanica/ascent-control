@@ -5,6 +5,7 @@ Unknown compatibility is not evidence that any candidate will authenticate.
 Explicit archival exports are outside this policy: preserving a key must remain
 possible even when it is unsuitable for the currently selected receiver.
 """
+from .receiver_profiles import resolve_receiver_profile
 from .service_access import AccessDenied
 
 CLIENT_KEY_TYPES = ('ed25519', 'ecdsa')
@@ -15,6 +16,8 @@ def compatible_key_types(device_name, firmware=None):
     for field in (device_name, firmware):
         if isinstance(field, str) and field.startswith(_GND_PREFIXES):
             return ('ecdsa',)
+    if resolve_receiver_profile(device_name, firmware).get('definition_id') == 'vrx.classic':
+        return ('ecdsa',)
     return None
 
 
@@ -33,6 +36,8 @@ def recommend_key_type(available, device_name=None, firmware=None):
     supported = compatible_key_types(device_name, firmware)
     candidates = [kind for kind in CLIENT_KEY_TYPES if kind in available and
                   (supported is None or kind in supported)]
-    if 'ecdsa' in candidates:
-        return 'ecdsa'
+    profile = resolve_receiver_profile(device_name, firmware)
+    preferred = profile.get('service_client_key_type', 'ecdsa')
+    if preferred in candidates:
+        return preferred
     return next(iter(candidates), None)

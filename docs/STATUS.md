@@ -9,6 +9,12 @@ matching historical facts to the current selection and the SDK can consume
 them on an identified receiver and boot. Existing widgets retain their live
 operation checks. Hardware qualification remains with the operator.
 
+Hardware profile revision 3 supplies the Service Mode client key type for each
+identified receiver. Classic selects ECDSA P-256. Pro, Max, Max WF and Max HF
+select Ed25519. The same choice applies when firmware is missing or new.
+The advanced manual credential view uses the profile for its initial choice.
+Individual receiver enrollment still determines which credential is trusted.
+
 Video diagnostics also consult the shared profile and a separate stock-image
 reference for the selected firmware. An unqualified model and firmware pair
 leaves the reference unknown. Live streaming status requires its own evidence.

@@ -14,8 +14,9 @@ def test_observed_receiver_firmware_pairs():
     ):
         definition_id = f"vrx.{family}.{variant}" if variant else f"vrx.{family}"
         assert resolve_receiver_profile(raw_name, firmware) == {
-            "status": "matched", "definition_id": definition_id, "definition_revision": "2",
+            "status": "matched", "definition_id": definition_id, "definition_revision": "3",
             "family": family, "variant": variant,
+            "service_client_key_type": "ecdsa" if family == "classic" else "ed25519",
         }
 
 
@@ -29,7 +30,7 @@ def test_version_observations_belong_to_a_specific_model():
         assert resolve_receiver_profile(name, version) == {
             "status": "unqualified_firmware", "family": "max", "variant": variant,
             "definition_id": f"vrx.max.{variant}" if variant else "vrx.max",
-            "definition_revision": "2",
+            "definition_revision": "3", "service_client_key_type": "ed25519",
         }
 
 
@@ -38,7 +39,8 @@ def test_malformed_and_missing_firmware_preserve_only_model_identification():
                      "Ascent_G_Gnd_19_2_14.img", "Other_Model_19_2_14", "１９.２.１４"):
         assert resolve_receiver_profile("Ascent_VRX", firmware) == {
             "status": "unqualified_firmware", "family": "classic", "variant": None,
-            "definition_id": "vrx.classic", "definition_revision": "2",
+            "definition_id": "vrx.classic", "definition_revision": "3",
+            "service_client_key_type": "ecdsa",
         }
 
 
@@ -68,7 +70,7 @@ def test_catalog_descriptors_are_detached_and_match_the_resolver():
     assert {p["definition_id"]: p for p in catalog} == {p["definition_id"]: p for p in resolved}
     assert len(catalog) == len({p["definition_id"] for p in catalog}) == len(names)
     catalog[0].clear()
-    assert all(p.keys() == {"family", "variant", "definition_id", "definition_revision"}
+    assert all(p.keys() == {"family", "variant", "definition_id", "definition_revision", "service_client_key_type"}
                for p in profile_definitions())
 
 def test_offline_inventory_preserves_model_and_evidence_scope():

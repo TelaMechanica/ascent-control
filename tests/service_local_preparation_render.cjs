@@ -1,6 +1,8 @@
 const assert=require('assert');
 const {boot}=require('./public_ui_render_check.cjs');
+const vm=require('vm');
 const ctx=boot(),ui=ctx.__ui;
+const manual=vm.runInContext('manualServiceState',ctx);
 ui.state.app={};assert.equal(ui.localServicePanel(),'');
 ui.state.app={local_credential_preparation:true};
 ui.state.capabilities={connection_state:'connected_recognized',role:'ground'};
@@ -20,10 +22,10 @@ assert(html.includes('Not checked'));
 assert(html.includes('id="serviceLocalCreate" disabled'));
 assert(html.includes('Manual enrollment and SSH checks'));
 assert(!html.includes('Receiver setup is not available'));
-ui.localServiceState().doc={local_credential:{credential_present:false}};
+manual().doc={local_credential:{credential_present:false}};
 html=ui.localServicePanel();assert(html.includes('Not prepared'));
 assert(!html.includes('id="serviceLocalCreate" disabled'));
-ui.localServiceState().doc={local_credential:{credential_present:true,fingerprint:'<synthetic>'}};
+manual().doc={local_credential:{credential_present:true,fingerprint:'<synthetic>'}};
 html=ui.localServicePanel();assert(html.includes('Protected for your Windows account'));
 assert(html.includes('&lt;synthetic&gt;'));
 assert(html.includes('id="serviceLocalCreate" disabled'));
@@ -32,18 +34,18 @@ ui.localServiceState().busy=true;assert(ui.localServicePanel().includes('id="ser
 console.log('Local preparation render and scope checks passed');
 
 ui.localServiceState().busy=false;
-ui.localServiceState().observation={receiver_name:'<synthetic receiver>',firmware:'synthetic',host_fingerprint:'<synthetic fingerprint>'};
+manual().observation={receiver_name:'<synthetic receiver>',firmware:'synthetic',host_fingerprint:'<synthetic fingerprint>'};
 html=ui.localServicePanel();
 assert(html.includes('&lt;synthetic receiver&gt;')&&html.includes('&lt;synthetic fingerprint&gt;'));
 assert(html.includes('SSH authentication has not been established'));
-ui.localServiceState().receiverResult={receiver_name:'<synthetic result>'};
+manual().receiverResult={receiver_name:'<synthetic result>'};
 html=ui.localServicePanel();assert(html.includes('not a live session'));
 assert(html.includes('&lt;synthetic result&gt;'));
 
-ui.localServiceState().keyType='ed25519';
-ui.localServiceState().observation.compatible_client_key_types=['ecdsa'];
+manual().keyType='ed25519';
+manual().observation.compatible_client_key_types=['ecdsa'];
 html=ui.localServicePanel();
-assert(html.includes('This receiver requires ECDSA P-256'));
+assert(html.includes('The selected credential type is incompatible with this receiver'));
 assert(html.includes('id="serviceReceiverVerify" disabled'));
 
 const content=ctx.document.querySelector('#content');
@@ -124,3 +126,86 @@ async function checkActivationProgress(){
 
 }
 checkActivationProgress().catch(error=>{console.error(error);process.exitCode=1;});
+
+async function checkManualProfile(){
+  const requests=[];
+  const run=boot({fetch:(path,options)=>new Promise(resolve=>{
+    if(path==='/api/device-capabilities'||path.startsWith('/api/service-mode/local/'))requests.push({path,options,resolve});
+  })});
+  vm.runInContext('render=()=>{}',run);
+  const {setActiveConnection,readDeviceCapabilities,bindLocalServicePanel,receiverServiceRequest}=
+    vm.runInContext('({setActiveConnection,readDeviceCapabilities,bindLocalServicePanel,receiverServiceRequest})',run);
+  const flow=run.__ui;
+  flow.state.app={local_credential_preparation:true};
+  flow.state.capabilities={connection_state:'connected_recognized',role:'receiver'};
+  run.document.querySelector('#advanced').checked=true;
+  const receiver=(device_name,serial_number)=>({connected:true,candidate_id:'fixture-port',
+    serial_identity:{device_name,serial_number,firmware:'19.2.14'}});
+  const classic=receiver('Fixture receiver','fixture-A'),other=receiver('Fixture receiver','fixture-B');
+  const doc=(algorithm,raw='Fixture receiver')=>({role:'receiver',product:{raw},
+    receiver_profile:{status:'matched',service_client_key_type:algorithm}});
+  function reply(path,data){
+    const index=requests.findIndex(request=>request.path===path);
+    assert.notEqual(index,-1,path);
+    requests.splice(index,1)[0].resolve({ok:true,json:async()=>data});
+  }
+  async function read(document){
+    const read=readDeviceCapabilities();
+    reply('/api/device-capabilities',document);
+    await read;
+  }
+  function selected(algorithm){
+    assert(flow.localServicePanel().includes('value="'+algorithm+'" selected'));
+  }
+  function choose(value){
+    bindLocalServicePanel();
+    run.document.querySelector('#serviceKeyType').onchange({target:{value}});
+  }
+
+  setActiveConnection(classic);
+  await read(doc('ecdsa','Different receiver'));
+  selected('ed25519');
+  await read(doc('ecdsa'));
+  selected('ecdsa');
+  choose('unsupported');selected('ecdsa');
+  const status=flow.localServiceRequest();
+  assert.equal(JSON.parse(requests[0].options.body).key_type,'ecdsa');
+  reply('/api/service-mode/local/credential',{ok:true,local_credential:{credential_present:true,fingerprint:'fixture-key'}});
+  await status;
+  assert(flow.localServicePanel().includes('fixture-key'));
+  setActiveConnection({...classic});
+  await read(doc('ecdsa'));
+  assert(flow.localServicePanel().includes('fixture-key'));
+
+  choose('ed25519');
+  await read(doc('ecdsa'));
+  selected('ed25519');
+  assert(!flow.localServicePanel().includes('fixture-key'));
+
+  bindLocalServicePanel();
+  const oldCheck=run.document.querySelector('#serviceLocalCheck').onclick;
+  const inspect=receiverServiceRequest('inspect');
+  setActiveConnection(other);
+  await read(doc('ecdsa'));
+  selected('ecdsa');
+  reply('/api/service-mode/local/receiver/inspect',{ok:true,receiver_name:'old-target',host_fingerprint:'old-fingerprint'});
+  await inspect;
+  assert(!flow.localServicePanel().includes('old-fingerprint'));
+  oldCheck();
+  assert.equal(requests.length,0);
+
+  const stale=readDeviceCapabilities();
+  setActiveConnection(null);
+  setActiveConnection(other);
+  reply('/api/device-capabilities',doc('ecdsa'));
+  await stale;
+  selected('ed25519');
+  await read(doc('unexpected'));selected('ed25519');
+  await read(doc('ecdsa'));selected('ecdsa');
+  await read({role:'receiver',product:{raw:'Fixture receiver'}});selected('ed25519');
+  setActiveConnection({...classic,network_target:{id:'ethernet-fixture'}});
+  await read(doc('ecdsa'));selected('ed25519');
+
+  console.log('Manual credential defaults, overrides and selection changes passed');
+}
+checkManualProfile().catch(error=>{console.error(error);process.exitCode=1;});

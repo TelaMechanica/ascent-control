@@ -51,12 +51,18 @@ async function checkSession(profile) {
   pending.shift()(report('receiver-b', 'boot-c', 23, false, profile));
   await missing;
   assert.equal(offered(), false);
+  assert.equal(run('state.picker.runtime_capabilities.receiver_profile?.service_client_key_type'),
+    profile?.service_client_key_type);
 }
 
 async function main() {
   await checkSession();
   await checkSession({
     status: 'matched', family: 'fixture', definition_id: 'example.fixture', definition_revision: 'fixture-1',
+  });
+  await checkSession({
+    status: 'matched', family: 'fixture', definition_id: 'example.fixture', definition_revision: '3',
+    service_client_key_type: 'ed25519',
   });
   console.log('Picker honored session and operation withdrawal with and without receiver_profile');
 }

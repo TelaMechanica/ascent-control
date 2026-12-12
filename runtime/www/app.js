@@ -19,7 +19,7 @@ const hx = v => typeof v === 'number' ? `0x${v.toString(16).toUpperCase().padSta
 const safeErr = v => { const x=String(v??'').replace(/[A-Z]:\\[^:\r\n]+/gi,'<local-path>').replace(/\\\\[^:\r\n]+/g,'<network-path>'); if(/failed to fetch/i.test(x)) return 'LOCAL RUNTIME REQUEST FAILED'; return x.slice(0,240); };
 
 const ERROR_SENTENCES = {
-  CLIENT_KEY_ALGORITHM_INCOMPATIBLE: 'This receiver requires a compatible client key. Select ECDSA P-256 for a Gnd485 receiver. Existing keys have not been replaced.',
+  CLIENT_KEY_ALGORITHM_INCOMPATIBLE: 'The selected credential type is incompatible with this receiver. Check the supported credential type under Advanced.',
   CLIENT_KEY_ALGORITHM_MISMATCH: 'The stored key algorithm does not match the selected credential type. Existing keys were preserved; check the selected credential before trying again.',
   SSH_READINESS_NOT_VERIFIED: 'SSH authentication or its fixed no-op did not complete. The matching client public key must already be authorized on this receiver. No receiver trust record was created by this attempt.',
   HOST_KEY_CHANGED: 'The receiver host key differs from the saved trust record. The saved key was preserved. Verify the receiver identity before any separate trust replacement.',
@@ -1000,7 +1000,7 @@ function applyRfBands(fresh){
 
 async function refreshRfOnly(){
   applyRfBands(await fetchJson('/api/rf-bands',true));
-  try{const cs=await fetchJson('/api/connection-state',true); if(cs?.active?.serial_identity){state.activeConnection={connected:true,...cs.active}; updateHeader();}}catch{}
+  try{const cs=await fetchJson('/api/connection-state',true); if(cs?.active?.serial_identity){setActiveConnection({connected:true,...cs.active}); updateHeader();}}catch{}
 }
 
 const PLAN_STATE_LABEL={proven:'PROVEN ON THIS HARDWARE',not_established:'NOT ESTABLISHED',
@@ -2689,7 +2689,7 @@ async function fwApply(){
     state.smActivation=null; state.faPrompt=false; state.faError=null;
     try{
       const cs=await fetchJson('/api/connection-state',true);
-      if(cs?.active?.serial_identity) state.activeConnection={connected:true,...cs.active};
+      if(cs?.active?.serial_identity) setActiveConnection({connected:true,...cs.active});
     }catch{}
     // Reread on failure too: a failed flash may have applied, and leaving the
     // pre-flash version on screen next to the error is the worst thing to show.
@@ -2956,17 +2956,55 @@ function saveBackgroundImage(){
 }
 
 function localServiceState(){
-  state.localService=state.localService||{doc:null,busy:false,error:null,keyType:'ed25519',observation:null,receiverResult:null,activation:null};
+  state.localService=state.localService||{busy:false,error:null,activation:null};
   return state.localService;
+}
+
+// A fresh object invalidates pending manual results, even on a swap back to the same unit.
+function manualServiceState(){
+  const active=state.activeConnection;
+  const target=active?.connected ? JSON.stringify([active.candidate_id,active.candidate?.container_id,
+    active.network_target?.id,widgetReceiverKey(active.serial_identity)]) : null;
+  if(!state.manualService||state.manualService.target!==target){
+    state.manualService={target,keyType:'ed25519',explicit:false,profileRequest:0};
+  }
+  return state.manualService;
+}
+
+function setActiveConnection(connection){
+  state.activeConnection=connection;
+  manualServiceState();
+}
+
+function selectManualServiceKey(manual,keyType,explicit){
+  if(!['ecdsa','ed25519'].includes(keyType))return;
+  if(manual.keyType!==keyType){
+    state.manualService={target:manual.target,keyType,explicit,profileRequest:0};
+  }else if(explicit){
+    manual.explicit=true;
+  }
+}
+
+async function readDeviceCapabilities(){
+  const manual=manualServiceState(),request=++manual.profileRequest;
+  const doc=await fetchJson('/api/device-capabilities',true);
+  if(manual===manualServiceState()&&request===manual.profileRequest&&!manual.explicit){
+    const raw=ident()?.device_name;
+    const selected=state.activeConnection?.connected&&!state.activeConnection.network_target&&
+      raw&&doc?.role==='receiver'&&doc.product?.raw===raw;
+    const type=selected&&doc.receiver_profile?.service_client_key_type;
+    selectManualServiceKey(manual,type==='ecdsa'?'ecdsa':'ed25519',false);
+  }
+  return doc;
 }
 
 const SERVICE_ACTIVATION_PROGRESS='Activating Service Mode…';
 
 function loadServiceEnrollment(){
-  const identity=vendorRfIdentity(), w=localServiceState();
+  const identity=vendorRfIdentity(), w=localServiceState(),manual=manualServiceState();
   const previous=state.serviceEnrollment;
-  if(previous?.identity===identity&&previous.activation===w.activation&&previous.verification===w.receiverResult)return;
-  const status={identity,activation:w.activation,verification:w.receiverResult,label:'CHECKING…'};
+  if(previous?.identity===identity&&previous.activation===w.activation&&previous.verification===manual.receiverResult)return;
+  const status={identity,activation:w.activation,verification:manual.receiverResult,label:'CHECKING…'};
   state.serviceEnrollment=status;
   fetchJson('/api/service-mode/local/status?view=enrollment',true,8000)
     .then(doc=>{status.label=doc?.enrolled===true?'ACTIVE':
@@ -2978,7 +3016,7 @@ function loadServiceEnrollment(){
 function localServicePanel(){
   const receiverSelected=deviceOwnsServiceMode(),advanced=advancedOn();
   if(!state.app?.local_credential_preparation||(!receiverSelected&&!advanced))return '';
-  const w=localServiceState();
+  const w=localServiceState(),manual=manualServiceState();
   let body='';
   if(receiverSelected){
     if(w.blocker){
@@ -2994,7 +3032,7 @@ function localServicePanel(){
     }
   }
   if(w.busy&&w.phase!==SERVICE_ACTIVATION_PROGRESS)body+=notice(w.phase||'Checking Service Mode');
-  if(w.error)body+=notice(w.error,'warn');
+  if(w.error||manual.error)body+=notice(w.error||manual.error,'warn');
   if(receiverSelected&&w.activation){
     const a=w.activation,v=a.verification||{};
     body+=kv('Service Mode setup',a.ok?val(a.already_verified?'Already set up (verified)':'Set up and verified','good'):val('Did not complete','bad'));
@@ -3017,23 +3055,23 @@ function localServicePanel(){
     }
   }
   if(advanced){
-    const credential=w.doc?.local_credential,checked=credential?.credential_present;
+    const credential=manual.doc?.local_credential,checked=credential?.credential_present;
     body+='<h3>Manual enrollment and SSH checks</h3>';
     body+='<p>Prepare or check a Windows account credential for a receiver that already authorizes its public key.</p>';
-    body+=`<label>Credential type <select id="serviceKeyType" ${w.busy?'disabled':''}><option value="ed25519" ${w.keyType==='ed25519'?'selected':''}>Ed25519</option><option value="ecdsa" ${w.keyType==='ecdsa'?'selected':''}>ECDSA P-256</option></select></label>`;
+    body+=`<label>Credential type <select id="serviceKeyType" ${w.busy?'disabled':''}><option value="ed25519" ${manual.keyType==='ed25519'?'selected':''}>Ed25519</option><option value="ecdsa" ${manual.keyType==='ecdsa'?'selected':''}>ECDSA P-256</option></select></label>`;
     body+=kv('Credential for this setup',w.busy?(w.phase||'Checking local preparation'):checked===true?'Protected for your Windows account':checked===false?'Not prepared':'Not checked');
     if(checked===true)body+=kv('Key fingerprint',credential.fingerprint);
     if(credential?.public_key)body+=kv('Public key for authorized receiver setup',credential.public_key);
     body+=`<div class="actions"><button id="serviceLocalCheck" ${w.busy?'disabled':''}>Check preparation</button>`;
     body+=`<button id="serviceLocalCreate" ${w.busy||checked!==false?'disabled':''}>Create credential on this PC</button>`;
-    if(checked===false&&w.doc?.legacy_credential_available)
+    if(checked===false&&manual.doc?.legacy_credential_available)
       body+=`<button id="serviceLocalAdopt" ${w.busy?'disabled':''}>Use existing credential</button>`;
     body+='</div>';
     if(receiverSelected){
       body+='<p>Read the selected USB receiver’s SSH host fingerprint, then compare it with a trusted reference before confirming. Observing a fingerprint does not authenticate the receiver.</p>';
-      const observed=w.observation;
-      const incompatible=observed?.compatible_client_key_types&&!observed.compatible_client_key_types.includes(w.keyType);
-      if(incompatible)body+='<p>This receiver requires ECDSA P-256. Select that credential type and check its preparation. Existing keys stay unchanged.</p>';
+      const observed=manual.observation;
+      const incompatible=observed?.compatible_client_key_types&&!observed.compatible_client_key_types.includes(manual.keyType);
+      if(incompatible)body+='<p>The selected credential type is incompatible with this receiver. Select a supported credential type and check its preparation.</p>';
       if(observed){
         body+=kv('Observed receiver',observed.receiver_name)+kv('Observed firmware',observed.firmware||'Not reported');
         body+=kv('Observed SSH host fingerprint',observed.host_fingerprint);
@@ -3042,8 +3080,8 @@ function localServicePanel(){
       body+=`<div class="actions"><button id="serviceReceiverInspect" ${w.busy?'disabled':''}>Read selected receiver fingerprint</button>`;
       body+=`<button id="serviceReceiverVerify" ${w.busy||!observed||checked!==true||incompatible?'disabled':''}>Confirm fingerprint and check SSH</button></div>`;
       if(checked!==true)body+='<p>Check or create the local credential before attempting SSH authentication.</p>';
-      if(w.receiverResult){
-        body+=kv('Last completed SSH check',w.receiverResult.receiver_name);
+      if(manual.receiverResult){
+        body+=kv('Last completed SSH check',manual.receiverResult.receiver_name);
         body+='<p>Pinned SSH authentication and the fixed no-op completed for that receiver. Its trust record was saved on this PC. This result is not a live session or authorization for receiver changes.</p>';
       }
     }
@@ -3057,35 +3095,35 @@ function localServicePanel(){
 }
 
 async function localServiceRequest(action='status'){
-  const w=localServiceState();if(w.busy)return;
+  const w=localServiceState(),manual=manualServiceState();if(w.busy)return;
   if(action==='prepare'&&!window.confirm('Create a credential protected for your Windows account? Receiver setup is a separate step.'))return;
   if(action==='adopt-legacy'&&!window.confirm('Use the existing credential for the selected receiver? The original key files stay on this PC. Receiver access still needs to be checked.'))return;
-  w.busy=true;w.phase=action==='prepare'?'Creating local credential':action==='adopt-legacy'?'Importing existing credential':'Checking local preparation';w.error=null;render();
+  w.busy=true;w.phase=action==='prepare'?'Creating local credential':action==='adopt-legacy'?'Importing existing credential':'Checking local preparation';w.error=null;manual.error=null;render();
   try{
     const response=await fetch('/api/service-mode/local/credential',
-      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,key_type:w.keyType,confirmed:action!=='status'})});
+      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,key_type:manual.keyType,confirmed:action!=='status'})});
     const doc=await response.json();
     if(!response.ok||!doc.ok)throw new Error(humanError(doc));
-    w.doc=doc;
-  }catch(error){w.doc=null;w.error=humanError(error.message||error);}
+    manual.doc=doc;
+  }catch(error){manual.doc=null;manual.error=humanError(error.message||error);}
   finally{w.busy=false;w.phase=null;render();}
 }
 
 async function receiverServiceRequest(action){
-  const w=localServiceState();if(w.busy)return;
-  const observed=w.observation;
+  const w=localServiceState(),manual=manualServiceState();if(w.busy)return;
+  const observed=manual.observation;
   if(action==='verify'&&(!observed||!window.confirm('Confirm that this SSH fingerprint matches your trusted reference for '+observed.receiver_name+': '+observed.host_fingerprint+'? This attempts a fixed SSH no-op; it does not install keys.')))return;
-  const body=action==='inspect'?{}:{observation_id:observed.observation_id,host_fingerprint:observed.host_fingerprint,confirmed:true,key_type:w.keyType};
-  w.busy=true;w.phase=action==='inspect'?'Reading selected receiver SSH fingerprint':'Checking pinned SSH authentication';w.error=null;w.receiverResult=null;
-  if(action==='inspect')w.observation=null;
+  const body=action==='inspect'?{}:{observation_id:observed.observation_id,host_fingerprint:observed.host_fingerprint,confirmed:true,key_type:manual.keyType};
+  w.busy=true;w.phase=action==='inspect'?'Reading selected receiver SSH fingerprint':'Checking pinned SSH authentication';w.error=null;manual.error=null;manual.receiverResult=null;
+  if(action==='inspect')manual.observation=null;
   render();
   try{
     const path=action==='inspect'?'/api/service-mode/local/receiver/inspect':'/api/service-mode/local/receiver/verify';
     const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const doc=await response.json();
     if(!response.ok||!doc.ok)throw new Error(humanError(doc));
-    if(action==='inspect')w.observation=doc;else{w.receiverResult=doc;w.observation=null;}
-  }catch(error){w.observation=null;w.error=humanError(error.message||error);}
+    if(action==='inspect')manual.observation=doc;else{manual.receiverResult=doc;manual.observation=null;}
+  }catch(error){manual.observation=null;manual.error=humanError(error.message||error);}
   finally{w.busy=false;w.phase=null;render();}
 }
 
@@ -3131,17 +3169,19 @@ function deviceOwnsServiceMode(){
 
 function bindLocalServicePanel(){
   $('#serviceManual')?.addEventListener('toggle',event=>{localServiceState().manualOpen=event.target.open;});
+  const manual=manualServiceState();
+  const onCurrentSelection=action=>()=>{if(manual===manualServiceState())action();};
   $('#serviceKeyType')?.addEventListener('change',event=>{
-    const w=localServiceState();if(w.busy)return;
-    w.keyType=event.target.value;w.doc=null;w.observation=null;w.receiverResult=null;w.error=null;render();
+    if(localServiceState().busy||manual!==manualServiceState())return;
+    selectManualServiceKey(manual,event.target.value,true);render();
   });
-  $('#serviceReceiverInspect')?.addEventListener('click',()=>receiverServiceRequest('inspect'));
-  $('#serviceReceiverVerify')?.addEventListener('click',()=>receiverServiceRequest('verify'));
+  $('#serviceReceiverInspect')?.addEventListener('click',onCurrentSelection(()=>receiverServiceRequest('inspect')));
+  $('#serviceReceiverVerify')?.addEventListener('click',onCurrentSelection(()=>receiverServiceRequest('verify')));
   $('#serviceActivate')?.addEventListener('click',()=>localServiceActivate());
   $('#serviceProceed')?.addEventListener('click',()=>localServiceActivate(true));
-  $('#serviceLocalCheck')?.addEventListener('click',()=>localServiceRequest());
-  $('#serviceLocalCreate')?.addEventListener('click',()=>localServiceRequest('prepare'));
-  $('#serviceLocalAdopt')?.addEventListener('click',()=>localServiceRequest('adopt-legacy'));
+  $('#serviceLocalCheck')?.addEventListener('click',onCurrentSelection(()=>localServiceRequest()));
+  $('#serviceLocalCreate')?.addEventListener('click',onCurrentSelection(()=>localServiceRequest('prepare')));
+  $('#serviceLocalAdopt')?.addEventListener('click',onCurrentSelection(()=>localServiceRequest('adopt-legacy')));
 }
 
 
@@ -5585,7 +5625,7 @@ async function refreshConnections(){
   if(state.activeConnection?.connected && !state.connecting
      && state.connections && !state.connections.error
      && state.connections.active_candidate_id===null){
-    state.activeConnection=null;
+    setActiveConnection(null);
     const batt=$('#deviceBattery'); if(batt) batt.innerHTML='';  // connected-only readout
     // RE-ARM AUTO-CONNECT on a genuine disconnect edge. autoConnectTried latches true
     // after the one launch attempt so a failed connect never retry-loops against
@@ -5639,11 +5679,11 @@ async function connectSelected(){
       const result=await response.json();
       if(!response.ok||result.ok===false)throw Error(result.message||'The previous target could not be disconnected.');
     }catch(error){btn.disabled=false;showConnectProblem(error.message||error);return;}
-    state.activeConnection=null;state.capabilities=null;state.status=null;
+    setActiveConnection(null);state.capabilities=null;state.status=null;
   }
   if(state.activeConnection?.connected){
     try{await fetch('/api/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});
-        state.activeConnection=null; setConnectButton('idle'); await refresh();}
+        setActiveConnection(null); setConnectButton('idle'); await refresh();}
     finally{btn.disabled=false;}
     return;
   }
@@ -5656,7 +5696,7 @@ async function connectSelected(){
     const r=await fetch('/api/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({candidate_id:selected}),cache:'no-store'});
     const d=await r.json();
     if(!r.ok||!d.connected) throw Error(d.message||d.error||'DEVICE IDENTITY FAILED');
-    state.activeConnection=d; state.connecting=false;
+    setActiveConnection(d); state.connecting=false;
     if(d.network_target){state.capabilities=null;state.status=null;await emitConnectionChange();}
     Promise.resolve(null);updateHeader();render();
     setConnectButton('connected',
@@ -5821,7 +5861,7 @@ function renderAppBrand(){
 async function refresh(){
   $('#status').textContent='REFRESHING READ-ONLY DEVICE STATE…';
   try{state.app=await fetchJson('/api/app'); renderAppBrand();}catch{}
-  try{const cs=await fetchJson('/api/connection-state',true); if(cs?.active?.serial_identity||cs?.active?.network_target){state.activeConnection={connected:true,...cs.active};}}catch{}
+  try{const cs=await fetchJson('/api/connection-state',true); if(cs?.active?.serial_identity||cs?.active?.network_target){setActiveConnection({connected:true,...cs.active});}}catch{}
   // Clearing a stale "connected" is the 1 s poll's job (refreshConnections, against
   // connection_inventory's active_candidate_id), not this read's: this is also the
   // app-load refresh, where activeConnection is legitimately absent and must not be
@@ -5833,7 +5873,7 @@ async function refresh(){
   // buttons sat in their index.html state, showing all six. That is the whole of the
   // SCANNING... screenshot: not a misclassified state, an unapplied one. This read is
   // host-local, issues no device command and cannot block on it.
-  state.capabilities=await fetchJson('/api/device-capabilities',true);
+  state.capabilities=await readDeviceCapabilities();
   applyNavVisibility();
   void fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.')
     .then(result=>{
@@ -5847,7 +5887,7 @@ async function refresh(){
   // three not-connected states, so this changes no visibility -- it is what lets
   // DEVICE INFO say which of them we are actually in rather than defaulting to
   // SCANNING.
-  state.capabilities=await fetchJson('/api/device-capabilities',true);
+  state.capabilities=await readDeviceCapabilities();
   applyNavVisibility();
   // Every mounted page is told the connection state here, before the slow reads
   // below, and each page's own data lands as soon as its read returns.

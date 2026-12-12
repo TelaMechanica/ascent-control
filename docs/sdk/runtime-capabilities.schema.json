@@ -79,7 +79,11 @@
             "family": { "type": "string", "minLength": 1 },
             "variant": { "type": ["string", "null"], "minLength": 1 },
             "definition_id": { "type": "string", "minLength": 1 },
-            "definition_revision": { "type": "string", "minLength": 1 }
+            "definition_revision": { "type": "string", "minLength": 1 },
+            "service_client_key_type": {
+              "description": "Preferred service client key algorithm in host policy for this model.",
+              "enum": ["ecdsa", "ed25519"]
+            }
           },
           "additionalProperties": false
         },

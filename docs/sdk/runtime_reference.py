@@ -45,6 +45,9 @@ def receiver_profile(reply, *, request_generation, current_generation, receiver,
         if variant is not None and (not isinstance(variant, str) or not variant):
             return None
         result['variant'] = variant
+    algorithm = profile.get('service_client_key_type')
+    if algorithm in ('ecdsa', 'ed25519'):
+        result['service_client_key_type'] = algorithm
     return result
 
 

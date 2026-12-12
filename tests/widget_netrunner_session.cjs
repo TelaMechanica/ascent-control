@@ -31,6 +31,8 @@ async function checkSession(profile) {
   resolveOld(report('fixture-a', 'boot-a', true, profile));
   await old;
   assert.equal(run('state.netrunner.runtime_capabilities.receiver_session.receiver_id'), 'fixture-b');
+  assert.equal(run('state.netrunner.runtime_capabilities.receiver_profile?.service_client_key_type'),
+    profile?.service_client_key_type);
   assert.equal(run("wifiOperation(state.netrunner, 'wifi.client.scan', true)"), false);
 
   const observed = run('reloadNetrunner()');
@@ -51,6 +53,10 @@ async function main() {
   await checkSession();
   await checkSession({
     status: 'matched', family: 'fixture', definition_id: 'example.fixture', definition_revision: 'fixture-1',
+  });
+  await checkSession({
+    status: 'matched', family: 'fixture', definition_id: 'example.fixture', definition_revision: '3',
+    service_client_key_type: 'ed25519',
   });
   console.log('NetRunner honored session and operation withdrawal with and without receiver_profile');
 }

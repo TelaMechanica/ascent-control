@@ -8,7 +8,8 @@ class _Profile:
     family: str
     variant: str | None
     observed_versions: tuple[str, ...]
-    revision: str = "2"
+    service_client_key_type: str
+    revision: str = "3"
 
     def descriptor(self):
         definition_id = f"vrx.{self.family}"
@@ -17,6 +18,7 @@ class _Profile:
         return {
             "definition_id": definition_id,
             "definition_revision": self.revision,
+            "service_client_key_type": self.service_client_key_type,
             "family": self.family,
             "variant": self.variant,
         }
@@ -25,11 +27,11 @@ class _Profile:
 # Keys are complete reported model names. The version lists describe observed
 # model/firmware pairs and carry no evidence about supported operations.
 _MODELS = {
-    "ascent_vrx": _Profile("classic", None, ("19.2.14",)),
-    "ascent_vrx_pro": _Profile("pro", None, ("18.21.10",)),
-    "ascent_vrx_max": _Profile("max", None, ()),
-    "ascent_vrx_max_wf": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17")),
-    "ascent_vrx_max_hf": _Profile("max", "hf", ("18.21.7", "19.2.14")),
+    "ascent_vrx": _Profile("classic", None, ("19.2.14",), "ecdsa"),
+    "ascent_vrx_pro": _Profile("pro", None, ("18.21.10",), "ed25519"),
+    "ascent_vrx_max": _Profile("max", None, (), "ed25519"),
+    "ascent_vrx_max_wf": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17"), "ed25519"),
+    "ascent_vrx_max_hf": _Profile("max", "hf", ("18.21.7", "19.2.14"), "ed25519"),
 }
 
 _FIRMWARE_FAMILIES = {

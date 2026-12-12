@@ -7,6 +7,8 @@ from ascent_core.service_key_policy import compatible_key_types, require_compati
 @pytest.mark.parametrize('name,firmware',[
  ('Ascent_G_Gnd','synthetic'),('Ascent_G_GND_fixture','synthetic'),
  ('Ascent_VRX','Ascent_G_Gnd_19_2_14'),('Ascent_VRX','Ascent_G_GND_fixture'),
+ ('Ascent_VRX','19.2.14'),('ascent vrx',None),('Ascent_VRX','0.0.1'),
+ ('Ascent_VRX_Max','Ascent_G_Gnd_19_2_14'),
 ])
 def test_gnd_constraint_uses_name_and_firmware(name,firmware):
     assert compatible_key_types(name,firmware)==('ecdsa',)
@@ -25,7 +27,8 @@ def test_retained_ecdsa_preferred_without_destroying_explicit_choices():
     assert recommend_key_type([]) is None
 
 
-@pytest.mark.parametrize('name,firmware',[(None,None),('synthetic','synthetic'),('Ascent_VRX','19.2.14')])
+@pytest.mark.parametrize('name,firmware',[(None,None),('synthetic','synthetic'),
+                                        ('Ascent_VRX','Ascent_VRX_Pro_18_21_10')])
 def test_unknown_compatibility_stays_unknown(name,firmware):
     assert compatible_key_types(name,firmware) is None
     assert require_compatible_key_type('ed25519',name,firmware)=='ed25519'
@@ -34,6 +37,16 @@ def test_unknown_compatibility_stays_unknown(name,firmware):
 def test_unsupported_algorithm_refused():
     with pytest.raises(AccessDenied,match='TYPE_UNSUPPORTED'):
         require_compatible_key_type('rsa',None)
+
+
+@pytest.mark.parametrize('name', ['Ascent_VRX_Pro', 'Ascent_VRX_Max', 'Ascent_VRX_Max_WF', 'Ascent_VRX_Max_HF'])
+@pytest.mark.parametrize('firmware', [None, '0.0.1'])
+def test_receiver_preference_preserves_other_compatible_enrolled_keys(name, firmware):
+    assert recommend_key_type(['ecdsa', 'ed25519'], name, firmware) == 'ed25519'
+    assert recommend_key_type(['ecdsa'], name, firmware) == 'ecdsa'
+    assert recommend_key_type([], name, firmware) is None
+    assert compatible_key_types(name, firmware) is None
+    assert require_compatible_key_type('ecdsa', name, firmware) == 'ecdsa'
 
 
 def test_controller_refuses_incompatible_key_before_loading_or_authenticating():

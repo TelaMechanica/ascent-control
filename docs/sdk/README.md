@@ -263,6 +263,14 @@ The host owns the model catalog. To inspect the definitions packaged with a
 source revision offline, run `python tools/widget_sdk.py profiles` in that
 checkout.
 
+An identified model can also carry `service_client_key_type`. This is the
+host’s preferred client key algorithm for that model. The host checks
+compatibility when selecting an algorithm for a Service Mode credential. The current values are `ecdsa` and `ed25519`. An older host
+can omit it. A widget can display a recognized value and ignore a missing or
+unrecognized one. The host verifies existing enrollment and current access
+independently. Use the named operation offer to decide whether to show a
+control.
+
 Use the [reference consumer](runtime_reference.py) to scope both the model
 and the operation to the current selection. Here `request_generation` was
 captured when the request began, while the other context values come from

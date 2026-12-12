@@ -41,7 +41,11 @@ def test_cli_lists_public_model_definitions_without_a_receiver():
     assert len({row["definition_id"] for row in definitions}) == len(definitions)
     for row in definitions:
         assert row["definition_revision"]
-        assert set(row) <= {"family", "variant", "definition_id", "definition_revision"}
+        assert set(row) <= {"family", "variant", "definition_id", "definition_revision",
+                            "service_client_key_type"}
+    algorithms = {row["definition_id"]: row.get("service_client_key_type") for row in definitions}
+    assert algorithms["vrx.classic"] == "ecdsa"
+    assert algorithms["vrx.pro"] == "ed25519"
 
 
 def test_cli_lists_scoped_catalog_without_a_receiver():
