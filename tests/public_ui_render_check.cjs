@@ -82,6 +82,24 @@ for(const fn of ['renderDevice','renderFleet','renderSettings','renderDiagnostic
  try{ui[fn]();ok(ctx.document.querySelector('#content').innerHTML.length>10,fn+' renders');}
  catch(error){ok(false,fn+': '+error.stack);}
 }
+for(const edition of ['ac','acplus']){
+ const device=boot(),screen=device.__ui;
+ screen.state.app={edition};
+ screen.state.status={link:'LINKED'};
+ for(const role of ['receiver','air']){
+  screen.state.capabilities={connection_state:'connected_recognized',role};
+  for(const advanced of [false,true,false]){
+   device.document.querySelector('#advanced').checked=advanced;
+   screen.renderDevice();
+   const info=device.document.querySelector('#content').innerHTML;
+   ok(info.includes('LINKED')&&info.includes('LINK AND TRANSPORT')===advanced&&
+      info.includes('Bound source')===advanced&&
+      info.includes('SERVICES')===(advanced&&role==='receiver')&&
+      info.includes('Control UDP')===(advanced&&role==='receiver'),
+      edition+' '+role+' Device Info keeps link status and scopes diagnostics to Advanced '+advanced);
+  }
+ }
+}
 const html=fs.readFileSync('runtime/www/index.html','utf8');
 ok(html.includes('id="modeConfiguration"')&&html.includes('id="modeLive"'),'Config and Live remain present');
 for(const view of ['device','firmware','rf','hub','rc','fleet'])ok(html.includes('data-view="'+view+'"'),view+' navigation retained');

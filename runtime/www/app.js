@@ -1764,7 +1764,7 @@ function renderDevice(){
   out+=usbDriverSection();
   if(deviceOwnsServiceMode())out+=localServicePanel();
 
-  out+=panel('LINK AND TRANSPORT',
+  if(advancedOn())out+=panel('LINK AND TRANSPORT',
     kv('Connection',[i?.port||c.serial_com||t.serial_com,
                      (c.network_name||t.adapter_name)?'USB-C / RNDIS':null]
                     .filter(Boolean).join('  ·  ')||'—',false)
@@ -1773,7 +1773,7 @@ function renderDevice(){
     +kv('Transport',c.transport||i?.port||'—',false)
     +kv('Bound source',nb?`${nb.source_ip} (ifIndex ${nb.ifindex})`:'NOT BOUND',false));
 
-  if(deviceHasGroundServices()) out+=panel('SERVICES',
+  if(advancedOn()&&deviceHasGroundServices()) out+=panel('SERVICES',
     kv('Ground RPC',s?val('CONNECTED','good'):val('UNAVAILABLE'),false)
     +kv('Control UDP',state.rf?.available?val('RESPONDING','good'):val('UNAVAILABLE'),false)
     /* NO "Picker API" ROW. It reported NOT INSTALLED for something that was

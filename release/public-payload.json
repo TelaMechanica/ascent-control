@@ -686,8 +686,8 @@
       "target": "runtime/www/app.css"
     },
     {
-      "bytes": 356339,
-      "sha256": "b91d6b858259ff0d5e12502f0e32640e671eeb420f4b5472192a7e4ba594aa47",
+      "bytes": 356369,
+      "sha256": "2e763996c8b4c0921a4a55b400e9548cb0d860cb1de0fb8fa02b1ccd25b196f9",
       "source": "runtime/www/app.js",
       "target": "runtime/www/app.js"
     },
@@ -1519,7 +1519,7 @@
     "runtime/windows_device_inventory.py": "2de7f8ab7904613aece0b9bec7c3021a2ead5fd8a71637f73235710b486d0f12",
     "runtime/windows_driver_repair.py": "4ae8a03dc9023b0136a3f57d8e991ac31d28b2fe6776739c23b403ee25f77ba3",
     "runtime/www/app.css": "d67baecf420e06af883d416212fa6453b2d2746f78e93d8b1af2b5a7de293aaf",
-    "runtime/www/app.js": "b91d6b858259ff0d5e12502f0e32640e671eeb420f4b5472192a7e4ba594aa47",
+    "runtime/www/app.js": "2e763996c8b4c0921a4a55b400e9548cb0d860cb1de0fb8fa02b1ccd25b196f9",
     "runtime/www/assets/ascent_skull.png": "d79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02",
     "runtime/www/assets/devices/Ascent_CamHub.png": "d64ab39a6567f2bb6e948098f89a7b6970d8f9ea41c60e01778b5a0b5d735acf",
     "runtime/www/assets/devices/Ascent_GT.png": "45a704c782577b4c909898672a4b2ca9c51b9220e51bdfd87447b519d2dc62a0",
@@ -1596,11 +1596,11 @@
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "195c22e510f7963af59dd063ef50176dea43415b026738132bde7f8b1c5f96b4",
+    "tests/locked_ui.py": "1f3c5bfa6520878663d67d40debcba20e2034d406e2a3a543b1f2af0dfd7b9b7",
     "tests/max_ethernet_ui_check.cjs": "d58d83ae3ec16c0a616d6c54786a3b906ceb4aca225eefb51e9d36faea27f316",
     "tests/public_diagnostics_flow.cjs": "b1c40b704ebefe6f73544fd8eb20d8797e5e8418f5094247227fab2e1ff28c0b",
     "tests/public_live_interaction.cjs": "56a71f9bb168ab0af163cde6c0bed1e26e1102dcf9bb2ad95b026630f71b51ae",
-    "tests/public_ui_render_check.cjs": "795684175efad9f6f3a8b165627b42e1862dcc9b3c6772c73e34dfbb50e3b98f",
+    "tests/public_ui_render_check.cjs": "327d335aa967c2697a50933d882d5ae1372601317bfa375782e1ca002132c902",
     "tests/service_local_preparation_render.cjs": "03ebd80c1d6da69c6e03844fb36f4b29ade425b071a12369e1998f4a488f5966",
     "tests/test_caddx_cgc.py": "bd99a26982177365f7cc0e61143f74aa25f6ffca0e141d665178811cb2ca7250",
     "tests/test_camera_identity_hooks.py": "1ecf5b194904d17c2f0f0cbf3b3a669c118dd2043316caee460989c066a40887",
