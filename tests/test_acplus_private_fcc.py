@@ -132,6 +132,9 @@ def test_desktop_routes_enforce_edition_and_host_token(server, monkeypatch, edit
 
 @pytest.mark.parametrize('name,board,firmware,flag,mode', [
     (_PROFILE[0], _PROFILE[1], 'Ascent_VRX_Max_19_2_17', 7, 'fcc'),
+    ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.2-3.0', 'Ascent_VRX_Max_19_2_14', 7, 'fcc'),
+    ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.2-3.0', 'Ascent_VRX_Max_18_21_7', 0, 'stock'),
+    ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.2-3.0', 'Ascent_VRX_Max_19_2_17', 4, 'unknown'),
     (_PROFILE[0], _PROFILE[1], 'Ascent_VRX_Max_19_2_14', 4, 'unknown'),
     ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10', 4, 'stock'),
     ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10', 7, 'fcc'),
@@ -150,7 +153,10 @@ def test_observation_only_profiles_do_not_authorize_changes(name, board, firmwar
 
 
 @pytest.mark.parametrize('changes', [
-    {'firmware': 'Ascent_VRX_Max_19_2_170'},
+    {'firmware': 'Ascent_VRX_Max_19_2_17_extra'},
+    {'firmware': 'Ascent_VRX_Max_19_2_17', 'hardware': 'Ascent-VRX-Max-V2.2-3.0'},
+    {'firmware': 'Ascent_VRX_Max_19_2_17', 'device_name': 'Ascent_VRX_Max'},
+    {'firmware': 'Ascent_VRX_Max_19_2_17', 'device_name': 'Ascent VRX max WF'},
     {'firmware': 'Ascent_VRX_Max_19_2_17', 'hardware': 'other'},
     {'firmware': 'Ascent_VRX_Max_19_2_17', 'device_name': 'Ascent_VRX_max_HF'},
     {'firmware': 'Ascent_VRX_Pro_18_21_10'},

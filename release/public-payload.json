@@ -1154,8 +1154,8 @@
       "target": "ascent_core/service_receiver.py"
     },
     {
-      "bytes": 12065,
-      "sha256": "63ccf3666d3cce57df9adf632cafae703bbc1a22395add210b4765e662ac94db",
+      "bytes": 12725,
+      "sha256": "3097799788b32bc41ef5cc1ca1257dd16a7cca2b028b7e1b916a406132665b0e",
       "source": "ascent_core/receiver_profiles.py",
       "target": "ascent_core/receiver_profiles.py"
     },
@@ -1274,8 +1274,8 @@
       "target": "ascent_core/reviewed_views.py"
     },
     {
-      "bytes": 8583,
-      "sha256": "bd0d3d2f6247de117f8b14f64d925c4f8ba736f613d6e86fe4b8e99854917e55",
+      "bytes": 8494,
+      "sha256": "dae21ecfe86bcebd5d6c70add57db2d30ac236a1a4677e2ea393c7656f1f862d",
       "source": "runtime/acplus_fcc.py",
       "target": "runtime/acplus_fcc.py"
     },
@@ -1333,7 +1333,7 @@
     "ascent_core/first_access_session.py": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
     "ascent_core/picker_unload.py": "4dc97e1b3e777059ff129245781a6bddd93eafa213fe3e1cec781a754af7c747",
-    "ascent_core/receiver_profiles.py": "63ccf3666d3cce57df9adf632cafae703bbc1a22395add210b4765e662ac94db",
+    "ascent_core/receiver_profiles.py": "3097799788b32bc41ef5cc1ca1257dd16a7cca2b028b7e1b916a406132665b0e",
     "ascent_core/receiver_ssh.py": "7fae121472d44fd0916d14d42fffcf9ab63ec7d8c5e02c09e6f2ddf7dbc524a6",
     "ascent_core/reviewed_receiver_program.py": "94351f2e66007753d1d3f75cda1a42e4105e2637c20eede4639467124137eaae",
     "ascent_core/reviewed_views.py": "cef01b06d63c257152903ca65a564711a2ab4170b1e062bd03cb8d489acd54b9",
@@ -1458,7 +1458,7 @@
     "release/product-bases.json": "387c7079da8c8a93a19cafaad859d791a161375e2deea3997cbfd81ef38d3816",
     "requirements-dev.txt": "fa19d50fe5f84c4f365dea3ad6fddc850e1350ccd7b4c5eb753e379f8243129d",
     "runtime/Configure-AscentRNDIS.ps1": "7d966358e078213ed1ea4c6f964f78f24ecca59620af98c505c31584affc905e",
-    "runtime/acplus_fcc.py": "bd0d3d2f6247de117f8b14f64d925c4f8ba736f613d6e86fe4b8e99854917e55",
+    "runtime/acplus_fcc.py": "dae21ecfe86bcebd5d6c70add57db2d30ac236a1a4677e2ea393c7656f1f862d",
     "runtime/acplus_wallpaper.py": "fe9c46263ec7030723e29803ba1132bf62337f57ef72ea07110e610c341a0c34",
     "runtime/caddx_cgc.py": "6fc6db75959d0ef37619f0ed8439cfb9ae384f0250235969237e001198a4eece",
     "runtime/caddx_crsf.py": "3bbec22a6ef766c54a17f6d6b3ec3e57da29c49ec97f8be51122aa5d2421b1c0",

@@ -10,6 +10,7 @@ class _Profile:
     observed_versions: tuple[str, ...]
     service_client_key_type: str
     revision: str
+    regional_read_board: str | None = None
 
     def descriptor(self):
         definition_id = f"vrx.{self.family}"
@@ -30,8 +31,10 @@ _REPORTED_MODELS = {
     "Ascent_VRX": _Profile("classic", None, ("19.2.14",), "ecdsa", revision="4"),
     "Ascent_VRX_pro": _Profile("pro", None, ("18.21.10",), "ed25519", revision="4"),
     "Ascent_VRX_Max": _Profile("max", None, (), "ed25519", revision="5"),
-    "Ascent_VRX_max_WF": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17"), "ed25519", revision="5"),
-    "Ascent_VRX_max_HF": _Profile("max", "hf", ("18.21.7", "19.2.14"), "ed25519", revision="5"),
+    "Ascent_VRX_max_WF": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17"), "ed25519", revision="5",
+        regional_read_board="Ascent-VRX-Max-V2.2-10.0"),
+    "Ascent_VRX_max_HF": _Profile("max", "hf", ("18.21.7", "19.2.14"), "ed25519", revision="5",
+        regional_read_board="Ascent-VRX-Max-V2.2-3.0"),
 }
 
 _MODELS = {name.lower(): profile for name, profile in _REPORTED_MODELS.items()}
@@ -56,6 +59,15 @@ _FIRMWARE_FAMILIES = {
 }
 _TAGGED_FIRMWARE = re.compile(r"([a-z_]+)_([0-9]+_[0-9]+_[0-9]+)")
 _BARE_FIRMWARE = re.compile(r"v?([0-9]+\.[0-9]+\.[0-9]+)")
+
+
+def supports_max_regional_read(name, hardware, firmware):
+    """Both Max boards share a read path. This does not qualify any write."""
+    model = _REPORTED_MODELS.get(name) if isinstance(name, str) else None
+    if not model or model.family != "max" or not model.regional_read_board:
+        return False
+    return (hardware == model.regional_read_board and isinstance(firmware, str)
+            and firmware.startswith("Ascent_VRX_Max_") and _TAGGED_FIRMWARE.fullmatch(firmware.lower()) is not None)
 
 
 def profile_definitions():
