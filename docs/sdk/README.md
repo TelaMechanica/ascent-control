@@ -269,12 +269,13 @@ captured when the request began, while the other context values come from
 the widget's current selection at response time.
 
 ```python
-from runtime_reference import receiver_profile, scan_control
+from runtime_reference import receiver_hardware, receiver_profile, scan_control
 
 observation = status_reply.get('runtime_capabilities')
 context = dict(request_generation=request_generation, current_generation=current_generation,
                receiver=selected_receiver_id, boot=selected_boot_id)
 model = receiver_profile(observation, **context)
+hardware = receiver_hardware(observation, **context)
 scan_available, scan_reason = scan_control(observation, **context)
 ```
 
@@ -282,6 +283,27 @@ scan_available, scan_reason = scan_control(observation, **context)
 and `scan_reason` to offer Scan. On selection change or reboot, discard the
 old observation and read the host again. Hardware support, live state, edition
 policy and authorization remain separate inputs to operation handling.
+
+### Receiver hardware inventory
+
+Use `python tools/widget_sdk.py hardware` to inspect the packaged inventory
+offline. A reviewed host may attach `receiver_hardware` alongside
+`receiver_profile` in the runtime observation. Its schema is
+`ascent.receiver-hardware.v1`. Its opaque `definition_id` and
+`definition_revision` must exactly match the accompanying identified profile.
+The reference consumer checks both values and the current receiver, boot and
+request generation. A missing inventory, a mismatched revision or an
+unidentified receiver yields `None`. Older hosts can omit the field.
+
+Each entry in `facts` has a `kind`, a string `value`, an evidence `basis` and
+an opaque `evidence` identifier. Optional `firmware`, `board` and `role`
+strings describe the scope of that fact. Keep these qualifiers with the value
+when displaying it. A widget can select the kinds it understands and ignore
+future kinds. An empty list or an absent kind leaves that detail unknown.
+
+A recorded hardware fact describes evidence for a definition. Use live
+`operations` for controls, including when a fact concerns a Service Mode
+prerequisite. The host owns current selection, authorization and execution.
 
 ## Widget Manager lifecycle offers
 

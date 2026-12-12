@@ -26,12 +26,48 @@
       ]
     },
     "receiver_profile": { "$ref": "#/$defs/receiver_profile" },
+    "receiver_hardware": { "$ref": "#/$defs/receiver_hardware" },
     "operations": {
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/operation" }
     }
   },
+  "dependentSchemas": {
+    "receiver_hardware": {
+      "required": ["receiver_profile"],
+      "properties": {
+        "receiver_profile": { "properties": { "status": { "enum": ["matched", "unqualified_firmware"] } } }
+      }
+    }
+  },
   "$defs": {
+    "nonempty_string": { "type": "string", "minLength": 1 },
+    "receiver_hardware": {
+      "description": "Read-only inventory for the accompanying identified profile. The producer and consumer must match its opaque definition ID and revision exactly.",
+      "type": "object",
+      "required": ["schema", "definition_id", "definition_revision", "facts"],
+      "properties": {
+        "schema": { "const": "ascent.receiver-hardware.v1" },
+        "definition_id": { "$ref": "#/$defs/nonempty_string" },
+        "definition_revision": { "$ref": "#/$defs/nonempty_string" },
+        "facts": { "type": "array", "items": { "$ref": "#/$defs/hardware_fact" } }
+      },
+      "additionalProperties": false
+    },
+    "hardware_fact": {
+      "type": "object",
+      "required": ["kind", "value", "basis", "evidence"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/nonempty_string" },
+        "value": { "$ref": "#/$defs/nonempty_string" },
+        "basis": { "$ref": "#/$defs/nonempty_string" },
+        "evidence": { "$ref": "#/$defs/nonempty_string" },
+        "firmware": { "$ref": "#/$defs/nonempty_string" },
+        "board": { "$ref": "#/$defs/nonempty_string" },
+        "role": { "$ref": "#/$defs/nonempty_string" }
+      },
+      "additionalProperties": false
+    },
     "receiver_profile": {
       "description": "Host model observation for this receiver and boot. Definition identifiers and revisions are opaque.",
       "oneOf": [
