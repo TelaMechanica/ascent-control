@@ -1,5 +1,19 @@
 # Current status
 
+## Receiver model profiles in AC and AC+
+
+Implementation `eadf0e4` adds one revisioned catalog for Classic, Pro, Max,
+Max WF and Max HF. The desktop reports the selected receiver model. Reviewed
+Picker and NetRunner can receive the same description for their current receiver
+and boot. Widget authors can inspect the catalog offline with
+`python tools/widget_sdk.py profiles`. See the [SDK contract](sdk/README.md#receiver-hardware-profiles).
+
+The host suite passed 1,303 tests with 25 skips and 96 passing subtests.
+Both edition stamps passed an isolated payload check. The reviewed Picker and
+NetRunner revisions passed the session fixtures. Their current standalone
+checkouts still need reconciliation before repinning. Physical qualification
+and release review are pending.
+
 ## Embedded Picker recovery
 
 The embedded Picker restores the enrolled receiver path for manual selection, the Industrial candidate-slot read behavior, one-time migration of
