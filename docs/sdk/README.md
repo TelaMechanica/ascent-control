@@ -235,6 +235,49 @@ This document describes the host binding and its observed prerequisites.
 The operation handler must still verify its target, authorization and device
 state at execution. The offline package contract can be queried independently.
 
+### Receiver hardware profiles
+
+AC and AC+ can attach an optional `receiver_profile` to the runtime document
+for the observed receiver and boot. The field is omitted when the host cannot
+bind a profile observation to that session. Hosts predating this extension also
+omit it. Widgets can continue to read `operations` in either case.
+
+| Profile status | Meaning |
+| --- | --- |
+| `matched` | The host matched a model definition and recognized its firmware for that definition. |
+| `unqualified_firmware` | The model is identified. Its firmware is unknown or lacks qualification for that definition. |
+| `unknown` | The observations did not identify a model. |
+| `ambiguous` | The observations support conflicting definitions. |
+
+Both identified outcomes carry `family`, `definition_id` and
+`definition_revision`. A `variant` string gives the variant when resolved.
+The field can be absent or null. Unknown and ambiguous observations carry
+only their status. Treat the definition ID and revision as opaque strings.
+A future definition can describe a family or variant your widget has never seen.
+The host owns the model catalog. To inspect the definitions packaged with a
+source revision offline, run `python tools/widget_sdk.py profiles` in that
+checkout.
+
+Use the [reference consumer](runtime_reference.py) to scope both the model
+and the operation to the current selection. Here `request_generation` was
+captured when the request began, while the other context values come from
+the widget's current selection at response time.
+
+```python
+from runtime_reference import receiver_profile, scan_control
+
+observation = status_reply.get('runtime_capabilities')
+context = dict(request_generation=request_generation, current_generation=current_generation,
+               receiver=selected_receiver_id, boot=selected_boot_id)
+model = receiver_profile(observation, **context)
+scan_available, scan_reason = scan_control(observation, **context)
+```
+
+`model` supplies descriptive metadata and can be `None`. Use `scan_available`
+and `scan_reason` to offer Scan. On selection change or reboot, discard the
+old observation and read the host again. Hardware support, live state, edition
+policy and authorization remain separate inputs to operation handling.
+
 ## Widget Manager lifecycle offers
 
 The authenticated Widget Manager status response includes
