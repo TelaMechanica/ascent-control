@@ -786,8 +786,9 @@ function fccControlPanel(){
     reboot_requested:'Reboot requested. Reconnect the same receiver and read FCC Mode to verify.'
   };
   if(outcomes[d.request_outcome])body+=notice(outcomes[d.request_outcome],d.request_outcome==='confirmed'?'':'warn');
+  if(d.read_only)body+=notice('Read only. Changes are unavailable for this receiver and firmware.');
   if(d.vendor_request_pending)body+=notice('A vendor regional-mode request is still pending on the receiver.','warn');
-  if(d.review_id&&d.observed_mode!=='unknown'&&!f.busy){
+  if(!d.read_only&&d.review_id&&d.observed_mode!=='unknown'&&!f.busy){
     const enable=d.observed_mode==='stock';
     if(f.confirm){
       body+=notice((enable?'Enable FCC Mode':'Restore stock regional mode')+' on the receiver shown above. The receiver will reboot.','warn')

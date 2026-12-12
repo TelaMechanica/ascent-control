@@ -128,3 +128,37 @@ def test_desktop_routes_enforce_edition_and_host_token(server, monkeypatch, edit
         assert request(server, 'POST', '/api/acplus/fcc/apply', token=TOKEN,
                        body={'confirmed': True, 'enable': True, 'review_id': 'a'*32},
                        origin='http://invalid.example')[0] == 403
+
+
+@pytest.mark.parametrize('name,board,firmware,flag,mode', [
+    (_PROFILE[0], _PROFILE[1], 'Ascent_VRX_Max_19_2_17', 7, 'fcc'),
+    (_PROFILE[0], _PROFILE[1], 'Ascent_VRX_Max_19_2_14', 4, 'unknown'),
+    ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10', 4, 'stock'),
+    ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10', 7, 'fcc'),
+    ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10', 0, 'unknown'),
+])
+def test_observation_only_profiles_do_not_authorize_changes(name, board, firmware, flag, mode):
+    service = ReceiverFixture([report(flag=flag)])
+    service.target = replace(TARGET, device_name=name, hardware=board, firmware=firmware)
+    driver = FccControl()
+    doc = driver.status(service)
+    assert doc['observed_mode'] == mode
+    assert doc['read_only'] and doc['review_id'] is None
+    with pytest.raises(AccessDenied, match='FCC_REVIEW_EXPIRED'):
+        driver.apply(service, review_id='a' * 32, enable=False)
+    assert len(service.commands) == 1
+
+
+@pytest.mark.parametrize('changes', [
+    {'firmware': 'Ascent_VRX_Max_19_2_170'},
+    {'firmware': 'Ascent_VRX_Max_19_2_17', 'hardware': 'other'},
+    {'firmware': 'Ascent_VRX_Max_19_2_17', 'device_name': 'Ascent_VRX_max_HF'},
+    {'firmware': 'Ascent_VRX_Pro_18_21_10'},
+    {'firmware': 'Ascent_VRX_Max_19_2_17', 'serial_number': ''},
+])
+def test_unmatched_status_refuses_before_transport(changes):
+    service = ReceiverFixture([])
+    service.target = replace(TARGET, **changes)
+    with pytest.raises(AccessDenied):
+        FccControl().status(service)
+    assert not service.commands
