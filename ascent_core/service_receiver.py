@@ -18,6 +18,7 @@ import sqlite3
 from threading import RLock
 import time
 from .picker_unload import PICKER_MAX_FILES as _PICKER_MAX_FILES
+from .receiver_profiles import resolve_receiver_profile
 from .service_access import AccessDenied
 from .service_credentials import CredentialError
 from .service_enrollment import ReceiverEnrollment
@@ -533,6 +534,13 @@ class ReceiverService:
                    'observed_at_unix_ms': int(time.time() * 1000)}
         return reply, session
 
+    @staticmethod
+    def _widget_profile(target, session):
+        if (session.get('boot_id') and session.get('receiver_id')
+                and session['receiver_id'] == target.binding.receiver_identity):
+            return {'receiver_profile': resolve_receiver_profile(target.device_name, target.firmware)}
+        return {}
+
     def picker_view_runtime(self, *, reviewed_target):
         self._require()
         target = self._selector.capture()
@@ -545,7 +553,7 @@ class ReceiverService:
         output = reply.get('stdout')
         if reply.get('rc') != 0 or not isinstance(output, str) or not 0 < len(output) <= 4096:
             raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
-        return {'runtime_text': output, 'receiver_session': session}
+        return {'runtime_text': output, 'receiver_session': session, **self._widget_profile(target, session)}
 
     def picker_view_select(self, *, reviewed_target, check_view, change):
         """Send one exact switch request to the receiver-owned Picker engine."""
@@ -856,6 +864,7 @@ echo __WIFI_END__
             enrollment.check()
             wifi, session = self._read_widget_session(enrollment, target, self._NETRUNNER_READ_WIFI, 6)
             enrollment.check()
+            profile = self._widget_profile(target, session)
             mode, observed = self._netrunner_wifi_observation(wifi)
             if not classic and mode is None and not observed.get('ap_cleanup_pending'):
                 digest = inventory.get('wpa_cli')
@@ -869,6 +878,10 @@ echo __WIFI_END__
                     )
                     status, fallback_session = self._read_widget_session(enrollment, target, command, 6)
                     enrollment.check()
+                    if (fallback_session['boot_id'] != session['boot_id']
+                            or fallback_session['receiver_id'] != session['receiver_id']):
+                        # The combined observation cannot establish one receiver boot.
+                        profile = {}
                     output = status.get('stdout')
                     if status.get('rc') == 0 and isinstance(output, str) and len(output) <= 4096:
                         states = re.findall(r'^wpa_state=(DISCONNECTED|INACTIVE|COMPLETED)$',
@@ -883,7 +896,7 @@ echo __WIFI_END__
             raise AccessDenied('NETRUNNER_NETWORK_UNAVAILABLE')
         return {'interfaces_text': interfaces, 'device_name': target.device_name,
                 'serial_number': target.serial_number,
-                'receiver_session': session,
+                'receiver_session': session, **profile,
                 'observed_wifi_mode': mode, 'observed_wifi': observed,
                 **({'classic_phone_handoff': handoff} if handoff is not None else {})}
 

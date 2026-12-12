@@ -210,12 +210,15 @@ def operation(connected, eligible=True, reason='receiver_state_required'):
         return {'available': False, 'reason': 'host_binding_unavailable'}
     return {'available': bool(eligible), 'reason': None if eligible else reason}
 
-def capability_document(session, operations):
+def capability_document(session, operations, profile=None):
     if not session or not session.get('boot_id'):
         operations = {name: {'available': False, 'reason': 'receiver_boot_unverified'}
                       for name in operations}
-    return {'schema': 'ascent.widget.runtime-capabilities.v1', 'receiver_session': session,
-            'operations': operations}
+    document = {'schema': 'ascent.widget.runtime-capabilities.v1', 'receiver_session': session,
+                'operations': operations}
+    if profile is not None and session and session.get('receiver_id') and session.get('boot_id'):
+        document['receiver_profile'] = profile
+    return document
 
 """
 
@@ -253,7 +256,8 @@ class PickerRuntimeView:
             status = caddx_picker_runtime.parse(report['runtime_text'])
             if status.get('result') != 'status':
                 raise ValueError('Unexpected Picker reply')
-            status['runtime_capabilities'] = picker_capabilities(report.get('receiver_session'), status)
+            status['runtime_capabilities'] = picker_capabilities(
+                report.get('receiver_session'), status, report.get('receiver_profile'))
             return status
         except (OSError, ValueError, KeyError):
             raise OSError('Could not read Picker runtime on the selected receiver.') from None
@@ -325,12 +329,12 @@ def fleet_aliases():
 if aliases_url:
     picker_app.fleet_entries = fleet_aliases
 
-def picker_capabilities(session, runtime):
+def picker_capabilities(session, runtime, profile=None):
     ready = runtime is not None and not runtime.get('busy') and not runtime.get('faulted')
     return capability_document(session, {
         'picker.select': operation(select_url, ready, 'picker_runtime_not_ready'),
         'picker.config.apply': operation(config_apply_url, ready, 'picker_runtime_not_ready'),
-    })
+    }, profile)
 
 def picker_document(host_only=False, *, status_only=False):
     report = (picker_app.runtime_status(runtime_view) if status_only else
@@ -415,7 +419,7 @@ def wifi_capabilities(network):
                                      'owned_access_point_required'),
         'wifi.ap.stop': operation(ap_stop_url, pending, 'owned_access_point_required'),
     }
-    return capability_document(session, operations)
+    return capability_document(session, operations, network.get('receiver_profile'))
 
 def network_document(self, body=None):
     document = offline_document(self, body)
