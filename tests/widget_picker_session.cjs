@@ -13,44 +13,52 @@ run(source.slice(source.indexOf('function pickerOperationAvailable('), source.in
 const setPicker = doc => { context.fixture = doc; run('state.picker = fixture'); };
 const offered = () => run("pickerOperationAvailable(state.picker, 'picker.select')");
 
-function report(receiver_id, boot_id, observed_at_unix_ms, available) {
+function report(receiver_id, boot_id, observed_at_unix_ms, available, profile) {
   return {
     acknowledged: true,
     runtime: {},
     runtime_capabilities: {
       schema: 'ascent.widget.runtime-capabilities.v1',
       receiver_session: {receiver_id, boot_id, observed_at_unix_ms},
-      operations: available ? {'picker.select': {available: true}} : {},
+      ...(profile ? {receiver_profile: profile} : {}),
+      operations: available ? {'picker.select': {available: true, reason: null}} : {},
     },
   };
 }
 
-async function main() {
-  setPicker(report('receiver-a', 'boot-a', 10, true));
+async function checkSession(profile) {
+  setPicker(report('receiver-a', 'boot-a', 10, true, profile));
   const old = run('pollPickerRuntime()');
-  setPicker(report('receiver-b', 'boot-b', 20, false));
-  pending.shift()(report('receiver-a', 'boot-a', 30, true));
+  setPicker(report('receiver-b', 'boot-b', 20, false, profile));
+  pending.shift()(report('receiver-a', 'boot-a', 30, true, profile));
   await old;
   assert.equal(offered(), false);
 
   const olderObservation = run('pollPickerRuntime()');
-  pending.shift()(report('receiver-b', 'boot-b', 19, true));
+  pending.shift()(report('receiver-b', 'boot-b', 19, true, profile));
   await olderObservation;
   assert.equal(offered(), false);
 
   const reboot = run('pollPickerRuntime()');
-  pending.shift()(report('receiver-b', 'boot-c', 21, true));
+  pending.shift()(report('receiver-b', 'boot-c', 21, true, profile));
   await reboot;
   assert.equal(run('state.picker'), null);
   assert.equal(offered(), false);
 
-  setPicker(report('receiver-b', 'boot-c', 22, true));
+  setPicker(report('receiver-b', 'boot-c', 22, true, profile && {status: 'unknown'}));
   assert.equal(offered(), true);
   const missing = run('pollPickerRuntime()');
-  pending.shift()(report('receiver-b', 'boot-c', 23, false));
+  pending.shift()(report('receiver-b', 'boot-c', 23, false, profile));
   await missing;
   assert.equal(offered(), false);
-  console.log('Picker rejected stale replies and withdrew operations on reboot or missing binding');
+}
+
+async function main() {
+  await checkSession();
+  await checkSession({
+    status: 'matched', family: 'fixture', definition_id: 'example.fixture', definition_revision: 'fixture-1',
+  });
+  console.log('Picker honored session and operation withdrawal with and without receiver_profile');
 }
 
 main().catch(error => {
