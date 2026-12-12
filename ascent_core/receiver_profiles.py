@@ -9,7 +9,7 @@ class _Profile:
     variant: str | None
     observed_versions: tuple[str, ...]
     service_client_key_type: str
-    revision: str = "3"
+    revision: str
 
     def descriptor(self):
         definition_id = f"vrx.{self.family}"
@@ -29,9 +29,9 @@ class _Profile:
 _MODELS = {
     "ascent_vrx": _Profile("classic", None, ("19.2.14",), "ecdsa", revision="4"),
     "ascent_vrx_pro": _Profile("pro", None, ("18.21.10",), "ed25519", revision="4"),
-    "ascent_vrx_max": _Profile("max", None, (), "ed25519"),
-    "ascent_vrx_max_wf": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17"), "ed25519"),
-    "ascent_vrx_max_hf": _Profile("max", "hf", ("18.21.7", "19.2.14"), "ed25519", revision="4"),
+    "ascent_vrx_max": _Profile("max", None, (), "ed25519", revision="5"),
+    "ascent_vrx_max_wf": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17"), "ed25519", revision="5"),
+    "ascent_vrx_max_hf": _Profile("max", "hf", ("18.21.7", "19.2.14"), "ed25519", revision="5"),
 }
 
 _FIRMWARE_FAMILIES = {
@@ -96,6 +96,15 @@ class _Evidence:
             yield fact
 
 
+# Shared Max platform references are independent of the RF board and firmware.
+_MAX_PLATFORM = _Evidence("max-shared-platform", "family_reference", None, None, (
+    ("soc", "Rockchip RK3568", None),
+    ("uart", "UART2", "rc_input"),
+    ("wifi_module_family", "AIC8800", None),
+    ("wifi_driver", "aic8800_fdrv", None),
+))
+
+
 _HARDWARE = {
     "vrx.classic": (
         _Evidence("classic-ground-image", "firmware_artifact", "18.21.8", "Gnd485 / CX485", (
@@ -156,11 +165,7 @@ _HARDWARE = {
             ("wifi_driver", "RTL8189FU", None),
         )),
     ),
-    "vrx.max": (
-        _Evidence("max-family-taxonomy", "family_reference", None, None, (
-            ("soc", "Rockchip RK3568", None),
-        )),
-    ),
+    "vrx.max": (),
     "vrx.max.wf": (
         _Evidence("wf-board-observation", "unit_observation", "19.2.14", "V2.2-10.0", (
             ("soc", "Rockchip RK3568", None),
@@ -227,11 +232,22 @@ _MANAGED_STATUS_POLICY = _Evidence("service-session-policy", "host_policy", None
 
 
 def _inventory(profile, records):
+    facts = [fact for record in records for fact in record.observations()]
+    if profile["family"] == "max":
+        # Prefer the scoped observation for each role, including a more
+        # specific module when the selected image identifies one.
+        covered = {(fact["kind"], fact.get("role")) for fact in facts}
+        if ("wifi_module", None) in covered:
+            covered.add(("wifi_module_family", None))
+        for fact in _MAX_PLATFORM.observations():
+            if (fact["kind"], fact.get("role")) not in covered:
+                facts.append(fact)
+    facts.extend(_MANAGED_STATUS_POLICY.observations())
     return {
         "schema": "ascent.receiver-hardware.v1",
         "definition_id": profile["definition_id"],
         "definition_revision": profile["definition_revision"],
-        "facts": [fact for record in (*records, _MANAGED_STATUS_POLICY) for fact in record.observations()],
+        "facts": facts,
     }
 
 
@@ -242,7 +258,7 @@ def hardware_catalog():
 
 
 def receiver_profile_fields(profile, firmware):
-    """Project only historical facts for the observed firmware of an identified model."""
+    """Combine scoped firmware observations and documented platform references."""
     fields = {"receiver_profile": profile}
     if profile.get("status") != "matched":
         return fields

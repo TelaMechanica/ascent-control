@@ -316,8 +316,14 @@ strings describe the scope of that fact. Keep these qualifiers with the value
 when displaying it. A widget can select the kinds it understands and ignore
 future kinds. An empty list or an absent kind leaves that detail unknown.
 
-The current host publishes historical reference facts only for a matched model and
-its observed firmware. A board qualifier identifies the board in that source.
+For a matched model, the host combines observations for its firmware with
+documented platform facts. A `family_reference` applies across the family.
+Max WF and HF share the RK3568, Picker RC input on UART2 and NetRunner's
+AIC8800 family and aic8800_fdrv driver reference. A scoped observation takes
+precedence, such as the AIC8800DC module on WF 19.2.17. Baseband and RF board
+observations retain their variant scope. Read current AP state separately.
+
+A board qualifier identifies the board in that source.
 It does not establish that the connected unit has that board revision. The
 offline catalog also includes records whose source did not establish a firmware
 version. For example, `wifi_driver` identifies software, `wifi_module` identifies

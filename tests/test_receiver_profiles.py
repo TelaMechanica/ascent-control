@@ -6,11 +6,11 @@ def test_observed_receiver_firmware_pairs():
     for raw_name, firmware, family, variant, revision in (
         ("Ascent_VRX", "Ascent_G_Gnd_19_2_14", "classic", None, "4"),
         ("Ascent_VRX_pro", "Ascent_VRX_Pro_18_21_10", "pro", None, "4"),
-        ("Ascent_VRX_max_WF", "Ascent_VRX_Max_19_2_4", "max", "wf", "3"),
-        ("Ascent_VRX_Max_WF", "Ascent_VRX_Max_19_2_14", "max", "wf", "3"),
-        ("Ascent VRX Max WF", "V19.2.17", "max", "wf", "3"),
-        ("ascent-vrx-max-hf", "18.21.7", "max", "hf", "4"),
-        ("Ascent_VRX_max_HF", "Ascent_VRX_Max_19_2_14", "max", "hf", "4"),
+        ("Ascent_VRX_max_WF", "Ascent_VRX_Max_19_2_4", "max", "wf", "5"),
+        ("Ascent_VRX_Max_WF", "Ascent_VRX_Max_19_2_14", "max", "wf", "5"),
+        ("Ascent VRX Max WF", "V19.2.17", "max", "wf", "5"),
+        ("ascent-vrx-max-hf", "18.21.7", "max", "hf", "5"),
+        ("Ascent_VRX_max_HF", "Ascent_VRX_Max_19_2_14", "max", "hf", "5"),
     ):
         definition_id = f"vrx.{family}.{variant}" if variant else f"vrx.{family}"
         assert resolve_receiver_profile(raw_name, firmware) == {
@@ -23,10 +23,10 @@ def test_observed_receiver_firmware_pairs():
 
 def test_version_observations_belong_to_a_specific_model():
     for name, version, variant, revision in (
-        ("Ascent_VRX_Max", "19.2.14", None, "3"),
-        ("Ascent_VRX_Max_WF", "18.21.7", "wf", "3"),
-        ("Ascent_VRX_Max_HF", "19.2.17", "hf", "4"),
-        ("Ascent_VRX_Max_HF", "Ascent_VRX_Max_0_0_1", "hf", "4"),
+        ("Ascent_VRX_Max", "19.2.14", None, "5"),
+        ("Ascent_VRX_Max_WF", "18.21.7", "wf", "5"),
+        ("Ascent_VRX_Max_HF", "19.2.17", "hf", "5"),
+        ("Ascent_VRX_Max_HF", "Ascent_VRX_Max_0_0_1", "hf", "5"),
     ):
         assert resolve_receiver_profile(name, version) == {
             "status": "unqualified_firmware", "family": "max", "variant": variant,
@@ -87,7 +87,7 @@ def test_offline_inventory_preserves_model_and_evidence_scope():
     assert values("vrx.pro", "cpu_core") == {"Arm Cortex-A55"}
     assert values("vrx.pro", "regional_mode_evidence") == {"Restore baseline verified on a tested unit"}
     assert not values("vrx.max", "regional_mode_evidence")
-    assert not values("vrx.max", "uart")
+    assert values("vrx.max", "uart") == {"UART2"}
     assert all(d["schema"] == "ascent.receiver-hardware.v1" for d in definitions.values())
     assert all(fact["evidence"] and fact["basis"] for d in definitions.values() for fact in d["facts"])
     definitions["vrx.pro"]["facts"].clear()
@@ -106,7 +106,7 @@ def test_live_inventory_uses_only_current_model_and_firmware_evidence():
     for fw in ("19.2.17", "Ascent_VRX_Max_19_2_17"):
         result = fields("Ascent_VRX_Max_WF", fw)
         facts = result["receiver_hardware"]["facts"]
-        assert all(f.get("firmware") == "19.2.17" or f["basis"] == "host_policy" for f in facts)
+        assert all(f.get("firmware") == "19.2.17" or f["basis"] in ("host_policy", "family_reference") for f in facts)
         assert any(f["kind"] == "wifi_module" and f["value"] == "AIC8800DC" for f in facts)
         assert result["receiver_profile"]["definition_revision"] == result["receiver_hardware"]["definition_revision"]
     for name, fw in (("Ascent_VRX_Max_WF", "0.0.1"), ("Ascent_VRX_Max_WF", None),
@@ -131,3 +131,17 @@ def test_selected_storage_facts_stay_with_their_observed_model_and_firmware():
                    if fact["kind"].startswith("storage")]
         assert {fact["kind"]: fact["value"] for fact in storage} == expected, (name, firmware)
         assert all(fact["firmware"] == firmware for fact in storage)
+
+def test_max_platform_references_survive_firmware_filtering_without_crossing_radio_boards():
+    for variant, versions in (("WF", ("19.2.4", "19.2.14", "19.2.17")), ("HF", ("18.21.7", "19.2.14"))):
+        for firmware in versions:
+            profile = resolve_receiver_profile("Ascent_VRX_Max_" + variant, firmware)
+            facts = receiver_profile_fields(profile, firmware)["receiver_hardware"]["facts"]
+            assert [f["value"] for f in facts if f.get("role") == "rc_input"] == ["UART2"]
+            assert [f["value"] for f in facts if f["kind"] == "soc"] == ["Rockchip RK3568"]
+            assert [f["value"] for f in facts if f["kind"] == "wifi_driver"] == ["aic8800_fdrv"]
+            modules = [f["value"] for f in facts if f["kind"] in ("wifi_module", "wifi_module_family")]
+            assert modules == (["AIC8800DC"] if firmware == "19.2.17" else ["AIC8800"])
+            shared = [f for f in facts if f["basis"] == "family_reference"]
+            assert all(f["kind"] in {"soc", "uart", "wifi_driver", "wifi_module_family"} for f in shared)
+            assert all("board" not in f and "firmware" not in f for f in shared)
