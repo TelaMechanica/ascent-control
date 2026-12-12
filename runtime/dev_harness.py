@@ -110,6 +110,7 @@ if not re.fullmatch(r'[a-f0-9]{64}', _HOST_SESSION_TOKEN):
     _HOST_SESSION_TOKEN = ''
 if str(ROOT.parent) not in sys.path:
     sys.path.insert(0, str(ROOT.parent))
+from ascent_core.receiver_profiles import resolve_receiver_profile
 from ascent_core.service_credentials import (CredentialError, ProtectedCredentialStore,
                                              PortableKeyStore, generate_windows_credential)
 
@@ -1105,7 +1106,8 @@ def device_capabilities() -> dict:
     three show the host-local pages only.
     """
     dev = SESSION.device
-    raw = (dev.identity or {}).get("device_name") if dev else None
+    identity = dict(dev.identity or {}) if dev else {}
+    raw = identity.get("device_name")
     disc = discovery_summary()
     state = device_capability.derive_connection_state(
         connected=bool(dev), raw_device_name=raw,
@@ -1134,6 +1136,8 @@ def device_capabilities() -> dict:
                    identity_proven=False, transport="ethernet",
                    visible=[p for p in doc["pages"] if doc["pages"][p]["visible"]],
                    hidden=[p for p in doc["pages"] if not doc["pages"][p]["visible"]])
+    elif dev is not None and SESSION.device is dev and doc["role"] == device_capability.ROLE_RECEIVER:
+        doc["receiver_profile"] = resolve_receiver_profile(raw, identity.get("firmware"))
     return doc
 
 def utc_now() -> str:

@@ -33,7 +33,18 @@ def test_cli_reports_local_contract_without_package():
     }
 
 
-@pytest.mark.parametrize("arguments", [("contract", "folder"), ("check",), ("validate",), ("catalog",), ("example",)])
+def test_cli_lists_public_model_definitions_without_a_receiver():
+    result = run_sdk("profiles")
+    assert result.returncode == 0, result.stderr
+    definitions = json.loads(result.stdout)
+    assert {row["family"] for row in definitions} >= {"classic", "pro", "max"}
+    assert len({row["definition_id"] for row in definitions}) == len(definitions)
+    for row in definitions:
+        assert row["definition_revision"]
+        assert set(row) <= {"family", "variant", "definition_id", "definition_revision"}
+
+
+@pytest.mark.parametrize("arguments", [("profiles", "folder"), ("contract", "folder"), ("check",), ("validate",), ("catalog",), ("example",)])
 def test_cli_rejects_wrong_path_cardinality(arguments):
     assert run_sdk(*arguments).returncode == 2
 

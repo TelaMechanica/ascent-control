@@ -986,6 +986,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\receiver_profiles.py">
+      <Link>ascent_core\receiver_profiles.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\widget_sdk.py">
       <Link>ascent_core\widget_sdk.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

@@ -242,6 +242,11 @@ for the observed receiver and boot. The field is omitted when the host cannot
 bind a profile observation to that session. Hosts predating this extension also
 omit it. Widgets can continue to read `operations` in either case.
 
+The AC and AC+ desktop endpoint `/api/device-capabilities` also reports the model
+of the selected USB receiver using the same catalog. It reads the identity
+already held by the current connection. Widgets use their reviewed runtime
+document for receiver and boot binding and their offered operations.
+
 | Profile status | Meaning |
 | --- | --- |
 | `matched` | The host matched a model definition and recognized its firmware for that definition. |
