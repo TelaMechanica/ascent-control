@@ -278,8 +278,15 @@ def test_wifi_capabilities_require_a_boot_and_actual_operation_binding():
     capabilities = bindings['wifi_capabilities']
     assert not any(op['available'] for op in capabilities({})['operations'].values())
     session = {'receiver_id': 'fixture', 'boot_id': 'fixture-boot', 'observed_at_unix_ms': 42}
-    result = capabilities({'receiver_session': session, 'observed_wifi_mode': 'CLIENT',
-                           'observed_wifi': {'associated': True}})
+    network = {'receiver_session': session, 'observed_wifi_mode': 'CLIENT',
+               'observed_wifi': {'associated': True}}
+    result = capabilities(network)
+    assert 'receiver_profile' not in result
+    profile = {'status': 'ambiguous'}
+    assert capabilities({**network, 'receiver_profile': profile}) == {**result, 'receiver_profile': profile}
+    for incomplete in (None, {**session, 'boot_id': None}, {**session, 'receiver_id': None}):
+        assert 'receiver_profile' not in capabilities({**network, 'receiver_session': incomplete,
+                                                       'receiver_profile': profile})
     assert result['receiver_session'] == session
     ops = result['operations']
     assert ops['wifi.client.scan']['available']
@@ -292,6 +299,38 @@ def test_wifi_capabilities_require_a_boot_and_actual_operation_binding():
     assert ops['wifi.client.join']['reason'] == 'idle_client_required'
     assert ops['wifi.ap.channels']['reason'] == 'host_binding_unavailable'
     assert ops['wifi.ap.start']['reason'] == 'wifi_session_active'
+
+
+def test_picker_forwards_only_the_current_session_profile():
+    from types import SimpleNamespace
+    from ascent_core.reviewed_views import _PICKER_RUNTIME, _RUNTIME_CAPABILITIES
+
+    session = {'receiver_id': 'fixture', 'boot_id': 'fixture-boot', 'observed_at_unix_ms': 42}
+    observation = {'receiver_session': session, 'runtime_text': 'fixture'}
+    bindings = {'read_picker': lambda _: observation, 'runtime_url': 'fixture',
+                'caddx_picker_runtime': SimpleNamespace(parse=lambda _: {'result': 'status'}),
+                'select_url': '', 'config_apply_url': ''}
+    helpers = _PICKER_RUNTIME[_PICKER_RUNTIME.index('def picker_capabilities('):
+                              _PICKER_RUNTIME.index('runtime_view = PickerRuntimeView()')]
+    runtime = _PICKER_RUNTIME[_PICKER_RUNTIME.index('class PickerRuntimeView:'):
+                              _PICKER_RUNTIME.index('def fleet_aliases(')]
+    exec(_RUNTIME_CAPABILITIES + helpers + runtime, bindings)
+    view = bindings['PickerRuntimeView']()
+
+    def capabilities():
+        document = bindings['picker_attach_capabilities']({'runtime': view.picker_status()})
+        return document['runtime_capabilities']
+
+    old = capabilities()
+    assert 'receiver_profile' not in old
+    profile = {'status': 'unknown'}
+    observation['receiver_profile'] = profile
+    assert capabilities() == {**old, 'receiver_profile': profile}
+    assert not any(operation['available'] for operation in old['operations'].values())
+    for incomplete in (None, {**session, 'boot_id': None}, {**session, 'receiver_id': None}):
+        observation['receiver_session'] = incomplete
+        assert 'receiver_profile' not in capabilities()
+    assert 'receiver_profile' not in bindings['picker_attach_capabilities']({})['runtime_capabilities']
 
 
 def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():

@@ -1,6 +1,7 @@
 """An operation can reuse only existing protected receiver enrollment."""
 from types import SimpleNamespace
 import pytest
+from ascent_core.receiver_profiles import resolve_receiver_profile
 from ascent_core.service_access import AccessDenied, ReceiverBinding
 from ascent_core.service_enrollment import ReceiverEnrollment
 from ascent_core.service_receiver import ReceiverService
@@ -497,6 +498,36 @@ def test_netrunner_unload_requires_current_binding_and_verified_removal(tmp_path
     assert bool(removed) == (case in (*readback, 'removed'))
 
 
+@pytest.mark.parametrize(('name', 'hardware', 'firmware', 'expected'), [
+    ('Ascent_VRX', 'fixture', 'Ascent_G_Gnd_19_2_14', 'matched'),
+    ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10', 'matched'),
+    ('Ascent_VRX_Max', 'fixture', 'Ascent_G_Gnd_19_2_14', 'ambiguous'),
+])
+def test_netrunner_profiles_use_the_selected_model_and_firmware(monkeypatch, name, hardware, firmware, expected):
+    from contextlib import nullcontext
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'), device_name=name,
+                             firmware=firmware, hardware=hardware, serial_number='fixture',
+                             host='192.0.2.1', source_ip='192.0.2.2')
+    inventory = {'fixture-tool': '0' * 64}
+    pins = {profile: {'widget_id': 'netrunner', 'profile': profile, 'files': inventory}
+            for profile in ('pro-18.21.10', 'max')}
+    radio = ('__WIFI__\n  type managed\n__WIFI_LINK__\nNot connected.\n'
+             '__WIFI_STATIONS__\n__WIFI_END__\nBOOT_ID 12345678-1234-1234-1234-123456789abc\n')
+    transport = SimpleNamespace(inspect_netrunner_tools=lambda _: inventory,
+                                read_network_inventory=lambda _: '__LINK__\n',
+                                _run_reviewed_widget_command=lambda *_: {'rc': 0, 'stdout': radio})
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=transport, enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    monkeypatch.setattr(service, '_read_netrunner_classic_handoff', lambda _: {'wifi_assets': 'verified'})
+    selected = service.netrunner_view_binding(pins)
+    observation = service.netrunner_view_network(selected, pins)
+    assert observation['observed_wifi_mode'] == 'CLIENT'
+    assert observation['receiver_profile'] == resolve_receiver_profile(name, firmware)
+    assert observation['receiver_profile']['status'] == expected
+
+
 def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkeypatch):
     from contextlib import nullcontext
 
@@ -545,11 +576,19 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
     fallback_boot = boot_id
     observation = service.netrunner_view_network(selected, pins)
     assert observation['receiver_session']['boot_id'] == boot_id
+    assert observation['receiver_profile'] == resolve_receiver_profile(target.device_name, target.firmware)
+    assert observation['receiver_profile']['status'] == 'unqualified_firmware'
     assert observation['observed_wifi_mode'] == 'CLIENT'
     assert observation['observed_wifi'] == {'associated': False}
     fallback_boot = 'unavailable'
     observation = service.netrunner_view_network(selected, pins)
     assert observation['receiver_session']['boot_id'] is None
+    assert 'receiver_profile' not in observation
+    fallback_boot = boot_id
+    boot_id = 'unavailable'
+    observation = service.netrunner_view_network(selected, pins)
+    assert observation['receiver_session']['boot_id'] == fallback_boot
+    assert 'receiver_profile' not in observation
 
     def scan_reply(_enrollment, command, timeout):
         assert 'scan_results' in command and 'scan freq=2412,2417' in command
@@ -820,6 +859,13 @@ def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
     report = service.picker_view_runtime(reviewed_target=classic)
     assert report['runtime_text'] == 'STATUS fixture\n'
     assert report['receiver_session']['boot_id'] is None
+    assert 'receiver_profile' not in report
+    transport._run_reviewed_widget_command = lambda *_: {
+        'rc': 0, 'stdout': 'STATUS fixture\nBOOT_ID 12345678-1234-1234-1234-123456789abc\n',
+    }
+    observed = service.picker_view_runtime(reviewed_target=classic)
+    assert observed['receiver_profile'] == resolve_receiver_profile(target.device_name, target.firmware)
+    assert observed['receiver_profile']['family'] == 'classic'
     transport._run_reviewed_widget_command = lambda *_: {
         'rc': 0, 'stdout': (
             '{"bb_mac_addr":["0x0","0x1","0x2","0x3"],"bb_mac_addr_1":"invalid",'
