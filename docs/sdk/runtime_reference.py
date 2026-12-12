@@ -8,17 +8,50 @@ SCHEMA = 'ascent.widget.runtime-capabilities.v1'
 OPERATION = 'wifi.client.scan'
 
 
-def scan_control(reply, *, request_generation, current_generation, receiver, boot):
-    """Return whether the widget should offer Scan and its display reason."""
+def _session_problem(reply, request_generation, current_generation, receiver, boot):
     if request_generation != current_generation:
-        return False, 'selection_changed'
+        return 'selection_changed'
     if not isinstance(reply, dict) or reply.get('schema') != SCHEMA:
-        return False, 'status_unavailable'
+        return 'status_unavailable'
     session = reply.get('receiver_session')
     if not receiver or not boot or not isinstance(session, dict) or not session.get('boot_id'):
-        return False, 'receiver_session_unverified'
+        return 'receiver_session_unverified'
     if (session.get('receiver_id'), session.get('boot_id')) != (receiver, boot):
-        return False, 'receiver_session_changed'
+        return 'receiver_session_changed'
+    return None
+
+
+def receiver_profile(reply, *, request_generation, current_generation, receiver, boot):
+    """Read model details for the current selection. Older hosts can omit them."""
+    if _session_problem(reply, request_generation, current_generation, receiver, boot):
+        return None
+    profile = reply.get('receiver_profile')
+    if not isinstance(profile, dict):
+        return None
+    status = profile.get('status')
+    if status in ('unknown', 'ambiguous'):
+        return {'status': status}
+    if status not in ('matched', 'unqualified_firmware'):
+        return None
+    result = {'status': status}
+    for key in ('family', 'definition_id', 'definition_revision'):
+        value = profile.get(key)
+        if not isinstance(value, str) or not value:
+            return None
+        result[key] = value
+    if 'variant' in profile:
+        variant = profile['variant']
+        if variant is not None and (not isinstance(variant, str) or not variant):
+            return None
+        result['variant'] = variant
+    return result
+
+
+def scan_control(reply, *, request_generation, current_generation, receiver, boot):
+    """Return whether the widget should offer Scan and its display reason."""
+    problem = _session_problem(reply, request_generation, current_generation, receiver, boot)
+    if problem:
+        return False, problem
     operations = reply.get('operations')
     scan = operations.get(OPERATION) if isinstance(operations, dict) else None
     if not isinstance(scan, dict):

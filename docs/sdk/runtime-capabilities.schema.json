@@ -25,12 +25,38 @@
         }
       ]
     },
+    "receiver_profile": { "$ref": "#/$defs/receiver_profile" },
     "operations": {
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/operation" }
     }
   },
   "$defs": {
+    "receiver_profile": {
+      "description": "Host model observation for this receiver and boot. Definition identifiers and revisions are opaque.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["status", "family", "definition_id", "definition_revision"],
+          "properties": {
+            "status": { "enum": ["matched", "unqualified_firmware"] },
+            "family": { "type": "string", "minLength": 1 },
+            "variant": { "type": ["string", "null"], "minLength": 1 },
+            "definition_id": { "type": "string", "minLength": 1 },
+            "definition_revision": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["status"],
+          "properties": {
+            "status": { "enum": ["unknown", "ambiguous"] }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
     "operation": {
       "type": "object",
       "required": ["available", "reason"],
@@ -51,6 +77,7 @@
     }
   },
   "then": {
+    "not": { "required": ["receiver_profile"] },
     "properties": {
       "operations": {
         "additionalProperties": { "properties": { "available": { "const": false } } }
