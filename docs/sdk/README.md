@@ -292,6 +292,13 @@ and `scan_reason` to offer Scan. On selection change or reboot, discard the
 old observation and read the host again. Hardware support, live state, edition
 policy and authorization remain separate inputs to operation handling.
 
+The embedded NetRunner status document may also carry
+`observed_access_point: {"interface":"wlan0","state":"enabled"}` for a Max
+receiver. This live field requires a current hostapd status reply on the
+persistent AP control socket and a verified receiver boot. Missing evidence
+leaves the AP state unknown. Use the runtime capability document for available
+actions. AP ownership and saved startup settings are separate observations.
+
 ### Receiver hardware inventory
 
 Use `python tools/widget_sdk.py hardware` to inspect the packaged inventory

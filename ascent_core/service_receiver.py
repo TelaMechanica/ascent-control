@@ -798,6 +798,37 @@ echo __WIFI_END__
             observed['associated_clients'] = int(clients)
         return mode, observed
 
+    # The persistent Max startup script uses a separate hostapd control socket.
+    # Only network status reads use this probe. No station IDs or network names
+    # are needed to report the state of the receiver's own wlan0 interface.
+    _NETRUNNER_READ_PERSISTENT_AP = r"""echo __PERSISTENT_AP__
+if [ -S /tmp/var/run/hostapd/wlan0 ] && status=$(hostapd_cli -p /tmp/var/run/hostapd -i wlan0 status 2>/dev/null); then
+    printf '%s\n' "$status" | awk '/^(state|interface|ifname|bss\[[0-9]+\])=/ {print}'
+fi
+"""
+
+    @classmethod
+    def _netrunner_view_wifi_observation(cls, reply):
+        output = reply.get('stdout')
+        if not isinstance(output, str) or not output.startswith('__PERSISTENT_AP__\n'):
+            return (*cls._netrunner_wifi_observation(reply), False)
+        status, marker, radio = output.removeprefix('__PERSISTENT_AP__\n').partition('__WIFI__\n')
+        mode, observed = cls._netrunner_wifi_observation({**reply, 'stdout': marker + radio})
+        # A malformed radio document or conflicting interface report invalidates
+        # the extra observation even if the control socket replied.
+        info, link_marker, rest = radio.partition('__WIFI_LINK__\n')
+        link, station_marker, stations = rest.partition('__WIFI_STATIONS__\n')
+        lines = status.splitlines()
+        iw_types = re.findall(r'^\s*type (\S+)\s*$', info, re.MULTILINE)
+        ap_or_no_info = not info.strip() or (mode == 'AP' and iw_types == ['AP'])
+        persistent = (reply.get('rc') == 0 and len(output) <= 4096 and marker and link_marker
+                      and station_marker and stations.endswith('__WIFI_END__\n')
+                      and ap_or_no_info and not link.lstrip().startswith('Connected to ')
+                      and lines.count('state=ENABLED') == 1
+                      and all(row in ('state=ENABLED', 'bss[0]=wlan0', 'interface=wlan0',
+                                      'ifname=wlan0') for row in lines))
+        return mode, observed, bool(persistent)
+
     @staticmethod
     def _netrunner_classic_handoff(reply):
         output = reply.get('stdout')
@@ -849,7 +880,7 @@ echo __WIFI_END__
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         classic = target.device_name == 'Ascent_VRX' and bool(target.serial_number)
-        releases = {} if classic else self._netrunner_releases(target, release_pins)[1]
+        release_profile, releases = ('classic', {}) if classic else self._netrunner_releases(target, release_pins)
         handoff = None
         with self.enrolled(target, key_type=None) as enrollment:
             if classic:
@@ -863,10 +894,14 @@ echo __WIFI_END__
             enrollment.check()
             interfaces = self._transport.read_network_inventory(enrollment)
             enrollment.check()
-            wifi, session = self._read_widget_session(enrollment, target, self._NETRUNNER_READ_WIFI, 6)
+            command = self._NETRUNNER_READ_WIFI
+            if release_profile == 'max':
+                command = self._NETRUNNER_READ_PERSISTENT_AP + command
+            wifi, session = self._read_widget_session(enrollment, target, command, 6)
             enrollment.check()
             profile = self._widget_profile(target, session)
-            mode, observed = self._netrunner_wifi_observation(wifi)
+            mode, observed, persistent_ap = self._netrunner_view_wifi_observation(wifi)
+            persistent_ap = persistent_ap and bool(session.get('boot_id'))
             if not classic and mode is None and not observed.get('ap_cleanup_pending'):
                 digest = inventory.get('wpa_cli')
                 if isinstance(digest, str) and re.fullmatch('[a-f0-9]{64}', digest):
@@ -883,6 +918,7 @@ echo __WIFI_END__
                             or fallback_session['receiver_id'] != session['receiver_id']):
                         # The combined observation cannot establish one receiver boot.
                         profile = {}
+                        persistent_ap = False
                     output = status.get('stdout')
                     if status.get('rc') == 0 and isinstance(output, str) and len(output) <= 4096:
                         states = re.findall(r'^wpa_state=(DISCONNECTED|INACTIVE|COMPLETED)$',
@@ -899,6 +935,8 @@ echo __WIFI_END__
                 'serial_number': target.serial_number,
                 'receiver_session': session, **profile,
                 'observed_wifi_mode': mode, 'observed_wifi': observed,
+                **({'observed_access_point': {'state': 'enabled', 'interface': 'wlan0'}}
+                   if release_profile == 'max' and persistent_ap and mode != 'CLIENT' else {}),
                 **({'classic_phone_handoff': handoff} if handoff is not None else {})}
 
     def netrunner_view_startup_policy(self, *, reviewed_target, check_view, release_pins):

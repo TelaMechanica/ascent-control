@@ -20,6 +20,11 @@ select Ed25519. The same choice applies when firmware is missing or new.
 The advanced manual credential view uses the profile for its initial choice.
 Individual receiver enrollment still determines which credential is trusted.
 
+The embedded NetRunner status read can report an active Max access point from
+the persistent startup service's own wlan0 control socket. The receiver boot
+and live radio observations must agree. The hardware profile still describes
+the recorded module and driver. Each operation retains its ownership checks.
+
 Video diagnostics also consult the shared profile and a separate stock-image
 reference for the selected firmware. An unqualified model and firmware pair
 leaves the reference unknown. Live streaming status requires its own evidence.

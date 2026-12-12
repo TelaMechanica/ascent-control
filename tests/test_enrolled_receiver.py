@@ -529,6 +529,29 @@ def test_netrunner_profiles_use_the_selected_model_and_firmware(monkeypatch, nam
     assert ('receiver_hardware' in observation) == (expected == 'matched')
 
 
+@pytest.mark.parametrize(('status', 'info', 'link', 'enabled'), (
+    ('state=ENABLED\n', '', '', True),
+    ('bss[0]=wlan0\nstate=ENABLED\n', '  type AP\n', '', True),
+    ('state=DISABLED\n', '', '', False),
+    ('state=ENABLED\nstate=DISABLED\n', '', '', False),
+    ('state=ENABLED\nbss[0]=wlan1\n', '', '', False),
+    ('state=ENABLED\nifname=usb0\n', '', '', False),
+    ('state=ENABLED\n', '  type monitor\n', '', False),
+    ('state=ENABLED\n', '  type AP\n  type monitor\n', '', False),
+    ('state=ENABLED\n', '  type managed\n', '', False),
+    ('state=ENABLED\n', '', 'Connected to fixture (on wlan0)\n', False),
+    ('', '', '', False),
+))
+def test_persistent_ap_requires_fresh_consistent_wlan0_status(status, info, link, enabled):
+    radio = f'__WIFI__\n{info}__WIFI_LINK__\n{link}__WIFI_STATIONS__\n__WIFI_END__\n'
+    output = '__PERSISTENT_AP__\n' + status + radio
+    read = ReceiverService._netrunner_view_wifi_observation
+    mode, observation = ReceiverService._netrunner_wifi_observation({'rc': 0, 'stdout': radio})
+    assert read({'rc': 0, 'stdout': output}) == (mode, observation, enabled)
+    assert not read({'rc': 1, 'stdout': output})[2]
+    assert not read({'rc': 0, 'stdout': output[:-12]})[2]
+
+
 def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkeypatch):
     from contextlib import nullcontext
 
@@ -570,6 +593,30 @@ def test_netrunner_view_reads_only_the_bound_receiver_with_verified_tools(monkey
             return {'rc': 0, 'stdout': f'__WIFI__\n__WIFI_END__\nBOOT_ID {boot_id}\n'}
         assert 'wlan0 status' in command
         return {'rc': 0, 'stdout': f'wpa_state=INACTIVE\nBOOT_ID {fallback_boot}\n'}
+
+    persistent = ('__PERSISTENT_AP__\nstate=ENABLED\nbss[0]=wlan0\n'
+                  '__WIFI__\n__WIFI_LINK__\n__WIFI_STATIONS__\n__WIFI_END__\n')
+    primary_boot = boot_id
+    other_boot = boot_id
+    supplicant = ''
+
+    def persistent_ap_status(_enrollment, command, _timeout):
+        if 'iw dev wlan0 info' in command:
+            assert 'hostapd_cli -p /tmp/var/run/hostapd -i wlan0 status' in command
+            return {'rc': 0, 'stdout': persistent + f'BOOT_ID {primary_boot}\n'}
+        return {'rc': 0, 'stdout': supplicant + f'BOOT_ID {other_boot}\n'}
+
+    transport._run_reviewed_widget_command = persistent_ap_status
+    report = service.netrunner_view_network(selected, pins)
+    assert report['observed_access_point'] == {'state': 'enabled', 'interface': 'wlan0'}
+    assert report['observed_wifi_mode'] is None and report['observed_wifi'] == {}
+    other_boot = fallback_boot
+    assert 'observed_access_point' not in service.netrunner_view_network(selected, pins)
+    primary_boot = other_boot = 'unavailable'
+    assert 'observed_access_point' not in service.netrunner_view_network(selected, pins)
+    primary_boot = other_boot = boot_id
+    supplicant = 'wpa_state=COMPLETED\n'
+    assert 'observed_access_point' not in service.netrunner_view_network(selected, pins)
 
     transport._run_reviewed_widget_command = wifi_status
     with pytest.raises(AccessDenied, match='NETRUNNER_RECEIVER_BOOT_CHANGED'):

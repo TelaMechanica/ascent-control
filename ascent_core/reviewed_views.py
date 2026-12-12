@@ -438,6 +438,10 @@ def network_document(self, body=None):
     except (OSError, ValueError, KeyError):
         return dict(document, runtime_capabilities=wifi_capabilities({}),
                     reason='Could not read the selected receiver network.')
+    session = network.get('receiver_session') or {}
+    if (session.get('receiver_id') and session.get('boot_id') and network.get('observed_wifi_mode') in (None, 'AP')
+            and network.get('observed_access_point') == {'state': 'enabled', 'interface': 'wlan0'}):
+        document['observed_access_point'] = network['observed_access_point']
     return dict(document, reachable=True, reason=None, observed=observed,
                 runtime_capabilities=wifi_capabilities(network),
                 device_name=network['device_name'], serial_number=network.get('serial_number'),

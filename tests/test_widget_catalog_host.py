@@ -281,6 +281,10 @@ def test_wifi_capabilities_require_a_boot_and_actual_operation_binding():
     network = {'receiver_session': session, 'observed_wifi_mode': 'CLIENT',
                'observed_wifi': {'associated': True}}
     result = capabilities(network)
+    active_ap = {'state': 'enabled', 'interface': 'wlan0'}
+    for mode in (None, 'CLIENT', 'AP'):
+        observed = {**network, 'observed_wifi_mode': mode}
+        assert capabilities({**observed, 'observed_access_point': active_ap}) == capabilities(observed)
     from ascent_core.receiver_profiles import receiver_profile_fields, resolve_receiver_profile
     fields = receiver_profile_fields(resolve_receiver_profile('Ascent_VRX_Pro', '18.21.10'), '18.21.10')
     assert capabilities({**network, **fields}) == {**result, **fields}
