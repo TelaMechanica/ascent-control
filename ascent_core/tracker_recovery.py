@@ -594,6 +594,21 @@ def _command(boot_id, operation, payload=None):
     return netrunner_boot_guard(boot_id) + base + action
 
 
+def _restore_stream(command, archive):
+    """Keep the SSH request small and verify the script before reading the archive."""
+    script = command.encode('ascii')
+    _require(0 < len(script) <= 32768 and b'\0' not in script)
+    # Read the exact byte count, even with fragmented SSH input. The sentinel
+    # keeps command substitution from stripping the script's trailing newline.
+    launcher = ('set -eu\n'
+                f'job=$(dd bs=1 count={len(script)} 2>/dev/null; printf .)\n'
+                'job=${job%.}\n'
+                'actual=$(printf %s "$job" | sha256sum)\n'
+                f'test "${{actual%% *}}" = {sha256(script).hexdigest()} || exit 79\n'
+                'exec sh -c "$job"')
+    return launcher, script + archive
+
+
 def run(service, reviewed_target, boot_id, operation, path, *, before_unload=None):
     """Private local recovery only. Use a private existing directory for backup/unload.
 
@@ -615,6 +630,8 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
 
         def transfer(action, data=None):
             command = _command(boot_id, action, data)
+            if action in ('rehearse', 'restore'):
+                command, data = _restore_stream(command, data)
             check()
             # Dedicated binary transfer with an explicit size cap. Keep ordinary
             # command output and reviewed widget stdin limits unchanged.

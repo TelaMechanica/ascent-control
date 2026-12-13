@@ -208,6 +208,33 @@ def test_rejected_start_keeps_recoverable_settings(rig):
     assert rig.execute('restore',data).returncode==0
 
 
+def _fixture_request(command, data):
+    if data:
+        # Only adapt a validated script, keeping the binary archive intact.
+        size = int(command.split('count=')[1].split()[0])
+        script, archive = data[:size].decode('ascii'), data[size:]
+        assert len(command) < 512 and BOOT in script
+        assert tr._restore_stream(script, archive) == (command, data)
+        return script, archive
+    return command, data
+
+
+def test_framed_script_preserves_binary_payload_and_rejects_changed_prefix():
+    command = 'set -eu\n' + '# verified script\n' * 900 + 'cat\n\n'
+    archive = bytes(range(256)) * 40
+    launcher, data = tr._restore_stream(command, archive)
+    assert len(launcher) < 512 and len(command) > 12458
+
+    def run(payload):
+        return subprocess.run(['sh', '-c', launcher], input=payload, capture_output=True, timeout=8)
+
+    result = run(data)
+    assert result.returncode == 0 and result.stdout == archive
+    for bad in (data[:15], b'x' + data[1:], data[:2] + b'\x00' + data[3:]):
+        result = run(bad)
+        assert result.returncode != 0 and not result.stdout
+
+
 def test_host_transfer_rechecks_receiver_and_receipt(rig,monkeypatch):
     from unittest.mock import Mock
     target=SimpleNamespace(device_name='Ascent_VRX_max_WF',serial_number='fixture',binding='test',
@@ -226,10 +253,10 @@ def test_host_transfer_rechecks_receiver_and_receipt(rig,monkeypatch):
     service._transport._authenticated_args=channel
     calls=[]
     def transfer(args,env,source,timeout,limit):
-        assert BOOT in args[-1] and timeout == 65
-        payload=source.read() or None
-        action='restore' if payload else 'unload' if 'TRACKER_UNLOADED' in args[-1] else 'backup'
-        if 'TRACKER_REHEARSED' in args[-1]:
+        script, payload = _fixture_request(args[-1], source.read() or None)
+        assert BOOT in script and timeout == 65
+        action='restore' if payload else 'unload' if 'TRACKER_UNLOADED' in script else 'backup'
+        if 'TRACKER_REHEARSED' in script:
             action='rehearse'
         calls.append(action)
         result=rig.execute(action,payload)
@@ -354,8 +381,9 @@ def test_manager_observes_real_interrupted_shell_then_recovers_and_unloads(rig, 
         return {'rc': result.returncode, 'stdout': result.stdout}, {'boot_id': BOOT}
 
     def transfer(args, env, source, timeout, limit):
-        assert BOOT in args[-1]
-        result = subprocess.run(['sh', '-c', rig.adapt(args[-1])], input=source.read(),
+        script, payload = _fixture_request(args[-1], source.read())
+        assert BOOT in script
+        result = subprocess.run(['sh', '-c', rig.adapt(script)], input=payload,
                                 capture_output=True, timeout=8)
         return result.returncode, result.stdout
 
