@@ -328,16 +328,7 @@ async function refreshWidgetReceiverReport(){
     acceptWidgetReceiverReport(report);
 }
 function compareTrackerVersions(a,b){
-  const release=/^(\d+\.\d+\.\d+)(?:-([A-Za-z0-9.-]+))?$/;
-  const left=release.exec(a.version),right=release.exec(b.version);
-  const numeric={numeric:true};
-  if(left&&right){
-    return right[1].localeCompare(left[1],'en',numeric)||
-      Number(!!left[2])-Number(!!right[2])||
-      (right[2]||'').localeCompare(left[2]||'','en',numeric);
-  }
-  // Old packages report a build hash. A hash has no release precedence.
-  return Number(!!right)-Number(!!left)||String(b.version).localeCompare(String(a.version),'en',numeric);
+  return globalThis.AscentWidgetCatalog.compareVersions(a,b);
 }
 function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   widgetPackageSnapshot=snapshot;

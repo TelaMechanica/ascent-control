@@ -153,7 +153,7 @@ function mount(request, options={}){
  assert.equal(walk(netrunner.root).filter(node=>node.tagName==='button'&&/scan/i.test(node.textContent)).length,1);
  assert(!netrunner.root.textContent.includes('VRX Classic'));
  assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
-   ['Widget','Package version','Location','Library status','','Widget','VRX version','VRX status','']);
+   ['Widget','Package version','Location','Library status','','Widget','Imported version','VRX version','VRX status','']);
  assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Downloads ON DISK ONLY'));
  const importButton=walk(netrunner.root).find(node=>node.attrs['aria-label']==='Import NetRunner');
  assert.equal(importButton.textContent,'IMPORT');
@@ -211,7 +211,7 @@ function mount(request, options={}){
   }}}}}),{advanced:false,selectedTarget:receiver});
  await flush();
  assert(!button(lifecycleWidgets.root,'Unload'));
- assert(button(lifecycleWidgets.root,'Update 2.10.3'));
+ assert(button(lifecycleWidgets.root,'Upgrade 2.10.3'));
  lifecycleWidgets.page.close();
  const offeredActions={netrunner:{receiver_state:'present',receiver_payload_version:'2.10.2',
   operations:{unload:{available:true,offers:[{release_id:'reviewed-unload',receiver_payload_version:'2.10.2'}]}}},
@@ -308,7 +308,7 @@ function mount(request, options={}){
    lifecycle:{...bound,widgets:{picker:pickerStatus(page,receiverState)}}}),{advanced:false,selectedTarget:receiver});
   await flush();
   const row=walk(manager.root).find(node=>node.tagName==='tr'&&node.textContent.startsWith('Picker'));
-  if(label){assert.equal(row.children[1].textContent,version);assert.equal(row.children[2].textContent,label);}
+  if(label){assert.equal(row.children[2].textContent,version);assert.equal(row.children[3].textContent,label);}
   else assert(!row);
   if(!label||label==='Unknown')assert(!button(manager.root,'Load offered-version'));
   manager.page.close();
@@ -431,8 +431,75 @@ function mount(request, options={}){
  ],monitors:[{id:'picker',name:'ascent-picker-bench-94ba4e3.zip',url:'http://127.0.0.1:43211/'}]}),
  {advanced:false,observePackages:true});
  await flush();
- assert.equal(walk(consolidated.root).filter(node=>node.tagName==='td'&&node.textContent==='Picker').length,1);
+ const tables=walk(consolidated.root).filter(node=>node.tagName==='table');
+ assert.equal(walk(tables[0]).filter(node=>node.tagName==='td'&&node.textContent==='Picker').length,1);
+ assert(walk(tables[1]).some(row=>row.tagName==='tr'&&row.textContent.includes('Picker 1.2.1 — Offline')));
+ assert(!walk(tables[1]).some(node=>node.tagName==='button'));
  consolidated.page.close();
+ const statusRows=root=>walk(walk(root).filter(n=>n.tagName==='table')[1])
+  .filter(n=>n.tagName==='tr').slice(1).map(row=>row.children.slice(0,4).map(cell=>cell.textContent));
+ const inventory=[
+  ...['2.10.9','2.10.10','2.10.11'].map((version,i)=>({id:'netrunner',name:version+'.zip',
+   source:i===2?'downloads':'library',version,kind:'unified'})),
+  {id:'mapster',name:'old.zip',version:'abc1234',kind:'monitor',source:'library'},
+  {id:'mapster',name:'new.zip',version:'1.2.13',kind:'unified',source:'downloads'},
+  ...['0.1.5','0.1.5-beta','face123'].map(version=>({id:'tracker',name:version+'.zip',version,kind:'host',source:'library'}))
+ ];
+ for(const slow of ['discover','manager']){
+  let release;
+  const wait=new Promise(resolve=>{release=resolve;});
+  const view=mount(async path=>{
+   if(path.endsWith(slow))await wait;
+   return path.endsWith('discover')?{ok:true,packages:inventory}:verified;
+  },{advanced:false,observePackages:true,selectedTarget:receiver});
+  await flush();release();await flush();
+  assert.deepEqual(statusRows(view.root),[
+   ['Mapster','Build abc1234','—','Unknown'],['NetRunner','2.10.10','2.10.2','Loaded'],
+   ['Picker','—','1.2.1','Loaded'],['Tracker','0.1.5','—','Unknown']]);
+  assert(!button(view.root,'Upgrade 2.10.11'));
+  assert(view.root.textContent.includes('abc1234'));
+  view.page.close();
+ }
+ let imported=false;
+ const offline=mount(async(path,method,body)=>{
+  if(method==='POST'){
+   assert(path.endsWith('/packages/import'));assert.equal(body.name,'2.10.11.zip');
+   imported=true;return {ok:true};
+  }
+  assert(path.endsWith('/packages/discover'));
+  return {ok:true,packages:inventory.slice(0,3).map(item=>imported?{...item,source:'library'}:item)};
+ },{advanced:false,observePackages:true});
+ await flush();
+ assert.deepEqual(statusRows(offline.root),[['NetRunner','2.10.10','—','Offline']]);
+ await button(offline.root,'IMPORT').onclick();
+ assert.deepEqual(statusRows(offline.root),[['NetRunner','2.10.11','—','Offline']]);
+ assert(!walk(offline.root).some(n=>n.className?.includes('widget-package-gear')));
+ offline.page.close();
+
+ // An import during the initial scan invalidates the outstanding offers.
+ for(const disconnect of [true,false]){
+  let finish,reads=0,changed=false;
+  const reports=[];
+  const pending=mount(async(path,method)=>{
+   if(method==='POST'){
+    assert(path.endsWith('/packages/import'));
+    changed=true;return {ok:true};
+   }
+   if(path.endsWith('discover'))return {ok:true,packages:inventory.slice(0,3)
+     .map(item=>changed?{...item,source:'library'}:item)};
+   if(++reads===1)await new Promise(resolve=>{finish=resolve;});
+   return verified;
+  },{advanced:false,observePackages:true,selectedTarget:receiver,onReceiverReport:r=>reports.push(r)});
+  await flush();
+  await button(pending.root,'IMPORT').onclick();
+  if(disconnect)pending.page.close();
+  finish();await flush();
+  assert.equal(reads,disconnect?1:2);
+  assert.equal(reports.length,disconnect?0:1);
+  assert.deepEqual(statusRows(pending.root)[0],disconnect
+    ?['NetRunner','2.10.11','—','Unknown']:['NetRunner','2.10.11','2.10.2','Loaded']);
+  pending.page.close();
+ }
 
  const {boot}=require('./public_ui_render_check.cjs');const ui=boot().__ui;
  ui.state.connections={candidates:[]};ui.state.capabilities={pages:{widgetmanager:{visible:false}}};

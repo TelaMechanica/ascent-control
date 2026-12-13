@@ -37,6 +37,18 @@
        !lifecycle.widgets||typeof lifecycle.widgets!=='object'||Array.isArray(lifecycle.widgets))return null;
     return lifecycle.widgets;
   }
+  function compareVersions(a,b){
+    const release=/^(\d+\.\d+\.\d+)(?:-([A-Za-z0-9.-]+))?$/;
+    const left=release.exec(a.version),right=release.exec(b.version);
+    const numeric={numeric:true};
+    if(left&&right){
+      return right[1].localeCompare(left[1],'en',numeric)||
+        Number(!!left[2])-Number(!!right[2])||
+        (right[2]||'').localeCompare(left[2]||'','en',numeric);
+    }
+    // Old packages report a build hash. A hash has no release precedence.
+    return Number(!!right)-Number(!!left)||String(b.version).localeCompare(String(a.version),'en',numeric);
+  }
   function mount({root, document, request, advanced=false, onLoadedWidgets, onReceiverReport, selectedTarget=null, connected=false, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
@@ -54,7 +66,7 @@
     packageTable.style.tableLayout='fixed';
     function packageHeader(receiver=false){
       const header=node('thead'),row=node('tr');
-      for(const label of (receiver?['Widget','VRX version','VRX status','']:['Widget','Package version','Location','Library status',''])){
+      for(const label of (receiver?['Widget','Imported version','VRX version','VRX status','']:['Widget','Package version','Location','Library status',''])){
         const cell=node('th',label);cell.setAttribute('scope','col');
         if(!label)cell.setAttribute('aria-label','Widget actions');
         row.appendChild(cell);
@@ -82,6 +94,7 @@
       const row=node('tr');
       if(destination===packageRows&&filename)row.title=filename;
       row.appendChild(node('td',name));
+      if(destination===receiverRows)row.appendChild(node('td',location));
       row.appendChild(node('td',build));
       if(destination===packageRows)row.appendChild(node('td',location));
       const stateClass=destination===receiverRows?{Loaded:'good',Unloaded:'muted'}[state]:undefined;
@@ -118,7 +131,38 @@
     }
     const receiverRows=node('tbody');
     const receiverNotice=node('p');
-    let receiverBusy=false, lastUnload=null, lastPickerUnload=null;
+    const importedVersions=new Map(), observations=new Map();
+    function observe(id, version, status, entries, importedOnly=false){
+      observations.set(id,{version,status,entries,importedOnly});
+    }
+    function renderStatus(){
+      receiverRows.replaceChildren();
+      const ids=new Set([...importedVersions.keys(),...observations.keys()]);
+      for(const id of [...ids].sort()){
+        const observed=observations.get(id);
+        if(observed?.importedOnly&&!importedVersions.has(id))continue;
+        const fallback=selectedTarget||connected?'Unknown':'Offline';
+        packageRow(Object.hasOwn(titles,id)?titles[id]:id,observed?.version??'—',
+          observed?.status??fallback,observed?.entries??[],null,receiverRows,importedVersions.get(id)??'—');
+      }
+    }
+    function syncImports(items){
+      importedVersions.clear();
+      const releases=new Map();
+      for(const item of items){
+        if(item.source!=='library'||!['unified','host','preview','monitor'].includes(item.kind)||
+           typeof item.version!=='string'||!item.version)continue;
+        if(item.kind==='preview'&&Object.hasOwn(titles,item.id))continue;
+        const current=releases.get(item.id);
+        if(!current||current.kind==='monitor'&&item.kind!=='monitor'||
+           current.kind===item.kind&&compareVersions(item,current)<0)releases.set(item.id,item);
+      }
+      for(const [id,item] of releases){
+        importedVersions.set(id,item.kind==='monitor'?'Build '+item.version:item.version);
+      }
+      renderStatus();
+    }
+    let receiverBusy=false, refreshAfterImport=false, lastUnload=null, lastPickerUnload=null;
     {
       const receiverPanel=node('div',undefined,'panel');
       const receiverBody=node('div',undefined,'panel-body');
@@ -140,7 +184,7 @@
     async function refreshReceiver(operation){
       if(!selectedTarget||closed||receiverBusy)return;
       receiverBusy=true;
-      receiverRows.replaceChildren();
+      observations.clear();renderStatus();
       receiverNotice.textContent=operation?'Applying receiver widget change…':'Reading receiver widgets…';
       let actionProblem='';
       try{
@@ -159,7 +203,7 @@
           }
         }
         const report=await request('/api/widgets/manager','GET');
-        if(closed)return;
+        if(closed||refreshAfterImport&&!operation)return;
         if(report?.ok!==true||!sameReceiver(report.receiver,selectedTarget))throw Error('Could not verify widgets on the selected receiver.');
         const bootId=receiverBoot(report);
         if(!bootId)throw Error('Could not verify the receiver boot.');
@@ -197,7 +241,7 @@
             lastUnload=null;
           }else actionProblem='The receiver did not verify the requested version.';
         }
-        const labels={install:'Load',update:'Update',rollback:'Roll back',unload:'Unload',show:'Show overlay',hide:'Hide overlay'};
+        const labels={install:'Load',update:'Upgrade',rollback:'Roll back',unload:'Unload',show:'Show overlay',hide:'Hide overlay'};
         function lifecycleActions(widgetId){
           const operations=widgets?.[widgetId]?.operations;
           const actions=[['load','install'],['update','update'],['rollback','rollback'],['unload','unload']];
@@ -218,29 +262,33 @@
         }
         const archives=Array.isArray(report.release_archives)?report.release_archives:[];
         const imported=archives.find(item=>item?.state==='verified'&&typeof item.version==='string');
-        if(loaded||lastUnload||imported||report.files_present)
-          packageRow('NetRunner',installed??'—',
+        const showNetRunner=loaded||lastUnload||imported||report.files_present;
+        if(showNetRunner||netrunner?.receiver_state==='absent')
+          observe('netrunner',installed??'—',
             loaded?'Loaded':netrunner?.receiver_state==='absent'&&!report.files_present?'Unloaded':'Unknown',
-            lifecycleActions('netrunner'),null,receiverRows);
+            lifecycleActions('netrunner'),!showNetRunner);
         if(receiverPicker){
           const actions=lifecycleActions('picker');
           if(pickerState==='running'||pickerState==='runtime_unavailable'){
-            packageRow('Picker',pickerVersion??'—',pickerState==='running'?'Loaded':'Runtime unavailable',actions,null,receiverRows);
+            observe('picker',pickerVersion??'—',pickerState==='running'?'Loaded':'Runtime unavailable',actions);
           }else if(pickerState==='absent'){
             const load=actions.find(entry=>entry.action==='install');
-            if(lastPickerUnload||load)
-              packageRow('Picker','—','Unloaded',actions,null,receiverRows);
+            observe('picker','—','Unloaded',actions,!lastPickerUnload&&!load);
           }else{
-            packageRow('Picker','—','Unknown',[],null,receiverRows);
+            observe('picker','—','Unknown',[]);
           }
         }
+        renderStatus();
         receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){
         if(!closed){
           onReceiverReport?.(null);
           receiverNotice.textContent=[actionProblem,problem.message||'Receiver widget status is unavailable.'].filter(Boolean).join(' ');
         }
-      }finally{receiverBusy=false;}
+      }finally{
+        receiverBusy=false;
+        if(refreshAfterImport){refreshAfterImport=false;void refreshReceiver();}
+      }
     }
     let packageBusy=false;
     async function refreshPackages(action, body){
@@ -252,7 +300,10 @@
           const result=await request('/api/widgets/packages/'+action,'POST',body);
           if(closed)return;
           if(!result?.ok)throw Error('Widget action did not complete.');
-          if(action==='import')void refreshReceiver();
+          if(action==='import'){
+            if(receiverBusy)refreshAfterImport=true;
+            else void refreshReceiver();
+          }
         }
         const result=await request('/api/widgets/packages/discover','GET');
         if(closed)return;
@@ -268,9 +319,10 @@
           const key=JSON.stringify([item.name,item.sha256||null]);
           if(!packages.has(key)||item.source==='library')packages.set(key,item);
         }
-        const unifiedIds=new Set([...packages.values()].filter(item=>item.kind==='unified').map(item=>item.id));
+        syncImports(packages.values());
+        const unifiedIds=new Set([...packages.values()].filter(item=>item.kind==='unified'&&item.source==='library').map(item=>item.id));
         for(const item of packages.values()){
-          if(unifiedIds.has(item.id)&&item.kind!=='unified')continue;
+          if(unifiedIds.has(item.id)&&item.source==='library'&&['receiver','monitor'].includes(item.kind))continue;
           const inLibrary=item.source==='library';
           const name=Object.hasOwn(titles,item.id)?titles[item.id]:item.id;
           const fileActions=inLibrary?[]:[{label:'Import '+name,action:'import',body:{source:item.source,name:item.name}}];
@@ -278,7 +330,10 @@
         }
         return result;
       }catch(problem){
-        if(!closed)packageStatus.textContent=problem.message||'Widget package action was not confirmed.';
+        if(!closed){
+          syncImports([]);
+          packageStatus.textContent=problem.message||'Widget package action was not confirmed.';
+        }
       }finally{packageBusy=false;if(!closed)draw();}
     }
     function valid(doc){
@@ -378,5 +433,5 @@
     refreshReceiver();
     return {close(){closed=true;epoch++;clearTimer();}};
   }
-  global.AscentWidgetCatalog=Object.freeze({mount,boundWidgets});
+  global.AscentWidgetCatalog=Object.freeze({mount,boundWidgets,compareVersions});
 })(globalThis);
