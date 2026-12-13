@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import tarfile
+import time
 
 from . import tracker_bench, tracker_recovery as recovery
 from .service_access import AccessDenied
@@ -108,6 +109,12 @@ def observation(service, reviewed_target, boot_id, inventory, library, config):
                 return dict(inventory, station_action='unload')
         _retained(_private(config, receiver))
         action = _inspect(service, reviewed_target, boot_id, 'recover')
+        if action is None and inventory.get('state') == 'absent':
+            # A handoff can still be settling on the first post-unload read.
+            # Recheck once on the same binding and boot. Never retry a write,
+            # an access denial, or a change of receiver.
+            time.sleep(0.35)
+            action = _inspect(service, reviewed_target, boot_id, 'recover')
         if action == 'recover':
             return dict(inventory, state='interrupted', station_action='recover')
         if action == 'install' and inventory.get('state') == 'absent':

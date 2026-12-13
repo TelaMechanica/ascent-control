@@ -151,3 +151,36 @@ def test_resume_requires_current_receiver_exact_archive_and_fresh_inspection(ses
         s.apply('recover')
     assert 'station_action' not in s.observe(inventory)
     assert s.calls == ['unload', 'restore']
+
+
+@pytest.mark.parametrize('second', ['ready', 'busy', 'reboot', 'selection'])
+def test_post_unload_recheck_is_bounded_and_bound_to_the_original_session(session, monkeypatch, second):
+    s = session
+    s.package.write_bytes(s.data)
+    s.apply('unload')
+    probe = s.service._read_widget_session
+    probe.reset_mock()
+    busy = ({'rc': 1, 'stdout': ''}, {'boot_id': BOOT})
+    ready = ({'rc': 0, 'stdout': 'TRACKER_READY\n'}, {'boot_id': 'different' if second == 'reboot' else BOOT})
+    probe.side_effect = [busy, busy if second == 'busy' else ready]
+    wait = Mock()
+    if second == 'selection':
+        wait.side_effect = lambda _: setattr(s.target, 'binding', 8)
+    monkeypatch.setattr(station.time, 'sleep', wait)
+    result = s.observe({'state': 'absent'})
+    assert result.get('station_action') == ('install' if second == 'ready' else None)
+    wait.assert_called_once()
+    assert probe.call_count == (1 if second == 'selection' else 2)
+    assert s.calls == ['unload']
+
+
+def test_post_unload_never_retries_after_boot_change(session):
+    s = session
+    s.package.write_bytes(s.data)
+    s.apply('unload')
+    probe = s.service._read_widget_session
+    probe.reset_mock()
+    probe.return_value = ({'rc': 1}, {'boot_id': 'different'})
+    assert 'station_action' not in s.observe({'state': 'absent'})
+    assert probe.call_count == 1
+    assert s.calls == ['unload']
