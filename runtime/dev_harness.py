@@ -588,8 +588,22 @@ def _current_receiver_service():
 
 def _selected_service_credential(kind):
     if local_settings.service_key_mode() == 'portable':
-        # One portable key serves every receiver kind; its algorithm is intrinsic to the file.
-        return PortableKeyStore(local_settings.config_root() / 'Keys')
+        portable = PortableKeyStore(local_settings.config_root() / 'Keys')
+        if kind == 'ecdsa':
+            # Preserve the configured portable key; use an independently protected
+            # P-256 credential only when the portable key has another algorithm.
+            try:
+                credential = portable.load()
+                is_ecdsa = credential.public_key.split()[0] == 'ecdsa-sha2-nistp256'
+            except CredentialError as error:
+                if str(error) != 'CREDENTIAL_NOT_PRESENT':
+                    raise
+                is_ecdsa = False
+            if not is_ecdsa:
+                alternate = ProtectedCredentialStore(local_settings.config_root() / 'service-credentials-p256-v1')
+                if alternate.status().get('credential_present') is True:
+                    return alternate
+        return portable
     if kind == 'ed25519':
         return ProtectedCredentialStore(local_settings.config_root() / 'service-credentials-v1')
     if kind == 'ecdsa':
