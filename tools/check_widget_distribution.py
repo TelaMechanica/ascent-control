@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ascent_core import tracker_bench
 
-PACKAGES = ('ascent-picker-1.2.9.zip', 'ascent-netrunner-2.10.11.zip')
+PACKAGES = ('ascent-mapster-1.2.3.zip', 'ascent-picker-1.2.9.zip', 'ascent-netrunner-2.10.11.zip')
 
 
 def check_picker_provider(library, desktop):
@@ -105,6 +105,46 @@ def check_picker_view(data, review, root):
         view.close()
 
 
+def check_mapster(library, desktop, root):
+    """Exercise the imported child and the combined-only Max package path."""
+    from ascent_core import mapster_status, reviewed_views
+    from ascent_core.service_access import ReceiverBinding
+
+    if not mapster_status.mapster_max_package_available(library):
+        raise ValueError('Mapster failed its receiver payload and provider review')
+    combined = root / 'downloads'
+    if not mapster_status.mapster_max_package_available(combined):
+        raise ValueError('Mapster combined package failed receiver verification')
+    if mapster_status.mapster_max_provider(combined) != (library / desktop).read_bytes():
+        raise ValueError('Mapster desktop provider differs from its release')
+    session = dict(receiver_id='fixture', boot_id='12345678-1234-1234-1234-123456789abc')
+    target = dict(device_id='fixture', device_name='Ascent_VRX_max_WF',
+                  serial_number='fixture', hardware='fixture', firmware='19.2.17')
+    manager = reviewed_views.ReviewedViews()
+    opener = build_opener(ProxyHandler({}))
+    try:
+        manager.load(library, root / 'config', desktop,
+                     binding=(ReceiverBinding(7, 'fixture', 'attached'), target, session['boot_id']),
+                     mapster_reads=(lambda: {}, lambda: session,
+                                    lambda: {'connected': True, 'renderer': 'ACTIVE'}),
+                     mapster_operations={'mapster_catalog': lambda: {
+                         'maps': [{'id': '2', 'selectable': True}], 'stores': []}})
+        page = manager.status()[0]['url']
+        with opener.open(page + 'api/maps', timeout=8) as response:
+            report = json.load(response)
+        capabilities = report['runtime_capabilities']
+        if (not report['receiver_bound'] or capabilities['receiver_session'] != session
+                or not capabilities['operations']['mapster.status']['available']
+                or report['embedded_receiver_actions'] != ['status', 'storage']):
+            raise ValueError('Mapster lost its read-only receiver session')
+        with opener.open(page + 'api/maps/storage', timeout=12) as response:
+            storage = json.load(response)
+        if not storage['reachable'] or storage['catalog']['maps'] != [{'id': '2', 'selectable': False}]:
+            raise ValueError('Mapster read-only storage must not permit map selection')
+    finally:
+        manager.close()
+
+
 def check(package, source, receiver_bundle, *, output_directory=None):
     widget, version, review, desktop, receiver = tracker_bench.UNIFIED_WIDGET_SPECS[package]
     source = source.resolve()
@@ -142,6 +182,8 @@ def check(package, source, receiver_bundle, *, output_directory=None):
         for name in (desktop, receiver):
             if (library / name).read_bytes() != components[name]:
                 raise ValueError(f'Imported component differs from {name}')
+        if widget == 'mapster':
+            check_mapster(library, desktop, root)
         if widget == 'picker':
             check_picker_provider(library, components[desktop])
             check_picker_view(components[desktop], review, root)

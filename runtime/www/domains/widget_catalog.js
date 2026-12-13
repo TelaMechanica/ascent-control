@@ -229,7 +229,15 @@
         const pickerVersion=receiverPicker&&typeof picker.receiver_payload_version==='string'?picker.receiver_payload_version:null;
         if(lastPickerUnload&&(lastPickerUnload.bootId!==bootId||pickerState!=='absent'))lastPickerUnload=null;
         if(operation&&!actionProblem){
-          if(operation.widget_id==='picker'){
+          if(operation.widget_id==='mapster'){
+            const state=widgets?.mapster;
+            if(operation.action==='unload'){
+              if(state?.receiver_state!=='absent'||report.mapster_inventory?.files_present!==false)
+                actionProblem='The receiver did not verify Mapster removal.';
+            }else if(state?.receiver_state!=='running'||state.receiver_payload_version!==operation.version||
+                     report.mapster_inventory?.runtime_verified!==true)
+              actionProblem='The receiver did not verify the Mapster runtime.';
+          }else if(operation.widget_id==='picker'){
             const observed=report.picker_inventory;
             if(operation.action==='unload'){
               if(pickerState==='absent'&&observed?.state==='Absent')lastPickerUnload={bootId,version:operation.version};
@@ -308,7 +316,11 @@
         if(['running','runtime_unavailable'].includes(mapster?.receiver_state)){
           const version=mapster.receiver_payload_version;
           if(typeof version==='string'&&version)
-            observe('mapster',version,mapster.receiver_state==='running'?'Loaded':'Runtime unavailable',[]);
+            observe('mapster',version,mapster.receiver_state==='running'?'Loaded':'Runtime unavailable',
+              version==='1.2.3'?lifecycleActions('mapster'):[]);
+        }else if(mapster?.receiver_state==='absent'){
+          const actions=lifecycleActions('mapster').filter(entry=>entry.version==='1.2.3'&&entry.action==='install');
+          observe('mapster','—','Unloaded',actions,!actions.length);
         }
         renderStatus();
         receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');

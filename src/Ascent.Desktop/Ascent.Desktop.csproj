@@ -1071,6 +1071,16 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\mapster_status.py">
+      <Link>ascent_core\mapster_status.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\ascent_core\mapster_lifecycle.py">
+      <Link>ascent_core\mapster_lifecycle.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\picker_unload.py">
       <Link>ascent_core\picker_unload.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

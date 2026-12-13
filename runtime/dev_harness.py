@@ -818,8 +818,21 @@ def netrunner_widget_status():
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['tracker_inventory'] = {'state': 'unknown'}
             try:
-                report['mapster_inventory'] = service.mapster_inventory(
-                    reviewed_target=(binding, target), boot_id=initial_session['boot_id'])
+                from ascent_core.mapster_status import mapster_max_package_available
+                from ascent_core.mapster_inventory import supported_versions
+                library = local_settings.widget_library_root()
+                probe = dict(reviewed_target=(binding, target), boot_id=initial_session['boot_id'])
+                if '1.2.3' in supported_versions(target) and mapster_max_package_available(library):
+                    try:
+                        result = service.mapster_max_operation(**probe, library=library)
+                        report['mapster_inventory'] = dict(result, lifecycle_release='mapster-max-1.2.3')
+                    except AccessDenied as exc:
+                        if str(exc) != 'MAPSTER_OWNERSHIP_UNVERIFIED':
+                            raise
+                        # Older installations still have a read-only status path.
+                        report['mapster_inventory'] = service.mapster_inventory(**probe)
+                else:
+                    report['mapster_inventory'] = service.mapster_inventory(**probe)
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['mapster_inventory'] = {'ok': False, 'error': 'MAPSTER_STATUS_UNAVAILABLE'}
         from ascent_core import tracker_bench
@@ -846,12 +859,15 @@ def netrunner_widget_action(body):
 
     fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
-            or body['widget_id'] not in ('netrunner', 'picker') or body['confirm'] is not True
+            or body['widget_id'] not in ('netrunner', 'picker', 'mapster') or body['confirm'] is not True
             or body['action'] not in ('install', 'update', 'rollback', 'unload', 'recover', 'show', 'hide')
             or not isinstance(body['expected_target'], dict)
             or not isinstance(body['expected_boot_id'], str)
             or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', body['expected_boot_id'])
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
+        return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+    if body['widget_id'] == 'mapster' and (body['action'] not in ('install', 'unload')
+                                           or body.get('release_id') != 'mapster-max-1.2.3'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload', 'show', 'hide')
                                           or body.get('release_id') != 'picker-max-1.2.1'):
@@ -864,9 +880,14 @@ def netrunner_widget_action(body):
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
         service = _receiver_service()
-        _, session = service.widget_manager_session(reviewed_target=body['expected_target'])
+        binding, session = service.widget_manager_session(reviewed_target=body['expected_target'])
         if session['boot_id'] != body['expected_boot_id']:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if body['widget_id'] == 'mapster':
+            service.mapster_max_operation(
+                reviewed_target=(binding, body['expected_target']), boot_id=session['boot_id'],
+                library=local_settings.widget_library_root(), action=body['action'])
+            return {'ok': True, 'widget_id': 'mapster', 'action': body['action']}
         if body['widget_id'] == 'picker':
             if body['action'] in ('show', 'hide'):
                 visibility = service.picker_max_visibility(
@@ -1714,6 +1735,141 @@ def max_ethernet_status(connection_token=None):
     except (maxeth.EthernetError, OSError) as exc:
         return {'ok': False, 'error': getattr(exc, 'code', 'MAX_ETH_READ_FAILED'),
                 'message': sanitize_error(str(exc)), 'controls': {'eligible': False}}
+
+
+def _mapster_receiver_reads(service, config_root=None):
+    """Expose Mapster controls only while the same qualified receiver and boot remain selected."""
+    from ascent_core.service_access import AccessDenied
+
+    selected = service.capture_mapster_view()
+    binding, target = selected
+
+    def current():
+        if selected != service.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return {}
+
+    def locked(read):
+        if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+            raise AccessDenied('DEVICE_BUSY')
+        try:
+            if DEVICE_OPERATION_STATE.get('active'):
+                raise AccessDenied('DEVICE_BUSY')
+            current()
+            result = read()
+            current()
+            return result
+        finally:
+            DEVICE_MUTATION_LOCK.release()
+
+    def session():
+        generation, observed = service.widget_manager_session(reviewed_target=target)
+        if generation != binding or observed.get('receiver_id') != target['device_id']:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if not observed.get('boot_id'):
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+        return observed
+
+    boot = locked(session)['boot_id']
+
+    def verified():
+        inventory = service.mapster_inventory(reviewed_target=selected, boot_id=boot)
+        if inventory.get('ok') is not True or inventory.get('runtime_verified') is not True:
+            raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
+        observed = session()
+        if observed['boot_id'] != boot:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        return observed
+
+    def status():
+        verified()
+        report = service.mapster_renderer_status(reviewed_target=selected)
+        if session()['boot_id'] != boot:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        return report
+
+    def perform(operation, check_view=None):
+        def check():
+            if check_view is not None:
+                check_view()
+            current()
+
+        def execute():
+            check()
+            verified()
+            check()
+            result = operation(check)
+            check()
+            if session()['boot_id'] != boot:
+                raise AccessDenied('WIDGET_BOOT_CHANGED')
+            return result
+
+        return locked(execute)
+
+    def catalog():
+        return perform(lambda check: service.mapster_catalog(reviewed_target=selected))
+
+    def select(body, check_view):
+        if set(body) != {'slot_id', 'token'}:
+            raise AccessDenied('MAP_SELECTION_INVALID')
+        return perform(lambda check: service.mapster_select_stored(
+            reviewed_target=selected, check_view=check, **body), check_view)
+
+    def visibility(body, check_view, *, visible):
+        if body != {}:
+            raise AccessDenied('MAPSTER_REQUEST_INVALID')
+        return perform(lambda check: service.mapster_set_visibility(
+            reviewed_target=selected, check_view=check, visible=visible), check_view)
+
+    def deploy(body, check_view):
+        if set(body) != {'filename', 'digest', 'projection', 'tile_count', 'centre'}:
+            raise AccessDenied('MAPSTER_DATASET_INVALID')
+        return perform(lambda check: service.mapster_deploy_package(
+            reviewed_target=selected, library=config_root / 'Mapster' / 'maps',
+            check_view=check, **body), check_view)
+
+    locked(status)
+    operations = dict(mapster_catalog=catalog, mapster_select=select, mapster_visibility=visibility)
+    if config_root is not None:
+        operations['mapster_deploy'] = deploy
+    return dict(binding=(binding, target, boot), mapster_operations=operations,
+                mapster_reads=(current, lambda: locked(verified), lambda: locked(status)))
+
+
+def _ethernet_cot_capability():
+    """Bind CoT forwarding to one explicit Ethernet endpoint and its route.
+
+    This grants no receiver identity, enrollment, or other device operation.
+    The capability is revoked when selection or route changes.
+    """
+    from types import SimpleNamespace
+    from ascent_core.mapster_status import forward_mapster_cot
+    from ascent_core.service_access import AccessDenied
+
+    target, _, check = _max_eth_context()
+    endpoint = SimpleNamespace(interface_index=target['if_index'], source_ip=target['source_ip'],
+                               host=target['device_ip'])
+
+    def binding():
+        try:
+            check(route=True)
+        except (maxeth.EthernetError, OSError):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED') from None
+        return {}
+
+    def forward(body, check_view):
+        if not isinstance(body, dict) or set(body) != {'payload'} or not isinstance(body['payload'], str) or len(body['payload']) > 43692:
+            return {'ok': False, 'error': 'MAPSTER_COT_PACKET_INVALID'}
+        try:
+            data = base64.b64decode(body['payload'], validate=True)
+            def guard():
+                check_view()
+                binding()
+            return forward_mapster_cot(endpoint, guard, data)
+        except (ValueError, TypeError, AccessDenied):
+            return {'ok': False, 'error': 'MAPSTER_COT_SEND_UNCONFIRMED'}
+
+    return binding, forward
 
 
 def max_ethernet_key(body):
@@ -6019,6 +6175,35 @@ def _try_attach_runtime():
     return None
 
 
+def widget_layout_map_status():
+    """Read the selected receiver's map status without changing its layout."""
+    from ascent_core.service_access import AccessDenied
+
+    if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+        return {'ok': False, 'error': 'DEVICE_BUSY'}
+    try:
+        if DEVICE_OPERATION_STATE.get('active'):
+            return {'ok': False, 'error': 'DEVICE_BUSY'}
+        service = _receiver_service()
+        binding = service.capture_mapster_view()
+        initial_binding, initial_session = service.widget_manager_session(reviewed_target=binding[1])
+        if initial_binding != binding[0] or not initial_session.get('boot_id'):
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+        status = service.mapster_renderer_status(reviewed_target=binding)
+        final_binding, final_session = service.widget_manager_session(reviewed_target=binding[1])
+        if (binding != service.capture_mapster_view() or final_binding != initial_binding
+                or final_session.get('boot_id') != initial_session['boot_id']):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return {'ok': True, 'vrx': status, 'receiver_context': binding[1],
+                'boot_id': initial_session['boot_id']}
+    except (AccessDenied, CredentialError) as error:
+        return {'ok': False, 'error': str(error)}
+    except (OSError, subprocess.TimeoutExpired):
+        return {'ok': False, 'error': 'MAP_STATUS_UNAVAILABLE'}
+    finally:
+        DEVICE_MUTATION_LOCK.release()
+
+
 def _layout_profile(layout, customs):
     """The target profile for a layout, or None when it names one we cannot resolve."""
     try:
@@ -6776,6 +6961,19 @@ class Handler(SimpleHTTPRequestHandler):
                                        netrunner_disconnect=disconnect_wifi,
                                        netrunner_reconnect=reconnect_wifi, netrunner_join=join_wifi,
                                        netrunner_ap_start=start_ap, netrunner_ap_stop=stop_ap, netrunner_ap_update=update_ap)
+                if review.widget == 'mapster' and 'binding' not in options:
+                    try:
+                        cot_binding, cot_forward = _ethernet_cot_capability()
+                    except (maxeth.EthernetError, OSError):
+                        pass
+                    else:
+                        options.update(mapster_cot_binding=cot_binding, mapster_cot_forward=cot_forward)
+                if review == reviewed_views.LIBRARY_ACTIONS_MAPSTER and SERVICE_MODE_AVAILABLE and not offline:
+                    from ascent_core.service_access import AccessDenied
+                    try:
+                        options.update(_mapster_receiver_reads(_receiver_service(), config_root))
+                    except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                        pass  # Offline tools remain usable without receiver authority.
                 self.server.reviewed_widget_views.load(
                     roots[source], config_root, body['name'],
                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}', **options)
@@ -6861,6 +7059,15 @@ class Handler(SimpleHTTPRequestHandler):
                 self.json_response({'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}, 400)
                 return
             result = netrunner_widget_status()
+            self.json_response(result, 200 if result.get('ok') else 409)
+            return
+        if p == "/api/widgets/layout/map-status":
+            if not self._require_service_mode() or not self._require_host_session():
+                return
+            if not self._catalog_request_is_empty():
+                self.json_response({'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}, 400)
+                return
+            result = widget_layout_map_status()
             self.json_response(result, 200 if result.get('ok') else 409)
             return
         if p == "/api/widgets/layout":

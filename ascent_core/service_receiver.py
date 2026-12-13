@@ -11,6 +11,7 @@ import json
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 from pathlib import Path
 import re
+from subprocess import TimeoutExpired
 from typing import Callable
 import secrets
 import shlex
@@ -450,6 +451,257 @@ class ReceiverService:
         finally:
             if proof is not None:
                 self._transport.discard(proof)
+
+    def capture_mapster_view(self):
+        self._require()
+        target = self._selector.capture()
+        classic = (target.device_name, target.hardware) == ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0')
+        if not target.serial_number or not (classic or target.device_name.lower() in (
+                'ascent_vrx_max_hf', 'ascent_vrx_max_wf', 'ascent_vrx_max')):
+            raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
+        return target.binding, self._widget_target_document(target)
+
+    def mapster_forward_cot(self, *, reviewed_target, check_view, payload):
+        from .mapster_status import forward_mapster_cot
+        if not isinstance(payload, str) or len(payload) > 43692:
+            raise AccessDenied('MAPSTER_COT_PACKET_INVALID')
+        try:
+            data = b64decode(payload, validate=True)
+        except (ValueError, TypeError):
+            raise AccessDenied('MAPSTER_COT_PACKET_INVALID') from None
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                check_view()
+                enrollment.check()
+            return forward_mapster_cot(target, check, data)
+
+    def mapster_clear_markers(self, *, reviewed_target, check_view, scope='markers'):
+        from .mapster_status import clear_mapster_markers
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                check_view()
+                enrollment.check()
+            check()
+            result = clear_mapster_markers(target, check, scope=scope)
+            check()
+            return result
+
+    def mapster_rc_control(self, *, reviewed_target, check_view, configuration=None):
+        """Use the selected enrolled receiver's RC zoom record with view revocation."""
+        from .mapster_status import apply_mapster_rc_control, read_mapster_rc_control
+
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                check_view()
+                enrollment.check()
+            check()
+            if configuration is None:
+                result = read_mapster_rc_control(target, check)
+            else:
+                if not isinstance(configuration, dict) or set(configuration) != {'revision', 'values'}:
+                    raise AccessDenied('MAP_RC_BAD_CONFIG')
+                result = apply_mapster_rc_control(target, check, **configuration)
+            check()
+            return result
+
+    def mapster_catalog(self, *, reviewed_target):
+        from .mapster_status import read_mapster_catalog
+
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            return read_mapster_catalog(target, enrollment.check)
+
+    def mapster_deploy_package(self, *, reviewed_target, library, filename,
+                               digest, projection, tile_count, centre, check_view):
+        from .mapster_status import deploy_mapster_dataset
+
+        if (not isinstance(filename, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,89}\.sqlite', filename)
+                or '..' in filename or Path(filename).name != filename or Path(filename).is_reserved()):
+            raise AccessDenied('MAPSTER_DATASET_INVALID')
+        package = library / filename
+        if package.resolve().parent != library.resolve():
+            raise AccessDenied('MAPSTER_DATASET_INVALID')
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                check_view()
+                enrollment.check()
+
+            return deploy_mapster_dataset(target, check, package, digest=digest,
+                                          projection=projection, tile_count=tile_count, centre=centre)
+
+    def mapster_select_stored(self, *, reviewed_target, slot_id, token, check_view):
+        from .mapster_status import select_mapster_dataset
+
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                check_view()
+                enrollment.check()
+
+            return select_mapster_dataset(target, check, slot_id=slot_id, token=token)
+
+    def mapster_set_visibility(self, *, reviewed_target, visible, check_view):
+        from .mapster_status import (CLASSIC_SHOW_OVERLAY_COMMAND, CLASSIC_HIDE_OVERLAY_COMMAND,
+                                     SHOW_OVERLAY_COMMAND, HIDE_OVERLAY_COMMAND)
+
+        if type(visible) is not bool:
+            raise AccessDenied('MAPSTER_REQUEST_INVALID')
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        classic = target.device_name == 'Ascent_VRX'
+        if visible:
+            command = CLASSIC_SHOW_OVERLAY_COMMAND if classic else SHOW_OVERLAY_COMMAND
+        else:
+            command = CLASSIC_HIDE_OVERLAY_COMMAND if classic else HIDE_OVERLAY_COMMAND
+        with self.enrolled(target, key_type=None) as enrollment:
+            check_view()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 60 if visible and not classic else 15)
+            enrollment.check()
+            check_view()
+        receipt = reply.get('stdout', '').strip()
+        if reply.get('rc') == 0 and receipt in ('MAPSTER_RUNTIME_UNAVAILABLE', 'MAPSTER_RECEIVER_LOCK_HELD'):
+            raise AccessDenied(receipt)
+        expected = 'MAPSTER_OVERLAY_ATTACHED' if visible else 'MAPSTER_VISIBILITY_HIDDEN'
+        if reply.get('rc') != 0 or receipt != expected:
+            raise AccessDenied('MAPSTER_OVERLAY_UNCONFIRMED' if visible else 'MAPSTER_VISIBILITY_UNCONFIRMED')
+        if visible:
+            return {'ok': True, 'overlay_attached': True,
+                    'message': 'The receiver confirmed the Mapster overlay is attached to GlassesUI.'}
+        return {'ok': True, 'requested_visibility': 'hide'}
+
+    def mapster_renderer_status(self, *, reviewed_target):
+        from .mapster_status import CLASSIC_OVERLAY_STATUS_COMMAND, read_mapster_renderer
+
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            report = read_mapster_renderer(target, enrollment.check)
+            if target.device_name == 'Ascent_VRX':
+                overlay = self._transport._run_reviewed_widget_command(enrollment, CLASSIC_OVERLAY_STATUS_COMMAND, 10)
+                enrollment.check()
+                report = {**report, 'overlay_attached': overlay.get('rc') == 0
+                          and overlay.get('stdout') == 'MAPSTER_OVERLAY_ATTACHED\n'}
+        cot = report.get('cot')
+        counters = ('joined_interfaces', 'mesh_datagrams', 'contacts')
+        if (not isinstance(cot, dict) or type(cot.get('observed')) is not bool
+                or any(type(cot.get(k)) is not int or not 0 <= cot[k] <= 2**64 - 1 for k in counters)):
+            cot = None
+        else:
+            cot = {k: cot[k] for k in ('observed', *counters)}
+        return {'connected': True, 'widget_active': False, 'cot': cot,
+                'overlay_attached': report.get('overlay_attached') is True,
+                'engine_publishing': report['renderer'] == 'ACTIVE', 'renderer': report['renderer'],
+                'map': report.get('active_map_name') or None, 'zoom_min': report.get('min_zoom'),
+                'zoom_max': report.get('max_zoom'), 'map_file_missing': report.get('map_file_missing') is True}
+
+    def apply_mapster_layout(self, *, reviewed_target, expected_boot_id, geometry, opacity):
+        """Send a reviewed Mapster rectangle and opacity through the enrolled bridge.
+
+        A bridge reply acknowledges control-file writes, not visible output. In
+        particular, geometry is two device writes and a failure can be partial.
+        """
+        from .mapster_status import _bridge_request, read_mapster_renderer
+
+        if (not isinstance(expected_boot_id, str)
+                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)
+                or not isinstance(geometry, dict) or set(geometry) != {'x', 'y', 'w', 'h'}
+                or any(type(geometry[k]) is not int for k in geometry)
+                or not 160 <= geometry['w'] <= 1920 or not 90 <= geometry['h'] <= 1080
+                or type(opacity) not in (int, float) or not 0 <= opacity <= 1):
+            raise AccessDenied('LAYOUT_REQUEST_INVALID')
+        binding = self.capture_mapster_view()
+        if binding[1] != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if binding != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            raise AccessDenied('LAYOUT_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply, session = self._read_widget_session(enrollment, target, ':', 5)
+            if reply.get('rc') != 0 or session.get('boot_id') != expected_boot_id:
+                raise AccessDenied('WIDGET_BOOT_CHANGED')
+            request = lambda doc: _bridge_request(target, enrollment.check, doc, timeout=4)
+            caps = request({'cmd': 'get_capabilities'})
+            if caps.get('version') != '0.2.0' or caps.get('supports_custom_widgets') is not True:
+                raise AccessDenied('LAYOUT_RUNTIME_UNQUALIFIED')
+            if read_mapster_renderer(target, enrollment.check).get('renderer') != 'ACTIVE':
+                raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
+            targets = caps.get('widget_geometry_targets')
+            if (caps.get('supports_widget_position') is not True
+                    or caps.get('supports_widget_resize') is not True
+                    or not isinstance(targets, list) or 'map-main' not in targets):
+                raise AccessDenied('MAPSTER_GEOMETRY_UNAVAILABLE')
+            if caps.get('supports_opacity') is not True:
+                raise AccessDenied('MAPSTER_OPACITY_UNAVAILABLE')
+            reply, session = self._read_widget_session(enrollment, target, ':', 5)
+            if reply.get('rc') != 0 or session.get('boot_id') != expected_boot_id:
+                raise AccessDenied('WIDGET_BOOT_CHANGED')
+            replies = {}
+            for action, doc in (
+                    ('geometry', {'cmd': 'set_widget_geometry', 'widget_id': 'map-main',
+                                  'x': geometry['x'], 'y': geometry['y'],
+                                  'width': geometry['w'], 'height': geometry['h']}),
+                    ('opacity', {'cmd': 'set_map_opacity', 'widget_id': 'map-main',
+                                 'opacity': round(opacity * 255)})):
+                try:
+                    if action == 'opacity':
+                        boot_reply, boot_session = self._read_widget_session(enrollment, target, ':', 5)
+                        if boot_reply.get('rc') != 0 or boot_session.get('boot_id') != expected_boot_id:
+                            raise AccessDenied('WIDGET_BOOT_CHANGED')
+                    reply = request(doc)
+                    if reply.get('widget_id') != 'map-main':
+                        raise AccessDenied('LAYOUT_ACK_INVALID')
+                    replies[action] = reply
+                except (AccessDenied, OSError, TimeoutError, TimeoutExpired) as exc:
+                    return {'acknowledged': replies, 'failed_action': action,
+                            'error': str(exc) if isinstance(exc, AccessDenied) else 'LAYOUT_TRANSPORT_FAILED',
+                            'effects': 'unknown'}
+            try:
+                enrollment.check()
+                reply, session = self._read_widget_session(enrollment, target, ':', 5)
+                if reply.get('rc') != 0 or session.get('boot_id') != expected_boot_id:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+            except (AccessDenied, OSError, TimeoutError, TimeoutExpired) as exc:
+                return {'acknowledged': replies, 'failed_action': 'session',
+                        'error': str(exc) if isinstance(exc, AccessDenied) else 'LAYOUT_TRANSPORT_FAILED',
+                        'effects': 'unknown'}
+        return {'acknowledged': replies}
 
     def tracker_home(self, request, *, selection_check, retained_stores=()):
         from .tracker_home_worker import elevation
@@ -2358,6 +2610,41 @@ echo NETRUNNER_STARTUP_SAVED
         if target.binding != self._selector.capture().binding:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         return classify(receiver, reply)
+
+    def mapster_max_operation(self, *, reviewed_target, boot_id, library, action=None):
+        """Observe or change only the approved engine on the selected shared platform."""
+        from .mapster_lifecycle import max_inventory, run_max_lifecycle
+        from .mapster_status import mapster_max_provider, mapster_max_receiver_package
+
+        self._require()
+        target = self._selector.capture()
+        receiver = self._widget_target_document(target)
+        if not target.serial_number or reviewed_target != (target.binding, receiver):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if action not in (None, 'install', 'unload'):
+            raise AccessDenied('MAPSTER_ACTION_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                enrollment.check()
+                if target.binding != self._selector.capture().binding:
+                    raise AccessDenied('RECEIVER_BINDING_CHANGED')
+
+            def execute(command, timeout, *, source_data=None):
+                check()
+                options = {} if source_data is None else {'source_data': source_data}
+                result = self._transport._run_reviewed_widget_command(enrollment, command, timeout, **options)
+                check()
+                return result
+
+            if action is None:
+                return max_inventory(receiver, execute, boot_id=boot_id)
+            try:
+                desktop = mapster_max_provider(library)
+                package = mapster_max_receiver_package(library)
+            except (OSError, ValueError) as exc:
+                raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED') from exc
+            return run_max_lifecycle(receiver, 'load' if action == 'install' else action,
+                                     desktop, package, execute, boot_id=boot_id)
 
     def widget_manager_session(self, *, reviewed_target=None):
         """Read the selected receiver's boot identity through its existing enrollment."""

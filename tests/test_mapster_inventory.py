@@ -80,3 +80,47 @@ def test_session_bound_inventory(change):
         error = 'RECEIVER_BINDING_CHANGED' if change == 'selection' else 'WIDGET_BOOT_CHANGED'
         with pytest.raises(AccessDenied, match=error):
             service.mapster_inventory(**args)
+
+
+@pytest.mark.parametrize('present', [True, False])
+def test_manager_offers_current_engine_only_with_verified_lifecycle(present):
+    inventory = dict(ok=True, files_present=present, load_available=not present, unload_available=present,
+                     installed_version='1.2.3' if present else None, runtime_verified=present,
+                     lifecycle_release='mapster-max-1.2.3')
+    report = dict(receiver=WF, receiver_session=dict(receiver_id='fixture', boot_id=BOOT),
+                  mapster_inventory=inventory)
+    row = receiver_lifecycle(report, [])['widgets']['mapster']
+    assert row['receiver_state'] == ('running' if present else 'absent')
+    assert row['operations']['unload' if present else 'load']['offers'] == [
+        dict(release_id='mapster-max-1.2.3', receiver_payload_version='1.2.3')]
+    report['receiver'] = dict(WF, firmware='19.2.14')
+    row = receiver_lifecycle(report, [])['widgets']['mapster']
+    assert not any(op['available'] for op in row['operations'].values())
+
+
+@pytest.mark.parametrize('change', ['stable', 'selection', 'boot'])
+def test_engine_observation_checks_generation_and_boot(change):
+    binding = ReceiverBinding(1, 'fixture', 'attached')
+    first = SimpleNamespace(**WF, serial_number='fixture', binding=binding, hardware='fixture',
+                            host='fixture', source_ip=None)
+    current = [first]
+
+    def execute(lease, command, timeout):
+        assert BOOT in command and timeout == 15
+        if change == 'selection':
+            current[0] = SimpleNamespace(binding=ReceiverBinding(3, 'fixture', 'attached'))
+        if change == 'boot':
+            return dict(rc=7, stdout='WIDGET_BOOT_CHANGED\n')
+        return dict(rc=0, stdout='ABSENT\n')
+
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: current[0]), credentials=None,
+                              enrollments=None, enabled=lambda: True,
+                              transport=SimpleNamespace(_run_reviewed_widget_command=execute))
+    service.enrolled = lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None))
+    kwargs = dict(reviewed_target=(binding, service._widget_target_document(first)), boot_id=BOOT, library=None)
+    if change == 'stable':
+        assert service.mapster_max_operation(**kwargs)['load_available']
+    else:
+        error = 'RECEIVER_BINDING_CHANGED' if change == 'selection' else 'WIDGET_BOOT_CHANGED'
+        with pytest.raises(AccessDenied, match=error):
+            service.mapster_max_operation(**kwargs)

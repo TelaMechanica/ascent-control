@@ -129,6 +129,395 @@ _MAPSTER = Review(
 # Private Mapster admits host-local map work only. Even an explicit request
 # cannot make this process serve on the LAN or communicate with a receiver.
 _MAPSTER_HOST_ONLY = """
+import json
+import map_service
+from base64 import b64encode
+from map_rc_control import AIRCRAFT, encode
+from secrets import token_hex
+from map_service import ReceiverRequired
+from time import monotonic
+from urllib.request import ProxyHandler, Request, build_opener
+
+status_url = os.environ.pop('ASCENT_NETRUNNER_NETWORK_URL', '')
+binding_url = os.environ.pop('ASCENT_MAPSTER_BINDING_URL', '')
+session_url = os.environ.pop('ASCENT_MAPSTER_SESSION_URL', '')
+catalog_url = os.environ.pop('ASCENT_MAPSTER_CATALOG_URL', '')
+select_url = os.environ.pop('ASCENT_MAPSTER_SELECT_URL', '')
+deploy_url = os.environ.pop('ASCENT_MAPSTER_DEPLOY_URL', '')
+show_url = os.environ.pop('ASCENT_MAPSTER_SHOW_URL', '')
+hide_url = os.environ.pop('ASCENT_MAPSTER_HIDE_URL', '')
+rc_url = os.environ.pop('ASCENT_MAPSTER_RC_URL', '')
+ownship_url = os.environ.pop('ASCENT_MAPSTER_OWNSHIP_URL', '')
+clear_markers_url = os.environ.pop('ASCENT_MAPSTER_CLEAR_MARKERS_URL', '')
+cot_forward_url = os.environ.pop('ASCENT_MAPSTER_COT_FORWARD_URL', '')
+cot_binding_url = os.environ.pop('ASCENT_MAPSTER_COT_BINDING_URL', '')
+status_token = os.environ.pop('ASCENT_NETRUNNER_NETWORK_TOKEN', '')
+
+cached_status = None
+status_client = build_opener(ProxyHandler({}))
+
+def receiver_bound():
+    global cached_status
+    if binding_url:
+        request = Request(binding_url, headers={'X-Ascent-Widget-Read': status_token})
+        try:
+            with status_client.open(request, timeout=1) as response:
+                if response.status == 200:
+                    return True
+        except OSError:
+            pass
+    cached_status = None
+    return False
+
+def cot_forward_bound():
+    if not cot_forward_url:
+        return False
+    if not cot_binding_url:
+        return receiver_bound()
+    request = Request(cot_binding_url, headers={'X-Ascent-Widget-Read': status_token})
+    try:
+        with status_client.open(request, timeout=1) as response:
+            return response.status == 200
+    except OSError:
+        return False
+
+def status_snapshot():
+    if cached_status is not None and monotonic() < cached_status[0]:
+        return cached_status[1]
+    return {'connected': False, 'widget_active': False, 'map': None,
+            'reason': 'Press Check VRX to read the selected receiver.'}
+
+def check_vrx(body):
+    global cached_status
+    cached_status = None
+    if body or not status_url or not receiver_bound():
+        raise ReceiverRequired('Open Mapster with a supported receiver selected.', code='RECEIVER_REQUIRED')
+    request = Request(status_url, headers={'X-Ascent-Widget-Read': status_token})
+    try:
+        with status_client.open(request, timeout=12) as response:
+            status = json.loads(response.read(8193))
+    except (OSError, ValueError):
+        raise ReceiverRequired('Could not read the selected receiver.', code='MAPSTER_BRIDGE_UNAVAILABLE') from None
+    if not receiver_bound():
+        raise ReceiverRequired('The selected receiver changed. Open Mapster again.', code='RECEIVER_REQUIRED')
+    cached_status = (monotonic() + 5, status)
+    return {'ok': True, 'vrx': status}
+
+def mapster_capabilities(bound):
+    session = None
+    if bound and session_url:
+        request = Request(session_url, headers={'X-Ascent-Widget-Read': status_token})
+        try:
+            with status_client.open(request, timeout=8) as response:
+                session = json.loads(response.read(4097))
+            if not isinstance(session, dict):
+                session = None
+        except (OSError, ValueError):
+            pass
+    return capability_document(session, {
+        'mapster.status': operation(status_url),
+        'mapster.storage': operation(catalog_url),
+        'mapster.deploy': operation(deploy_url),
+        'mapster.visibility': operation(show_url and hide_url),
+    })
+
+def map_document(query):
+    bound = receiver_bound()
+    report = map_service.maps_document(host_only=not bound or query.get('host_only') == ['1'])
+    report['runtime_capabilities'] = mapster_capabilities(bound and query.get('host_only') != ['1'])
+    if bound and query.get('host_only') != ['1']:
+        bound = bool(report['runtime_capabilities'].get('receiver_session'))
+    report['receiver_bound'] = bound
+    report['embedded_receiver_actions'] = [
+        name for name, available in (
+            ('status', status_url), ('storage', catalog_url), ('deploy', deploy_url),
+            ('visibility', show_url and hide_url),
+        ) if bound and available
+    ]
+    if cot_forward_bound():
+        report['embedded_receiver_actions'].append('cot_forward')
+    return report
+
+widget_server.GET_HANDLERS['/api/maps'] = map_document
+
+
+def runtime_document(_query):
+    bound = receiver_bound()
+    return {'ok': True, 'connected': bound, 'adapter': 'AC+ host binding' if bound else 'none',
+            'reason': None if bound else 'Open Mapster with a verified receiver selected.'}
+
+
+widget_server.GET_HANDLERS['/api/vrx-runtime'] = runtime_document
+
+if catalog_url:
+    def stored_maps(_query):
+        if receiver_bound():
+            request = Request(catalog_url, headers={'X-Ascent-Widget-Read': status_token})
+            try:
+                with status_client.open(request, timeout=12) as response:
+                    catalog = json.loads(response.read(16385))
+                if receiver_bound():
+                    rows = [{**row, 'selectable': bool(select_url) and row.get('selectable') is True}
+                            for row in catalog['maps']]
+                    return {'ok': True, 'reachable': True, 'stores': catalog['stores'],
+                            'catalog': {**catalog, 'maps': rows}, 'catalog_expected_target': 'selected-view'}
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        return {'ok': False, 'reachable': False, 'catalog_error': 'Could not read stored maps from the selected receiver.'}
+
+    widget_server.GET_HANDLERS['/api/maps/storage'] = stored_maps
+
+def select_stored(body):
+    if (set(body) != {'id', 'token', 'expected_target'} or body['expected_target'] != 'selected-view'
+            or not isinstance(body['id'], str) or not isinstance(body['token'], str) or not receiver_bound()):
+        raise map_service.maptiles.MapTileError('MAP_SELECTION_INVALID', 'Refresh stored maps.')
+    return map_service.MAP_DEPLOY.start({'name': 'Stored map',
+            'stored_map': {'slot_id': body['id'], 'token': body['token']}})
+
+def mapster_deploy_job(body, name):
+    if 'stored_map' in body:
+        return request_map_delivery(select_url, body['stored_map'], timeout=80)
+    path = map_service.map_package_path(name)
+    build = map_service.MAP_BUILD.state()
+    if build.get('running') and map_service._same_package(build.get('target'), name):
+        raise map_service.maptiles.MapTileError('PACKAGE_STILL_BUILDING', 'Wait for the map build.')
+    verified = map_service.maptiles.verify_package(path)
+    if not verified.get('ok'):
+        raise map_service.maptiles.MapTileError('PACKAGE_UNVERIFIED', 'The dataset did not verify.')
+    metadata = verified.get('metadata') or {}
+    operation = {
+        'filename': path.name, 'digest': verified['sha256'],
+        'projection': map_service.maptiles.package_projection(metadata),
+        'tile_count': int(verified.get('tiles') or 0),
+        'centre': map_service._centre(metadata),
+    }
+    map_service.MAP_DEPLOY._stage('transferring')
+    return request_map_delivery(deploy_url, operation, timeout=800)
+
+def request_map_delivery(url, body, timeout):
+    request = Request(url, data=json.dumps(body).encode(),
+                      headers={'X-Ascent-Widget-Read': status_token, 'Content-Type': 'application/json'})
+    try:
+        with status_client.open(request, timeout=timeout) as response:
+            result = json.loads(response.read(8193))
+    except (OSError, ValueError):
+        result = {}
+    if not isinstance(result, dict):
+        result = {}
+    if result.get('ok') is True:
+        return result
+    messages = {
+        'CONNECT_TIMED_OUT': 'The receiver could not connect back to the PC map server. Check Windows Firewall for the receiver network.',
+        'MAP_SD_REQUIRED': 'Insert an SD card to deploy a map this large.',
+        'MAP_SPACE_UNKNOWN': 'Could not verify free space on the receiver SD card.',
+        'MAP_SPACE_INSUFFICIENT': 'The receiver SD card does not have enough free space for this map.',
+        'MAP_TRANSFER_UPDATE_REQUIRED': 'The installed receiver Mapster runtime does not support a map this large.',
+        'MAP_CHANGED_OR_UNREADABLE': 'The stored map changed or cannot be read. Refresh stored maps.',
+        'MAPSTER_DATASET_DIGEST_CHANGED': 'The local map changed after verification. Verify the package again.',
+        'MAPSTER_DATASET_REJECTED': 'The receiver renderer rejected the new dataset.',
+        'RECEIVER_BINDING_CHANGED': 'The selected receiver changed. Open Mapster again.',
+        'DEVICE_BUSY': 'Another receiver operation is in progress.',
+    }
+    code = result.get('error')
+    if not isinstance(code, str) or not re.fullmatch('[A-Z][A-Z0-9_]{2,63}', code):
+        code = 'MAPSTER_DATASET_ACTIVATION_UNOBSERVED'
+    message = messages.get(code, 'The selected receiver did not confirm map activation.')
+    raise map_service.maptiles.MapTileError(code, message)
+
+
+local_actions = {
+    '/api/maps/estimate', '/api/maps/build', '/api/maps/delete',
+    '/api/maps/resolve-point', '/api/maps/verify', '/api/maps/import',
+    '/api/maps/import/browse', '/api/maps/import-overlay',
+    '/api/maps/import-overlay/browse', '/api/maps/import-legacy', '/api/maps/grg/preview',
+    '/api/maps/grg/flatten', '/api/maps/cancel', '/api/cot/start', '/api/cot/stop',
+}
+def unavailable(body):
+    raise ReceiverRequired('This action is unavailable in the local Mapster view.',
+                           code='MAPSTER_HOST_LOCAL_ONLY')
+for path in widget_server.POST_HANDLERS:
+    if path not in local_actions:
+        widget_server.POST_HANDLERS[path] = unavailable
+if cot_forward_url:
+    def forward_cot(data):
+        # Only datagrams accepted by Mapster's CoT parser reach this callback.
+        # The host owns target selection and interface binding; the child never
+        # chooses a receiver address or receives its credentials.
+        listener = map_service.COT_LISTENER
+        try:
+            if not isinstance(data, bytes) or not 0 < len(data) <= 32768:
+                raise ValueError('Invalid CoT datagram size')
+            request = Request(cot_forward_url,
+                data=json.dumps({'payload': b64encode(data).decode('ascii')}).encode('ascii'),
+                headers={'X-Ascent-Widget-Read': status_token, 'Content-Type': 'application/json'})
+            with status_client.open(request, timeout=2) as response:
+                result = json.loads(response.read(1025))
+            if result.get('ok') is not True or result.get('sent') != len(data):
+                raise OSError('Receiver forwarding was not confirmed')
+            listener._forwarded += 1
+        except Exception as exc:
+            listener._forward_errors += 1
+            listener._forward_error = type(exc).__name__
+    map_service.COT_LISTENER._forward = forward_cot
+
+original_cot_state = map_service.cot_state
+def bound_cot_state(body=None):
+    result = original_cot_state(body)
+    result['forward_target'] = (('Selected Ethernet endpoint (receiver identity unverified) on UDP 4242'
+                                 if cot_binding_url else 'Selected receiver on UDP 4242') if cot_forward_bound()
+                                else 'No receiver forwarding available')
+    return result
+map_service.cot_state = bound_cot_state
+if status_url:
+    map_service.maps_vrx_status = status_snapshot
+    widget_server.POST_HANDLERS['/api/maps/vrx-status'] = check_vrx
+    # The explicit CoT refresh must fetch a fresh bound observation, not the
+    # cached map snapshot which may be expired or belong to a closed view.
+    widget_server.GET_HANDLERS['/api/cot/receiver'] = lambda _query: check_vrx({})
+
+if clear_markers_url:
+    def clear_markers(body):
+        if not isinstance(body, dict) or set(body) != {'scope'} or body['scope'] not in ('markers', 'all') or not receiver_bound():
+            raise map_service.maptiles.MapTileError('MAPSTER_REQUEST_INVALID', 'Select the receiver and choose a valid clear action.')
+        request = Request(clear_markers_url, data=json.dumps(body).encode(), headers={
+            'X-Ascent-Widget-Read': status_token, 'Content-Type': 'application/json'})
+        try:
+            with status_client.open(request, timeout=10) as response:
+                result = json.loads(response.read(8193))
+        except (OSError, ValueError):
+            result = {}
+        if result.get('ok') is True and receiver_bound():
+            return result
+        raise map_service.maptiles.MapTileError('MAPSTER_MARKER_CLEAR_UNCONFIRMED',
+                                                'The receiver did not confirm the marker clear request.')
+    widget_server.POST_HANDLERS['/api/maps/clear-cot'] = clear_markers
+
+if ownship_url:
+    def ownship_request(body=None):
+        if not receiver_bound():
+            raise ReceiverRequired('Open Mapster for the selected receiver again.', code='RECEIVER_REQUIRED')
+        data = None if body is None else json.dumps(body).encode()
+        request = Request(ownship_url, data=data, headers={
+            'X-Ascent-Widget-Read': status_token, 'Content-Type': 'application/json'})
+        try:
+            with status_client.open(request, timeout=20) as response:
+                result = json.loads(response.read(8193))
+        except (OSError, ValueError):
+            raise ReceiverRequired('Could not verify Ownship on the receiver.', code='OWNSHIP_UNAVAILABLE') from None
+        if not receiver_bound():
+            raise ReceiverRequired('The selected receiver changed. Open Mapster again.', code='RECEIVER_REQUIRED')
+        return result
+    widget_server.GET_HANDLERS['/api/maps/ownship'] = lambda _query: ownship_request()
+    widget_server.POST_HANDLERS['/api/maps/ownship'] = ownship_request
+
+if rc_url:
+    class ReceiverZoom:
+        class Guard:
+            target = {'device_id': token_hex(16)}
+
+            def check(self):
+                if not receiver_bound():
+                    raise map_service.rcact.RcActionError('RC_TARGET_CHANGED', 'Open Mapster for the selected receiver again.')
+
+        readiness_guard = Guard()
+
+        def get_map_rc_control(self):
+            self.readiness_guard.check()
+            request = Request(rc_url, headers={'X-Ascent-Widget-Read': status_token})
+            with status_client.open(request, timeout=8) as response:
+                result = json.loads(response.read(8193))
+            self.readiness_guard.check()
+            return result
+
+        def configure_map_rc(self, action, revision, fields):
+            if action != 'apply':
+                raise map_service.rcact.RcActionError('MAP_RC_BAD_ACTION', 'Use Apply to save aircraft RC zoom.')
+            self.readiness_guard.check()
+            body = {'revision': revision, 'values': [fields[f'field_{i}'] for i in range(2, 37)]}
+            request = Request(rc_url, data=json.dumps(body).encode(), headers={
+                'X-Ascent-Widget-Read': status_token, 'Content-Type': 'application/json'})
+            try:
+                with status_client.open(request, timeout=15) as response:
+                    state = json.loads(response.read(8193))
+            except (OSError, ValueError):
+                raise map_service.rcact.RcActionError('MAP_RC_OUTCOME_UNKNOWN', 'Could not verify receiver RC zoom settings.') from None
+            self.readiness_guard.check()
+            if state.get('ok') is False:
+                code = state.get('error', 'MAP_RC_OUTCOME_UNKNOWN')
+                message = ('Receiver settings changed. Reload the RC Zoom panel before applying.'
+                           if code == 'MAP_RC_STALE' else 'Could not verify receiver RC zoom settings.')
+                raise map_service.rcact.RcActionError(code, message)
+            return {'revision': state['config'][1]}
+
+    zoom = ReceiverZoom()
+    map_service.RC_ZOOM.adapter = lambda: zoom
+
+    def receiver_zoom_state(_query=None):
+        zoom.readiness_guard.check()
+        state = map_service.rc_zoom_state()
+        if state.get('target'):
+            config = state['bridge_result']['reply']['config']
+            state['target'] = [zoom.readiness_guard.target['device_id'], config[1] if config else 0]
+        return state
+
+    def apply_receiver_zoom(body):
+        error = map_service.rcact.RcActionError
+        if set(body) != {'action', 'binding', 'expected_target'} or body['action'] != 'apply':
+            raise error('MAP_RC_BAD_ACTION', 'Use Apply to save aircraft RC zoom.')
+        target = body['expected_target']
+        if (not isinstance(target, list) or len(target) != 2
+                or target[0] != zoom.readiness_guard.target['device_id'] or type(target[1]) is not int):
+            raise error('RC_TARGET_CHANGED', 'Read settings for the selected receiver before applying.')
+        binding = body['binding']
+        if not isinstance(binding, dict) or type(binding.get('enabled')) is not bool:
+            raise error('RC_ENABLED_REQUIRED', 'Choose whether RC zoom is enabled before applying.')
+        binding = map_service.rcact.ZoomBinding.from_dict(binding)
+        if binding.source not in AIRCRAFT:
+            raise error('MAP_RC_AIRCRAFT_REQUIRED', 'Choose an aircraft RC source.')
+        fields = encode(binding)
+        fields['field_2'] = int(binding.enabled)
+        zoom.configure_map_rc('apply', target[1], fields)
+        return receiver_zoom_state()
+
+    widget_server.GET_HANDLERS['/api/rc-zoom'] = receiver_zoom_state
+    widget_server.POST_HANDLERS['/api/rc-zoom'] = apply_receiver_zoom
+if select_url:
+    widget_server.POST_HANDLERS['/api/maps/select-stored'] = select_stored
+if select_url or deploy_url:
+    map_service.MAP_DEPLOY._deploy = mapster_deploy_job
+
+if deploy_url:
+    def deploy_local_package(body):
+        if not receiver_bound() or set(body) != {'name'} or not isinstance(body['name'], str):
+            raise ReceiverRequired('Select a receiver and a local map package.', code='RECEIVER_REQUIRED')
+        return map_service.MAP_DEPLOY.start(body)
+    widget_server.POST_HANDLERS['/api/maps/deploy'] = deploy_local_package
+
+def overlay_visibility(body, visible):
+    global cached_status
+    cached_status = None
+    url = show_url if visible else hide_url
+    if body != {} or not receiver_bound():
+        raise ReceiverRequired('Select the receiver before changing map visibility.', code='RECEIVER_REQUIRED')
+    request = Request(url, data=b'{}',
+                      headers={'X-Ascent-Widget-Read': status_token, 'Content-Type': 'application/json'})
+    try:
+        with status_client.open(request, timeout=75 if visible else 20) as response:
+            result = json.loads(response.read(8193))
+        if result.get('ok') is True and receiver_bound():
+            return result
+    except (OSError, ValueError, TypeError):
+        result = {}
+    raise map_service.maptiles.MapTileError(
+        result.get('error', 'MAPSTER_VISIBILITY_UNCONFIRMED'), 'The receiver did not confirm the map visibility change.')
+
+if show_url and hide_url:
+    widget_server.POST_HANDLERS['/api/maps/show-overlay'] = lambda body: overlay_visibility(body, True)
+    widget_server.POST_HANDLERS['/api/maps/hide-overlay'] = lambda body: overlay_visibility(body, False)
+widget_server.main()
+"""
+
+_MAPSTER_LOCAL_ONLY = """
 from map_service import ReceiverRequired
 local_actions = {
     '/api/maps/estimate', '/api/maps/build', '/api/maps/delete',
@@ -628,9 +1017,12 @@ if rtsp_url:
 NetrunnerHost.document = network_document
 """
 
+LIBRARY_ACTIONS_MAPSTER = replace(CURRENT_MAPSTER, receiver_page=True, revision='aa382a8408039dfbe7a930cb150f71ebf23bee87',
+    digest='80ff5239e3b138c66664274f691924e823556e5d8d00d7ef0bca6540de3c1012')
+
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, *RUNTIME_PICKERS, _NETRUNNER, CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, PROFILE_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
+    for entry in (_PICKER, *RUNTIME_PICKERS, _NETRUNNER, CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, PROFILE_NETRUNNER, _MAPSTER, CURRENT_MAPSTER, LIBRARY_ACTIONS_MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -644,7 +1036,7 @@ def verify_view(data, review):
 class _NetRunnerNetwork:
     """Expose receiver operations to the reviewed loopback child."""
 
-    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, update_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None, prepare_wifi=None, picker_select=None):
+    def __init__(self, read, read_rtsp=None, update_rtsp=None, read_startup=None, install_startup=None, save_startup=None, read_channels=None, scan=None, disconnect=None, reconnect=None, join=None, start_ap=None, stop_ap=None, update_ap=None, picker_fleet=None, picker_aliases=None, picker_config=None, prepare_wifi=None, picker_select=None, mapster_status=None, mapster_binding=None, mapster_session=None, mapster_catalog=None, mapster_select=None, mapster_visibility=None, mapster_deploy=None, mapster_rc_read=None, mapster_rc_apply=None, mapster_clear_markers=None, mapster_cot_forward=None, mapster_cot_binding=None, mapster_ownship=None):
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
@@ -688,7 +1080,34 @@ class _NetRunnerNetwork:
         if picker_select is not None:
             writes['/picker-select'] = lambda body: picker_select(body, check_view)
 
+        if mapster_select is not None:
+            writes['/mapster-select'] = lambda body: mapster_select(body, check_view)
+        if mapster_visibility is not None:
+            writes['/mapster-show'] = lambda body: mapster_visibility(body, check_view, visible=True)
+            writes['/mapster-hide'] = lambda body: mapster_visibility(body, check_view, visible=False)
+        if mapster_deploy is not None:
+            writes['/mapster-deploy'] = lambda body: mapster_deploy(body, check_view)
+        if mapster_rc_apply is not None:
+            writes['/mapster-rc'] = lambda body: mapster_rc_apply(body, check_view)
+        if mapster_clear_markers is not None:
+            writes['/mapster-clear-markers'] = lambda body: mapster_clear_markers(body, check_view)
+        if mapster_ownship is not None:
+            writes['/mapster-ownship'] = lambda body: mapster_ownship(body, check_view)
+        if mapster_cot_forward is not None:
+            writes['/mapster-cot-forward'] = lambda body: mapster_cot_forward(body, check_view)
         routes = {'/network': read}
+        if mapster_ownship is not None:
+            routes['/mapster-ownship'] = lambda: mapster_ownship(None, check_view)
+        if mapster_cot_binding is not None:
+            routes['/mapster-cot-binding'] = mapster_cot_binding
+        if mapster_rc_read is not None:
+            routes['/mapster-rc'] = lambda: mapster_rc_read(check_view)
+        if mapster_binding is not None:
+            routes['/mapster-binding'] = mapster_binding
+        if mapster_session is not None:
+            routes['/mapster-session'] = mapster_session
+        if mapster_catalog is not None:
+            routes['/mapster-catalog'] = mapster_catalog
         if picker_config is not None:
             routes['/picker-config'] = lambda: picker_config(None)
         if picker_fleet is not None:
@@ -729,7 +1148,13 @@ class _NetRunnerNetwork:
                 picker_observation = picker_fleet is not None and read_request and self.path in (
                     '/network', '/picker-fleet', '/picker-config', '/picker-aliases',
                 )
-                locked = guard.acquire(timeout=5) if picker_observation else guard.acquire(blocking=False)
+                # The Mapster child probes its binding just before and after
+                # reading a catalog. Response headers can reach the child
+                # before the previous handler has released this lock.
+                if read_request and self.path.startswith('/mapster-'):
+                    locked = guard.acquire(timeout=0.5)
+                else:
+                    locked = guard.acquire(timeout=5) if picker_observation else guard.acquire(blocking=False)
                 if not locked:
                     self.send_error(409)
                     return
@@ -775,6 +1200,29 @@ class _NetRunnerNetwork:
                     'ASCENT_NETRUNNER_NETWORK_TOKEN': token}
         if picker_fleet is not None:
             self.env['ASCENT_PICKER_FLEET_URL'] = f'http://{self.server.authority}/picker-fleet'
+        if mapster_binding is not None:
+            self.env['ASCENT_MAPSTER_BINDING_URL'] = f'http://{self.server.authority}/mapster-binding'
+        if mapster_session is not None:
+            self.env['ASCENT_MAPSTER_SESSION_URL'] = f'http://{self.server.authority}/mapster-session'
+        if mapster_catalog is not None:
+            self.env['ASCENT_MAPSTER_CATALOG_URL'] = f'http://{self.server.authority}/mapster-catalog'
+        if mapster_rc_read is not None and mapster_rc_apply is not None:
+            self.env['ASCENT_MAPSTER_RC_URL'] = f'http://{self.server.authority}/mapster-rc'
+        if mapster_clear_markers is not None:
+            self.env['ASCENT_MAPSTER_CLEAR_MARKERS_URL'] = f'http://{self.server.authority}/mapster-clear-markers'
+        if mapster_ownship is not None:
+            self.env['ASCENT_MAPSTER_OWNSHIP_URL'] = f'http://{self.server.authority}/mapster-ownship'
+        if mapster_cot_forward is not None:
+            self.env['ASCENT_MAPSTER_COT_FORWARD_URL'] = f'http://{self.server.authority}/mapster-cot-forward'
+        if mapster_cot_binding is not None:
+            self.env['ASCENT_MAPSTER_COT_BINDING_URL'] = f'http://{self.server.authority}/mapster-cot-binding'
+        if mapster_select is not None:
+            self.env['ASCENT_MAPSTER_SELECT_URL'] = f'http://{self.server.authority}/mapster-select'
+        if mapster_deploy is not None:
+            self.env['ASCENT_MAPSTER_DEPLOY_URL'] = f'http://{self.server.authority}/mapster-deploy'
+        if mapster_visibility is not None:
+            self.env['ASCENT_MAPSTER_SHOW_URL'] = f'http://{self.server.authority}/mapster-show'
+            self.env['ASCENT_MAPSTER_HIDE_URL'] = f'http://{self.server.authority}/mapster-hide'
         if picker_aliases is not None:
             self.env['ASCENT_PICKER_ALIASES_URL'] = f'http://{self.server.authority}/picker-aliases'
         if picker_config is not None:
@@ -850,7 +1298,7 @@ def migrate_picker_preferences(config_root):
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None):
+    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_cot_binding=None, mapster_cot_forward=None, mapster_reads=None, mapster_operations=None):
         self.process = None
         self.network = None
         self.binding = binding
@@ -873,7 +1321,20 @@ class RunningView:
                 private_data = str(config_root.absolute() / 'Mapster')
                 env.update(MAPSTER_GROUND_IP='', MAPSTER_DATA_DIR=private_data,
                            HOME=private_data, USERPROFILE=private_data)
-                bootstrap += _MAPSTER_HOST_ONLY
+                if mapster_reads is not None and binding is not None and review == LIBRARY_ACTIONS_MAPSTER:
+                    current, session, status = mapster_reads
+                    self.network = _NetRunnerNetwork(status, mapster_binding=current, mapster_session=session, **(mapster_operations or {}),
+                                                     mapster_cot_binding=mapster_cot_binding,
+                                                     mapster_cot_forward=mapster_cot_forward)
+                    env.update(self.network.env)
+                    bootstrap += _RUNTIME_CAPABILITIES + _MAPSTER_HOST_ONLY
+                elif mapster_cot_binding is not None and mapster_cot_forward is not None:
+                    self.network = _NetRunnerNetwork(lambda: {}, mapster_cot_forward=mapster_cot_forward,
+                                                     mapster_cot_binding=mapster_cot_binding)
+                    env.update(self.network.env)
+                    bootstrap += _RUNTIME_CAPABILITIES + _MAPSTER_HOST_ONLY
+                else:
+                    bootstrap += _MAPSTER_LOCAL_ONLY
             else:
                 if review in (CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, PROFILE_NETRUNNER) and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
@@ -955,7 +1416,7 @@ class ReviewedViews:
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None):
+    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_cot_binding=None, mapster_cot_forward=None, mapster_reads=None, mapster_operations=None):
         review = REVIEWS.get(name)
         if review is None:
             raise ValueError('Unknown reviewed desktop view')
@@ -983,7 +1444,9 @@ class ReviewedViews:
                                                netrunner_join=netrunner_join, netrunner_ap_start=netrunner_ap_start,
                                                netrunner_ap_stop=netrunner_ap_stop, netrunner_ap_update=netrunner_ap_update,
                                                picker_runtime=picker_runtime, picker_fleet=picker_fleet,
-                                               picker_aliases=picker_aliases, picker_config=picker_config, picker_select=picker_select)
+                                               picker_aliases=picker_aliases, picker_config=picker_config, picker_select=picker_select,
+                                               mapster_cot_binding=mapster_cot_binding, mapster_cot_forward=mapster_cot_forward,
+                                               mapster_reads=mapster_reads, mapster_operations=mapster_operations)
 
     def unload(self, name):
         with self._lock:

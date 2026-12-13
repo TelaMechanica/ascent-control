@@ -1,0 +1,156 @@
+"""The embedded page must use the same boot and inventory as the manager."""
+import pytest
+from ascent_core.service_access import AccessDenied
+from test_service_local_http import app
+
+
+class Service:
+    generation = 1
+    boot = '12345678-1234-1234-1234-123456789abc'
+    running = True
+    target = dict(device_id='fixture', device_name='Ascent_VRX_max_WF',
+                  firmware='Ascent_VRX_Max_19_2_17')
+
+    def capture_mapster_view(self):
+        return self.generation, self.target
+
+    def widget_manager_session(self, *, reviewed_target):
+        assert reviewed_target == self.target
+        return self.generation, dict(receiver_id='fixture', boot_id=self.boot)
+
+    def mapster_inventory(self, *, reviewed_target, boot_id):
+        assert reviewed_target == self.capture_mapster_view()
+        if boot_id != self.boot:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        return dict(ok=True, installed_version='1.2.3', runtime_verified=self.running)
+
+    def mapster_renderer_status(self, *, reviewed_target):
+        assert reviewed_target == self.capture_mapster_view()
+        return dict(connected=True, renderer='ACTIVE')
+
+
+def test_live_mapster_view_rechecks_receiver_boot_and_runtime():
+    service = Service()
+    options = app._mapster_receiver_reads(service)
+    assert options['binding'] == (1, service.target, service.boot)
+    current, session, status = options['mapster_reads']
+    assert current() == {} and session()['boot_id'] == service.boot
+    assert status()['renderer'] == 'ACTIVE'
+    service.running = False
+    for operation in (status, session, lambda: app._mapster_receiver_reads(service)):
+        with pytest.raises(AccessDenied, match='MAPSTER_RUNTIME_UNAVAILABLE'):
+            operation()
+    service.running = True
+    service.boot = '87654321-1234-1234-1234-123456789abc'
+    for operation in (status, session):
+        with pytest.raises(AccessDenied, match='WIDGET_BOOT_CHANGED'):
+            operation()
+    service.generation += 2
+    for operation in (current, status, session):
+        with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+            operation()
+
+
+def test_mapster_discards_renderer_reply_after_reboot():
+    service = Service()
+    status = app._mapster_receiver_reads(service)['mapster_reads'][2]
+    original = service.mapster_renderer_status
+    def changing(**kwargs):
+        observed = original(**kwargs)
+        service.boot = '87654321-1234-1234-1234-123456789abc'
+        return observed
+    service.mapster_renderer_status = changing
+    with pytest.raises(AccessDenied, match='WIDGET_BOOT_CHANGED'):
+        status()
+
+
+def test_renderer_uses_the_real_source_bound_connector():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from ascent_core import mapster_status, service_channel
+
+    target = SimpleNamespace(interface_index=3, host='fixture', source_ip='fixture-source')
+    stream = Mock()
+    stream.recv.return_value = b'{"ok":true,"cmd":"get_map_status","renderer":"ACTIVE"}\n'
+
+    def connect(target, check, *, port):
+        return service_channel.windows_source_socket(
+            target, check, port=port, socket_factory=lambda *a: stream)
+
+    status = mapster_status.read_mapster_renderer(target, lambda: None, connect=connect)
+    assert status['renderer'] == 'ACTIVE'
+    stream.bind.assert_called_once_with(('fixture-source', 0))
+    stream.connect.assert_called_once_with(('fixture', 50140))
+    stream.close.assert_called_once_with()
+    with pytest.raises(AccessDenied, match='RECEIVER_SERVICE_UNSUPPORTED'):
+        connect(target, lambda: None, port=12345)
+
+
+def test_mapster_controls_use_pinned_target_and_host_library(tmp_path):
+    from unittest.mock import Mock
+
+    service = Service()
+    options = app._mapster_receiver_reads(service, tmp_path)
+    actions = options['mapster_operations']
+    service.mapster_catalog = Mock(return_value={'maps': []})
+    service.mapster_select_stored = Mock(return_value={'ok': True})
+    service.mapster_set_visibility = Mock(return_value={'ok': True})
+    service.mapster_deploy_package = Mock(return_value={'ok': True})
+    assert actions['mapster_catalog']() == {'maps': []}
+    service.mapster_catalog.assert_called_once_with(reviewed_target=service.capture_mapster_view())
+    view = Mock()
+    assert actions['mapster_select']({'slot_id': '2', 'token': '1-2'}, view)['ok']
+    assert actions['mapster_visibility']({}, view, visible=False)['ok']
+    data = dict(filename='sample.sqlite', digest='a' * 64, projection='EPSG:4326', tile_count=10, centre=None)
+    assert actions['mapster_deploy'](data, view)['ok']
+    assert service.mapster_deploy_package.call_args.kwargs['library'] == tmp_path / 'Mapster' / 'maps'
+    for operation in (service.mapster_select_stored, service.mapster_set_visibility, service.mapster_deploy_package):
+        assert operation.call_args.kwargs['reviewed_target'] == service.capture_mapster_view()
+        operation.call_args.kwargs['check_view']()
+    assert view.called
+    assert 'mapster_deploy' not in app._mapster_receiver_reads(service)['mapster_operations']
+
+
+@pytest.mark.parametrize('change', ['generation', 'boot', 'runtime', 'closed', 'busy'])
+def test_mapster_control_fails_before_dispatch_after_change(change, monkeypatch):
+    from unittest.mock import Mock
+
+    service = Service()
+    select = app._mapster_receiver_reads(service)['mapster_operations']['mapster_select']
+    service.mapster_select_stored = Mock()
+    check = Mock()
+    if change == 'generation':
+        service.generation += 2
+    elif change == 'boot':
+        service.boot = 'new-boot'
+    elif change == 'runtime':
+        service.running = False
+    elif change == 'closed':
+        check.side_effect = AccessDenied('VIEW_CLOSED')
+    else:
+        monkeypatch.setitem(app.DEVICE_OPERATION_STATE, 'active', True)
+    with pytest.raises(AccessDenied):
+        select({'slot_id': '2', 'token': '1-2'}, check)
+    service.mapster_select_stored.assert_not_called()
+
+
+def test_mapster_catalog_discards_stale_reply():
+    service = Service()
+    actions = app._mapster_receiver_reads(service)['mapster_operations']
+
+    def catalog(**kwargs):
+        service.boot = 'another'
+        return {'maps': []}
+
+    service.mapster_catalog = catalog
+    with pytest.raises(AccessDenied, match='WIDGET_BOOT_CHANGED'):
+        actions['mapster_catalog']()
+
+
+@pytest.mark.parametrize('filename', ['../map.sqlite', 'a:b.sqlite', r'a\b.sqlite', 'file.exe', '..x.sqlite'])
+def test_invalid_deploy_filename_never_reaches_receiver(tmp_path, filename):
+    from ascent_core.service_receiver import ReceiverService
+
+    with pytest.raises(AccessDenied, match='MAPSTER_DATASET_INVALID'):
+        ReceiverService.mapster_deploy_package(None, reviewed_target=None, library=tmp_path, filename=filename,
+                                               digest='', projection='', tile_count=0, centre=None, check_view=None)

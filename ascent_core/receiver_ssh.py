@@ -1019,8 +1019,10 @@ echo PICKER_TRANSFER_VERIFIED
                 code, output = self._capture([*args, wrapped], env, timeout=timeout)
             else:
                 from .service_dependencies import verified_mirror
+                from .mapster_lifecycle import verified_engine_transfer
                 if not isinstance(source_data, bytes) or not source_data or (
-                        len(source_data) > 8192 and not verified_mirror(source_data)):
+                        len(source_data) > 8192 and not verified_mirror(source_data)
+                        and not verified_engine_transfer(command, source_data)):
                     raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
                 with TemporaryFile() as source:
                     source.write(source_data)

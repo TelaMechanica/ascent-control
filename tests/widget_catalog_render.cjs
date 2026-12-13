@@ -498,6 +498,29 @@ function mount(request, options={}){
   assert(!button(view.root,'Unload'));
   view.page.close();
  }
+ for(const loaded of [true,false]){
+  let action;
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    action=body;
+    return {ok:true};
+   }
+   const present=action?!loaded:loaded;
+   const offer={available:true,offers:[{release_id:'mapster-max-1.2.3',receiver_payload_version:'1.2.3'}]};
+   return {...verified,mapster_inventory:{files_present:present,runtime_verified:present},
+    lifecycle:{...bound,widgets:{mapster:{receiver_state:present?'running':'absent',
+     receiver_payload_version:present?'1.2.3':null,operations:{[present?'unload':'load']:offer}}}}};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  await button(view.root,loaded?'Unload':'Load 1.2.3').onclick();
+  assert.equal(action.widget_id,'mapster');
+  assert.equal(action.release_id,'mapster-max-1.2.3');
+  assert.equal(action.action,loaded?'unload':'install');
+  assert.equal(action.expected_boot_id,bootId);
+  assert(view.root.textContent.includes('Widget status verified.'));
+  assert.equal(statusRows(view.root)[0][3],loaded?'Unloaded':'Loaded');
+  view.page.close();
+ }
  const legacy=mount(async()=>({...verified,lifecycle:{...bound,widgets:{tracker:{
    receiver_state:'running',legacy:true,startup:false,receiver_payload_version:null,operations:{}}}}}),
    {advanced:false,selectedTarget:receiver});

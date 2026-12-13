@@ -43,6 +43,8 @@ BUNDLES = {
         '0.1.3', 'fd7ed6a35f804c0515fa0f17fa9e4f9a854b53aa70088f717cf1b17b1c6b44c9'),
 }
 RECEIVER_BUNDLES = {
+    'ascent-mapster-max-1.2.3.zip': ('mapster', '1.2.3',
+        'fea8f474538f8e309744f02386e61332fc127b29105d49b86daecf015e82352c'),
     'ascent-mapster-max-1.2.2.zip': ('mapster', '1.2.2',
         '1467b46004c83e306ef12845b36a836eced35eb32eea35cb3a7933b95613f1d4'),
     'ascent-picker-1.2.1-bundle.zip': ('picker', '1.2.1',
@@ -89,6 +91,10 @@ def _store(library, filename, data):
 
 
 UNIFIED_WIDGET_SPECS = {
+    'ascent-mapster-1.2.3.zip': (
+        'mapster', '1.2.3', reviewed_views.LIBRARY_ACTIONS_MAPSTER,
+        'ascent-mapster-bench-aa382a8.zip', 'ascent-mapster-max-1.2.3.zip',
+    ),
     'ascent-mapster.zip': (
         'mapster', '1.2.2', reviewed_views.CURRENT_MAPSTER,
         'ascent-mapster-bench-2671451.zip', 'ascent-mapster-max-1.2.2.zip',
@@ -152,10 +158,11 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
         return None
     widget, version, review, desktop, receiver = identity
     expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
-    if review in (reviewed_views.SETUP_NETRUNNER, reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER):
+    # Only the original unversioned bundles predate widget-package.json.
+    if name != f'ascent-{widget}.zip':
         manifest = {'id': widget, 'schema': 'ascent.widget.package.v1', 'version': version}
         expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
-    if widget == 'mapster':
+    if name == 'ascent-mapster.zip':
         expected.update({
             'classic-status.zip': 'fbc385afea51c0d60f6492109f7c2b84f75291499463af42a185e5b864a51662',
             'classic-load.zip': 'fad8354b29713895658e97c1164f8c90f9f316c2af3d5801bbbd4520d95a5a6e',
@@ -202,7 +209,8 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
         item = {'id': monitor.widget, 'version': monitor.build, 'kind': 'monitor'}
         if monitor.receiver_page:
             item['receiver_page'] = True
-        if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
+        if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.LIBRARY_ACTIONS_MAPSTER,
+                       reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
                        reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER):
             item['preferred'] = True
         if monitor is reviewed_views.SETUP_NETRUNNER:
@@ -351,8 +359,16 @@ def receiver_lifecycle(report, packages):
         if reviewed_release and mapster.get('ok') is True and mapster.get('stock') is not True:
             release, version = reviewed_release
             from .mapster_inventory import supported_versions
+            if (mapster.get('lifecycle_release') == 'mapster-max-1.2.3'
+                    and '1.2.3' in supported_versions(receiver)):
+                release, version = 'mapster-max-1.2.3', '1.2.3'
+            elif mapster.get('lifecycle_release') is not None:
+                widget('mapster', 'unknown', None, ())
+                return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
+                        'receiver_session': session, 'widgets': widgets}
             if installed == '1.2.3' and installed in supported_versions(receiver) and mapster.get('files_present') is True:
-                # Recognition does not authorize the legacy removal or installation path.
+                if version == installed and mapster.get('unload_available') is True:
+                    offers.append({'action': 'unload', 'id': release, 'version': version})
                 mapster_state = 'running' if mapster.get('runtime_verified') is True else 'runtime_unavailable'
             elif mapster.get('files_present') is False:
                 mapster_state = 'absent'
@@ -494,6 +510,30 @@ def _netrunner_flat_archives(data, pins):
     except (KeyError, BadZipFile) as error:
         raise ValueError('NetRunner bundle inventory differs') from error
     return derived
+
+def reviewed_unified_component(library, widget, names):
+    """Read an exact reviewed component without importing or unpacking the ZIP.
+
+    Only consider releases matching the caller's allowlist. A present but
+    damaged release must not silently fall back to another revision.
+    """
+    releases = sorted(
+        ((tuple(map(int, version.split('.'))), package, (desktop, receiver))
+         for package, (kind, version, _, desktop, receiver) in UNIFIED_WIDGET_SPECS.items()
+         if kind == widget and (desktop in names or receiver in names)),
+        reverse=True,
+    )
+    with open_folder(library) as folder:
+        for _, package, members in releases:
+            try:
+                entry = folder.stat(package)
+            except FileNotFoundError:
+                continue
+            data = folder.read(package, entry, MAX_CONSOLIDATED_BYTES)
+            _, files = _unified_widget(data, package, {})
+            return next(files[name] for name in names if name in members)
+    raise FileNotFoundError('No matching reviewed widget package')
+
 
 def netrunner_unified_release(library, release_id, pins):
     """Read a pinned receiver release from a completely verified unified ZIP.

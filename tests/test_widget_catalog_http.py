@@ -470,3 +470,26 @@ with ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler) as server:
         assert response.read() == b'Reviewed test GUI'
     assert request(server, 'POST', paths + 'unload', token=TOKEN, body={'name': name})[0] == 200
     assert discover()['monitors'] == []
+
+
+@pytest.mark.parametrize('action', ['install', 'unload'])
+def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action):
+    from types import SimpleNamespace
+
+    boot = '12345678-1234-1234-1234-123456789abc'
+    target = {'device_id': 'fixture'}
+    calls = []
+    service = SimpleNamespace(widget_manager_session=lambda **_: (7, {'boot_id': boot}),
+                              mapster_max_operation=lambda **kw: calls.append(kw))
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
+    body = dict(widget_id='mapster', action=action, release_id='mapster-max-1.2.3',
+                expected_target=target, expected_boot_id=boot, confirm=True)
+    endpoint = '/api/widgets/manager/action'
+    for invalid in [dict(action='rollback'), dict(release_id='mapster-max-1.2.2'),
+                    dict(expected_boot_id='22345678-1234-1234-1234-123456789abc'), dict(confirm=False)]:
+        assert request(server, 'POST', endpoint, token=TOKEN, body=body | invalid)[0] == 409
+    assert not calls
+    assert request(server, 'POST', endpoint, token=TOKEN, body=body) == (
+        200, dict(ok=True, widget_id='mapster', action=action))
+    assert calls == [dict(reviewed_target=(7, target), boot_id=boot, action=action, library=tmp_path)]
