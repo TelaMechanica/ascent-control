@@ -125,3 +125,38 @@ def test_bound_pack_rejects_changed_generation_and_missing_boot(monkeypatch):
     assert calls == []
     assert service.prepare_widget_dependencies(5, identity)['status'] == 'unconfirmed'
     assert calls == [deps.MAX_UART2]
+
+
+@pytest.mark.parametrize('loading', [True, False])
+def test_picker_lock_recovers_only_expired_known_owner(tmp_path, loading):
+    from ascent_core import picker_unload as picker
+
+    root = tmp_path / 'picker'
+    root.mkdir()
+    uptime = tmp_path / 'uptime'
+    uptime.write_text('100.20 0.0\n')
+
+    def run(command):
+        script = command.replace(picker._LOCK_ROOT, str(root)).replace('/proc/uptime', str(uptime))
+        return subprocess.run(['sh', '-c', script], text=True, capture_output=True, timeout=5)
+
+    first, second = 'a' * 32, 'b' * 32
+    claim = run(picker.acquire_lock(first, loading))
+    assert claim.returncode == 0
+    guard, release = picker.lock_commands(claim.stdout.strip(), first)
+    lock = root / '.install-lock'
+    assert run(guard + 'echo ready').stdout == 'ready\n'
+    # Simulated host termination leaves the operation directory on the receiver.
+    uptime.write_text('459.99 0.0\n')
+    assert run(picker.acquire_lock(second, loading)).returncode == 8
+    uptime.write_text('461.01 0.0\n')
+    retry = run(picker.acquire_lock(second, loading))
+    assert retry.returncode == 0
+    assert run(guard + 'echo unsafe').returncode != 0
+    assert run(release).returncode != 0
+    assert lock.is_dir()
+    assert run(picker.lock_commands(retry.stdout.strip(), second)[1]).stdout == 'PICKER_RELEASED\n'
+    assert not lock.exists()
+    lock.mkdir()
+    assert run(picker.acquire_lock(second, loading)).returncode == 8
+    assert lock.is_dir()

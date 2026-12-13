@@ -108,3 +108,59 @@ def picker_max_load_available(library):
         return bool(picker_max_load_assets(bundle))
     except (OSError, AccessDenied):
         return False
+
+
+# The receiver clock is monotonic within a boot. The worker has a 240s
+# deadline and at most one final 60s command. Leave another minute for teardown.
+_LOCK_ROOT = '/usrdata/ascent/widgets/picker'
+_LOCK = _LOCK_ROOT + '/.install-lock'
+RELEASE_LOCK = 'rmdir ' + _LOCK
+
+
+def acquire_lock(token, loading):
+    """Reclaim only an expired, identified AC operation. Never guess from age alone."""
+    import re
+    if not re.fullmatch('[0-9a-f]{32}', token):
+        raise ValueError('Invalid operation identifier')
+    create = 'mkdir -p "$root"' if loading else 'test -d "$root"'
+    return rf"""set -eu
+root={_LOCK_ROOT}
+test ! -L "$root"
+{create}
+test "$(readlink -f "$root")" = "$root"
+lock=$root/.install-lock
+boot=$(cat /proc/sys/kernel/random/boot_id)
+now=$(cut -d. -f1 /proc/uptime)
+printf '%s\n' "$boot" | grep -Eq '^[0-9a-f]{{8}}(-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}}$'
+case "$now" in ''|*[!0-9]*) exit 7;; esac
+if [ -e "$lock" ] || [ -L "$lock" ]; then
+    test ! -L "$lock" && test -d "$lock" || exit 7
+    set -- "$lock"/ac1_*
+    test "$#" = 1 && test -d "$1" && test ! -L "$1" || exit 8
+    owner=${{1##*/}}
+    printf '%s\n' "$owner" | grep -Eq '^ac1_[0-9a-f]{{8}}(-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}}_[0-9]{{1,9}}_[0-9a-f]{{32}}$' || exit 8
+    stamp=${{owner#ac1_}}
+    prior=${{stamp%%_*}}
+    stamp=${{stamp#*_}}
+    until_s=${{stamp%%_*}}
+    if [ "$prior" = "$boot" ] && [ "$now" -lt "$until_s" ]; then exit 8; fi
+    rmdir "$1"
+    rmdir "$lock"
+fi
+mkdir "$lock" || exit 8
+owner=ac1_${{boot}}_$((now+360))_{token}
+mkdir "$lock/$owner" || exit 7
+printf '%s\n' "$owner"
+"""
+
+
+def lock_commands(owner, token):
+    """Bind subsequent commands and cleanup to exactly this worker's receipt."""
+    import re
+    if not re.fullmatch(r'ac1_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}_[0-9]{1,9}_[0-9a-f]{32}', owner):
+        raise AccessDenied('PICKER_LOCK_UNCONFIRMED')
+    if owner.split('_')[-1] != token:
+        raise AccessDenied('PICKER_LOCK_UNCONFIRMED')
+    path = _LOCK + '/' + owner
+    guard = f'test "$(readlink -f {path})" = {path} && test -d {path} || exit 8\n'
+    return guard, guard + f'rmdir {path} && {RELEASE_LOCK} && echo PICKER_RELEASED'

@@ -1126,7 +1126,8 @@ def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, 
     assert calls == expected
 
 
-def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_path):
+@pytest.mark.parametrize('interrupted', [False, True])
+def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_path, interrupted):
     from contextlib import nullcontext
 
     from ascent_core import picker_unload, reviewed_receiver_program
@@ -1144,18 +1145,25 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
     monkeypatch.setattr(picker_unload, 'picker_max_load_assets', lambda _: {'picker-ascent_picker_rt': b'fixture'})
     calls = []
     install_lock = 'fixture echo PICKER_INSTALL_LOCKED'
-    release_lock = 'fixture remove lock'
+    release_lock = picker_unload.RELEASE_LOCK
+    token = 'a' * 32
+    monkeypatch.setattr('ascent_core.service_receiver.secrets.token_hex', lambda _: token)
+    owner = 'ac1_12345678-1234-1234-1234-123456789abc_360_' + token
+    acquire = picker_unload.acquire_lock(token, True)
+    _, release = picker_unload.lock_commands(owner, token)
 
     def run(_enrollment, command, _timeout):
         calls.append(command)
         return {'rc': 0, 'exit': 0, 'stdout': {
-            install_lock: 'PICKER_INSTALL_LOCKED',
+            acquire: owner,
             _PICKER_MAX_INVENTORY: 'PICKER_SHARED_NATIVE',
-            release_lock: '',
+            release: 'PICKER_RELEASED',
         }[command]}
 
     def worker(_archive, _program, execute, **_options):
         assert execute(install_lock, 12)['exit'] == 0
+        if interrupted:
+            raise AccessDenied('WIDGET_PROGRAM_UNCONFIRMED')
         assert execute('fixture would proceed to staging', 20)['exit'] == 1
         assert execute(release_lock, 12)['exit'] == 0
         return {'ok': False}
@@ -1168,10 +1176,11 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
                               enrollments=None, transport=SimpleNamespace(_run_reviewed_widget_command=run),
                               enabled=lambda: True)
     monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
-    with pytest.raises(AccessDenied, match='PICKER_LOAD_UNCONFIRMED'):
+    error = 'WIDGET_PROGRAM_UNCONFIRMED' if interrupted else 'PICKER_LOAD_UNCONFIRMED'
+    with pytest.raises(AccessDenied, match=error):
         service.apply_picker_max_action(reviewed_target=service._widget_target_document(target),
                                         library=tmp_path, action='install')
-    assert calls == [install_lock, _PICKER_MAX_INVENTORY, release_lock]
+    assert calls == ([acquire, release] if interrupted else [acquire, _PICKER_MAX_INVENTORY, release])
 
 
 def test_classic_picker_requires_a_live_well_formed_status(monkeypatch):

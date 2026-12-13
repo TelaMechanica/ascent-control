@@ -196,6 +196,10 @@
           if(reply?.ok!==true){
             if(reply?.error==='PICKER_REVIEWED_PACKAGE_REQUIRED'||reply?.error==='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
               actionProblem='Import the current Picker ZIP into the Widgets library.';
+            else if(reply?.error==='PICKER_RECEIVER_LOCK_HELD')
+              actionProblem='Picker is locked. Let the current operation finish. After an interruption, retry in six minutes. If still locked, check the receiver.';
+            else if(['PICKER_LOCK_UNCONFIRMED','PICKER_LOCK_RELEASE_UNCONFIRMED'].includes(reply?.error))
+              actionProblem='Picker could not verify the receiver lock. Refresh the receiver status before retrying.';
             else if(reply?.error==='PICKER_PAYLOAD_REQUIRED'||reply?.error==='PICKER_PAYLOAD_UNVERIFIED')
               actionProblem='Import the current Picker ZIP before loading.';
             else if(reply?.error==='NETRUNNER_RECOVERY_CONFLICT')

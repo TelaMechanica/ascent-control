@@ -400,11 +400,12 @@ function mount(request, options={}){
   manager.page.close();
  }
 
+ let failureCode='PICKER_REMOVAL_UNCONFIRMED';
  let failedAction=false, readsAfterFailure=0;
  const failed=mount(async(path)=>{
   if(path.endsWith('/manager/action')){
    failedAction=true;
-   return {ok:false,error:'PICKER_REMOVAL_UNCONFIRMED'};
+   return {ok:false,error:failureCode};
   }
   if(failedAction&&path.endsWith('/manager'))readsAfterFailure++;
   return {ok:true,receiver_session,receiver,installed_version:'2.10.2',
@@ -416,6 +417,10 @@ function mount(request, options={}){
  assert(failed.root.textContent.includes('The receiver did not verify the widget change.'));
  assert.equal(walk(failed.root).filter(node=>node.textContent==='Loaded'&&node.className==='good').length,2);
  assert(button(failed.root,'Unload'));
+ failureCode='PICKER_RECEIVER_LOCK_HELD';
+ await button(failed.root,'Unload').onclick();
+ assert(failed.root.textContent.includes('Picker is locked.'));
+ assert(failed.root.textContent.includes('six minutes'));
 
  let visibilityAction;
  let pickerVisible=true;

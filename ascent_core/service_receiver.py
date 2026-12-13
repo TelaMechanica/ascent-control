@@ -634,7 +634,10 @@ class ReceiverService:
         program = picker_max_program(archive, loading=loading)
         assets = picker_max_load_assets(bundle) if loading else {}
 
-        locked = False
+        from .picker_unload import RELEASE_LOCK, acquire_lock, lock_commands
+        token = secrets.token_hex(16)
+        marker = 'PICKER_INSTALL_LOCKED' if loading else 'PICKER_UNLOAD_LOCKED'
+        guard = release = None
         absence_confirmed = False
         with self.enrolled(target, key_type=None) as enrollment:
             def run(command, timeout):
@@ -643,9 +646,31 @@ class ReceiverService:
                 enrollment.check()
                 return reply
 
+            def unlock():
+                nonlocal guard, release
+                if release is None:
+                    return
+                reply = run(release, 12)
+                if reply.get('rc') != 0 or reply.get('stdout', '').strip() != 'PICKER_RELEASED':
+                    raise AccessDenied('PICKER_LOCK_RELEASE_UNCONFIRMED')
+                guard = release = None
+
             def execute(command, timeout):
-                nonlocal locked, absence_confirmed
-                if loading and locked and not absence_confirmed:
+                nonlocal guard, release, absence_confirmed
+                # The provider command and timeout have already passed the
+                # fingerprint gate. AC owns lock lifetime across worker exits.
+                if command.endswith('echo ' + marker):
+                    reply = run(acquire_lock(token, loading), 12)
+                    if reply.get('rc') == 8:
+                        raise AccessDenied('PICKER_RECEIVER_LOCK_HELD')
+                    if reply.get('rc') != 0:
+                        raise AccessDenied('PICKER_LOCK_UNCONFIRMED')
+                    guard, release = lock_commands(reply.get('stdout', '').strip(), token)
+                    return {'exit': 0, 'stdout': marker}
+                if command == RELEASE_LOCK:
+                    unlock()
+                    return {'exit': 0, 'stdout': ''}
+                if loading and guard and not absence_confirmed:
                     observed = run(_PICKER_MAX_INVENTORY, 8)
                     expected = [*(f'{name} absent' for name in _PICKER_MAX_FILES),
                                 'running no', 'mapped no', 'startup no', 'PICKER_INVENTORY_COMPLETE']
@@ -654,26 +679,24 @@ class ReceiverService:
                                          and len(output) <= 4096 and output.splitlines() == expected)
                     if not absence_confirmed:
                         # The worker will reject the process probe and release its own lock.
-                        locked = False
                         return {'exit': 1, 'stdout': ''}
-                reply = run(command, timeout)
-                if (loading and not locked and command.endswith('echo PICKER_INSTALL_LOCKED')
-                        and reply.get('rc') == 0 and reply.get('stdout', '').strip() == 'PICKER_INSTALL_LOCKED'):
-                    locked = True
-                return reply
+                return run((guard or '') + command, timeout)
 
             def upload(filename):
-                if not absence_confirmed or filename not in assets:
+                if not guard or not absence_confirmed or filename not in assets:
                     raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
                 enrollment.check()
                 result = self._transport._upload_reviewed_picker_asset(enrollment, filename, assets[filename])
                 enrollment.check()
                 return result
 
-            if loading:
-                outcome = run_receiver_program(archive, program, execute, payload=bundle, upload=upload)
-            else:
-                outcome = run_receiver_program(archive, program, execute)
+            try:
+                if loading:
+                    outcome = run_receiver_program(archive, program, execute, payload=bundle, upload=upload)
+                else:
+                    outcome = run_receiver_program(archive, program, execute)
+            finally:
+                unlock()
             enrollment.check()
             error = 'PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED'
             if outcome.get('ok') is not True or outcome.get('effects') != ('LOADED' if loading else 'REMOVED'):
