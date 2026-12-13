@@ -1,6 +1,6 @@
 """Stage exact public release inputs without private source or installed AC."""
 from pathlib import Path, PurePosixPath
-import argparse, hashlib, json, os, shutil, stat, urllib.request, zipfile
+import argparse, hashlib, io, json, os, shutil, stat, urllib.request, zipfile
 
 
 def digest(path):
@@ -64,11 +64,36 @@ def unpack(archive, record, output):
             if digest(dest)!=wanted['sha256']:raise ValueError('Extracted release input hash differs')
 
 
-def stage(root, native=None, camera=None, cache=None):
+def stage_max_uart2(record, supplied, cache, output):
+    """Pull one immutable UART mirror from an exact, already public bundle."""
+    archive = acquire(record, supplied, cache)
+    name = 'service/max-uart2-v1/libascent_uart_mirror_tap.so'
+    if set(record['files']) != {name}:
+        raise ValueError('Unexpected UART dependency inventory')
+    pin = record['files'][name]
+    with zipfile.ZipFile(archive) as outer:
+        variant = outer.read('variants/max.zip')
+    with zipfile.ZipFile(io.BytesIO(variant)) as inner:
+        payload = inner.read('payload/libascent_uart_mirror_tap.so')
+    if len(payload) != pin['bytes'] or hashlib.sha256(payload).hexdigest() != pin['sha256']:
+        raise ValueError('UART mirror differs from the reviewed asset')
+    target = output / name
+    plain_parents(target, output)
+    if os.path.lexists(target):
+        if target.is_symlink() or not target.is_file() or digest(target) != pin['sha256']:
+            raise ValueError('Existing UART mirror differs')
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open('xb') as stream:
+        stream.write(payload)
+
+
+def stage(root, native=None, camera=None, cache=None, max_uart2=None):
     root=Path(root).resolve();records=json.loads((root/'release/dependencies.json').read_text())
     cache=Path(cache) if cache else root/'.stage/downloads'
     output=root/'runtime/device_tools'
     for key,supplied in [('native',native),('camera',camera)]:unpack(acquire(records[key],supplied,cache),records[key],output)
+    stage_max_uart2(records['max_uart2'], max_uart2, cache, output)
     scripts=root/'firmware/mode_a';staged=output/'mode_a';staged.mkdir(exist_ok=True)
     native_manifest=json.loads((output/'native_builder/windows-x64/manifest.json').read_text())
     actual={p.name:digest(p) for p in scripts.glob('*.py')}
@@ -86,9 +111,10 @@ def main():
     parser.add_argument('--root',type=Path,required=True)
     parser.add_argument('--native-archive',type=Path)
     parser.add_argument('--camera-archive',type=Path)
+    parser.add_argument('--max-uart2-archive',type=Path)
     parser.add_argument('--cache',type=Path)
     args=parser.parse_args()
-    print(json.dumps(stage(args.root,args.native_archive,args.camera_archive,args.cache)))
+    print(json.dumps(stage(args.root,args.native_archive,args.camera_archive,args.cache,args.max_uart2_archive)))
 
 
 if __name__=='__main__':main()

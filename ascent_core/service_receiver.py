@@ -519,7 +519,7 @@ class ReceiverService:
 
     def prepare_widget_dependencies(self, generation, identity):
         from .receiver_profiles import widget_dependency_plan
-        from .service_dependencies import MAX_UART2, storage_checks
+        from .service_dependencies import MAX_UART2, fresh_install, mirror_payload, storage_checks
 
         self._require()
         target = self._selector.capture()
@@ -542,8 +542,23 @@ class ReceiverService:
             enrollment.check()
             reply, session = self._read_widget_session(enrollment, target, MAX_UART2, 20)
             enrollment.check()
+            boot = session['boot_id']
+            if boot and reply.get('rc') == 0 and reply.get('stdout', '').startswith('PACK_INPUT_REQUIRED '):
+                expected = plan.get('vendor_init_sha256')
+                if not expected or reply['stdout'].strip() != 'PACK_INPUT_REQUIRED ' + expected:
+                    return {**plan, 'status': 'unqualified_startup'}
+                try:
+                    data = mirror_payload()
+                except (OSError, ValueError):
+                    return {**plan, 'status': 'input_required'}
+                enrollment.check()
+                reply, session = self._read_widget_session(
+                    enrollment, target, fresh_install(boot, expected), 30, source_data=data)
+                enrollment.check()
+                if session.get('boot_id') != boot:
+                    return {**plan, 'status': 'unconfirmed'}
             outcomes = {'PACK_VERIFIED': 'verified', 'PACK_ADOPTED': 'adopted',
-                        'PACK_INPUT_REQUIRED': 'input_required'}
+                        'PACK_RESTART_REQUIRED': 'restart_required'}
             status = 'unconfirmed'
             if session['boot_id'] and reply.get('rc') == 0:
                 status = outcomes.get(reply.get('stdout', '').strip(), status)
@@ -733,10 +748,10 @@ class ReceiverService:
             return None
         return {'state': 'Loaded'}
 
-    def _read_widget_session(self, enrollment, target, command, timeout):
+    def _read_widget_session(self, enrollment, target, command, timeout, *, source_data=None):
         reply = self._transport._run_reviewed_widget_command(
             enrollment, command + '\nwidget_status_rc=$?; printf "BOOT_ID "; cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unavailable; exit "$widget_status_rc"',
-            timeout)
+            timeout, **({'source_data': source_data} if source_data is not None else {}))
         output = reply.get('stdout')
         boot = re.search(r'(?m)^BOOT_ID ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\n\Z',
                          output) if isinstance(output, str) else None

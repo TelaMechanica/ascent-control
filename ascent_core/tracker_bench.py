@@ -20,7 +20,9 @@ from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid
 FILENAME = 'ascent-tracker-widget-bench-f2310b8.zip'
 FLASH_BUNDLE = 'ascent-tracker-widget-bench-d619b80.zip'
 MAX_BUNDLE = 'ascent-tracker-widget-max-9e10d47.zip'
-STATUS_DESKTOP_BUNDLE = 'ascent-tracker-home-view-3e35958.zip'
+STATUS_DESKTOP_BUNDLE = 'ascent-tracker-home-view-46c5e91.zip'
+PREVIOUS_STATUS_BUNDLE = 'ascent-tracker-home-view-3e35958.zip'
+STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
 MAX_BUNDLE_IMAGE = 'firmware/crowpanel/tracker-crowpanel-playback-r2.bin'
 MAX_BUNDLE_IMAGE_SHA256 = 'b75de1287a272a69e2e0b6c04814918274c5ffdb35e4d0dad126cfe469c37e6d'
@@ -32,7 +34,8 @@ BUNDLES = {
         '7c2c0a9', '5d0dc861d733abd8e63a962c0ee8f2ecc3d1cb46d769b55066926052352a7027'),
     FLASH_BUNDLE: ('d619b80', '3bf66f3eea9d1e3b6a32547b4d359404eeb6faac44b763e317a72c16ea193315'),
     MAX_BUNDLE: ('9e10d47', '8e21399abefe6e8fa36152a8ff8b4a7c0edd84859b209abad7caf8452181545b'),
-    STATUS_DESKTOP_BUNDLE: ('0.1.6-bench.3e35958', '700d1d0eb76f92ec7dfa30fa32481b03a8f729552f3fc78f007d98501728bc33'),
+    STATUS_DESKTOP_BUNDLE: ('0.1.7-bench.46c5e91', 'da9bb17c808a3bb72943e772dafda123c515b7f4ffd538569c76835e914a6625'),
+    PREVIOUS_STATUS_BUNDLE: ('0.1.6-bench.3e35958', '700d1d0eb76f92ec7dfa30fa32481b03a8f729552f3fc78f007d98501728bc33'),
     HOME_DESKTOP_BUNDLE: ('0.1.5-bench.d6d41a0', '217bbccd439dcbfbbb55830685e0a1127e59f0b6b920dcf93bb8cb38950aba78'),
     'ascent-tracker-standalone-0.1.4.zip': (
         '0.1.4', '56514ba9edd92ae2cc29c419c3c7737185a99656ad2c1262e9676060baf19ec9'),
@@ -666,7 +669,7 @@ class TrackerView:
         if sha256(data).hexdigest() != BUNDLES[filename][1]:
             raise ValueError('Tracker bundle digest differs')
         status_file = status_file.resolve()
-        supports_flash = filename in (FLASH_BUNDLE, MAX_BUNDLE, HOME_DESKTOP_BUNDLE, STATUS_DESKTOP_BUNDLE)
+        supports_flash = filename in (FLASH_BUNDLE, MAX_BUNDLE, HOME_DESKTOP_BUNDLE, *STATUS_DESKTOP_BUNDLES)
         image = (_flash_image(library, consolidated_bundle=data if filename == MAX_BUNDLE else None)
                  if supports_flash else None)
         with self._lock:

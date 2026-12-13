@@ -111,7 +111,7 @@ The provisional manifest has exactly these fields:
 |---|---|
 | schema | `ascent.widget.v0` |
 | id | Stable lowercase package identity |
-| version | Three-part 0.x development version |
+| version | Widget release in numeric major.minor.patch form, independent of the SDK revision. Use at most 64 ASCII characters. |
 | sdk | `0.1`, provisional compatibility contract |
 | display_name | Human-readable package name |
 | capabilities | Declared subset of documented host operations |

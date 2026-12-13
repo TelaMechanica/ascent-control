@@ -1006,7 +1006,9 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
             if source_data is None:
                 code, output = self._capture([*args, wrapped], env, timeout=timeout)
             else:
-                if not isinstance(source_data, bytes) or not 0 < len(source_data) <= 8192:
+                from .service_dependencies import verified_mirror
+                if not isinstance(source_data, bytes) or not source_data or (
+                        len(source_data) > 8192 and not verified_mirror(source_data)):
                     raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
                 with TemporaryFile() as source:
                     source.write(source_data)

@@ -9,6 +9,7 @@ param(
   [ValidateSet('ac','acplus')][string]$Edition='ac',
   [string]$NativeArchive,
   [string]$CameraArchive,
+  [string]$MaxUart2Archive,
   [string]$DependencyCache,
   [int]$BuildRevision=1,
   [switch]$PublishOnly
@@ -80,6 +81,7 @@ $python=Join-Path $source 'pyembed\python.exe'
 $staging=@('-I',(Join-Path $source 'tools\stage_public_inputs.py'),'--root',$source)
 if($NativeArchive){$staging+=@('--native-archive',(Resolve-Path -LiteralPath $NativeArchive).ProviderPath)}
 if($CameraArchive){$staging+=@('--camera-archive',(Resolve-Path -LiteralPath $CameraArchive).ProviderPath)}
+if($MaxUart2Archive){$staging+=@('--max-uart2-archive',(Resolve-Path -LiteralPath $MaxUart2Archive).ProviderPath)}
 & $python @staging
 if($LASTEXITCODE -ne 0){throw 'Public runtime input staging failed'}
 & $python -I (Join-Path $source 'tools\verify_public_build.py') --root $source --phase source

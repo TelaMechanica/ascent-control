@@ -1,4 +1,4 @@
-"""Provisional 0.x package inspection. Validation never installs or executes.
+"""Package inspection for the provisional widget SDK. Validation never installs or executes.
 
 Digests detect corruption; they do not authenticate publishers. Runtime isolation,
 user grants and publisher verification remain separate production requirements.
@@ -157,6 +157,12 @@ def stage_release_payload(path, *, archive_digest, file_digests, max_expanded_by
         yield root
 
 
+def valid_release_version(value):
+    """Widget releases are independent of the SDK and manifest revisions."""
+    return (isinstance(value, str) and len(value) <= 64
+            and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', value) is not None)
+
+
 def _inspect_archive(source, *, include_view=False):
     try:
         with zipfile.ZipFile(source) as archive:
@@ -173,8 +179,8 @@ def _inspect_archive(source, *, include_view=False):
                 raise PackageInvalid('Unsupported SDK/schema')
             if not isinstance(manifest['id'], str) or not re.fullmatch(r'[a-z][a-z0-9-]{2,63}', manifest['id']):
                 raise PackageInvalid('Invalid widget identity')
-            if not isinstance(manifest['version'], str) or not re.fullmatch(r'0\.\d+\.\d+', manifest['version']):
-                raise PackageInvalid('Expected provisional 0.x version')
+            if not valid_release_version(manifest['version']):
+                raise PackageInvalid('Expected a numeric major.minor.patch release')
             if not isinstance(manifest['display_name'], str) or not 1 <= len(manifest['display_name']) <= 80:
                 raise PackageInvalid('Invalid display name')
             caps = manifest['capabilities']

@@ -332,4 +332,8 @@ def widget_dependency_plan(name, hardware, firmware):
         plan['netrunner_wifi'] = 'mounted_sd_with_verified_assets'
     elif definition in ('vrx.max.wf', 'vrx.max.hf') and version in _PAIRED_TARGETS:
         plan['pack'] = 'max-uart2-v1'
+        # One observed stock script, reconstructed byte-for-byte from the
+        # original backup on Max WF. Never generalize from a shared UART.
+        if definition == 'vrx.max.wf' and version == '19.2.17':
+            plan['vendor_init_sha256'] = '95ebb06fb5cd5a3998d1deec002b1d003230ed052d4042380029ba9c97cf070b'
     return plan

@@ -550,8 +550,8 @@ def _tracker_home_request(body):
             return {'ok': False, 'error': 'DEVICE_BUSY'}, 409
         view = tracker_bench.view.status()
         target = SESSION.device
-        allowed = (tracker_bench.STATUS_DESKTOP_BUNDLE,) if body == {'action': 'status'} else (
-            tracker_bench.HOME_DESKTOP_BUNDLE, tracker_bench.STATUS_DESKTOP_BUNDLE)
+        allowed = tracker_bench.STATUS_DESKTOP_BUNDLES if body == {'action': 'status'} else (
+            tracker_bench.HOME_DESKTOP_BUNDLE, *tracker_bench.STATUS_DESKTOP_BUNDLES)
         if view.get('loaded') is not True or view.get('name') not in allowed:
             return {'ok': False, 'error': 'TRACKER_VIEW_REQUIRED'}, 409
         if target is None or getattr(target, 'network_target', None) is not None:

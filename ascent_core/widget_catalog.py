@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 from .widget_catalog_io import ChangedEntry, UnsafeEntry, open_folder, _plain
-from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid, inspect_package_bytes
+from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid, inspect_package_bytes, valid_release_version
 
 MAX_DIRECTORY_ENTRIES = 256
 MAX_PACKAGES = 64
@@ -37,8 +37,7 @@ def _inspect(data, *, include_view=False):
     # Discovery output is bounded even when an older provisional inspector
     # accepts unusually long version strings. No free-form view text is returned.
     if (not re.fullmatch(r'[a-z][a-z0-9-]{2,63}', result['id']) or
-            not isinstance(result['version'], str) or len(result['version']) > 64 or
-            not re.fullmatch(r'0\.[0-9]+\.[0-9]+', result['version']) or
+            not valid_release_version(result['version']) or
             result['executable'] is not False or result['publisher_verified'] is not False):
         raise PackageInvalid('Catalog metadata outside preview contract')
     return result

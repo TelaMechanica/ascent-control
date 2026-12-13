@@ -12,6 +12,16 @@ spec.loader.exec_module(privacy)
 TOKEN = 'synthetic-' + 'person-identity'
 
 
+@pytest.fixture(autouse=True)
+def isolate_fixture_repositories(monkeypatch):
+    # git init must never operate on a caller's checkout, including when
+    # running the scanner tests from an export with a custom index.
+    for name in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
+                 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+                 'GIT_NAMESPACE', 'GIT_PREFIX', 'GIT_QUARANTINE_PATH'):
+        monkeypatch.delenv(name, raising=False)
+
+
 def archive(files):
     output = io.BytesIO()
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as writer:

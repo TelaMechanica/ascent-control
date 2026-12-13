@@ -64,7 +64,7 @@ def check_python(path):
 
 def expected_files(profile,dependencies):
     expected={entry['target']:entry for entry in profile['files']}
-    for key in ('native','camera'):
+    for key in ('native','camera','max_uart2'):
         for name,entry in dependencies[key]['files'].items():
             target='runtime/device_tools/'+name
             if target in expected:raise ValueError('Duplicate public package target')

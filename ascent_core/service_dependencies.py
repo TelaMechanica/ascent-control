@@ -1,4 +1,8 @@
 """Service Mode owns shared receiver files. Widgets never own this directory."""
+from hashlib import sha256
+from pathlib import Path
+import re
+
 from .picker_unload import PICKER_MAX_FILES
 
 _TAP = 'libascent_uart_mirror_tap.so'
@@ -47,11 +51,23 @@ if [ -e "$new" ]; then
     verify "$new"
     if grep -Fq "LD_PRELOAD=$new nice -n -6 /ar8030soc/ar_ldy_gnd" "$init"; then
         test "$(grep -Fc '{_TAP}' "$init")" = 1
+        if [ -e "$pack/S99ar8030.orig" ]; then
+            pid=$(pidof ar_ldy_gnd || :)
+            case "$pid" in ''|*[!0-9]*) echo PACK_RESTART_REQUIRED; exit 0;; esac
+            if ! grep -Fq "$new" "/proc/$pid/maps"; then
+                echo PACK_RESTART_REQUIRED
+                exit 0
+            fi
+        fi
         echo PACK_VERIFIED
         exit 0
     fi
 fi
-if [ ! -e "$old" ]; then echo PACK_INPUT_REQUIRED; exit 0; fi
+if [ ! -e "$old" ]; then
+    sum=$(sha256sum "$init")
+    echo "PACK_INPUT_REQUIRED ${{sum%% *}}"
+    exit 0
+fi
 for f in "$old" "$orig"; do
     test "$(readlink -f "$f")" = "$f"
     test -f "$f"
@@ -87,4 +103,103 @@ sync
 render "$new" | cmp -s - "$init"
 verify "$new"
 echo PACK_ADOPTED
+)"""
+
+
+def verified_mirror(data):
+    return len(data) == 17720 and sha256(data).hexdigest() == _TAP_HASH
+
+
+def mirror_payload():
+    """The Windows publish contains the library even with an empty widget library."""
+    path = Path(__file__).resolve().parents[1] / 'runtime/device_tools/service/max-uart2-v1' / _TAP
+    if path.is_symlink() or not path.is_file():
+        raise ValueError('Missing UART mirror')
+    with path.open('rb') as stream:
+        data = stream.read(17721)
+    if not verified_mirror(data):
+        raise ValueError('Unverified UART mirror')
+    return data
+
+
+def fresh_install(boot, expected):
+    """Install from the verified build input. Never restart the receiver or Ground."""
+    if (not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', boot)
+            or not re.fullmatch(r'[a-f0-9]{64}', expected)):
+        raise ValueError('Invalid UART installation evidence')
+    return rf"""(
+set -eu
+umask 022
+parent=/usrdata/ascent
+pack=$parent/widget-deps-v1
+new=$pack/{_TAP}
+init=/etc/init.d/S99ar8030
+orig=$pack/S99ar8030.orig
+vendor={expected}
+check() {{
+    test -f "$1" && test ! -L "$1" || exit 7
+    sum=$(sha256sum "$1")
+    test "${{sum%% *}}" = "$2" || exit 7
+}}
+stock() {{
+    test "$(cat /proc/sys/kernel/random/boot_id)" = {boot}
+    test "$(readlink -f "$init")" = "$init"
+    test -x "$init"
+    check "$init" "$vendor"
+    for f in "$parent/native-widgets-v1/native-start.sh" /tmp/fpvdata/bin/GlassesUI \
+             "$parent/widgets/picker/.install-lock" "$parent/widgets/picker/{_TAP}"; do
+        test ! -e "$f" && test ! -L "$f" || exit 7
+    done
+}}
+stock
+test "$(grep -Fc 'nice -n -6 /ar8030soc/ar_ldy_gnd' "$init")" = 1
+if grep -Fq LD_PRELOAD "$init"; then exit 7; else test "$?" = 1; fi
+for f in "$parent" "$pack"; do
+    test ! -L "$f"
+    test "$(readlink -f "$f")" = "$f"
+    if [ ! -d "$f" ]; then mkdir "$f"; fi
+done
+for f in "$new" "$orig"; do test ! -L "$f"; done
+if [ -e "$new" ]; then check "$new" {_TAP_HASH}; fi
+if [ -e "$orig" ]; then check "$orig" "$vendor"; fi
+asset=
+backup=
+tmp=
+cleanup() {{
+    for f in "$asset" "$backup" "$tmp"; do
+        if [ -n "$f" ]; then rm -f "$f"; fi
+    done
+}}
+trap cleanup EXIT
+asset=$(mktemp "$pack/.uart.XXXXXX")
+cat > "$asset"
+check "$asset" {_TAP_HASH}
+chmod 755 "$asset"
+backup=$(mktemp "$pack/.vendor.XXXXXX")
+cat "$init" > "$backup"
+check "$backup" "$vendor"
+chmod 755 "$backup"
+tmp=$(mktemp /etc/init.d/.ascent-deps.XXXXXX)
+render() {{
+    sed "s|nice -n -6 /ar8030soc/ar_ldy_gnd|LD_PRELOAD=$new nice -n -6 /ar8030soc/ar_ldy_gnd|" "$backup"
+}}
+render > "$tmp"
+test -s "$tmp"
+grep -Fq "LD_PRELOAD=$new nice -n -6 /ar8030soc/ar_ldy_gnd" "$tmp"
+sh -n "$tmp"
+chmod 755 "$tmp"
+test -x "$tmp"
+stock
+if [ ! -e "$new" ]; then ln "$asset" "$new"; fi
+if [ ! -e "$orig" ]; then ln "$backup" "$orig"; fi
+check "$new" {_TAP_HASH}
+check "$orig" "$vendor"
+sync
+stock
+mv "$tmp" "$init"
+tmp=
+sync
+render | cmp -s - "$init"
+test -x "$init"
+echo PACK_RESTART_REQUIRED
 )"""

@@ -20,12 +20,27 @@ hook=/etc/init.d/S99ztracker
 pidfile=/tmp/ascent-tracker/bridge.pid
 test -x /etc/init.d && test -x /usrdata
 if [ ! -e "$root" ]; then
-    for item in "$root" "$hook" /etc/init.d/.acplus-tracker-paused "$pidfile"; do
+    # The settings service has its own startup hook and PID. Its local
+    # elevation editor and the Tracker UART owner can outlive a missing tree.
+    # An unrelated UART owner and the shared RTC hook are not Tracker files.
+    for item in "$root" "$hook" /etc/init.d/.acplus-tracker-paused "$pidfile" \
+        /etc/init.d/S99ztracker-settings /tmp/ascent-tracker/settings.pid \
+        /tmp/ascent-tracker/panel-station.sock /tmp/ascent-tracker/panel-reply.sock; do
         test ! -e "$item" && test ! -L "$item" || exit 1
     done
     for dir in /usrdata/ascent /usrdata/ascent/widgets; do
         test ! -L "$dir" || exit 1
         if [ -e "$dir" ]; then test -d "$dir" && test -x "$dir" || exit 1; fi
+    done
+    if [ -e /tmp/esp/lock ] || [ -L /tmp/esp/lock ]; then
+        test -f /tmp/esp/lock && test ! -L /tmp/esp/lock || exit 1
+        owner=$(head -c 8 /tmp/esp/lock)
+        case "$owner" in tracker:) exit 1;; esac
+    fi
+    # A Linux process can continue to use an unlinked executable.
+    test -d /proc/self || exit 1
+    for exe in /proc/[0-9]*/exe; do
+        case "$(readlink "$exe" || :)" in "$root/"*) exit 1;; esac
     done
     echo absent
     exit 0

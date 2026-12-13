@@ -853,5 +853,17 @@
     "bytes": 221444755,
     "sha256": "56f14124f9555e2f3a06f3d130805b3a63e70d687d2ed335cab2c1ef5637fa62",
     "url": "https://github.com/TelaMechanica/ascent-control/releases/download/v0.43.54/ASCENT-Third-Party-Sources-0.43.54-v1.zip"
+  },
+  "max_uart2": {
+    "name": "ascent-picker-1.2.1-bundle.zip",
+    "bytes": 98333,
+    "sha256": "5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a",
+    "url": "https://github.com/TelaMechanica/ascent-picker/releases/download/v1.2.1/ascent-picker-1.2.1-bundle.zip",
+    "files": {
+      "service/max-uart2-v1/libascent_uart_mirror_tap.so": {
+        "bytes": 17720,
+        "sha256": "35b27ea25dc1189bedacfcf15b4193103092bec0cb66421b2e0b3c62e9b5b4b7"
+      }
+    }
   }
 }

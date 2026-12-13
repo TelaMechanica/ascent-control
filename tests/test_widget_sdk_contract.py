@@ -93,6 +93,16 @@ def test_discovered_contract_matches_package_validation(tmp_path):
     assert valid.returncode == 0, valid.stderr
     assert json.loads(valid.stdout)["executable"] == contract["executable"]
 
+    for version in ("1.2.3", "2.10.11"):
+        checked = validate({**manifest, "version": version}, view)
+        assert checked.returncode == 0, checked.stderr
+        assert json.loads(checked.stdout)["version"] == version
+        catalog = json.loads(run_sdk("catalog", tmp_path).stdout)
+        assert catalog["entries"][0]["package"]["version"] == version
+
+    for version in ("1", "1.2", "v1.2.3", "1.2.3.4", "0.\u0661.0", "1." + "2" * 64 + ".3"):
+        assert validate({**manifest, "version": version}, view).returncode == 1
+
     mutations = (
         ({**manifest, "schema": "unsupported"}, view, "Unsupported SDK/schema"),
         ({**manifest, "sdk": "99.0"}, view, "Unsupported SDK/schema"),

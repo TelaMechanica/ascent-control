@@ -1,6 +1,11 @@
 <?xml version='1.0' encoding='utf-8'?>
 <Project>
   <ItemGroup>
+    <Content Include="..\..\runtime\device_tools\service\max-uart2-v1\libascent_uart_mirror_tap.so">
+      <Link>runtime\device_tools\service\max-uart2-v1\libascent_uart_mirror_tap.so</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\runtime\device_tools\licenses\capstone\capstone-5.0.9\LICENSE.TXT">
       <Link>runtime\device_tools\licenses\capstone\capstone-5.0.9\LICENSE.TXT</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

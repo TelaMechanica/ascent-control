@@ -102,7 +102,7 @@ def stage(root, baseline, output):
     for item in expected_files(public, dependencies).values():
         if 'source' in item:
             files.add(item['source'])
-    for name in ('native', 'camera'):
+    for name in ('native', 'camera', 'max_uart2'):
         files.update('runtime/device_tools/' + item for item in dependencies[name]['files'])
     for name in ('pyembed', 'gstreamer'):
         files.update(name + '/' + item for item in public['dependencies'][name])
