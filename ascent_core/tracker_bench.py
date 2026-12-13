@@ -156,6 +156,39 @@ UNIFIED_WIDGET_SPECS = {
 UNIFIED_WIDGETS = frozenset(UNIFIED_WIDGET_SPECS)
 
 
+def _netrunner_provider_release(review):
+    """A profile-enabled provider identifies one unambiguous package."""
+    matches = [(name, version, desktop, bundle)
+               for name, (widget, version, provider, desktop, bundle) in UNIFIED_WIDGET_SPECS.items()
+               if widget == 'netrunner' and provider.digest == review.digest]
+    if len(matches) != 1:
+        raise ValueError('Ambiguous NetRunner desktop release')
+    package, version, desktop, bundle = matches[0]
+    if (package != f'ascent-netrunner-{version}.zip' or bundle != NETRUNNER_BUNDLE
+            or desktop != f'ascent-netrunner-bench-{review.build}.zip'):
+        raise ValueError('Invalid NetRunner desktop release')
+    return package, version, desktop, bundle
+
+
+# Catch duplicate pins even before a user opens the corresponding page.
+for _provider in reviewed_views.PROFILE_NETRUNNERS:
+    _netrunner_provider_release(_provider)
+
+
+def netrunner_view_release(folder, review, data):
+    """Bind a loaded desktop to the actual imported ZIP, never a loose provider."""
+    package, version, desktop, bundle = _netrunner_provider_release(review)
+    raw = folder.read(package, folder.stat(package), MAX_CONSOLIDATED_BYTES)
+    # Admission checks the exact manifest, provider and full receiver bundle.
+    # Launch does not rebuild receiver variants or grant install permission.
+    _, verified = _unified_widget(raw, package, {}, prepare_netrunner=lambda _: {})
+    if (verified[desktop] != data
+            or folder.read(bundle, folder.stat(bundle), MAX_CONSOLIDATED_BYTES) != verified[bundle]):
+        raise ValueError('NetRunner release components differ')
+    return dict(release_version=version, release_sha256=sha256(raw).hexdigest(),
+                provider_build=review.build, release_name=package)
+
+
 def _unified_widget(data, name, pins, *, prepare_netrunner=None):
     identity = UNIFIED_WIDGET_SPECS.get(name)
     if identity is None:
@@ -211,6 +244,8 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
     if monitor:
         reviewed_views.verify_view(data, monitor)
         item = {'id': monitor.widget, 'version': monitor.build, 'kind': 'monitor'}
+        if monitor in reviewed_views.PROFILE_NETRUNNERS:
+            item['release_required'] = True
         if monitor.receiver_page:
             item['receiver_page'] = True
         if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.LIBRARY_ACTIONS_MAPSTER,
@@ -481,6 +516,18 @@ def discover(roots, pins, *, rejected=None):
                     rows.append({'source': source, 'name': name, **item})
         except OSError:
             continue
+    # A loose profile provider is not an imported release. Keep it visible
+    # for diagnostics, but require the verified ZIP and bundle in the same root.
+    by_name = {(item['source'], item['name']): item for item in rows}
+    for item in rows:
+        if not item.get('release_required'):
+            continue
+        review = reviewed_views.REVIEWS[item['name']]
+        package, version, _, bundle = _netrunner_provider_release(review)
+        outer = by_name.get((item['source'], package))
+        if outer and (item['source'], bundle) in by_name:
+            item.update(release_version=version, release_sha256=outer['sha256'])
+
     # The sidebar takes the first eligible monitor. Its build field is a
     # commit prefix, so rank verified desktop artifacts by release instead.
     releases = {}

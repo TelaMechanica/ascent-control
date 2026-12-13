@@ -206,6 +206,25 @@ ui.syncLoadedWidgetMenu({monitors:[{...netrunnerMonitor,receiver:{...widgetTarge
 ok(!activeNetRunner()?.url,'NetRunner does not reuse a page bound to another device ID');
 ui.syncLoadedWidgetMenu({monitors:[{...netrunnerMonitor,receiver:widgetTarget}]});
 ok(activeNetRunner()?.url===netrunnerMonitor.url,'NetRunner embeds the page bound to the selected receiver');
+const pairedReport=version=>{
+  const result=reportFor(widgetTarget,{network:'present'});
+  Object.assign(result.lifecycle.widgets.netrunner,{receiver_payload_version:version,receiver_component_version:'2.10.2'});
+  return result;
+};
+const pairedOld={...currentNetRunnerPackage,release_required:true,release_version:'2.10.11',release_sha256:'a'.repeat(64)};
+const pairedNew={...pairedOld,name:'updated-netrunner.zip',release_version:'2.10.12',release_sha256:'b'.repeat(64)};
+const runningOld={...netrunnerMonitor,...pairedOld,receiver:widgetTarget};
+const mixedNetRunner={monitors:[runningOld],packages:[pairedNew,pairedOld]};
+ui.syncLoadedWidgetMenu(mixedNetRunner);
+accept(pairedReport('2.10.11'));
+ok(activeNetRunner()?.url===runningOld.url,'Importing a newer package preserves the verified older receiver pairing');
+accept(pairedReport('2.10.12'));
+ok(!activeNetRunner()?.url&&activeNetRunner()?.packageName===pairedNew.name&&
+   activeNetRunner()?.releaseDigest===pairedNew.release_sha256,'Upgrade reopens with the exact newly verified provider');
+ui.syncLoadedWidgetMenu({monitors:[{...runningOld,...pairedNew,release_sha256:pairedOld.release_sha256}],packages:[pairedNew]});
+ok(!activeNetRunner()?.url,'Stale NetRunner URL with the wrong package digest cannot resume');
+ui.syncLoadedWidgetMenu({monitors:[runningOld],packages:[pairedOld,{...pairedNew,release_sha256:undefined}]});
+ok(!activeNetRunner()?.url&&!activeNetRunner()?.packageName,'Missing matching NetRunner release cannot fall back to a loose provider');
 accept({...reportFor(widgetTarget),installed_version:'2.10.2',classic_handoff_verified:true});
 ok(!activeNetRunner(),'Raw installation and handoff fields cannot override an unknown lifecycle state');
 accept(reportFor(widgetTarget,{network:'present'}));

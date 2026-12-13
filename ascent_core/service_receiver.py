@@ -1273,14 +1273,24 @@ class ReceiverService:
                 raise AccessDenied('PICKER_FLEET_UNAVAILABLE')
         return {'ok': True, 'candidates': list(candidates)}
 
-    def netrunner_view_binding(self, release_pins):
+    def netrunner_view_binding(self, release_pins, *, provider_digest=None):
         self._require()
         target = self._selector.capture()
         if reported_receiver_family(target.device_name) == 'classic':
             if not target.serial_number:
                 raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
         else:
-            self._netrunner_releases(target, release_pins)
+            profile, supported = self._netrunner_releases(target, release_pins)
+            if provider_digest is not None:
+                from .tracker_bench import netrunner_pairs
+                _, pairs = netrunner_pairs(profile, supported)
+                if pairs:
+                    with self.enrolled(target, key_type=None) as enrollment:
+                        current = self._netrunner_receipt(enrollment, pairs, None)
+                    if current and current.provider_sha256 != provider_digest:
+                        raise AccessDenied('NETRUNNER_PROVIDER_MISMATCH')
+                    if target.binding != self._selector.capture().binding:
+                        raise AccessDenied('RECEIVER_BINDING_CHANGED')
         return target.binding, self._widget_target_document(target)
 
     _NETRUNNER_READ_WIFI = r"""echo __WIFI__

@@ -160,11 +160,16 @@ def check_netrunner_view(library, desktop, version, root):
 
     views = reviewed_views.ReviewedViews()
     try:
-        views.load(library, root / 'config', desktop, binding='fixture', netrunner_network=network)
+        digest = sha256((library / f'ascent-netrunner-{version}.zip').read_bytes()).hexdigest()
+        views.load(library, root / 'config', desktop, binding='fixture', netrunner_network=network,
+                   release_sha256=digest)
         with build_opener(ProxyHandler({})).open(views.status()[0]['url'] + 'status', timeout=8) as response:
             report = json.load(response)
         caps = report['runtime_capabilities']
-        if (report['control_version'] != version or report.get('observed_access_point') != observed
+        if (report['control_version'] != version or report.get('release_version') != version
+                or report.get('release_sha256') != digest or not report.get('provider_control_version')
+                or report.get('provider_build') != reviewed_views.REVIEWS[desktop].build
+                or report.get('observed_access_point') != observed
                 or caps['receiver_session'] != session or caps['receiver_profile']['definition_id'] != 'vrx.max.wf'
                 or any(op['available'] for op in caps['operations'].values())):
             raise ValueError('NetRunner did not preserve the observed-only AP and receiver session')

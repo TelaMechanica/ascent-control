@@ -811,6 +811,7 @@ rtsp_save_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_SAVE_URL', '')
 rtsp_restore_url = os.environ.pop('ASCENT_NETRUNNER_RTSP_RESTORE_URL', '')
 network_opener = build_opener(ProxyHandler({}))
 offline_document = NetrunnerHost.document
+netrunner_release = json.loads(os.environ.pop('ASCENT_NETRUNNER_RELEASE', '{}'))
 
 def wifi_capabilities(network):
     mode = network.get('observed_wifi_mode')
@@ -840,6 +841,9 @@ def wifi_capabilities(network):
 
 def network_document(self, body=None):
     document = offline_document(self, body)
+    if netrunner_release:
+        document.update(netrunner_release, provider_control_version=document.get('control_version'),
+                        control_version=netrunner_release['release_version'])
     request = Request(network_url, headers={'X-Ascent-Widget-Read': network_token})
     try:
         with network_opener.open(request, timeout=20) as response:
@@ -1305,9 +1309,10 @@ def migrate_picker_preferences(config_root):
 
 
 class RunningView:
-    def __init__(self, data, review, config_root, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_cot_binding=None, mapster_cot_forward=None, mapster_reads=None, mapster_operations=None):
+    def __init__(self, data, review, config_root, *, release=None, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_cot_binding=None, mapster_cot_forward=None, mapster_reads=None, mapster_operations=None):
         self.process = None
         self.network = None
+        self.release = release
         self.binding = binding
         self.directory = TemporaryDirectory(prefix='ascent-reviewed-view-')
         try:
@@ -1343,11 +1348,8 @@ class RunningView:
                 else:
                     bootstrap += _MAPSTER_LOCAL_ONLY
             else:
-                if review in PROFILE_NETRUNNERS:
-                    from .tracker_bench import UNIFIED_WIDGET_SPECS
-                    version = next(spec[1] for spec in UNIFIED_WIDGET_SPECS.values() if spec[2] == review)
-                    # The standalone component version predates the unified release.
-                    bootstrap += f'\nimport widget_versions\nwidget_versions.NETRUNNER_VERSION = {version!r}\n'
+                if release:
+                    env['ASCENT_NETRUNNER_RELEASE'] = json.dumps(release)
                 if review in RUNTIME_NETRUNNERS and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
                                                     netrunner_startup, netrunner_startup_install,
@@ -1410,6 +1412,23 @@ class RunningView:
         self.directory.cleanup()
 
 
+def read_view(library, name, release_sha256=None):
+    """Check the selected package before receiver access and again on launch."""
+    review = REVIEWS.get(name)
+    if review is None:
+        raise ValueError('Unknown reviewed desktop view')
+    release = None
+    with open_folder(library) as folder:
+        data = folder.read(name, folder.stat(name), MAX_VIEW_BYTES)
+        verify_view(data, review)
+        if review in PROFILE_NETRUNNERS:
+            from .tracker_bench import netrunner_view_release
+            release = netrunner_view_release(folder, review, data)
+    if release_sha256 is not None and (not release or release['release_sha256'] != release_sha256):
+        raise ValueError('NetRunner package changed after discovery')
+    return data, review, release
+
+
 class ReviewedViews:
     """Own only runtimes in REVIEWS and stop them with the desktop host."""
 
@@ -1421,29 +1440,26 @@ class ReviewedViews:
     def status(self):
         with self._lock:
             return [{'id': REVIEWS[name].widget, 'name': name, 'build': REVIEWS[name].build,
-                     'url': view.url, **({'receiver': view.binding[1]} if view.binding else {}),
+                     'url': view.url, **(view.release or {}),
+                     **({'receiver': view.binding[1]} if view.binding else {}),
                      **({'receiver_boot_id': view.binding[2],
                          'selection_epoch': view.binding[0].selection_epoch}
                         if REVIEWS[name].receiver_page and view.binding and len(view.binding) == 3 else {})}
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 
-    def load(self, library, config_root, name, *, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_cot_binding=None, mapster_cot_forward=None, mapster_reads=None, mapster_operations=None):
-        review = REVIEWS.get(name)
-        if review is None:
-            raise ValueError('Unknown reviewed desktop view')
-        with open_folder(library) as folder:
-            data = folder.read(name, folder.stat(name), MAX_VIEW_BYTES)
-        verify_view(data, review)
+    def load(self, library, config_root, name, *, release_sha256=None, parent_origin=None, binding=None, netrunner_network=None, netrunner_rtsp=None, netrunner_rtsp_update=None, netrunner_startup=None, netrunner_startup_install=None, netrunner_startup_save=None, netrunner_ap_channels=None, netrunner_scan=None, netrunner_prepare_wifi=None, netrunner_disconnect=None, netrunner_reconnect=None, netrunner_join=None, netrunner_ap_start=None, netrunner_ap_stop=None, netrunner_ap_update=None, picker_runtime=None, picker_fleet=None, picker_aliases=None, picker_config=None, picker_select=None, mapster_cot_binding=None, mapster_cot_forward=None, mapster_reads=None, mapster_operations=None):
+        data, review, release = read_view(library, name, release_sha256)
         with self._lock:
             if self._closed:
                 raise OSError('Desktop widget host is closed')
             current = self._running.get(name)
-            if current is not None and current.process.poll() is None and current.binding == binding:
+            if (current is not None and current.process.poll() is None
+                    and current.binding == binding and current.release == release):
                 return
             if current is not None:
                 self._running.pop(name).close()
-            self._running[name] = RunningView(data, review, config_root, parent_origin=parent_origin,
+            self._running[name] = RunningView(data, review, config_root, release=release, parent_origin=parent_origin,
                                                binding=binding, netrunner_network=netrunner_network,
                                                netrunner_rtsp=netrunner_rtsp, netrunner_rtsp_update=netrunner_rtsp_update,
                                                netrunner_startup=netrunner_startup,
@@ -1459,6 +1475,11 @@ class ReviewedViews:
                                                picker_aliases=picker_aliases, picker_config=picker_config, picker_select=picker_select,
                                                mapster_cot_binding=mapster_cot_binding, mapster_cot_forward=mapster_cot_forward,
                                                mapster_reads=mapster_reads, mapster_operations=mapster_operations)
+            if review.widget == 'netrunner':
+                # Retire the previous provider only after the replacement starts.
+                for old in tuple(self._running):
+                    if old != name and REVIEWS[old].widget == 'netrunner':
+                        self._running.pop(old).close()
 
     def unload(self, name):
         with self._lock:

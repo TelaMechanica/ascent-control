@@ -46,7 +46,10 @@ def bench(tmp_path, monkeypatch, request):
     boot.write_text(BOOT + '\n')
     tools = {name: name.encode() for name in receiver_ssh._NETRUNNER_TOOLS}
     payload = archive({'payload/' + key: data for key, data in tools.items()})
-    bundle = archive({'variants/' + family + '.zip': payload})
+    member = 'variants/' + family + '.zip'
+    descriptor = {'schema': 'ascent.receiver_widget_bundle.v1', 'id': 'netrunner', 'version': '2.10.2',
+                  'profiles': {family: {'file': member, 'version': component.split('-')[-1]}}}
+    bundle = archive({member: payload, 'bundle.json': json.dumps(descriptor).encode()})
     bundle_name = tracker_bench.NETRUNNER_BUNDLE
     monkeypatch.setattr(tracker_bench, 'NETRUNNER_VARIANTS', {family: component})
     monkeypatch.setitem(tracker_bench.RECEIVER_BUNDLES, bundle_name,
@@ -94,7 +97,7 @@ def bench(tmp_path, monkeypatch, request):
     return SimpleNamespace(root=root, boot=boot, marker=marker, pair=pairs[LATEST], old=pairs[PREVIOUS],
                            status=lambda: service.netrunner_widget_status(library=library, release_pins=pins),
                            act=operate, desktop=library / name, tools=tools, service=service, ssh=ssh,
-                           component=component, lease=lease)
+                           component=component, lease=lease, pins=pins)
 
 
 @pytest.mark.parametrize('bench', ['max', 'pro'], indirect=True)
@@ -199,3 +202,75 @@ def test_killed_writer_releases_receipt_lock_without_cleanup(bench):
     assert not (bench.root / '.install-lock').exists()
     assert bench.act('update')
     assert bench.status()['installed_version'] == '2.10.12'
+
+
+def test_provider_release_requires_unambiguous_verified_zip(bench, monkeypatch):
+    views = tracker_bench.reviewed_views
+    name = bench.desktop.name
+    review = tracker_bench.UNIFIED_WIDGET_SPECS[LATEST][2]
+    monkeypatch.setitem(views.REVIEWS, name, review)
+    library = bench.desktop.parent
+    archive = library / LATEST
+    digest = sha256(archive.read_bytes()).hexdigest()
+    row, = [r for r in tracker_bench.discover({'library': library}, bench.pins) if r['name'] == name]
+    assert row['release_sha256'] == digest and row['release_version'] == '2.10.12'
+    data, _, identity = views.read_view(library, name, digest)
+    assert data == bench.desktop.read_bytes()
+    assert identity == dict(release_name=LATEST, release_sha256=digest,
+                            release_version='2.10.12', provider_build=review.build)
+    with pytest.raises(ValueError, match='changed'):
+        views.read_view(library, name, '0' * 64)
+    monkeypatch.setitem(tracker_bench.UNIFIED_WIDGET_SPECS, 'ascent-netrunner-2.10.13.zip',
+                        ('netrunner', '2.10.13', review, name, tracker_bench.NETRUNNER_BUNDLE))
+    with pytest.raises(ValueError, match='Ambiguous'):
+        views.read_view(library, name, digest)
+
+
+@pytest.mark.parametrize('damage', ['missing', 'changed', 'bundle', 'desktop'])
+def test_resume_requires_matching_release_even_with_live_process(bench, monkeypatch, damage):
+    views = tracker_bench.reviewed_views
+    name = bench.desktop.name
+    library = bench.desktop.parent
+    archive = library / LATEST
+    digest = sha256(archive.read_bytes()).hexdigest()
+    monkeypatch.setitem(views.REVIEWS, name, tracker_bench.UNIFIED_WIDGET_SPECS[LATEST][2])
+    manager = views.ReviewedViews()
+    started = []
+
+    def launch(data, review, config, **options):
+        stopped = []
+        view = SimpleNamespace(binding=None, release=options['release'],
+                               process=SimpleNamespace(poll=lambda: 0 if stopped else None))
+        view.close = lambda: stopped.append(True)
+        started.append(view)
+        return view
+
+    monkeypatch.setattr(views, 'RunningView', launch)
+    try:
+        manager.load(library, library, name, release_sha256=digest)
+        manager.load(library, library, name, release_sha256=digest)
+        assert len(started) == 1
+        if damage == 'missing':
+            archive.unlink()
+        elif damage == 'changed':
+            archive.write_bytes(archive.read_bytes() + b'changed')
+        elif damage == 'bundle':
+            (library / tracker_bench.NETRUNNER_BUNDLE).write_bytes(b'changed')
+        else:
+            bench.desktop.write_bytes(b'changed')
+        with pytest.raises((ValueError, FileNotFoundError)):
+            manager.load(library, library, name, release_sha256=digest)
+        assert len(started) == 1
+    finally:
+        manager.close()
+
+
+@pytest.mark.parametrize('bench', ['max', 'pro'], indirect=True)
+def test_receiver_receipt_prevents_reopening_old_provider(bench):
+    check = bench.service.netrunner_view_binding
+    bench.marker.write_text(bench.old.document)
+    assert check(bench.pins, provider_digest=bench.old.provider_sha256)
+    assert bench.act('update')
+    with pytest.raises(AccessDenied, match='NETRUNNER_PROVIDER_MISMATCH'):
+        check(bench.pins, provider_digest=bench.old.provider_sha256)
+    assert check(bench.pins, provider_digest=bench.pair.provider_sha256)

@@ -6746,6 +6746,13 @@ class Handler(SimpleHTTPRequestHandler):
                                                      expected_sha256=body.get('sha256'))
             self.server.widget_catalog_status(rescan=True)
             return {'ok': True, 'copied': copied}
+        release_sha256 = None
+        if action == 'load' and set(body) == {'name', 'source', 'release_sha256'}:
+            review = reviewed_views.REVIEWS.get(body['name']) if isinstance(body['name'], str) else None
+            release_sha256 = body.pop('release_sha256')
+            if (review not in reviewed_views.PROFILE_NETRUNNERS or not isinstance(release_sha256, str)
+                    or not re.fullmatch('[a-f0-9]{64}', release_sha256)):
+                raise ValueError('Invalid NetRunner package identity')
         offline = False
         if action == 'load' and set(body) == {'name', 'source', 'offline'}:
             review = reviewed_views.REVIEWS.get(body['name']) if isinstance(body['name'], str) else None
@@ -6816,9 +6823,13 @@ class Handler(SimpleHTTPRequestHandler):
                               reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER,
                               reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS):
                     from ascent_core.service_access import AccessDenied
+                    if review in reviewed_views.PROFILE_NETRUNNERS:
+                        if not release_sha256:
+                            raise ValueError('Missing NetRunner release identity')
+                        reviewed_views.read_view(library, body['name'], release_sha256)
                     try:
                         service = _receiver_service()
-                        binding = service.netrunner_view_binding(pins)
+                        binding = service.netrunner_view_binding(pins, provider_digest=review.digest)
                     except (AccessDenied, CredentialError):
                         raise ValueError('Selected receiver cannot open NetRunner') from None
 
@@ -6967,7 +6978,7 @@ class Handler(SimpleHTTPRequestHandler):
                         return read_receiver(lambda: service.netrunner_view_stop_ap(
                             reviewed_target=binding, release_pins=pins, check_view=check_view))
 
-                    options = {'binding': binding,
+                    options = {'binding': binding, 'release_sha256': release_sha256,
                                'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins))}
                     family = reported_receiver_family(binding[1]['device_name'])
                     if family in ('pro', 'max'):
