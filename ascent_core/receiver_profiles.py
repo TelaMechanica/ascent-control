@@ -7,7 +7,7 @@ import re
 class _Profile:
     family: str
     variant: str | None
-    observed_versions: tuple[str, ...]
+    catalog_versions: tuple[str, ...]
     service_client_key_type: str
     revision: str
     regional_read_board: str | None = None
@@ -25,15 +25,19 @@ class _Profile:
         }
 
 
-# Keys are complete reported model names. The version lists describe observed
-# model/firmware pairs and carry no evidence about supported operations.
+# Catalog matching includes the two Classic and Max release targets. Observed
+# hardware stays scoped to its own variant and firmware in _HARDWARE.
+# This list does not authorize device operations.
+_PAIRED_TARGETS = ("19.2.14", "19.2.17")
 _REPORTED_MODELS = {
-    "Ascent_VRX": _Profile("classic", None, ("19.2.14",), "ecdsa", revision="4"),
-    "Ascent_VRX_pro": _Profile("pro", None, ("18.21.10",), "ed25519", revision="4"),
+    "Ascent_VRX": _Profile("classic", None, _PAIRED_TARGETS, "ecdsa", revision="5",
+        regional_read_board="FPV-Ascent-Gnd-485-V1.1-1.0"),
+    "Ascent_VRX_pro": _Profile("pro", None, ("18.21.10",), "ed25519", revision="4",
+        regional_read_board="Ascent-VRX-Pro-V3.0-1.0"),
     "Ascent_VRX_Max": _Profile("max", None, (), "ed25519", revision="5"),
-    "Ascent_VRX_max_WF": _Profile("max", "wf", ("19.2.4", "19.2.14", "19.2.17"), "ed25519", revision="6",
+    "Ascent_VRX_max_WF": _Profile("max", "wf", ("19.2.4", *_PAIRED_TARGETS), "ed25519", revision="6",
         regional_read_board="Ascent-VRX-Max-V2.2-10.0"),
-    "Ascent_VRX_max_HF": _Profile("max", "hf", ("18.21.7", "19.2.14"), "ed25519", revision="5",
+    "Ascent_VRX_max_HF": _Profile("max", "hf", ("18.21.7", *_PAIRED_TARGETS), "ed25519", revision="6",
         regional_read_board="Ascent-VRX-Max-V2.2-3.0"),
 }
 
@@ -61,13 +65,25 @@ _TAGGED_FIRMWARE = re.compile(r"([a-z_]+)_([0-9]+_[0-9]+_[0-9]+)")
 _BARE_FIRMWARE = re.compile(r"v?([0-9]+\.[0-9]+\.[0-9]+)")
 
 
-def supports_max_regional_read(name, hardware, firmware):
-    """Both Max boards share a read path. This does not qualify any write."""
+def regional_read_family(name, hardware, firmware):
+    """Match a reported board for observation only. Never authorize a change."""
     model = _REPORTED_MODELS.get(name) if isinstance(name, str) else None
-    if not model or model.family != "max" or not model.regional_read_board:
-        return False
-    return (hardware == model.regional_read_board and isinstance(firmware, str)
-            and firmware.startswith("Ascent_VRX_Max_") and _TAGGED_FIRMWARE.fullmatch(firmware.lower()) is not None)
+    if not model or not model.regional_read_board or hardware != model.regional_read_board:
+        return None
+    if not isinstance(firmware, str) or not firmware.isascii():
+        return None
+    match = _TAGGED_FIRMWARE.fullmatch(firmware.lower())
+    if not match or _FIRMWARE_FAMILIES.get(match[1]) != model.family:
+        return None
+    if model.family == "max":
+        return model.family if firmware.startswith("Ascent_VRX_Max_") else None
+    if match[2].replace("_", ".") not in model.catalog_versions:
+        return None
+    if model.family == "classic" and firmware.startswith(("Ascent_G_Gnd_", "Ascent_G_GND_")):
+        return model.family
+    if model.family == "pro" and firmware.startswith("Ascent_VRX_Pro_"):
+        return model.family
+    return None
 
 
 def profile_definitions():
@@ -98,7 +114,7 @@ def resolve_receiver_profile(raw_name, firmware=None):
     family, version = _firmware_identity(firmware)
     if family is not None and family != profile.family:
         return {"status": "ambiguous"}
-    status = "matched" if version in profile.observed_versions else "unqualified_firmware"
+    status = "matched" if version in profile.catalog_versions else "unqualified_firmware"
     return {"status": status, **profile.descriptor()}
 
 # A record describes what its source established on the specified sample or image.
@@ -163,6 +179,9 @@ _HARDWARE = {
         )),
         _Evidence("classic-baseband-artifact", "firmware_artifact", None, None, (
             ("baseband_family", "Artosyn AR8030 family", None),
+        )),
+        _Evidence("classic-19-2-17-enrollment", "archived_qualification", "19.2.17", None, (
+            ("service_credential_class", "ECDSA P-256", "enrolled_service_operations"),
         )),
         _Evidence("classic-enrollment-review", "documented_compatibility", "19.2.14", None, (
             ("service_credential_class", "ECDSA P-256", "enrolled_service_operations"),

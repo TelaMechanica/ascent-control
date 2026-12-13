@@ -254,6 +254,12 @@ document for receiver and boot binding and their offered operations.
 | `unknown` | The observations did not identify a model. |
 | `ambiguous` | The observations support conflicting definitions. |
 
+Classic, Max WF and Max HF target 19.2.14 and 19.2.17. Pro stays on
+18.21.10. Matching a Max target lets
+widgets use the shared Max platform references. HF 19.2.17 has no live
+board-specific qualification in this catalog. Check operation availability
+separately for each session.
+
 Both identified outcomes carry `family`, `definition_id` and
 `definition_revision`. A `variant` string gives the variant when resolved.
 The field can be absent or null. Unknown and ambiguous observations carry

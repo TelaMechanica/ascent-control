@@ -131,6 +131,9 @@ def test_desktop_routes_enforce_edition_and_host_token(server, monkeypatch, edit
 
 
 @pytest.mark.parametrize('name,board,firmware,flag,mode', [
+    ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0', 'Ascent_G_Gnd_19_2_14', 7, 'fcc'),
+    ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0', 'Ascent_G_Gnd_19_2_17', 0, 'unknown'),
+    ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0', 'Ascent_G_Gnd_19_2_17', 7, 'fcc'),
     (_PROFILE[0], _PROFILE[1], 'Ascent_VRX_Max_19_2_17', 7, 'fcc'),
     ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.2-3.0', 'Ascent_VRX_Max_19_2_14', 7, 'fcc'),
     ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.2-3.0', 'Ascent_VRX_Max_18_21_7', 0, 'stock'),
@@ -153,6 +156,9 @@ def test_observation_only_profiles_do_not_authorize_changes(name, board, firmwar
 
 
 @pytest.mark.parametrize('changes', [
+    {'device_name': 'Ascent_VRX_pro', 'hardware': 'Ascent-VRX-Pro-V3.0-1.0', 'firmware': 'Ascent_VRX_Pro_19_2_17'},
+    {'device_name': 'Ascent_VRX_pro', 'hardware': 'Ascent-VRX-Pro-V3.0-1.0', 'firmware': 'Ascent_VRX_Pro_19_2_14'},
+    {'device_name': 'Ascent_VRX', 'hardware': 'FPV-Ascent-Gnd-485-V1.1-1.0', 'firmware': 'Ascent_G_Gnd_18_21_10'},
     {'firmware': 'Ascent_VRX_Max_19_2_17_extra'},
     {'firmware': 'Ascent_VRX_Max_19_2_17', 'hardware': 'Ascent-VRX-Max-V2.2-3.0'},
     {'firmware': 'Ascent_VRX_Max_19_2_17', 'device_name': 'Ascent_VRX_Max'},

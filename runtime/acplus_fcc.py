@@ -5,7 +5,7 @@ import secrets
 import time
 
 import caddx_fcc_unlock as vendor
-from ascent_core.receiver_profiles import resolve_receiver_profile, supports_max_regional_read
+from ascent_core.receiver_profiles import regional_read_family
 from ascent_core.service_access import AccessDenied
 from ascent_core.service_records import host_key_fingerprint
 
@@ -15,9 +15,8 @@ from ascent_core.service_records import host_key_fingerprint
 _PROFILE = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0', 'Ascent_VRX_Max_19_2_4')
 # A status observation is independent of qualification for a change. Match
 # the recorded board and firmware as well as the shared catalog identity.
-_STATUS_ONLY = {
-    ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10'): ('vrx.pro', 4),
-}
+# Classic's stock baseline is unverified. Never label an unknown value stock.
+_OBSERVED_STOCK = {'max': vendor.BB_STB_OFF, 'pro': 4}
 _FLAG_VALUES = (vendor.BB_STB_OFF, vendor.BB_STB_ON)
 _BOOT_ID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 _REVIEW_AGE = 60.0
@@ -61,11 +60,8 @@ class FccControl:
     def _capture(service, *, observation=False):
         target = service._selector.capture()
         key = (target.device_name, target.hardware, target.firmware)
-        if key != _PROFILE and not (observation and supports_max_regional_read(*key)):
-            allowed = _STATUS_ONLY.get(key) if observation else None
-            profile = resolve_receiver_profile(target.device_name, target.firmware)
-            if not allowed or profile.get('status') != 'matched' or profile.get('definition_id') != allowed[0]:
-                raise AccessDenied('FCC_PROFILE_UNSUPPORTED')
+        if key != _PROFILE and not (observation and regional_read_family(*key)):
+            raise AccessDenied('FCC_PROFILE_UNSUPPORTED')
         if not target.serial_number:
             raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
         return target
@@ -110,7 +106,7 @@ class FccControl:
         target = self._capture(service, observation=True)
         key = (target.device_name, target.hardware, target.firmware)
         read_only = key != _PROFILE
-        stock = _STATUS_ONLY[key][1] if key in _STATUS_ONLY else vendor.BB_STB_OFF
+        stock = _OBSERVED_STOCK.get(regional_read_family(*key))
         identity = target.binding.receiver_identity
         with service.enrolled(target, key_type=None) as lease:
             observed = self._observe(service, lease)
@@ -138,7 +134,7 @@ class FccControl:
             'flag': observed.flag,
             'read_only': read_only,
             'observed_mode': ('fcc' if observed.flag == vendor.BB_STB_ON else
-                              'stock' if observed.flag == stock else 'unknown'),
+                              'stock' if stock is not None and observed.flag == stock else 'unknown'),
             'expanded_table_present': observed.table,
             'vendor_request_pending': observed.pending,
             'review_id': token,
