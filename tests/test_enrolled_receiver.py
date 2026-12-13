@@ -1441,12 +1441,14 @@ def test_reviewed_widget_command_uses_the_real_authenticated_channel_path(tmp_pa
         yield '127.0.0.1', 1234
 
     class Process:
-        stdout = BytesIO(b'fixture receipt\n')
+        stdin = BytesIO()
+        stdout = BytesIO(b'AC_WIDGET_READY_V1\nfixture receipt\n\n__AC_WIDGET_RC__0\n')
         stderr = BytesIO()
 
         def __init__(self, args, **kwargs):
             assert 'StrictHostKeyChecking=yes' in args
-            assert args[-1].startswith('( fixture') and '__AC_WIDGET_RC__' in args[-1]
+            assert 'AC_WIDGET_READY_V1' in args[-1] and 'fixture' not in args[-1]
+            assert '-n' not in args
 
         def __enter__(self):
             return self
@@ -1455,7 +1457,7 @@ def test_reviewed_widget_command_uses_the_real_authenticated_channel_path(tmp_pa
             return False
 
         def wait(self, *, timeout):
-            assert timeout == 20
+            assert 0 < timeout <= 20
             return 0
 
     monkeypatch.setattr(receiver_ssh.subprocess, 'Popen', Process)
@@ -1527,3 +1529,74 @@ def test_unified_picker_uses_reviewed_provider_without_legacy_archives(tmp_path)
         for loading in (True, False):
             with pytest.raises(AccessDenied, match='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED'):
                 picker.picker_max_program((tmp_path / desktop).read_bytes(), loading=loading)
+
+
+@pytest.mark.parametrize('mode', ['clean', 'disconnect', 'lost_after', 'bad_header', 'closed_twice',
+                                  'revoked_before_send', 'changed_session', 'partial', 'changed_payload'])
+def test_widget_delivery_reconnects_only_before_sending_bytes(tmp_path, mode):
+    import subprocess
+    from contextlib import contextmanager
+    from ascent_core.receiver_ssh import ReadinessSsh, _capture_keyscan
+
+    attempts = []
+    writes = tmp_path / 'effect'
+    script = 'echo one >> effect; echo verified'
+    state = {'bound': True}
+
+    def check():
+        if not state['bound']:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+
+    @contextmanager
+    def auth(*args, **kwargs):
+        check()
+        assert kwargs['stdin']
+        yield ['sh', '-c'], None
+        check()
+
+    def capture(args, env, *, source, timeout):
+        assert 'effect' not in args[-1]
+        assert not source.started
+        attempts.append(1)
+        if mode == 'closed_twice' or (mode == 'disconnect' and len(attempts) == 1):
+            args[-1] = 'exit 255'
+        elif mode == 'changed_session':
+            state['bound'] = False
+            return 255, b''
+        elif mode == 'bad_header':
+            args[-1] = 'echo unexpected; exit 255'
+        elif mode == 'revoked_before_send':
+            state['bound'] = False
+        elif mode == 'partial':
+            source.payload = source.payload[:10]
+        elif mode == 'changed_payload':
+            source.payload += b'\n'
+        # Run a real local shell, with the effect limited to a temporary directory.
+        import shlex
+        args[-1] = 'cd ' + shlex.quote(str(tmp_path)) + ' || exit 1\n' + args[-1]
+        code, output = _capture_keyscan(args, env, source=source, timeout=timeout)
+        if mode == 'lost_after':
+            assert source.started and code == 0
+            return 255, b''
+        return code, output
+
+    ssh = ReadinessSsh(channel=None, capture=capture)
+    ssh._authenticated_args = auth
+    enrollment = SimpleNamespace(target=None, host_public_key=None, credential=None, check=check)
+    def run():
+        return ssh._run_reviewed_widget_command(enrollment, script, 5)
+
+    if mode in ('bad_header', 'revoked_before_send', 'changed_session', 'closed_twice'):
+        with pytest.raises(AccessDenied):
+            run()
+    elif mode in ('partial', 'changed_payload'):
+        assert run()['rc'] == 79
+    elif mode == 'lost_after':
+        assert run()['rc'] == 255
+    else:
+        assert run() == {'rc': 0, 'exit': 0, 'stdout': 'verified\n'}
+    assert len(attempts) == (2 if mode in ('disconnect', 'closed_twice') else 1)
+    if mode in ('clean', 'disconnect', 'lost_after'):
+        assert writes.read_text() == 'one\n'
+    else:
+        assert not writes.exists()

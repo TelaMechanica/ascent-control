@@ -94,12 +94,47 @@ def _option_path(path):
     return '"' + text + '"'
 
 
+@dataclass(repr=False)
+class _WidgetDelivery:
+    """One reviewed command. Never reconnect after the first delivery attempt."""
+    payload: bytes
+    check: object
+    started: bool = False
+
+    def launcher(self):
+        # No command bytes in the reconnectable request. Preserve final newlines
+        # and refuse an incomplete stream before executing any part of the job.
+        return ('set -eu\n'
+                'printf "AC_WIDGET_READY_V1\\n"\n'
+                'job=$(cat; printf .)\n'
+                'job=${job%.}\n'
+                'actual=$(printf %s "$job" | sha256sum)\n'
+                f'test "${{actual%% *}}" = {hashlib.sha256(self.payload).hexdigest()} || exit 79\n'
+                'exec sh -c "$job"')
+
+
 def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5, limit=16384):
     data = bytearray(); oversized = Event()
-    with subprocess.Popen(args, stdin=source, stdout=subprocess.PIPE,
+    delivery = source if isinstance(source, _WidgetDelivery) else None
+    errors = []
+    with subprocess.Popen(args, stdin=subprocess.PIPE if delivery else source, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
         def drain(pipe, keep):
             try:
+                if keep and delivery:
+                    with process.stdin as writer:
+                        line = pipe.readline(64)
+                        if line != b'AC_WIDGET_READY_V1\n':
+                            if line:
+                                errors.append(AccessDenied('WIDGET_PROGRAM_RESPONSE_UNVERIFIED'))
+                            return
+                        try:
+                            delivery.check()
+                        except Exception as exc:
+                            errors.append(exc)
+                            return
+                        delivery.started = True
+                        writer.write(delivery.payload)
                 while True:
                     chunk = pipe.read(4096)
                     if not chunk: break
@@ -110,7 +145,8 @@ def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5, limit=1
                             break
                         data.extend(chunk)
             except OSError:
-                pass
+                if keep and delivery:
+                    errors.append(AccessDenied('WIDGET_PROGRAM_RESPONSE_UNVERIFIED'))
         threads = [Thread(target=drain, args=(process.stdout, True), daemon=True),
                    Thread(target=drain, args=(process.stderr, False), daemon=True)]
         for thread in threads: thread.start()
@@ -121,6 +157,10 @@ def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5, limit=1
         finally:
             for thread in threads: thread.join(timeout=1)
         if oversized.is_set(): raise AccessDenied('SSH_OBSERVATION_TOO_LARGE')
+        if delivery and any(thread.is_alive() for thread in threads):
+            raise AccessDenied('WIDGET_PROGRAM_RESPONSE_UNVERIFIED')
+        if errors:
+            raise errors[0]
         return result, bytes(data)
 
 
@@ -1019,23 +1059,37 @@ echo PICKER_TRANSFER_VERIFIED
         """
         wrapped = ('( ' + command + '\n)\n__ac_rc=$?\n'
                    'printf "\\n%s%d\\n" ' + "'" + self._WIDGET_RC_SENTINEL + "'" + ' "$__ac_rc"\n')
-        with self._authenticated_args(
-            enrollment.target, enrollment.host_public_key, enrollment.credential,
-            enrollment.check, stdin=source_data is not None, channel_timeout=timeout + 5
-        ) as (args, env):
-            if source_data is None:
-                code, output = self._capture([*args, wrapped], env, timeout=timeout)
-            else:
-                from .service_dependencies import verified_mirror
-                from .mapster_lifecycle import verified_engine_transfer
-                if not isinstance(source_data, bytes) or not source_data or (
-                        len(source_data) > 8192 and not verified_mirror(source_data)
-                        and not verified_engine_transfer(command, source_data)):
-                    raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
-                with TemporaryFile() as source:
-                    source.write(source_data)
-                    source.seek(0)
-                    code, output = self._capture([*args, wrapped], env, source=source, timeout=timeout)
+        if source_data is not None:
+            from .service_dependencies import verified_mirror
+            from .mapster_lifecycle import verified_engine_transfer
+            if not isinstance(source_data, bytes) or not source_data or (
+                    len(source_data) > 8192 and not verified_mirror(source_data)
+                    and not verified_engine_transfer(command, source_data)):
+                raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
+        deadline = time.monotonic() + timeout
+        delivery = _WidgetDelivery(wrapped.encode('utf-8'), enrollment.check)
+        for attempt in range(2):
+            with self._authenticated_args(
+                enrollment.target, enrollment.host_public_key, enrollment.credential,
+                enrollment.check, stdin=True, channel_timeout=timeout + 5
+            ) as (args, env):
+                if source_data is not None:
+                    # Uploads already use stdin. They are never replayed.
+                    with TemporaryFile() as source:
+                        source.write(source_data)
+                        source.seek(0)
+                        code, output = self._capture([*args, wrapped], env, source=source, timeout=timeout)
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise AccessDenied('SSH_OBSERVATION_TIMEOUT')
+                code, output = self._capture([*args, delivery.launcher()], env, source=delivery,
+                                             timeout=remaining)
+            if delivery.started:
+                break
+            if code != 255 or output or attempt:
+                raise AccessDenied('WIDGET_PROGRAM_RESPONSE_UNVERIFIED')
+            enrollment.check()
         match = re.search(re.escape(self._WIDGET_RC_SENTINEL).encode() + rb'(\d+)', output)
         if match:
             code = int(match.group(1))

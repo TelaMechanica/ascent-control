@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 import pytest
+from widget_shell_fixture import local_widget_shell
 
 from ascent_core import receiver_ssh, tracker_bench
 from ascent_core.service_access import AccessDenied, ReceiverBinding
@@ -85,7 +86,7 @@ def bench(tmp_path, monkeypatch, request):
                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
         return result.returncode, result.stdout
 
-    ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
+    ssh = receiver_ssh.ReadinessSsh(channel=None, capture=local_widget_shell(capture))
     ssh._authenticated_args = lambda *a, **k: nullcontext((['fixture'], {}))
     service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
                               enrollments=None, transport=ssh, enabled=lambda: True)

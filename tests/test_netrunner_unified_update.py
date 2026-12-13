@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 import pytest
+from widget_shell_fixture import local_widget_shell
 
 from ascent_core import tracker_bench
 from ascent_core.service_access import AccessDenied
@@ -217,7 +218,7 @@ def test_unload_is_bound_to_one_boot_through_readback(tmp_path, monkeypatch, res
     def enrolled(*_args, **_kwargs):
         yield SimpleNamespace(target=target, host_public_key=None, credential=None, check=lambda: None)
 
-    ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
+    ssh = receiver_ssh.ReadinessSsh(channel=None, capture=local_widget_shell(capture))
     monkeypatch.setattr(ssh, '_authenticated_args', authenticated)
     service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
                               enrollments=None, transport=ssh, enabled=lambda: True)
@@ -281,7 +282,7 @@ def test_dependency_delta_checks_reused_tools_before_swapping(tmp_path, monkeypa
     def enrolled(*_args, **_kwargs):
         yield SimpleNamespace(target=None, host_public_key=None, credential=None, check=lambda: None)
 
-    ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
+    ssh = receiver_ssh.ReadinessSsh(channel=None, capture=local_widget_shell(capture))
     monkeypatch.setattr(ssh, '_authenticated_args', authenticated)
     service = ReceiverService(selector=None, credentials=None, enrollments=None, transport=ssh, enabled=lambda: True)
     monkeypatch.setattr(service, 'enrolled', enrolled)
@@ -356,7 +357,7 @@ def test_resume_after_killed_receiver_shell(tmp_path, monkeypatch, case):
         yield ['fixture'], {}
 
     def transport():
-        ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
+        ssh = receiver_ssh.ReadinessSsh(channel=None, capture=local_widget_shell(capture))
         monkeypatch.setattr(ssh, '_authenticated_args', auth)
         return ssh
 
@@ -500,7 +501,7 @@ hostapd_cli() {{ echo state=ENABLED; echo 'num_sta[0]=0'; }}
     def authenticated(*_args, **_kwargs):
         yield ['fixture'], {}
 
-    transport = ssh.ReadinessSsh(channel=None, capture=capture)
+    transport = ssh.ReadinessSsh(channel=None, capture=local_widget_shell(capture))
     monkeypatch.setattr(transport, '_authenticated_args', authenticated)
     en = SimpleNamespace(target=None, host_public_key=None, credential=None, check=lambda: None)
     state = dict(startup_digest=pin['startup_sha256'], expected_boot_id=BOOT)
