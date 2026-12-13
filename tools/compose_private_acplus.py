@@ -85,6 +85,7 @@ def read_overlay(root, source, *, panel=False):
         raise ValueError('Non-ordinary public source root')
     pinned(fixed_path(source, 'release/public-payload.json'), overlay['public_manifest_sha256'])
     if panel:
+        from panel_image_privacy import check_panel_image
         manifest = json.loads((source / 'release/public-payload.json').read_text(encoding='utf-8'))
         modules = manifest.get('panel_overlay_sources', {})
         if set(modules) != {name for name in fixed_payload if name.endswith('.py')}:
@@ -94,6 +95,8 @@ def read_overlay(root, source, *, panel=False):
                       (relative in modules and modules[relative] != item['private_sha256'])):
             raise ValueError('Panel preview must use approved modules without replacing public files')
         pinned(fixed_path(root, relative), item['private_sha256'])
+        if panel and relative.endswith('.bin'):
+            check_panel_image(fixed_path(root, relative).read_bytes())
         if item.get('public_sha256'):
             pinned(fixed_path(source, relative), item['public_sha256'])
         elif (source / relative).exists():

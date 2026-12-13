@@ -35,6 +35,14 @@ def test_panel_preview_cannot_replace_shared_source_or_repin_code(tmp_path):
         return read(variant, baseline, panel=True)
 
     assert check() == spec
+    image = 'runtime/panel-templates/C01.bin'
+    original = (variant / image).read_bytes()
+    (variant / image).write_bytes(b'\x00' + b'/'.join((b'', b'Users', b'test-fixture', b'sdk.c')))
+    files[image]['private_sha256'] = digest(variant / image)
+    with pytest.raises(ValueError, match='workstation path'):
+        check()
+    (variant / image).write_bytes(original)
+    files[image]['private_sha256'] = digest(variant / image)
     files['runtime/dev_harness.py'] = dict(files['runtime/tracker_pairing.py'])
     with pytest.raises(ValueError, match='inventory'):
         check()
@@ -44,3 +52,18 @@ def test_panel_preview_cannot_replace_shared_source_or_repin_code(tmp_path):
     files[module]['private_sha256'] = digest(variant / module)
     with pytest.raises(ValueError, match='approved modules'):
         check()
+
+
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-16le', 'utf-16be'])
+@pytest.mark.parametrize('parts', [
+    ('D:', 'Users', 'test-fixture', 'sdk', 'driver.c'),
+    ('', 'home', 'test-fixture', 'sdk', 'driver.c'),
+    ('', 'AppData', 'Local', 'tools', 'driver.c'),
+])
+def test_panel_images_reject_embedded_profile_paths_without_logging_them(encoding, parts):
+    check = runpy.run_path(str(Path(__file__).parents[1] / 'tools/panel_image_privacy.py'))['check_panel_image']
+    path = ('\\' if parts[0] else '/').join(parts)
+    with pytest.raises(ValueError, match='workstation path') as error:
+        check(b'\xe9\x00' + path.encode(encoding) + b'\x00')
+    assert 'test-fixture' not in str(error.value)
+    check(b'\xe9\x00' + b'/sdk/cores/driver.c\x00')

@@ -6,10 +6,14 @@ import re
 import shutil
 import subprocess
 import tempfile
+import sys
 
 from prepare_returns import prepare
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / 'tools'))
+from panel_image_privacy import check_panel_image
+
 BOARD = 'esp32:esp32:esp32s3:FlashMode=dio,FlashSize=8M,PartitionScheme=default_8MB,PSRAM=disabled'
 CLI = '/mnt/c/Program Files/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe'
 CAPACITY = 1852688
@@ -123,7 +127,7 @@ def main(nightwitch, costume, output, tracker):
         ['wslpath', '-u', windows_temp_path], text=True
     ).strip())
     work=Path(tempfile.mkdtemp(prefix='ascent-max-r6-',dir=windows_temp))
-    print('Compile directory', work, flush=True)
+    print('Compile directory', work.name, flush=True)
     sketch, video = stage(work, costume, tracker, nightwitch)
     subprocess.run([CLI,'compile','--fqbn',BOARD,'--library',win(work/'MatcWire'),'--build-path',win(work/'build'),
                     '--output-dir',win(work/'out'),win(sketch)],cwd=work,check=True)
@@ -135,6 +139,7 @@ def main(nightwitch, costume, output, tracker):
     elf = (work/'build/max_idle.ino.elf').read_bytes()
     if app[176:208] != hashlib.sha256(elf).digest() or app.count(video)!=1:
         raise ValueError('Firmware does not match the ELF or selected media')
+    check_panel_image(app)
     out=output
     if out.exists():
         if out.read_bytes()!=app:
