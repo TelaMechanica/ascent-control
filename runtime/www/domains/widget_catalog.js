@@ -277,7 +277,9 @@
         if(receiverPicker){
           const actions=lifecycleActions('picker');
           if(pickerState==='running'||pickerState==='runtime_unavailable'){
-            observe('picker',pickerVersion??'—',pickerState==='running'?'Loaded':'Runtime unavailable',actions);
+            const status=pickerState==='running'?'Loaded':'Runtime unavailable';
+            const inUse=picker.operations?.unload?.reason==='picker_libraries_in_use';
+            observe('picker',pickerVersion??'—',inUse?status+' · Unload blocked while VRX libraries are in use':status,actions);
           }else if(pickerState==='absent'){
             const load=actions.find(entry=>entry.action==='install');
             observe('picker','—','Unloaded',actions,!lastPickerUnload&&!load);

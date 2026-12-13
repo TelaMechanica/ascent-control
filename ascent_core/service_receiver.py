@@ -514,8 +514,10 @@ class ReceiverService:
             absent = (all(value == 'absent' for value in files.values())
                       and lines[-4:-1] == ['running no', 'mapped no', 'startup no'])
             return {'state': 'Absent' if absent else 'Unknown'}
+        # Stock processes can keep the Picker libraries mapped after its runtime exits.
+        installed = {'version': '1.2.1', 'libraries_mapped': lines[-3] == 'mapped yes'}
         if lines[-4] != 'running yes':
-            return {'version': '1.2.1', 'state': 'Runtime unavailable'}
+            return {**installed, 'state': 'Runtime unavailable'}
 
         current = self._transport._run_reviewed_widget_command(enrollment, _PICKER_RUNTIME_STATUS, 5)
         enrollment.check()
@@ -532,7 +534,7 @@ class ReceiverService:
                 expected = {'result': 'status', 'lifecycle': '1', 'loaded': '1', 'faulted': '0'}
                 if all(fields.get(name) == value for name, value in expected.items()):
                     state = 'Loaded'
-        return {'version': '1.2.1', 'state': state}
+        return {**installed, 'state': state}
 
     def apply_picker_max_action(self, *, reviewed_target, library, action):
         from .picker_unload import PICKER_MAX_BUNDLE, PICKER_MAX_PROVIDERS, picker_max_load_assets, picker_max_program
@@ -612,7 +614,7 @@ class ReceiverService:
                 raise AccessDenied(error)
             observed = self._picker_max_inventory(enrollment)
             expected = {'version': '1.2.1', 'state': 'Loaded'} if loading else {'state': 'Absent'}
-            if observed != expected:
+            if not observed or any(observed.get(k) != v for k, v in expected.items()):
                 raise AccessDenied(error)
 
     def picker_view_binding(self):

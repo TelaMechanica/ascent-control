@@ -309,11 +309,14 @@ def receiver_lifecycle(report, packages):
     if family == 'max' and picker_state == 'absent' and picker.get('load_available') is True:
         picker_offers.append({'action': 'install', 'id': 'picker-max-1.2.1', 'version': '1.2.1'})
     elif family == 'max' and picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
-        picker_offers.append({'action': 'unload', 'id': 'picker-max-1.2.1', 'version': picker_version})
+        if picker.get('libraries_mapped') is False:
+            picker_offers.append({'action': 'unload', 'id': 'picker-max-1.2.1', 'version': picker_version})
         visible = picker.get('visible')
         if picker_state == 'running' and isinstance(visible, bool):
             picker_offers.append({'action': 'hide' if visible else 'show', 'id': 'picker-max-1.2.1', 'version': picker_version})
     widget('picker', picker_state, picker_version, picker_offers, extra_actions=('show', 'hide'))
+    if family == 'max' and picker_state in ('running', 'runtime_unavailable') and picker.get('libraries_mapped') is True:
+        widgets['picker']['operations']['unload']['reason'] = 'picker_libraries_in_use'
     if source:
         widgets['picker']['page_source'] = source
 

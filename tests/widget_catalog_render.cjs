@@ -320,6 +320,18 @@ function mount(request, options={}){
   pickerWidgets.page.close();
  }
 
+ {
+  const manager=mount(async()=>({ok:true,receiver,receiver_session,lifecycle:{
+   schema:'ascent.widget.lifecycle.v1',receiver,receiver_session,widgets:{picker:{
+    page_source:'receiver',receiver_state:'running',receiver_payload_version:'1.2.1',
+    operations:{unload:{available:false,offers:[],reason:'picker_libraries_in_use'}}
+   }}}}),{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(manager.root.textContent.includes('Loaded · Unload blocked while VRX libraries are in use'));
+  assert(!walk(manager.root).some(node=>node.textContent==='Unload'));
+  manager.page.close();
+ }
+
  const pickerStatus=(page,receiverState)=>({page_source:page,receiver_state:receiverState,
   receiver_payload_version:'bound-version',operations:{load:{available:true,offers:[
    {release_id:'bound-picker-package',receiver_payload_version:'offered-version'}]}}});

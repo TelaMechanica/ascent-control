@@ -371,7 +371,13 @@ def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
     assert widgets['netrunner']['operations']['update']['offers'] == [
         {'release_id': 'netrunner-reviewed', 'receiver_payload_version': '2.10.3'},
     ]
-    assert widgets['picker']['operations']['unload']['available']
+    assert not widgets['picker']['operations']['unload']['available']
+    report['picker_inventory'].update(libraries_mapped=True, visible=True)
+    blocked = receiver_lifecycle(report, [])['widgets']['picker']['operations']
+    assert blocked['unload'] == {'available': False, 'reason': 'picker_libraries_in_use', 'offers': []}
+    assert blocked['hide']['available']
+    report['picker_inventory']['libraries_mapped'] = False
+    assert receiver_lifecycle(report, [])['widgets']['picker']['operations']['unload']['available']
     assert widgets['picker']['operations']['update']['reason'] == 'no_reviewed_update'
     assert widgets['mapster']['receiver_payload_version'] is None
     assert widgets['mapster']['operations']['load']['available']
@@ -405,7 +411,8 @@ def test_widget_release_offers_match_receiver_profile_and_session(name, firmware
     report = {
         'receiver': receiver,
         'receiver_session': {'receiver_id': receiver_id, 'boot_id': boot},
-        'picker_inventory': {'state': 'Loaded' if loaded else 'Absent', 'version': '1.2.1', 'load_available': True},
+        'picker_inventory': {'state': 'Loaded' if loaded else 'Absent', 'version': '1.2.1', 'load_available': True,
+                             'libraries_mapped': False},
         'mapster_inventory': {'ok': True, 'files_present': loaded, 'installed_version': version if loaded else None,
                               'load_available': True, 'unload_available': True},
     }

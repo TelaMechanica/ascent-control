@@ -1006,7 +1006,14 @@ def test_picker_manager_distinguishes_exact_payload_from_live_owner(monkeypatch)
     owner = 'STATUS result=status lifecycle=1 loaded=1 faulted=0'
     for status, expected in ((owner, 'Loaded'), (owner + ' loaded=0', 'Runtime unavailable')):
         replies.extend([exact, {'rc': 0, 'stdout': status + '\n'}])
-        assert service.picker_max_inventory(reviewed_target=binding) == {'version': '1.2.1', 'state': expected}
+        assert service.picker_max_inventory(reviewed_target=binding) == {
+            'version': '1.2.1', 'state': expected, 'libraries_mapped': False}
+    for running in ('yes', 'no'):
+        flags = trailer.replace('mapped no', 'mapped yes').replace('running yes', 'running ' + running)
+        replies.append({'rc': 0, 'stdout': inventory + flags})
+        if running == 'yes':
+            replies.append({'rc': 0, 'stdout': owner + '\n'})
+        assert service.picker_max_inventory(reviewed_target=binding)['libraries_mapped'] is True
     unknown = inventory.replace(next(iter(_PICKER_MAX_FILES.values())), '0' * 64, 1)
     replies.append({'rc': 0, 'stdout': unknown + trailer})
     assert service.picker_max_inventory(reviewed_target=binding) == {'state': 'Unknown'}
