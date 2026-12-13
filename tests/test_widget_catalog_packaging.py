@@ -16,12 +16,16 @@ def test_only_curated_read_only_widget_modules_are_shipped():
     assert targets == expected
     links = {n.text.replace(chr(92), '/') for n in ET.parse(ROOT / 'src/Ascent.Desktop/Ascent.Desktop.csproj').iter('Link')}
     assert targets <= links
-    for name in expected:
-        check_python(ROOT / name)
-    check_python(ROOT / 'runtime/dev_harness.py')
+    # Check every shipped importer, including transport and receiver adapters.
+    for entry in profile['files']:
+        path = Path(entry['source'])
+        if path.suffix == '.py' and path.parts[0] in ('ascent_core', 'runtime'):
+            check_python(ROOT / path)
 
 
 @pytest.mark.parametrize('parent,name,code', [
+    ('ascent_core', 'receiver_ssh.py', 'from .widget_manager import install'),
+    ('ascent_core', 'receiver_ssh.py', 'from .widget_sdk.extra import run'),
     ('ascent_core', 'widget_catalog.py', 'from .widget_manager import install'),
     ('ascent_core', 'widget_catalog_host.py', 'from .widget_runtime import execute'),
     ('runtime', 'dev_harness.py', 'from ascent_core.widget_manager import install'),

@@ -24,6 +24,7 @@ PUBLIC_WIDGET_IMPORTS = {
     ('ascent_core', 'picker_unload.py', 1): {'widget_catalog_io', 'widget_sdk'},
     ('ascent_core', 'reviewed_views.py', 1): {'widget_catalog_io'},
     ('ascent_core', 'tracker_bench.py', 1): {'widget_catalog', 'widget_catalog_io', 'widget_sdk'},
+    ('ascent_core', 'receiver_ssh.py', 1): {'widget_sdk'},
     ('ascent_core', 'widget_sdk.py', 1): {'widget_catalog_io'},
     ('ascent_core', 'widget_catalog.py', 1): {'widget_sdk', 'widget_catalog_io'},
     ('ascent_core', 'widget_catalog_host.py', 1): {'widget_catalog', 'widget_catalog_io'},
