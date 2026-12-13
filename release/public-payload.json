@@ -1184,8 +1184,8 @@
       "target": "ascent_core/widget_catalog_host.py"
     },
     {
-      "bytes": 40927,
-      "sha256": "a27678ab9f95b5d1315bd3664ea9c9a12116f82bfd818b8f2f84f398ec98088c",
+      "bytes": 42332,
+      "sha256": "df161a5836f627a9ab6a70946c80e470677fa31249431cc7cefe26a663d5940a",
       "source": "runtime/www/domains/widget_catalog.js",
       "target": "runtime/www/domains/widget_catalog.js"
     },
@@ -1286,8 +1286,8 @@
       "target": "ascent_core/widget_release_catalog.py"
     },
     {
-      "bytes": 6550,
-      "sha256": "e83071cc9a469572d950fa025bb36ccef0538d7af9863dec86ce419b998a25d3",
+      "bytes": 6982,
+      "sha256": "a9ba23805ebe2312907d9b2f88112feeed428515e30eef372ac4487f8d513e60",
       "source": "ascent_core/tracker_station.py",
       "target": "ascent_core/tracker_station.py"
     },
@@ -1427,7 +1427,7 @@
     "ascent_core/tracker_home_worker.py": "4c1805e69c6430daab2cfbc5d2fa00fe98d3869d590da82961093bf7fc95975b",
     "ascent_core/tracker_inventory.py": "7a035bb448d311266bc231aad7ac268c1d8fde389e706c1702640b1f689e52a8",
     "ascent_core/tracker_recovery.py": "7379eb9567fbb2bc2cbe0a0f7c5c7c26eddc658be592c6c32ae808e9eea49876",
-    "ascent_core/tracker_station.py": "e83071cc9a469572d950fa025bb36ccef0538d7af9863dec86ce419b998a25d3",
+    "ascent_core/tracker_station.py": "a9ba23805ebe2312907d9b2f88112feeed428515e30eef372ac4487f8d513e60",
     "ascent_core/tracker_status_worker.py": "d76cd4e0c9ecc6cf6235de2f6d0e4eea812b6723b9d8e0973a3c68cb8250acd4",
     "ascent_core/widget_catalog.py": "8573fa2f984fca49b72bcde0792f9263252162184d0093dc71bc019c4c8529b6",
     "ascent_core/widget_catalog_host.py": "a0d559d84cbd68ea0f4bb62ae35226756b8da191bc7d7e56fdaffa88fb7caa9b",
@@ -1648,7 +1648,7 @@
     "runtime/www/assets/rc/svg/tbs_tango_2.svg": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
     "runtime/www/domains/rc_source.js": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
     "runtime/www/domains/rf_diagnostics.js": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-    "runtime/www/domains/widget_catalog.js": "a27678ab9f95b5d1315bd3664ea9c9a12116f82bfd818b8f2f84f398ec98088c",
+    "runtime/www/domains/widget_catalog.js": "df161a5836f627a9ab6a70946c80e470677fa31249431cc7cefe26a663d5940a",
     "runtime/www/i18n.js": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
     "runtime/www/i18n/en.json": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
     "runtime/www/i18n/ru.json": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",
@@ -1679,7 +1679,7 @@
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "45330271417648545b74ed6bf7f8cb79b3dccf3c1589e0277c32d7fa74277021",
+    "tests/locked_ui.py": "652376d26dd729b65fe35919dd1535a769af88f4ed0198b893370a5bef871d59",
     "tests/max_ethernet_ui_check.cjs": "d58d83ae3ec16c0a616d6c54786a3b906ceb4aca225eefb51e9d36faea27f316",
     "tests/public_diagnostics_flow.cjs": "b1c40b704ebefe6f73544fd8eb20d8797e5e8418f5094247227fab2e1ff28c0b",
     "tests/public_live_interaction.cjs": "56a71f9bb168ab0af163cde6c0bed1e26e1102dcf9bb2ad95b026630f71b51ae",
@@ -1758,7 +1758,7 @@
     "tests/test_tracker_package_lifecycle.py": "347753352b1699eec60d2ab82e511cec6e471751eb91ae60685a6d437634d952",
     "tests/test_tracker_receiver_lifecycle.py": "fb39296f56fb1175bd4897a503e92756fc69368c8732c8e06a4ac07f19887879",
     "tests/test_tracker_recovery.py": "effc42b7fb6aa168f48032fb1e74c39d8bc50faf85e14c9c4be2ff407a574fcd",
-    "tests/test_tracker_station.py": "ffb11cec0e14e3cca42e8c16cf585c2415e2ded25d281b1f1f8544c838deaba0",
+    "tests/test_tracker_station.py": "1d2207701d84f7c8041a91a7819918b27bd78169d4573c05c2af3069c744a1a3",
     "tests/test_tracker_status.py": "c2a825981d615a3be0d68bca79ebaf32bfdbf0cdd8c650f765d21981c1dfb421",
     "tests/test_vtx_recovery.py": "fea8c3d79585099ee307d472f7c99db1cf275573f203df040dd4dc7fb8605223",
     "tests/test_widget_catalog.py": "7d1edf6b6b1b1b7506601ec8c2ec5a741c9a03553330f79c78cdc929d15b0182",
@@ -1779,7 +1779,7 @@
     "tests/test_widget_source_inventory.py": "6dd9c1ba464ab766d6a80ee5365ab46a3f67c58bb58ba27f3796ef9bb69aad80",
     "tests/test_windows_device_inventory_native.py": "88ecfa16d21a59dd343b181c545fee2e0e6ada5752dbc6d478d0803feba1997d",
     "tests/tracker_home_bridge.cjs": "df5f1606ad1ac3d6e41d91940275d45793cc4766dc4e0f17fb5bdf0005927c11",
-    "tests/widget_catalog_render.cjs": "a29d9b2afd7b071c175e1440ea74fe1715d794c89d8ccbd08cd84c26a05697fb",
+    "tests/widget_catalog_render.cjs": "6bf22cc1caf94428d1000315b70f14eabf0ca756f1a077df83204ba4a7785a28",
     "tests/widget_local_form.cjs": "fe18b33b2d103257a7cf9bff3ab2e2c3a690be5f5f5d5e69082acaab9a4a98a4",
     "tests/widget_mapster_session.cjs": "cbcba178b1f8c2e78189d4589c5f00526db25f7b1b5e7e5e33a61395c69459c8",
     "tests/widget_netrunner_session.cjs": "682d9408e4bcf8684f2ade38723bc0612a8a2963b91b317738716b0d87897cf4",

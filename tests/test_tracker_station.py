@@ -184,3 +184,21 @@ def test_post_unload_never_retries_after_boot_change(session):
     assert 'station_action' not in s.observe({'state': 'absent'})
     assert probe.call_count == 1
     assert s.calls == ['unload']
+
+
+@pytest.mark.parametrize('failure,pending', [
+    (TimeoutError(), True), (station.subprocess.TimeoutExpired('probe', 30), True),
+    (AccessDenied('RECEIVER_BINDING_CHANGED'), False), (PermissionError(), False)])
+def test_absent_station_offers_only_fresh_read_after_transient_failure(session, failure, pending):
+    s = session
+    s.package.write_bytes(s.data)
+    s.apply('unload')
+    probe = s.service._read_widget_session
+    probe.reset_mock()
+    probe.side_effect = failure
+    result = s.observe({'state': 'absent'})
+    assert result.get('station_pending', False) is pending
+    assert (result.get('station_reason') == 'access_denied') is not pending
+    assert 'station_action' not in result
+    assert probe.call_count == 1
+    assert s.calls == ['unload']

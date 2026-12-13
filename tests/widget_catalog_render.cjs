@@ -502,6 +502,47 @@ function mount(request, options={}){
   assert(!button(view.root,'Unload'));
   view.page.close();
  }
+ for(const id of ['tracker','picker','mapster','netrunner']){
+  for(const outcome of ['ready','busy','close','reselect','reboot','denied']){
+   let writes=0,reads=0;
+   const view=mount(async(path,method,body)=>{
+    if(path.endsWith('/manager/action')){
+     writes++;assert.equal(body.widget_id,id);assert.equal(body.action,'unload');
+     return {ok:true};
+    }
+    if(writes)reads++;
+    if(reads&&outcome==='denied'&&id!=='tracker')return {ok:false,error:'ACCESS_DENIED'};
+    const present=!writes, ready=reads>1&&outcome!=='busy';
+    const offer={available:true,offers:[{release_id:'sample',receiver_payload_version:'1.2.3'}]};
+    const session=reads>1&&outcome==='reboot'?{...receiver_session,boot_id:'87654321-1234-1234-1234-123456789abc'}:receiver_session;
+    const row={receiver_state:present?(id==='netrunner'?'present':'running'):'absent',
+     receiver_payload_version:present?'1.2.3':null,page_source:'receiver',legacy:present,startup:present,
+     operations:present?{unload:offer}:ready?{load:offer}:{}};
+    return {...verified,receiver_session:session,selection_epoch:reads>1&&outcome==='reselect'?13:12,
+     files_present:present,tracker_inventory:{station_reason:outcome==='denied'?'access_denied':null,station_action:ready?'install':null},
+     mapster_inventory:{files_present:present},picker_inventory:{state:present?'Loaded':'Absent'},
+     lifecycle:{...bound,receiver_session:session,widgets:{[id]:row}}};
+   },{advanced:false,selectedTarget:receiver});
+   await flush();
+   const done=button(view.root,'Unload').onclick();
+   await flush();
+   if(outcome==='close')view.page.close();
+   for(let count=0;count<2&&view.timers.size;count++){
+    const [key,run]=view.timers.entries().next().value;
+    view.timers.delete(key);run();await flush();
+   }
+   await done;
+   assert.equal(writes,1);
+   assert.equal(reads,outcome==='close'||outcome==='denied'?1:outcome==='busy'?3:2,id+' '+outcome);
+   assert.equal(view.timers.size,0);
+   if(outcome==='ready')assert(button(view.root,id==='tracker'?'Load':'Load 1.2.3'),id);
+   if(outcome==='reselect'||outcome==='reboot'){
+    assert(view.root.textContent.includes('Receiver session changed.'));
+    assert(!button(view.root,'Load')&&!button(view.root,'Load 1.2.3'));
+   }
+   view.page.close();
+  }
+ }
  for(const loaded of [true,false]){
   let action;
   const view=mount(async(path,method,body)=>{

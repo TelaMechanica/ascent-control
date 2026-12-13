@@ -108,13 +108,22 @@ def observation(service, reviewed_target, boot_id, inventory, library, config):
             elif _inspect(service, reviewed_target, boot_id, 'unload') == 'unload':
                 return dict(inventory, station_action='unload')
         _retained(_private(config, receiver))
-        action = _inspect(service, reviewed_target, boot_id, 'recover')
-        if action is None and inventory.get('state') == 'absent':
-            # A handoff can still be settling on the first post-unload read.
-            # Recheck once on the same binding and boot. Never retry a write,
-            # an access denial, or a change of receiver.
-            time.sleep(0.35)
-            action = _inspect(service, reviewed_target, boot_id, 'recover')
+        # Only a verified retained copy permits waiting for a handoff.
+        # Access denial, receiver changes and invalid backups fail closed.
+        absent = inventory.get('state') == 'absent'
+        for attempt in range(2 if absent else 1):
+            if attempt:
+                time.sleep(0.35)
+            try:
+                action = _inspect(service, reviewed_target, boot_id, 'recover')
+            except (AccessDenied, PermissionError):
+                return dict(inventory, station_reason='access_denied') if absent else inventory
+            except (OSError, subprocess.TimeoutExpired):
+                # Let the manager schedule a fresh read. A second synchronous
+                # timeout can exceed the request deadline.
+                return dict(inventory, station_pending=True) if absent else inventory
+            if action is not None:
+                break
         if action == 'recover':
             return dict(inventory, state='interrupted', station_action='recover')
         if action == 'install' and inventory.get('state') == 'absent':

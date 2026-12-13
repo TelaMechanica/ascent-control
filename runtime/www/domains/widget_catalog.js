@@ -212,9 +212,17 @@
       receiverPanel.appendChild(receiverBody);
       root.appendChild(receiverPanel);
     }
+    let finishWait=null;
+    function waitForStatus(delay){
+      return new Promise(resolve=>{
+        const token=schedule(()=>{finishWait=null;resolve();},delay);
+        finishWait=()=>{cancel(token);finishWait=null;resolve();};
+      });
+    }
     async function refreshReceiver(operation,afterImport){
       if(!selectedTarget||closed||receiverBusy)return;
       receiverBusy=true;
+      const priorReport=verifiedReport;
       verifiedReport=null;observations.clear();renderStatus();
       receiverNotice.textContent=operation?'Applying receiver widget change…':'Reading receiver widgets…';
       let actionProblem='';
@@ -247,11 +255,29 @@
             else actionProblem='The receiver did not verify the widget change.';
           }
         }
-        const report=await request('/api/widgets/manager','GET');
-        if(closed||refreshAfterImport&&!operation)return;
-        if(report?.ok!==true||!sameReceiver(report.receiver,selectedTarget))throw Error('Could not verify widgets on the selected receiver.');
-        const bootId=receiverBoot(report);
-        if(!bootId)throw Error('Could not verify the receiver boot.');
+        let report,bootId;
+        const unload=operation?.action==='unload'&&!actionProblem&&Number.isSafeInteger(priorReport?.selection_epoch);
+        for(let attempt=0; ;attempt++){
+          report=await request('/api/widgets/manager','GET');
+          if(closed||refreshAfterImport&&!operation)return;
+          if(report?.ok!==true||!sameReceiver(report.receiver,selectedTarget))throw Error('Could not verify widgets on the selected receiver.');
+          bootId=receiverBoot(report);
+          if(!bootId)throw Error('Could not verify the receiver boot.');
+          if(!unload)break;
+          if(report.selection_epoch!==priorReport.selection_epoch||report.receiver.device_id!==priorReport.receiver.device_id||
+             bootId!==operation.expected_boot_id||!boundWidgets(report))
+            throw Error('Receiver session changed. Refresh the selected receiver.');
+          const row=report.lifecycle.widgets[operation.widget_id];
+          if(row?.receiver_state!=='absent'||row.operations?.load?.available===true||
+             (operation.widget_id==='tracker'&&report.tracker_inventory?.station_reason==='access_denied'))break;
+          if(attempt===2){
+            actionProblem='Unloaded. LOAD is unavailable. Check the package and refresh receiver status.';
+            break;
+          }
+          receiverNotice.textContent='Unloaded. Checking LOAD availability…';
+          await waitForStatus(attempt===0?750:1500);
+          if(closed)return;
+        }
         const receiverActionTarget={expected_target:report.receiver,expected_boot_id:bootId};
         if(operation&&!actionProblem&&operation.expected_boot_id!==bootId)
           actionProblem='The receiver restarted before the widget change could be verified.';
@@ -631,7 +657,7 @@
     if(advanced)read();
     refreshPackages();
     refreshReceiver();
-    return {close(){closed=true;epoch++;clearTimer();}};
+    return {close(){closed=true;epoch++;finishWait?.();clearTimer();}};
   }
   global.AscentWidgetCatalog=Object.freeze({mount,boundWidgets,compareVersions});
 })(globalThis);
