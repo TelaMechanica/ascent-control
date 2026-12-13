@@ -27,6 +27,24 @@ _NETRUNNER_TEMP_FILES = (*_NETRUNNER_AP_CONFIG_FILES, '/tmp/ascent_wpa.log')
 _NETRUNNER_CONTROL_DIR = '/tmp/ascent_wpa_ctrl'
 
 
+def netrunner_boot_guard(expected_boot_id):
+    """Check the boot inside each SSH command before its first side effect."""
+    if expected_boot_id is None:
+        return ''
+    if not isinstance(expected_boot_id, str) or not re.fullmatch(
+            r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id):
+        raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+    return ('boot=$(cat /proc/sys/kernel/random/boot_id) || { echo WIDGET_BOOT_UNVERIFIED; exit 73; }; '
+            f'test "$boot" = {expected_boot_id} || {{ echo WIDGET_BOOT_CHANGED; exit 73; }}; ')
+
+
+def check_netrunner_boot_reply(output):
+    if isinstance(output, bytes):
+        output = output.decode('ascii', errors='replace')
+    if isinstance(output, str) and output.strip() in ('WIDGET_BOOT_UNVERIFIED', 'WIDGET_BOOT_CHANGED'):
+        raise AccessDenied(output.strip())
+
+
 def _netrunner_stage_path(filename, transaction):
     if filename not in _NETRUNNER_TOOLS:
         raise AccessDenied('NETRUNNER_TOOL_NOT_ALLOWED')
@@ -206,18 +224,20 @@ class ReadinessSsh:
             inventory[name] = None if digest == 'absent' else digest
         return inventory
 
-    def prepare_netrunner_stage(self, enrollment):
+    def prepare_netrunner_stage(self, enrollment, *, expected_boot_id=None):
         root = _NETRUNNER_ROOT
         command = (f'set -e; umask 077; test ! -L /usrdata/ascent; test ! -L {root}; '
                    f'mkdir -p {root}; test "$(readlink -f {root})" = {root}; '
                    'echo NETRUNNER_STAGING_READY')
+        command = netrunner_boot_guard(expected_boot_id) + command
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
                                       enrollment.credential, enrollment.check) as (args, env):
             code, output = self._capture([*args, command], env)
+        check_netrunner_boot_reply(output)
         if code != 0 or output.strip() != b'NETRUNNER_STAGING_READY':
             raise AccessDenied('NETRUNNER_STAGING_NOT_READY')
 
-    def stage_netrunner_tool(self, enrollment, *, filename, transaction, payload, expected_digest):
+    def stage_netrunner_tool(self, enrollment, *, filename, transaction, payload, expected_digest, expected_boot_id=None):
         """Stage one verified asset without replacing the installed NetRunner tools."""
         staged = _netrunner_stage_path(filename, transaction)
         if (not isinstance(payload, bytes) or not 0 < len(payload) <= 4 * 1024 * 1024
@@ -231,17 +251,19 @@ class ReadinessSsh:
             f'test "$(sha256sum {staged} | cut -d \' \' -f1)" = {expected_digest}; '
             'echo NETRUNNER_STAGE_VERIFIED'
         )
+        command = netrunner_boot_guard(expected_boot_id) + command
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
                                       enrollment.credential, enrollment.check, stdin=True) as (args, env):
             with TemporaryFile() as source:
                 source.write(payload)
                 source.seek(0)
                 code, output = self._capture([*args, command], env, source=source)
+        check_netrunner_boot_reply(output)
         if code != 0 or output.strip() != b'NETRUNNER_STAGE_VERIFIED':
             raise AccessDenied('NETRUNNER_TOOL_STAGE_UNCONFIRMED')
 
-    def verify_netrunner_stage(self, enrollment, *, transaction, expected_files):
-        """Verify the full staged set on the enrolled receiver before activation."""
+    def verify_netrunner_stage(self, enrollment, *, transaction, expected_files, reused=frozenset()):
+        """Verify the candidate set, including unchanged tools at their live paths."""
         if set(expected_files) != set(_NETRUNNER_TOOLS):
             raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
         checks = []
@@ -250,6 +272,8 @@ class ReadinessSsh:
             if not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
                 raise AccessDenied('NETRUNNER_TOOL_DIGEST_MISMATCH')
             path = _netrunner_stage_path(name, transaction)
+            if name in reused:
+                path = f'{_NETRUNNER_ROOT}/{name}'
             checks.append(f'test -f {path}; test ! -L {path}; '
                           f'test "$(sha256sum {path} | cut -d \' \' -f1)" = {digest}')
         root = _NETRUNNER_ROOT
@@ -268,7 +292,7 @@ class ReadinessSsh:
                 not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)):
             raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
         names = _NETRUNNER_TOOLS
-        if set(expected_files) != set(names) or (expected_current and set(expected_current) != set(names)):
+        if set(expected_files) != set(names) or (expected_current is not None and set(expected_current) != set(names)):
             raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
         for digest in (*expected_files.values(), *(expected_current or {}).values()):
             if not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
@@ -284,6 +308,14 @@ class ReadinessSsh:
             live = f'{root}/{name}'
             previous = f'{backup}/{name}'
             digest = expected_files[name]
+            if expected_current and expected_current[name] == digest:
+                # Never rewrite a reused executable, including during rollback.
+                # Keep a complete backup for the existing recovery verifier.
+                tests.extend((f'test -f {live}', f'test ! -L {live}',
+                              f"""test "$(sha256sum {live} | cut -d ' ' -f1)" = {digest}"""))
+                copy.append(f'cp -p {live} {previous}')
+                restore.append(f'rm -f {previous}')
+                continue
             tests.extend((f'test -f {path}', f'test ! -L {path}', f'test ! -L {live}',
                           f'test "$(sha256sum {path} | cut -d \' \' -f1)" = {digest}'))
             if expected_current:
@@ -294,6 +326,9 @@ class ReadinessSsh:
             else:
                 tests.append(f'test ! -e {live}')
                 restore.append(f'rm -f {live}')
+            # A failed move leaves a staged file behind. Remove only the
+            # verified path from this transaction while holding the lock.
+            restore.append(f'rm -f {path}')
             moves.append(f'chmod 755 {path}; mv -f {path} {live}')
         lock = f'{root}/.install-lock'
         unlock = f'rmdir {lock}'
@@ -302,7 +337,7 @@ class ReadinessSsh:
         command = '; '.join([
             'set -e', 'umask 077', f'test ! -L {root}', f'test "$(readlink -f {root})" = {root}',
             *boot_check, f'mkdir {lock}', f"trap '{unlock}' 0", *tests, f'mkdir {backup}', *copy,
-            "trap '" + '; '.join(['set +e', *restore, unlock]) + "' 0",
+            "trap '" + '; '.join(['set +e', *restore, f'rmdir {backup}', unlock]) + "' 0",
             "trap 'exit 73' HUP INT TERM", *moves, 'sync',
             f"trap '{unlock}' 0", 'echo NETRUNNER_BUNDLE_ACTIVATED',
         ])
@@ -312,7 +347,8 @@ class ReadinessSsh:
         if code != 0 or output.strip() != b'NETRUNNER_BUNDLE_ACTIVATED':
             raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
 
-    def remove_netrunner(self, enrollment, *, transaction, expected_files, approved_backups=(), startup_hashes=()):
+    def remove_netrunner(self, enrollment, *, transaction, expected_files, approved_backups=(), startup_hashes=(),
+                         expected_boot_id=None):
         """Remove verified NetRunner files once its network processes are idle."""
         if set(expected_files) != set(_NETRUNNER_TOOLS):
             raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
@@ -571,6 +607,7 @@ class ReadinessSsh:
         sync
         echo NETRUNNER_TOOLS_REMOVED
         """
+        command = netrunner_boot_guard(expected_boot_id) + command
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
                                       enrollment.credential, enrollment.check,
                                       channel_timeout=30) as (args, env):
@@ -580,6 +617,7 @@ class ReadinessSsh:
                 if str(error) == 'SSH_OBSERVATION_TIMEOUT':
                     raise AccessDenied('NETRUNNER_REMOVAL_TIMEOUT') from None
                 raise
+        check_netrunner_boot_reply(output)
         receipt = output.strip()
         if code == 0 and receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_STATE_UNVERIFIED',
                                      b'NETRUNNER_LEGACY_DHCP_ACTIVE', b'NETRUNNER_RECEIVER_LOCK_HELD'):

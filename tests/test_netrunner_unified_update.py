@@ -160,3 +160,151 @@ def test_update_cannot_report_success_after_boot_change(monkeypatch, observed, e
         service.manage_netrunner_release(target, key_type=None, verified_files=files,
             version='2.10.2', approved_versions={'2.10.2': digests}, action='install', expected_boot_id=boot)
     assert calls == [{'expected_boot_id': boot}]
+
+
+BOOT = '00000000-0000-0000-0000-000000000001'
+RESTART = '00000000-0000-0000-0000-000000000002'
+
+
+@pytest.mark.parametrize('restart_after', ['inventory', 'ap_probe', 'ap_stop', 'address', 'remove', None])
+def test_unload_is_bound_to_one_boot_through_readback(tmp_path, monkeypatch, restart_after):
+    """Run the host's actual shell commands against a disposable simulated receiver."""
+    import subprocess
+    from ascent_core import receiver_ssh
+
+    root = tmp_path / 'tools'
+    root.mkdir()
+    hook = tmp_path / 'startup'
+    ap = tmp_path / 'ap'
+    ap.mkdir()
+    (ap / 'started').write_text('NETRUNNER_AP_STARTED\n')
+    tools = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
+    for name in tools:
+        (root / name).write_text(name)
+    files = {name: sha256(name.encode()).hexdigest() for name in tools}
+    boot = tmp_path / 'boot'
+    boot.write_text(BOOT + '\n')
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_ROOT', str(root))
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_STARTUP', str(hook))
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_CONTROL_DIR', str(tmp_path / 'control'))
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_TEMP_FILES', (str(tmp_path / 'ap.log'),))
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_AP_CONFIG_FILES', (str(tmp_path / 'ap.conf'),))
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+        device_name='Ascent_VRX_max_WF', serial_number='fixture', hardware='fixture', firmware='19.2.17',
+        host='192.0.2.1', source_ip='192.0.2.2')
+    calls = []
+
+    def capture(args, env, **options):
+        script = args[-1].replace('/proc/sys/kernel/random/boot_id', str(boot))
+        script = script.replace('/tmp/ascent-netrunner-ap-v1', str(ap))
+        prefix = 'pidof() { return 1; }; ip() { return 0; }; sync() { :; }; '
+        result = subprocess.run(['sh', '-c', prefix + script], capture_output=True, timeout=5)
+        for token, phase in [('NETRUNNER_INVENTORY_COMPLETE', 'inventory'),
+                             ('NETRUNNER_AP_PRESENT', 'ap_probe'), ('NETRUNNER_AP_STOPPED', 'ap_stop'),
+                             ('NETRUNNER_OWNED_ADDRESS_CLEARED', 'address'), ('NETRUNNER_TOOLS_REMOVED', 'remove')]:
+            if token.encode() in result.stdout:
+                calls.append(phase)
+                if phase == restart_after:
+                    boot.write_text(RESTART + '\n')
+        return result.returncode, result.stdout
+
+    @contextmanager
+    def authenticated(*_args, **_kwargs):
+        yield ['fixture'], {}
+
+    @contextmanager
+    def enrolled(*_args, **_kwargs):
+        yield SimpleNamespace(target=target, host_public_key=None, credential=None, check=lambda: None)
+
+    ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
+    monkeypatch.setattr(ssh, '_authenticated_args', authenticated)
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=ssh, enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', enrolled)
+    args = dict(reviewed_target=service._widget_target_document(target), library=tmp_path,
+                release_id='fixture', release_pins={'fixture': {'widget_id': 'netrunner', 'files': files}},
+                action='unload', expected_boot_id=BOOT)
+    if restart_after:
+        with pytest.raises(AccessDenied, match='WIDGET_BOOT_CHANGED'):
+            service.apply_netrunner_widget_action(**args)
+    else:
+        assert service.apply_netrunner_widget_action(**args)
+    assert ap.exists() == (restart_after in ('inventory', 'ap_probe'))
+    assert root.exists() == (restart_after not in ('remove', None))
+    if root.exists():
+        assert {p.name: sha256(p.read_bytes()).hexdigest() for p in root.iterdir()} == files
+    if restart_after and restart_after != 'remove':
+        assert calls[-1] == restart_after
+
+
+@pytest.mark.parametrize('case', ['update', 'rollback', 'drift', 'interrupted', 'restart', 'partial'])
+def test_dependency_delta_checks_reused_tools_before_swapping(tmp_path, monkeypatch, case):
+    import subprocess
+    from ascent_core import receiver_ssh
+
+    root = tmp_path / 'tools'
+    root.mkdir()
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_ROOT', str(root))
+    names = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
+    original = {name: name.encode() for name in names}
+    wanted = {**original, 'ascent_wifi_channels': b'new channels', 'wpa_supplicant': b'new supplicant'}
+    for name, payload in original.items():
+        (root / name).write_bytes(payload)
+    shared = root / 'wpa_cli'
+    inode = shared.stat().st_ino
+    boot = tmp_path / 'boot'
+    boot.write_text(BOOT + '\n')
+    staged = []
+
+    def capture(args, env, **kwargs):
+        command = args[-1].replace('/proc/sys/kernel/random/boot_id', str(boot))
+        if case == 'interrupted':
+            command = 'mv() { case "$2" in *.wpa_supplicant.new-*) return 9;; esac; command mv "$@"; }; ' + command
+        proc = subprocess.run(['sh', '-c', 'sync() { :; }; ' + command],
+                              stdin=kwargs.get('source'), capture_output=True, timeout=5)
+        if b'NETRUNNER_STAGE_VERIFIED' in proc.stdout:
+            staged.append(kwargs['source'].tell())
+            if case == 'restart':
+                boot.write_text(RESTART + '\n')
+        if case == 'drift' and b'NETRUNNER_BUNDLE_VERIFIED' in proc.stdout:
+            shared.write_bytes(b'changed by another owner')
+        if case == 'partial' and b'NETRUNNER_INVENTORY_COMPLETE' in proc.stdout:
+            return 0, b'NETRUNNER_INVENTORY_COMPLETE\n'
+        return proc.returncode, proc.stdout
+
+    @contextmanager
+    def authenticated(*_args, **_kwargs):
+        yield ['fixture'], {}
+
+    @contextmanager
+    def enrolled(*_args, **_kwargs):
+        yield SimpleNamespace(target=None, host_public_key=None, credential=None, check=lambda: None)
+
+    ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
+    monkeypatch.setattr(ssh, '_authenticated_args', authenticated)
+    service = ReceiverService(selector=None, credentials=None, enrollments=None, transport=ssh, enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', enrolled)
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'))
+    action = 'rollback' if case == 'rollback' else 'update'
+    version = '2.10.0' if action == 'rollback' else '2.10.2'
+    versions = {number: {n: sha256(data).hexdigest() for n, data in files.items()}
+                for number, files in [('2.10.1', original), (version, wanted)]}
+    errors = {'partial': 'INVENTORY_UNVERIFIED', 'restart': 'BOOT_CHANGED',
+              'drift': 'ACTIVATION_UNCONFIRMED', 'interrupted': 'ACTIVATION_UNCONFIRMED'}
+    args = dict(key_type=None, verified_files=wanted, version=version, approved_versions=versions,
+                action=action, expected_boot_id=BOOT)
+    if case in errors:
+        with pytest.raises(AccessDenied, match=errors[case]):
+            service.manage_netrunner_release(target, **args)
+    else:
+        transaction = service.manage_netrunner_release(target, **args)
+        backup = root / ('.previous-' + transaction)
+        assert {p.name: p.read_bytes() for p in backup.iterdir()} == original
+    expected = original.copy() if case in errors else wanted
+    if case == 'drift':
+        expected['wpa_cli'] = b'changed by another owner'
+    assert {name: (root / name).read_bytes() for name in names} == expected
+    if case == 'interrupted':
+        assert sorted(p.name for p in root.iterdir()) == sorted(names)
+    assert shared.stat().st_ino == inode
+    assert len(staged) == {'partial': 0, 'restart': 1}.get(case, 2)

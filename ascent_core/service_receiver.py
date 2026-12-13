@@ -2302,15 +2302,18 @@ echo NETRUNNER_STARTUP_SAVED
                 enrollment.check()
                 if observed != pin['files']:
                     raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
-                self._settle_netrunner_ap_before_unload(enrollment)
-                self._clear_netrunner_client_address_before_unload(enrollment)
+                guard = {'expected_boot_id': expected_boot_id} if expected_boot_id is not None else {}
+                self._settle_netrunner_ap_before_unload(enrollment, **guard)
+                self._clear_netrunner_client_address_before_unload(enrollment, **guard)
                 self._transport.remove_netrunner(
                     enrollment, transaction=transaction, expected_files=observed,
                     approved_backups=[entry['files'] for entry in supported.values()],
-                    startup_hashes=[entry['startup_sha256'] for entry in supported.values() if 'startup_sha256' in entry])
+                    startup_hashes=[entry['startup_sha256'] for entry in supported.values() if 'startup_sha256' in entry],
+                    **guard)
                 enrollment.check()
                 remaining = self._transport.inspect_netrunner_tools(enrollment)
                 enrollment.check()
+                self._verify_netrunner_boot(enrollment, target, expected_boot_id)
                 if remaining != dict.fromkeys(pin['files']):
                     raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
             return transaction
@@ -2330,19 +2333,37 @@ echo NETRUNNER_STARTUP_SAVED
             library=library, release_id=release_id, release_pins=release_pins, action=action,
             expected_boot_id=expected_boot_id)
 
-    def _settle_netrunner_ap_before_unload(self, enrollment):
+    def _verify_netrunner_boot(self, enrollment, target, expected_boot_id):
+        if expected_boot_id is None:
+            return
+        reply, session = self._read_widget_session(enrollment, target, ':', 5)
+        enrollment.check()
+        if reply.get('rc') != 0 or not session.get('boot_id'):
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+        if session['boot_id'] != expected_boot_id:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+
+    def _netrunner_unload_step(self, enrollment, command, timeout, expected_boot_id):
+        from .receiver_ssh import check_netrunner_boot_reply, netrunner_boot_guard
+        enrollment.check()
+        result = self._transport._run_reviewed_widget_command(
+            enrollment, netrunner_boot_guard(expected_boot_id) + command, timeout)
+        enrollment.check()
+        check_netrunner_boot_reply(result.get('stdout'))
+        return result
+
+    def _settle_netrunner_ap_before_unload(self, enrollment, *, expected_boot_id=None):
         command = (
             'root=/tmp/ascent-netrunner-ap-v1; '
             'if [ -e "$root" ] || [ -L "$root" ]; then echo NETRUNNER_AP_PRESENT; '
             'else echo NETRUNNER_AP_ABSENT; fi'
         )
-        result = self._transport._run_reviewed_widget_command(enrollment, command, 5)
-        enrollment.check()
+        result = self._netrunner_unload_step(enrollment, command, 5, expected_boot_id)
         if result.get('rc') != 0:
             raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
         state = result.get('stdout')
         if state == 'NETRUNNER_AP_PRESENT\n':
-            self._stop_enrolled_netrunner_ap(enrollment)
+            self._stop_enrolled_netrunner_ap(enrollment, expected_boot_id=expected_boot_id)
         elif state != 'NETRUNNER_AP_ABSENT\n':
             raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
 
@@ -2358,18 +2379,15 @@ echo NETRUNNER_STARTUP_SAVED
 }
 """
 
-    def _clear_netrunner_client_address_before_unload(self, enrollment):
+    def _clear_netrunner_client_address_before_unload(self, enrollment, *, expected_boot_id=None):
         command = self._NETRUNNER_CLEAR_CLIENT_ADDRESS + (
             'clear_client_address && echo NETRUNNER_OWNED_ADDRESS_CLEARED')
-        result = self._transport._run_reviewed_widget_command(enrollment, command, 6)
-        enrollment.check()
+        result = self._netrunner_unload_step(enrollment, command, 6, expected_boot_id)
         if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_OWNED_ADDRESS_CLEARED\n':
             raise AccessDenied('NETRUNNER_ADDRESS_CLEANUP_UNCONFIRMED')
 
-    def _stop_enrolled_netrunner_ap(self, enrollment):
-        enrollment.check()
-        result = self._transport._run_reviewed_widget_command(enrollment, self._NETRUNNER_STOP_AP, 15)
-        enrollment.check()
+    def _stop_enrolled_netrunner_ap(self, enrollment, *, expected_boot_id=None):
+        result = self._netrunner_unload_step(enrollment, self._NETRUNNER_STOP_AP, 15, expected_boot_id)
         if result.get('rc') == 11:
             raise AccessDenied('NETRUNNER_AP_OWNERSHIP_UNVERIFIED')
         if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_STOPPED\n':
@@ -2480,6 +2498,8 @@ echo NETRUNNER_AP_STOPPED
         with self.enrolled(target, key_type=key_type) as enrollment:
             observed = self._transport.inspect_netrunner_tools(enrollment)
             enrollment.check()
+            if not isinstance(observed, dict) or set(observed) != set(names):
+                raise AccessDenied('NETRUNNER_INVENTORY_UNVERIFIED')
             if action == 'install':
                 if any(digest is not None for digest in observed.values()):
                     raise AccessDenied('NETRUNNER_ALREADY_PRESENT')
@@ -2495,26 +2515,34 @@ echo NETRUNNER_AP_STOPPED
                 expected = observed
             transaction = self._install_netrunner_tools(enrollment, verified_files, digests, expected,
                                                        expected_boot_id=expected_boot_id)
-            if expected_boot_id is not None:
-                reply, session = self._read_widget_session(enrollment, target, ':', 5)
-                if reply.get('rc') != 0 or not session.get('boot_id'):
-                    raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
-                if session['boot_id'] != expected_boot_id:
-                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+            self._verify_netrunner_boot(enrollment, target, expected_boot_id)
             return transaction
 
     def _install_netrunner_tools(self, enrollment, verified_files, digests, expected_current,
                                  *, expected_boot_id=None):
         """Transfer and activate an application-verified package within one enrollment."""
+        from .widget_sdk import plan_dependencies
+
+        # Only the three private NetRunner paths are in this adapter. The
+        # caller matched the entire previous set against an approved release.
+        before = expected_current or {}
+        owners = {'netrunner': before} if before else {}
+        plan = plan_dependencies(owners, before, before, 'netrunner', digests)
+        changes = [item for item in plan['changes'] if item['action'] in ('install', 'update')]
+        if not changes:
+            raise AccessDenied('NETRUNNER_RELEASE_DIRECTION_INVALID')
         transaction = secrets.token_hex(8)
-        self._transport.prepare_netrunner_stage(enrollment)
-        for name in digests:
+        guard = {'expected_boot_id': expected_boot_id} if expected_boot_id is not None else {}
+        self._transport.prepare_netrunner_stage(enrollment, **guard)
+        for item in changes:
+            name = item['component']
             self._transport.stage_netrunner_tool(enrollment, filename=name,
-                transaction=transaction, payload=verified_files[name], expected_digest=digests[name])
-        self._transport.verify_netrunner_stage(enrollment, transaction=transaction, expected_files=digests)
-        activation = {'transaction': transaction, 'expected_files': digests, 'expected_current': expected_current}
-        if expected_boot_id is not None:
-            activation['expected_boot_id'] = expected_boot_id
+                transaction=transaction, payload=verified_files[name], expected_digest=item['after'], **guard)
+        reused = {name for name, digest in before.items() if digest == digests[name]}
+        self._transport.verify_netrunner_stage(enrollment, transaction=transaction, expected_files=digests,
+                                              **({'reused': reused} if reused else {}))
+        activation = {'transaction': transaction, 'expected_files': digests, 'expected_current': expected_current,
+                      **guard}
         self._transport.activate_netrunner_stage(enrollment, **activation)
         enrollment.check()
         observed = self._transport.inspect_netrunner_tools(enrollment)
