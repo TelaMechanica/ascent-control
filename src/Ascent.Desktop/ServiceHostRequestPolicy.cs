@@ -26,6 +26,7 @@ internal static class ServiceHostRequestPolicy
             ("POST", "/api/vtx-recovery/action") => true,
             ("GET", "/api/widgets/packages/discover") => true,
             ("POST", "/api/widgets/packages/import") => true,
+            ("POST", "/api/widgets/tracker/home") => true,
             ("POST", "/api/widgets/packages/load") => true,
             ("POST", "/api/widgets/packages/unload") => true,
             ("GET", "/api/widgets/local/catalog") => true,

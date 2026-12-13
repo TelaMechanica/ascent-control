@@ -410,3 +410,16 @@ a local recorded source and synthetic status. Keep the identity of that
 recording separate from receiver and boot identity. A recorded source can
 prove the widget's playback and status handling. Live MAX frame access
 requires a separately qualified host binding.
+
+## Tracker home elevation
+
+The admitted Tracker desktop view owns the elevation field and its units. In AC+
+the view asks its embedding host for the selected USB MAX's setting using
+`ascent:tracker:home` window messages. Both sides check the sending window and
+exact origin. The request contains a UUID `requestId` and an `action` of `read`
+or `set`. A set also supplies finite `home_msl_m` in metres above mean sea
+level and the opaque `revision` returned by the preceding read. The host
+returns `ascent:tracker:home:result` with the same request ID. A successful
+set includes `readback_verified: true`; a changed revision requires a fresh
+read. The existing geoid configuration, CRSF altitude setting and receiver
+service run state are preserved. Receiver credentials stay with AC+.

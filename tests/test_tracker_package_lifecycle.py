@@ -6,6 +6,25 @@ import pytest
 from ascent_core import tracker_bench
 
 
+def test_home_view_retains_reviewed_flash_controls_without_bundled_image(tmp_path, monkeypatch):
+    name = tracker_bench.HOME_DESKTOP_BUNDLE
+    package = tmp_path / name
+    server = "import sys\nprint('http://127.0.0.1:45678/', flush=True)\nsys.stdin.read()\n"
+    with ZipFile(package, 'w') as archive:
+        for entry in tracker_bench.VIEW_FILES + tracker_bench.FLASH_VIEW_FILES:
+            archive.writestr(entry, server if entry == 'host/widget_server.py' else 'fixture')
+    monkeypatch.setitem(tracker_bench.BUNDLES, name, ('test', sha256(package.read_bytes()).hexdigest()))
+    calls = []
+    monkeypatch.setattr(tracker_bench, '_flash_image', lambda library, **kwargs: calls.append(kwargs) or None)
+    view = tracker_bench.TrackerView()
+    try:
+        assert view.open(tmp_path, tmp_path / 'status.json', name) == 'http://127.0.0.1:45678/'
+        assert calls == [{'consolidated_bundle': None}]
+        assert view.status()['loaded'] is True
+    finally:
+        view.close()
+
+
 def test_verified_packages_are_discovered_imported_loaded_and_unloaded(tmp_path, monkeypatch):
     downloads = tmp_path / 'downloads'
     application = tmp_path / 'application'
@@ -42,6 +61,43 @@ def test_verified_packages_are_discovered_imported_loaded_and_unloaded(tmp_path,
     assert (library / name).read_bytes() == b'conflict'
 
 
+def test_tracker_embedded_view_allows_only_selected_host(tmp_path, monkeypatch):
+    from urllib.request import urlopen
+
+    name = 'tracker-test.zip'
+    server = '''from http.server import BaseHTTPRequestHandler, HTTPServer
+class TrackerHandler(BaseHTTPRequestHandler):
+ def do_GET(self):
+  self.send_response(200)
+  self.send_header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
+  self.end_headers()
+ def log_message(self, *args): pass
+def main():
+ server = HTTPServer(('127.0.0.1', 0), TrackerHandler)
+ print('http://127.0.0.1:%s/' % server.server_port, flush=True)
+ server.serve_forever()
+if __name__ == '__main__': main()
+'''
+    with ZipFile(tmp_path / name, 'w') as archive:
+        for entry in tracker_bench.VIEW_FILES:
+            archive.writestr(entry, server if entry == 'host/widget_server.py' else 'fixture')
+    monkeypatch.setitem(tracker_bench.BUNDLES, name, ('test', sha256((tmp_path / name).read_bytes()).hexdigest()))
+    view = tracker_bench.TrackerView()
+    try:
+        url = view.open(tmp_path, tmp_path / 'status', name, parent_origin='http://127.0.0.1:4567')
+        with urlopen(url, timeout=3) as response:
+            policy = response.headers['Content-Security-Policy']
+        assert "frame-ancestors http://127.0.0.1:4567" in policy
+        assert 'frame-ancestors *' not in policy
+        url = view.open(tmp_path, tmp_path / 'status', name)
+        with urlopen(url, timeout=3) as response:
+            assert "frame-ancestors 'none'" in response.headers['Content-Security-Policy']
+        with pytest.raises(ValueError):
+            view.open(tmp_path, tmp_path / 'status', name, parent_origin='https://example.org')
+    finally:
+        view.close()
+
+
 def test_reviewed_tracker_discovery_does_not_depend_on_directory_listing_order(tmp_path, monkeypatch):
     from contextlib import contextmanager
 
@@ -64,6 +120,25 @@ def test_reviewed_tracker_discovery_does_not_depend_on_directory_listing_order(t
     assert tracker_bench.discover({'downloads': tmp_path}, {}) == [
         {'source': 'downloads', 'name': name, 'id': 'tracker', 'version': '0.1.3', 'kind': 'host'},
     ]
+
+
+def test_versioned_tracker_home_is_checked_before_large_legacy_bundles(tmp_path, monkeypatch):
+    name = tracker_bench.HOME_DESKTOP_BUNDLE
+    (tmp_path / name).write_bytes(b'latest')
+    # These names sort before the home view and consume the entire scan budget
+    # when package discovery does not prioritize Tracker's release version.
+    for index in range(4):
+        old = f'ascent-a-fixture-{index}.zip'
+        with (tmp_path / old).open('wb') as archive:
+            archive.truncate(8 * 1024 * 1024)
+        monkeypatch.setitem(tracker_bench.BUNDLES, old, ('f2310b8', ''))
+
+    def inspect(_folder, candidate, _pins, _size, **kwargs):
+        return None, {'id':'tracker', 'kind':'host','version':tracker_bench.BUNDLES[candidate][0]}, None
+
+    monkeypatch.setattr(tracker_bench, '_package', inspect)
+    result = tracker_bench.discover({'library':tmp_path}, {})
+    assert any(item['name'] == name for item in result)
 
 
 def test_current_picker_is_checked_before_large_older_bundles(tmp_path, monkeypatch):

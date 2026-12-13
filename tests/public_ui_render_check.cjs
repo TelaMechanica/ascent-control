@@ -254,7 +254,7 @@ ok(selectedPicker()?.text===preview.text,'AC keeps its host-only preview with a 
 ui.syncLoadedWidgetMenu({});
 
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
-const reviewedLocalPaths=new Set(['/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/service-mode/local/enabled','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/load','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
+const reviewedLocalPaths=new Set(['/api/widgets/tracker/home','/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/service-mode/local/enabled','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/load','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
 const restrictedRequests=code.match(/\/api\/(?:service-mode|widgets|picker|netrunner|cot|relay\/press)[A-Za-z0-9_/-]*/g)||[];
 ok(restrictedRequests.every(path=>reviewedLocalPaths.has(path)),'Only reviewed desktop host preparation and Widget Manager requests');
 const hdpro={target:'hdpro',plan:{target:'hdpro',buildable:true,stage1:{mode:'bundled_support',complete:true}},job:null};
@@ -305,8 +305,11 @@ mapster.__ui.syncLoadedWidgetMenu({packages:[
  {...mapsterPackage,name:'fixture-older.zip',source:'library',preferred:false},mapsterPackage]});
 ok(mapsterItems.length===1&&mapsterItems[0].textContent==='MAPSTER'&&mapsterRequests.length===0,'Application-folder Mapster is offered without launching it');
 mapsterItems[0].onclick();
-const trackerName='ascent-tracker-standalone-0.1.4.zip';
-const trackerPackage={id:'tracker',name:trackerName,source:'library',kind:'host',version:'0.1.4'};
+const trackerName='ascent-tracker-home-view-d6d41a0.zip';
+const trackerPackage={id:'tracker',name:trackerName,source:'library',kind:'host',version:'0.1.5-bench.d6d41a0'};
+const trackerPackages=[{...trackerPackage,name:'ascent-tracker-widget-bench-f2310b8.zip',version:'f2310b8'},
+  {...trackerPackage,name:'ascent-tracker-widget-max-9e10d47.zip',version:'9e10d47'},
+  {...trackerPackage,name:'ascent-tracker-standalone-0.1.4.zip',version:'0.1.4'},trackerPackage];
 const trackerRequests=[];
 const trackerHost=boot({fetch:async(path,options)=>{
  if(!path.startsWith("/api/widgets/packages/"))return new Promise(()=>{});
@@ -322,7 +325,7 @@ trackerMenu.appendChild=item=>trackerItems.push(item);
 const trackerContent=trackerHost.document.querySelector('#content');
 trackerContent.querySelector=()=>null;
 trackerContent.replaceChildren=(...children)=>{trackerContent.children=children;};
-trackerHost.__ui.syncLoadedWidgetMenu({packages:[trackerPackage]});
+trackerHost.__ui.syncLoadedWidgetMenu({packages:trackerPackages});
 ok(trackerItems.length===1&&trackerRequests.length===0,'Imported Tracker is available in the sidebar');
 trackerItems[0].onclick();
 async function checkDesktopPreviewPolicy(){

@@ -327,6 +327,18 @@ async function refreshWidgetReceiverReport(){
   if(generation===widgetReceiverGeneration&&key===widgetReceiverKey(selectedWidgetTarget()))
     acceptWidgetReceiverReport(report);
 }
+function compareTrackerVersions(a,b){
+  const release=/^(\d+\.\d+\.\d+)(?:-([A-Za-z0-9.-]+))?$/;
+  const left=release.exec(a.version),right=release.exec(b.version);
+  const numeric={numeric:true};
+  if(left&&right){
+    return right[1].localeCompare(left[1],'en',numeric)||
+      Number(!!left[2])-Number(!!right[2])||
+      (right[2]||'').localeCompare(left[2]||'','en',numeric);
+  }
+  // Old packages report a build hash. A hash has no release precedence.
+  return Number(!!right)-Number(!!left)||String(b.version).localeCompare(String(a.version),'en',numeric);
+}
 function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   widgetPackageSnapshot=snapshot;
   const {tracker,declarative,monitors,packages}=snapshot;
@@ -337,7 +349,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   loadedWidgetPages.clear();
   const trackerPackage=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='tracker'&&item.kind==='host'&&item.source==='library'&&typeof item.name==='string')
-    .sort((a,b)=>String(b.version).localeCompare(String(a.version),undefined,{numeric:true}))[0];
+    .sort(compareTrackerVersions)[0];
   if(trackerUrl)loadedWidgetPages.set('loaded-widget:tracker',{name:'Tracker',url:trackerUrl,embedded:true});
   else if(trackerPackage)loadedWidgetPages.set('loaded-widget:tracker',{
     id:'tracker',name:'Tracker',packageName:trackerPackage.name
@@ -428,6 +440,29 @@ function syncEmbeddedPickerPresentation(frame,view){
     advanced:advancedOn()
   },new URL(view.url).origin);
 }
+async function handleTrackerHomeRequest(event){
+  const msg=event.data;
+  if(!msg||msg.type!=='ascent:tracker:home'||state.view!=='loaded-widget:tracker')return;
+  const view=loadedWidgetPages.get('loaded-widget:tracker');
+  const frame=document.querySelector('#content iframe[data-widget-frame]');
+  if(!view?.url||!frame||frame.contentWindow!==event.source||frame.getAttribute('src')!==view.url||
+      new URL(view.url).origin!==event.origin||typeof msg.requestId!=='string'||
+      !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(msg.requestId))return;
+  const request={action:msg.action};
+  let result={ok:false,error:'TRACKER_HOME_INVALID'};
+  if(msg.action==='read'||(msg.action==='set'&&Number.isFinite(msg.home_msl_m)&&
+      typeof msg.revision==='string'&&/^[0-9a-f]{64}$/.test(msg.revision))){
+    if(msg.action==='set')Object.assign(request,{home_msl_m:msg.home_msl_m,revision:msg.revision});
+    result=await fetchJson('/api/widgets/tracker/home',true,60000,'Tracker settings readback unavailable.',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
+    if(result?.ok!==true)result={ok:false,error:/^[A-Z0-9_]{1,80}$/.test(result?.error||'')?
+      result.error:'TRACKER_HOME_STATE_UNVERIFIED'};
+  }
+  if(frame.isConnected&&frame.contentWindow===event.source&&state.view==='loaded-widget:tracker')
+    event.source.postMessage({type:'ascent:tracker:home:result',requestId:msg.requestId,result},event.origin);
+}
+window.addEventListener?.('message',handleTrackerHomeRequest);
+
 function renderLoadedWidget(view){
   if(view.embedded&&view.url){
     const content=$('#content');

@@ -242,3 +242,13 @@ def test_disable_preserves_off_state_if_a_bound_view_fails_to_stop(server, monke
     assert status == 409 and doc == {'ok': False, 'enabled': False, 'error': 'WIDGET_STOP_UNCONFIRMED'}
     assert attempted == ['first', 'second']
     assert not app._SERVICE_MODE_ENABLED
+
+
+def test_tracker_home_requires_edition_desktop_and_same_origin(server, monkeypatch):
+    path = '/api/widgets/tracker/home'
+    monkeypatch.setattr(app, '_tracker_home_request', lambda body: ({'ok': True}, 200))
+    assert request(server, 'POST', path, body={'action':'read'})[0] == 403
+    assert request(server, 'POST', path, token=TOKEN, origin='http://other.invalid', body={'action':'read'})[0] == 403
+    assert request(server, 'POST', path, token=TOKEN, body={'action':'read'})[0] == 200
+    monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', False)
+    assert request(server, 'POST', path, token=TOKEN, body={'action':'read'})[0] == 404

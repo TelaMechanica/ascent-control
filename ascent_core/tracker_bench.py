@@ -20,6 +20,7 @@ from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid
 FILENAME = 'ascent-tracker-widget-bench-f2310b8.zip'
 FLASH_BUNDLE = 'ascent-tracker-widget-bench-d619b80.zip'
 MAX_BUNDLE = 'ascent-tracker-widget-max-9e10d47.zip'
+HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
 MAX_BUNDLE_IMAGE = 'firmware/crowpanel/tracker-crowpanel-playback-r2.bin'
 MAX_BUNDLE_IMAGE_SHA256 = 'b75de1287a272a69e2e0b6c04814918274c5ffdb35e4d0dad126cfe469c37e6d'
 FLASH_IMAGE = 'matc-aat-crowpanel-display-4beda77d-app.bin'
@@ -30,6 +31,7 @@ BUNDLES = {
         '7c2c0a9', '5d0dc861d733abd8e63a962c0ee8f2ecc3d1cb46d769b55066926052352a7027'),
     FLASH_BUNDLE: ('d619b80', '3bf66f3eea9d1e3b6a32547b4d359404eeb6faac44b763e317a72c16ea193315'),
     MAX_BUNDLE: ('9e10d47', '8e21399abefe6e8fa36152a8ff8b4a7c0edd84859b209abad7caf8452181545b'),
+    HOME_DESKTOP_BUNDLE: ('0.1.5-bench.d6d41a0', '217bbccd439dcbfbbb55830685e0a1127e59f0b6b920dcf93bb8cb38950aba78'),
     'ascent-tracker-standalone-0.1.4.zip': (
         '0.1.4', '56514ba9edd92ae2cc29c419c3c7737185a99656ad2c1262e9676060baf19ec9'),
     'ascent-tracker-standalone-0.1.3.zip': (
@@ -320,8 +322,10 @@ def discover(roots, pins):
         specs = ((name, spec[0], spec[1]) for name, spec in UNIFIED_WIDGET_SPECS.items())
         yield from specs
         for name, (version, _) in BUNDLES.items():
-            if name.startswith('ascent-tracker-standalone-'):
-                yield name, 'tracker', version
+            release = version.partition('-')[0]
+            components = release.split('.')
+            if len(components) == 3 and all(part.isdecimal() for part in components):
+                yield name, 'tracker', release
 
     families = {}
     for name, widget, version in package_versions():
@@ -534,6 +538,7 @@ class TrackerView:
         self._filename = None
         self._flash_enabled = False
         self._url = None
+        self._parent_origin = None
         atexit.register(self.close)
 
     def status(self):
@@ -573,28 +578,33 @@ class TrackerView:
             self._directory.cleanup()
             self._directory = None
         self._status_file = self._filename = self._url = None
+        self._parent_origin = None
         self._flash_enabled = False
 
-    def open(self, library, status_file, filename=FILENAME):
+    def open(self, library, status_file, filename=FILENAME, *, parent_origin=None):
         from io import BytesIO
         from queue import Empty, Queue
         import re
         import subprocess
         import sys
+        import os
         from tempfile import TemporaryDirectory
         from threading import Thread
         from zipfile import ZipFile
 
+        if parent_origin is not None and not re.fullmatch(r'http://127[.]0[.]0[.]1:[0-9]{1,5}', parent_origin):
+            raise ValueError('Invalid Tracker parent origin')
         data = _read(library, filename)
         if sha256(data).hexdigest() != BUNDLES[filename][1]:
             raise ValueError('Tracker bundle digest differs')
         status_file = status_file.resolve()
-        supports_flash = filename in (FLASH_BUNDLE, MAX_BUNDLE)
+        supports_flash = filename in (FLASH_BUNDLE, MAX_BUNDLE, HOME_DESKTOP_BUNDLE)
         image = (_flash_image(library, consolidated_bundle=data if filename == MAX_BUNDLE else None)
                  if supports_flash else None)
         with self._lock:
             if (self._process is not None and self._process.poll() is None
                     and self._status_file == status_file and self._filename == filename
+                    and self._parent_origin == parent_origin
                     and self._flash_enabled == (image is not None)
                     and (self._process.stdin is None or not self._process.stdin.closed)):
                 return self._url
@@ -607,8 +617,18 @@ class TrackerView:
                         target = root / name
                         target.parent.mkdir(parents=True, exist_ok=True)
                         target.write_bytes(bundle.read(name))
-                bootstrap = ('import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); '
-                             'sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")')
+                if parent_origin is None:
+                    bootstrap = ('import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); '
+                                 'sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")')
+                else:
+                    bootstrap = ('import sys; sys.argv.pop(1)\n' +
+                                 reviewed_views._EMBEDDED_WIDGET_BOOTSTRAP.replace('HANDLER_NAME', 'TrackerHandler') +
+                                 '\nwidget_server.main()')
+                env = os.environ.copy()
+                if parent_origin is not None:
+                    env['ASCENT_WIDGET_PARENT_ORIGIN'] = parent_origin
+                else:
+                    env.pop('ASCENT_WIDGET_PARENT_ORIGIN', None)
                 options = ['--parent-pipe'] if supports_flash else []
                 if image is not None:
                     image_name = Path(MAX_BUNDLE_IMAGE).name if filename == MAX_BUNDLE else FLASH_IMAGE
@@ -620,7 +640,7 @@ class TrackerView:
                     [sys.executable, '-I', '-B', '-c', bootstrap, str(root / 'host'),
                      str(root / 'host/widget_server.py'), str(status_file), *options],
                     stdin=subprocess.PIPE if supports_flash else None, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), env=env)
                 result = Queue()
                 stream = self._process.stdout
 
@@ -642,6 +662,7 @@ class TrackerView:
                 self._filename = filename
                 self._flash_enabled = image is not None
                 self._url = announcement
+                self._parent_origin = parent_origin
                 return announcement
             except Exception:
                 self._stop()
