@@ -831,7 +831,7 @@ def netrunner_widget_action(body):
     fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
             or body['widget_id'] not in ('netrunner', 'picker') or body['confirm'] is not True
-            or body['action'] not in ('install', 'update', 'rollback', 'unload', 'show', 'hide')
+            or body['action'] not in ('install', 'update', 'rollback', 'unload', 'recover', 'show', 'hide')
             or not isinstance(body['expected_target'], dict)
             or not isinstance(body['expected_boot_id'], str)
             or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', body['expected_boot_id'])

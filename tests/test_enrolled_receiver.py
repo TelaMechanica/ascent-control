@@ -303,7 +303,7 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
 
     service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
         enrollments=None, enabled=lambda: True,
-        transport=SimpleNamespace(inspect_netrunner_tools=lambda _: dict.fromkeys(files)))
+        transport=SimpleNamespace(inspect_netrunner_installation=lambda _: (dict.fromkeys(files), None)))
     monkeypatch.setattr(service, 'enrolled', enrolled)
     args = {'library': tmp_path, 'release_pins': pins}
     status = service.netrunner_widget_status(**args)

@@ -291,8 +291,12 @@ def receiver_lifecycle(report, packages):
             netrunner_state = 'present'
         elif report.get('files_present') is False:
             netrunner_state = 'absent'
-    widget('netrunner', netrunner_state, installed,
-           report.get('available_releases', ()) if valid_observation else ())
+    candidates = report.get('available_releases', ()) if valid_observation else ()
+    if valid_observation and report.get('recovery_required') is True:
+        widget('netrunner', 'interrupted', None,
+               [item for item in candidates if item.get('action') == 'recover'], extra_actions=('recover',))
+    else:
+        widget('netrunner', netrunner_state, installed, candidates)
 
     picker = report.get('picker_inventory') or {}
     source = picker_page_source(profile) if bound else None

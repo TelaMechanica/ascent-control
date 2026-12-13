@@ -99,6 +99,34 @@ class AuthenticationProof:
     issuer: object
 
 
+def _netrunner_stamp(before, wanted):
+    names = _NETRUNNER_TOOLS
+    if set(wanted) != set(names) or (before and set(before) != set(names)):
+        raise AccessDenied('NETRUNNER_RECOVERY_INVALID')
+    if not all(isinstance(h, str) and re.fullmatch('[a-f0-9]{64}', h)
+               for h in (*before.values(), *wanted.values())):
+        raise AccessDenied('NETRUNNER_RECOVERY_INVALID')
+    return ' '.join([*(before.get(n, '-') for n in names), *(wanted[n] for n in names)])
+
+
+def _verified_tool(path, digest):
+    return (f'test -f {path}; test ! -L {path}; '
+            f"""test "$(sha256sum {path} | cut -d ' ' -f1)" = {digest}""")
+
+
+def _pending_netrunner(line):
+    fields = line.split()
+    match = re.fullmatch(r'pending-([a-f0-9]{16})-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})-([1-9][0-9]{0,8})',
+                         fields[0] if fields else '')
+    if not match or len(fields) != 7:
+        raise AccessDenied('NETRUNNER_RECOVERY_INVALID')
+    before = {} if fields[1:4] == ['-'] * 3 else dict(zip(_NETRUNNER_TOOLS, fields[1:4]))
+    wanted = dict(zip(_NETRUNNER_TOOLS, fields[4:]))
+    if _netrunner_stamp(before, wanted) != ' '.join(fields[1:]):
+        raise AccessDenied('NETRUNNER_RECOVERY_INVALID')
+    return (*match.groups(), before, wanted)
+
+
 class ReadinessSsh:
     def __init__(self, *, channel, username='root', key_directory=private_key_directory,
                  materializer=materialized_credential, run=_windows_run, capture=_capture_keyscan):
@@ -196,7 +224,13 @@ class ReadinessSsh:
         return '\n'.join(lines[:-1]) + '\n'
 
     def inspect_netrunner_tools(self, enrollment):
-        """Read the installed tool hashes without executing any receiver binary."""
+        inventory, pending = self.inspect_netrunner_installation(enrollment)
+        if pending:
+            raise AccessDenied('NETRUNNER_RECOVERY_REQUIRED')
+        return inventory
+
+    def inspect_netrunner_installation(self, enrollment):
+        """Read the tool digests and any interrupted activation without changing files."""
         root = _NETRUNNER_ROOT
         commands = ['set -e', f'test ! -L {root}']
         for name in _NETRUNNER_TOOLS:
@@ -204,6 +238,11 @@ class ReadinessSsh:
             commands.append(f'test ! -L {path}; if [ -f {path} ]; then '
                             f'printf "%s " {name}; sha256sum {path} | cut -d \' \' -f1; '
                             f'elif [ ! -e {path} ]; then echo {name} absent; else exit 7; fi')
+        lock = f'{root}/.install-lock'
+        commands.append(
+            f'if [ -e {lock} ] || [ -L {lock} ]; then test -d {lock}; test ! -L {lock}; '
+            f'set -- {lock}/pending-*; test "$#" = 1; test -f "$1"; test ! -L "$1"; '
+            'test "$(wc -c < "$1")" -le 400; echo "${1##*/} $(cat "$1")"; fi')
         commands.append('echo NETRUNNER_INVENTORY_COMPLETE')
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
                                       enrollment.credential, enrollment.check) as (args, env):
@@ -214,6 +253,7 @@ class ReadinessSsh:
             lines = output.decode('ascii').splitlines()
         except UnicodeError:
             raise AccessDenied('NETRUNNER_INVENTORY_UNVERIFIED') from None
+        pending = _pending_netrunner(lines.pop(-2)) if len(lines) == len(_NETRUNNER_TOOLS) + 2 else None
         if len(lines) != len(_NETRUNNER_TOOLS) + 1 or lines[-1] != 'NETRUNNER_INVENTORY_COMPLETE':
             raise AccessDenied('NETRUNNER_INVENTORY_UNVERIFIED')
         inventory = {}
@@ -222,7 +262,65 @@ class ReadinessSsh:
             if observed != name or not re.fullmatch('absent|[0-9a-f]{64}', digest):
                 raise AccessDenied('NETRUNNER_INVENTORY_UNVERIFIED')
             inventory[name] = None if digest == 'absent' else digest
-        return inventory
+        return inventory, pending
+
+    def recover_netrunner_stage(self, enrollment, *, pending, observed, expected_boot_id):
+        """Finish only verified remaining swaps, exclusively claiming the old journal."""
+        from .widget_sdk import recover_dependencies, PackageInvalid
+
+        if not expected_boot_id:
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+        guard = netrunner_boot_guard(expected_boot_id)
+        tx, old_boot, pid, before, wanted = pending
+        if (not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', old_boot)
+                or not re.fullmatch('[1-9][0-9]{0,8}', pid)):
+            raise AccessDenied('NETRUNNER_RECOVERY_INVALID')
+        prior = {'netrunner': before} if before else {}
+        try:
+            result = recover_dependencies(prior, before, before, 'netrunner', wanted,
+                                          {n: h for n, h in observed.items() if h is not None})
+        except PackageInvalid as error:
+            raise AccessDenied('NETRUNNER_RECOVERY_CONFLICT') from error
+        remaining = {step['component'] for step in result['changes']}
+        root = _NETRUNNER_ROOT
+        lock = f'{root}/.install-lock'
+        backup = f'{root}/.previous-{tx}'
+        journal = f'{lock}/pending-{tx}-{old_boot}-{pid}'
+        stamp = _netrunner_stamp(before, wanted)
+        checks = [f'test ! -L {root}', f'test "$(readlink -f {root})" = {root}',
+                  f'test -d {lock}', f'test ! -L {lock}', f'test -d {backup}', f'test ! -L {backup}',
+                  f'test -f {journal}', f'test ! -L {journal}', f'test "$(cat {journal})" = "{stamp}"']
+        if old_boot == expected_boot_id:
+            checks.append(f'test ! -d /proc/{pid}')
+        moves, final = [], []
+        for name in _NETRUNNER_TOOLS:
+            live = f'{root}/{name}'
+            stage = _netrunner_stage_path(name, tx)
+            if before:
+                checks.append(_verified_tool(f'{backup}/{name}', before[name]))
+            if observed[name] is None:
+                checks.extend((f'test ! -L {live}', f'test ! -e {live}'))
+            else:
+                checks.append(_verified_tool(live, observed[name]))
+            if name in remaining:
+                checks.append(_verified_tool(stage, wanted[name]))
+                moves.append(f'chmod 755 {stage}; mv -f {stage} {live}')
+            else:
+                checks.extend((f'test ! -L {stage}', f'test ! -e {stage}'))
+            final.append(_verified_tool(live, wanted[name]))
+        # A competing recovery can win the rename, but cannot share the result.
+        # Every subsequent interruption leaves the same immutable plan to resume.
+        command = guard + '; '.join([
+            'set -e', *checks, f'claim={lock}/pending-{tx}-{expected_boot_id}-$$',
+            'test ! -e "$claim"', 'test ! -L "$claim"', f'mv {journal} "$claim"',
+            *moves, *final, 'sync', 'rm "$claim"', f'rmdir {lock}', 'echo NETRUNNER_RECOVERED',
+        ])
+        with self._authenticated_args(enrollment.target, enrollment.host_public_key,
+                                      enrollment.credential, enrollment.check) as (args, env):
+            code, output = self._capture([*args, command], env)
+        check_netrunner_boot_reply(output)
+        if code != 0 or output.strip() != b'NETRUNNER_RECOVERED':
+            raise AccessDenied('NETRUNNER_RECOVERY_CONFLICT')
 
     def prepare_netrunner_stage(self, enrollment, *, expected_boot_id=None):
         root = _NETRUNNER_ROOT
@@ -331,14 +429,18 @@ class ReadinessSsh:
             restore.append(f'rm -f {path}')
             moves.append(f'chmod 755 {path}; mv -f {path} {live}')
         lock = f'{root}/.install-lock'
-        unlock = f'rmdir {lock}'
+        stamp = _netrunner_stamp(expected_current or {}, expected_files)
+        unlock = f'rm -f "$journal"; rmdir {lock}'
         boot_check = ([f'test "$(cat /proc/sys/kernel/random/boot_id)" = {expected_boot_id}']
                       if expected_boot_id is not None else [])
         command = '; '.join([
             'set -e', 'umask 077', f'test ! -L {root}', f'test "$(readlink -f {root})" = {root}',
-            *boot_check, f'mkdir {lock}', f"trap '{unlock}' 0", *tests, f'mkdir {backup}', *copy,
+            *boot_check, f'mkdir {lock}', f"trap 'rmdir {lock}' 0", *tests, f'mkdir {backup}', *copy,
+            f'journal={lock}/pending-{transaction}-$(cat /proc/sys/kernel/random/boot_id)-$$',
+            f'echo "{stamp}" > "$journal"', 'sync',
             "trap '" + '; '.join(['set +e', *restore, f'rmdir {backup}', unlock]) + "' 0",
-            "trap 'exit 73' HUP INT TERM", *moves, 'sync',
+            "trap 'exit 73' HUP INT TERM", *moves,
+            *(_verified_tool(f'{root}/{n}', expected_files[n]) for n in names), 'sync',
             f"trap '{unlock}' 0", 'echo NETRUNNER_BUNDLE_ACTIVATED',
         ])
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,

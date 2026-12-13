@@ -198,6 +198,8 @@
               actionProblem='Import the current Picker ZIP into the Widgets library.';
             else if(reply?.error==='PICKER_PAYLOAD_REQUIRED'||reply?.error==='PICKER_PAYLOAD_UNVERIFIED')
               actionProblem='Import the current Picker ZIP before loading.';
+            else if(reply?.error==='NETRUNNER_RECOVERY_CONFLICT')
+              actionProblem='Recovery could not verify the earlier update. Check the package and receiver before retrying.';
             else if(reply?.error==='WIDGET_BOOT_CHANGED')
               actionProblem='The receiver restarted. Review the refreshed widget status before trying again.';
             else actionProblem='The receiver did not verify the widget change.';
@@ -242,10 +244,10 @@
             lastUnload=null;
           }else actionProblem='The receiver did not verify the requested version.';
         }
-        const labels={install:'Load',update:'Upgrade',rollback:'Roll back',unload:'Unload',show:'Show overlay',hide:'Hide overlay'};
+        const labels={recover:'Resume',install:'Load',update:'Upgrade',rollback:'Roll back',unload:'Unload',show:'Show overlay',hide:'Hide overlay'};
         function lifecycleActions(widgetId){
           const operations=widgets?.[widgetId]?.operations;
-          const actions=[['load','install'],['update','update'],['rollback','rollback'],['unload','unload']];
+          const actions=widgets?.[widgetId]?.receiver_state==='interrupted'?[['recover','recover']]:[['load','install'],['update','update'],['rollback','rollback'],['unload','unload']];
           if(widgetId==='picker'&&pickerState==='running'){
             actions.unshift(['show','show'],['hide','hide']);
           }
@@ -255,7 +257,7 @@
             return entry.offers.filter(offer=>typeof offer?.release_id==='string'&&typeof offer.receiver_payload_version==='string')
               .map(offer=>({
                 action,version:offer.receiver_payload_version,
-                label:['install','update','rollback'].includes(action)?labels[action]+' '+offer.receiver_payload_version:labels[action],
+                label:['install','update','rollback','recover'].includes(action)?labels[action]+' '+offer.receiver_payload_version:labels[action],
                 run:()=>refreshReceiver({widget_id:widgetId,action,confirm:true,...receiverActionTarget,
                   release_id:offer.release_id,version:offer.receiver_payload_version})
               }));
@@ -264,7 +266,11 @@
         const archives=Array.isArray(report.release_archives)?report.release_archives:[];
         const imported=archives.find(item=>item?.state==='verified'&&typeof item.version==='string');
         const showNetRunner=loaded||lastUnload||imported||report.files_present;
-        if(showNetRunner||netrunner?.receiver_state==='absent')
+        if(netrunner?.receiver_state==='interrupted'){
+          const actions=lifecycleActions('netrunner');
+          observe('netrunner','—',actions.length?'Interrupted':'Recovery required',actions);
+          if(!actions.length&&!actionProblem)actionProblem='NetRunner could not verify its files. Keep the backup and refresh receiver status.';
+        }else if(showNetRunner||netrunner?.receiver_state==='absent')
           observe('netrunner',installed??'—',
             loaded?'Loaded':netrunner?.receiver_state==='absent'&&!report.files_present?'Unloaded':'Unknown',
             lifecycleActions('netrunner'),!showNetRunner);

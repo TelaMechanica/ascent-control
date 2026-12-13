@@ -84,7 +84,7 @@ def test_update_offer_prepares_component_only_when_explicitly_selected(package, 
     old = package.pins['netrunner-max-2.10.1']
     service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
         enrollments=None, enabled=lambda: True,
-        transport=SimpleNamespace(inspect_netrunner_tools=lambda _: old['files']))
+        transport=SimpleNamespace(inspect_netrunner_installation=lambda _: (old['files'], None)))
     @contextmanager
     def enrolled(current, *, key_type):
         assert current is target
@@ -308,3 +308,113 @@ def test_dependency_delta_checks_reused_tools_before_swapping(tmp_path, monkeypa
         assert sorted(p.name for p in root.iterdir()) == sorted(names)
     assert shared.stat().st_ino == inode
     assert len(staged) == {'partial': 0, 'restart': 1}.get(case, 2)
+
+
+@pytest.mark.parametrize('case', ['update', 'install', 'reboot', 'repeat', 'backup', 'stage', 'live',
+                                   'unknown', 'stale', 'running', 'boot_changed', 'finished'])
+def test_resume_after_killed_receiver_shell(tmp_path, monkeypatch, case):
+    """Kill the real activation shell, discard host state, and resume via manager."""
+    import os
+    import subprocess
+    from ascent_core import receiver_ssh
+
+    root = tmp_path / 'tools'
+    root.mkdir()
+    monkeypatch.setattr(receiver_ssh, '_NETRUNNER_ROOT', str(root))
+    names = receiver_ssh._NETRUNNER_TOOLS
+    original = {name: name.encode() for name in names}
+    wanted = {**original, names[0]: b'new channels', names[-1]: b'new supplicant'}
+    files = lambda payload: {name: sha256(blob).hexdigest() for name, blob in payload.items()}
+    before = {} if case == 'install' else original
+    tx = '0123456789abcdef'
+    for name in names:
+        if before:
+            (root / name).write_bytes(before[name])
+        if before.get(name) != wanted[name]:
+            (root / f'.{name}.new-{tx}').write_bytes(wanted[name])
+    shared = root / names[1]
+    inode = shared.stat().st_ino if before else None
+    settings = root / 'settings'
+    settings.write_bytes(b'keep')
+    boot = tmp_path / 'boot'
+    boot.write_text(BOOT + '\n')
+    kills = [names[-1] if case == 'finished' else names[0]]
+    if case == 'repeat':
+        kills.append(names[-1])
+
+    def capture(args, env, **kwargs):
+        command = args[-1].replace('/proc/sys/kernel/random/boot_id', str(boot))
+        if kills and ('NETRUNNER_BUNDLE_ACTIVATED' in command or 'NETRUNNER_RECOVERED' in command):
+            path = root / f'.{kills.pop(0)}.new-{tx}'
+            command = f'mv() {{ command mv "$@" || exit 1; if [ "$2" = "{path}" ]; then kill -9 $$; fi; }}; ' + command
+        result = subprocess.run(['sh', '-c', 'sync() { :; }; ' + command], capture_output=True, timeout=5)
+        return result.returncode, result.stdout
+
+    @contextmanager
+    def auth(*args, **kwargs):
+        yield ['fixture'], {}
+
+    def transport():
+        ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
+        monkeypatch.setattr(ssh, '_authenticated_args', auth)
+        return ssh
+
+    lease = SimpleNamespace(target=None, host_public_key=None, credential=None, check=lambda: None)
+    with pytest.raises(AccessDenied, match='ACTIVATION_UNCONFIRMED'):
+        transport().activate_netrunner_stage(lease, transaction=tx, expected_files=files(wanted),
+                                             expected_current=files(before) or None, expected_boot_id=BOOT)
+    assert (root / names[0]).read_bytes() == wanted[names[0]]
+    lock = root / '.install-lock'
+    journal, = lock.iterdir()
+    if case == 'running':
+        journal.rename(lock / (journal.name.rsplit('-', 1)[0] + '-' + str(os.getpid())))
+    if case == 'reboot':
+        boot.write_text(RESTART + '\n')
+    if case == 'live':
+        (root / names[-1]).write_bytes(b'other owner')
+    if case == 'backup':
+        (root / f'.previous-{tx}' / names[0]).write_bytes(b'bad')
+    if case == 'stage':
+        (root / f'.{names[-1]}.new-{tx}').write_bytes(b'bad')
+    pins = {'old': dict(version='2.10.1', files=files(original), widget_id='netrunner'),
+            'new': dict(version='2.10.2', files=files(wanted), widget_id='netrunner')}
+    if case == 'unknown':
+        pins.pop('new')
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+        device_name='Ascent_VRX_max_WF', serial_number='fixture', hardware='fixture',
+        firmware='19.2.17', host='127.0.0.1', source_ip='127.0.0.1')
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, enabled=lambda: True, transport=transport())
+    @contextmanager
+    def enrolled(*args, **kwargs):
+        yield lease
+    monkeypatch.setattr(service, 'enrolled', enrolled)
+    snapshot = lambda: {p.relative_to(root): p.read_bytes() for p in root.rglob('*') if p.is_file()}
+    preserved = snapshot()
+    status = service.netrunner_widget_status(library=tmp_path, release_pins=pins)
+    assert snapshot() == preserved and status['installed_version'] is None
+    status['receiver_session'] = {'receiver_id': target.binding.receiver_identity, 'boot_id': boot.read_text().strip()}
+    row = tracker_bench.receiver_lifecycle(status, [])['widgets']['netrunner']
+    assert row['receiver_state'] == 'interrupted'
+    assert not any(v['available'] for k,v in row['operations'].items() if k != 'recover')
+    assert row['operations']['recover']['available'] == (case not in ('unknown', 'live'))
+    args = dict(reviewed_target=status['receiver'], library=tmp_path, action='recover',
+                release_pins=pins, release_id='new@' + (tx if case != 'stale' else '0'*16),
+                expected_boot_id=status['receiver_session']['boot_id'])
+    if case == 'boot_changed':
+        boot.write_text(RESTART + '\n')
+    if case in ('live', 'unknown', 'backup', 'stage', 'running', 'stale', 'boot_changed'):
+        with pytest.raises(AccessDenied, match='RECOVERY_CONFLICT|BOOT_CHANGED'):
+            service.apply_netrunner_widget_action(**args)
+        assert snapshot() == preserved
+        return
+    if case == 'repeat':
+        with pytest.raises(AccessDenied, match='RECOVERY_CONFLICT'):
+            service.apply_netrunner_widget_action(**args)
+    assert service.apply_netrunner_widget_action(**args) == tx
+    assert not lock.exists() and not list(root.glob('.*.new-*'))
+    assert {n: (root / n).read_bytes() for n in names} == wanted
+    assert settings.read_bytes() == b'keep'
+    if before:
+        assert shared.stat().st_ino == inode
+        assert {p.name:p.read_bytes() for p in (root / f'.previous-{tx}').iterdir()} == original

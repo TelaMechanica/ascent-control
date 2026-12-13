@@ -2257,6 +2257,24 @@ echo NETRUNNER_STARTUP_SAVED
             raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
         return target.binding, session
 
+    @staticmethod
+    def _netrunner_recovery_offer(supported, pending, observed):
+        """An interrupted receiver transaction cannot authorize a new release."""
+        from .widget_sdk import PackageInvalid, recover_dependencies
+
+        tx, _, _, before, wanted = pending
+        approved = [key for key, pin in supported.items() if pin['files'] == wanted]
+        if (len(approved) != 1 or before == wanted or set(observed) != set(wanted) or
+                (before and not any(pin['files'] == before for pin in supported.values()))):
+            return None
+        try:
+            recover_dependencies({'netrunner': before} if before else {}, before, before,
+                                 'netrunner', wanted, {k: v for k, v in observed.items() if v is not None})
+        except PackageInvalid:
+            return None
+        release = approved[0]
+        return {'id': release + '@' + tx, 'version': supported[release]['version'], 'action': 'recover'}
+
     def netrunner_widget_status(self, *, library, release_pins):
         from .widget_sdk import PackageInvalid, read_release_payload
         from .tracker_bench import netrunner_unified_release
@@ -2272,8 +2290,22 @@ echo NETRUNNER_STARTUP_SAVED
         _, supported = self._netrunner_releases(target, release_pins)
         root = Path(library)
         with self.enrolled(target, key_type=None) as enrollment:
-            observed = self._transport.inspect_netrunner_tools(enrollment)
+            try:
+                observed, pending = self._transport.inspect_netrunner_installation(enrollment)
+            except AccessDenied as error:
+                if str(error) not in ('NETRUNNER_INVENTORY_UNVERIFIED', 'NETRUNNER_RECOVERY_INVALID'):
+                    raise
+                enrollment.check()
+                # A broken NetRunner inventory must not suppress sibling observations.
+                return {'receiver': self._widget_target_document(target), 'installed_version': None,
+                        'files_present': None, 'recovery_required': True,
+                        'release_archives': [], 'available_releases': []}
             enrollment.check()
+        if pending:
+            offer = self._netrunner_recovery_offer(supported, pending, observed)
+            return {'receiver': self._widget_target_document(target), 'installed_version': None,
+                    'files_present': True, 'recovery_required': True, 'release_archives': [],
+                    'available_releases': [offer] if offer else []}
         installed = next((pin['version'] for pin in supported.values() if pin['files'] == observed), None)
         present = any(digest is not None for digest in observed.values())
         available = []
@@ -2318,6 +2350,25 @@ echo NETRUNNER_STARTUP_SAVED
         target = self._selector.capture()
         if reviewed_target != self._widget_target_document(target):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if action == 'recover':
+            if not expected_boot_id:
+                raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+            _, supported = self._netrunner_releases(target, release_pins)
+            with self.enrolled(target, key_type=None) as enrollment:
+                observed, pending = self._transport.inspect_netrunner_installation(enrollment)
+                enrollment.check()
+                offer = pending and self._netrunner_recovery_offer(supported, pending, observed)
+                if not offer or offer['id'] != release_id:
+                    raise AccessDenied('NETRUNNER_RECOVERY_CONFLICT')
+                self._transport.recover_netrunner_stage(enrollment, pending=pending,
+                    observed=observed, expected_boot_id=expected_boot_id)
+                enrollment.check()
+                active = self._transport.inspect_netrunner_tools(enrollment)
+                enrollment.check()
+                self._verify_netrunner_boot(enrollment, target, expected_boot_id)
+                if active != pending[4]:
+                    raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
+                return pending[0]
         if action == 'unload':
             _, supported = self._netrunner_releases(target, release_pins)
             pin = supported.get(release_id) if isinstance(release_id, str) else None

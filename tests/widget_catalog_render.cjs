@@ -219,6 +219,30 @@ function mount(request, options={}){
    operations:{show:{available:true,offers:[{release_id:'reviewed-overlay',receiver_payload_version:'1.2.1'}]}}}};
  const bound={schema:'ascent.widget.lifecycle.v1',receiver,receiver_session,widgets:offeredActions};
  const verified={ok:true,receiver,receiver_session,lifecycle:bound};
+ for(const authorized of [true,false]){
+  const recoveryCalls=[];
+  const interrupted={...verified,files_present:true,lifecycle:{...bound,widgets:{
+   ...offeredActions,netrunner:{receiver_state:'interrupted',operations:{
+    ...offeredActions.netrunner.operations,recover:{available:authorized,
+     offers:[{release_id:'reviewed@transaction',receiver_payload_version:'2.10.2'}]}}}}}};
+  const view=mount(async(path,method,body)=>{
+   if(method==='POST'){ recoveryCalls.push(body);return {ok:true}; }
+   return interrupted;
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(view.root.textContent.includes(authorized?'Interrupted':'Recovery required'));
+  assert(!button(view.root,'Unload'));
+  assert(button(view.root,'Show overlay'));
+  const resume=button(view.root,'Resume 2.10.2');
+  assert.equal(!!resume,authorized);
+  if(resume){
+   await resume.onclick();await flush();
+   assert.equal(recoveryCalls[0].action,'recover');
+   assert.equal(recoveryCalls[0].expected_boot_id,receiver_session.boot_id);
+   assert.equal(recoveryCalls[0].release_id,'reviewed@transaction');
+  }
+  view.page.close();
+ }
  const {boundWidgets}=ctx.AscentWidgetCatalog;
  assert.strictEqual(boundWidgets(verified),offeredActions);
  for(const invalid of [null,{...verified,ok:false},{...verified,receiver_session:null},
