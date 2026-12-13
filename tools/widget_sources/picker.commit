@@ -1,6 +1,6 @@
-tree 82ed015e2bb5f272c0bede4e08760eb0489bcf89
-parent 595282b5c1e71949c07201abb66486a18cd1d6fc
-author TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797188839 -0500
-committer TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797188839 -0500
+tree 0a98b4e7c0c8c814bea181b5e8e8bba8c32b473e
+parent cc430a4bf24b0ba56c36cda629d1eecbcdf67653
+author TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797189463 -0500
+committer TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797189463 -0500
 
-Preserve the Service Mode UART mirror when removing Picker from a Max
+Verify the shared Max UART mirror through kernel mappings when stat is absent

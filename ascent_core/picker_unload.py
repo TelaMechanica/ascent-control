@@ -18,13 +18,13 @@ PICKER_MAX_FILES = {
 }
 
 _STATUS_STEPS = {
-    '228b2e559811d747346ecc0d042c9c62a5c1146b0f85973891c0725eb8039a66': 20,
+    '101419a3a10409187e74cb4c6d76b2cc13e36a20490037981efccd0266973eb0': 20,
     '00ebdc4ecb6b6c86cd018ce3d246f4962b219f78d69f625e860b0a594d24f813': 5,
 }
 
 PICKER_MAX_UNLOAD = ReceiverProgram(
-    # Picker cc430a4. A new desktop package needs a separate command review.
-    'abf8508f12cd4a49458e9d641fa83aa466dcd1982c90e992e0440b03b5912f9d',
+    # Picker c92487b. A new desktop package needs a separate command review.
+    'f91dee4131dbb85046faf602ae99fc586efbb530e8e42383dafcd4d9979b8daf',
     ('host/picker_deploy.py', 'host/caddx_picker_runtime.py'),
     'picker_deploy',
     'unload',
@@ -32,8 +32,8 @@ PICKER_MAX_UNLOAD = ReceiverProgram(
         **_STATUS_STEPS,
         '5852e5f672978d8b975287fbcdffc36e2cf62bd18d9a89766d47bd140e09a860': 20,
         'b24046cc09af1c6c352532de122765f3f37c6bdd3b5a511d149c0b7f4ddc8443': 12,
-        'bf1d5cebdb7706570b6fc7a89f57e3654f18d4cd95e9037f0452c384cd8f1942': 20,
-        'b0b406d9c7c51fef267e7fad23dcf2fca513da9ce3e06b25bc0e2b899c5342ae': 35,
+        '0d3034b05e120a666fdbcb687f75c51fe69b391120dab62fe1fba03ab6041532': 20,
+        '215ed5c19a949b6de9811aab2627dd7ba90cfbba0590e854b258baab9081e741': 35,
         '2fadf6d7073074bf50ef26c7a75771b5e9bbddc8d33f86d94aea55357dade474': 12,
     },
 )
@@ -62,6 +62,7 @@ PICKER_MAX_LOAD = replace(
 PICKER_MAX_BUNDLE = 'ascent-picker-1.2.1-bundle.zip'
 # Keep old views identifiable, but never give a legacy unload provider write access.
 _PICKER_MAX_PRESENTATIONS = {
+    'ascent-picker-bench-c92487b.zip': 'f91dee4131dbb85046faf602ae99fc586efbb530e8e42383dafcd4d9979b8daf',
     'ascent-picker-bench-cc430a4.zip': 'abf8508f12cd4a49458e9d641fa83aa466dcd1982c90e992e0440b03b5912f9d',
     'ascent-picker-bench-66b9850.zip': '80fb0e80c856dd683f2511d443070a5cc882ac2721575980628fda860b993246',
     'ascent-picker-bench-2f9a278.zip': '075f3e5ee752c479580da9fa8354cbbf52008e81e13eab56b9c7caa9efab3587',

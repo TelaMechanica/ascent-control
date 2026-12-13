@@ -94,6 +94,10 @@ UNIFIED_WIDGET_SPECS = {
         'picker', '1.2.1', reviewed_views.CURRENT_PICKER,
         'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip',
     ),
+    'ascent-picker-1.2.9.zip': (
+        'picker', '1.2.9', reviewed_views.PORTABLE_PICKER,
+        'ascent-picker-bench-c92487b.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
     'ascent-picker-1.2.8.zip': (
         'picker', '1.2.8', reviewed_views.SHARED_PICKER,
         'ascent-picker-bench-cc430a4.zip', 'ascent-picker-1.2.1-bundle.zip',
@@ -145,7 +149,7 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
         return None
     widget, version, review, desktop, receiver = identity
     expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
-    if review in (reviewed_views.SETUP_NETRUNNER, reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER):
+    if review in (reviewed_views.SETUP_NETRUNNER, reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER):
         manifest = {'id': widget, 'schema': 'ascent.widget.package.v1', 'version': version}
         expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     if widget == 'mapster':
@@ -196,7 +200,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
         if monitor.receiver_page:
             item['receiver_page'] = True
         if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
-                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER):
+                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER):
             item['preferred'] = True
         if monitor is reviewed_views.SETUP_NETRUNNER:
             item['setup_workflow'] = True
@@ -206,7 +210,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
             item['runtime_capabilities'] = True
         if monitor is reviewed_views.AP_DEFAULTS_NETRUNNER:
             item['ap_defaults'] = True
-        if monitor in (reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER):
+        if monitor in (reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER):
             item['runtime_capabilities'] = True
         if monitor is reviewed_views.LIVE_PICKER:
             item['live_picker'] = True

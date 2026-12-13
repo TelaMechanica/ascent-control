@@ -285,7 +285,7 @@
             const status=pickerState==='running'?'Loaded':'Runtime unavailable';
             const reason=picker.operations?.unload?.reason;
             const hint=reason==='picker_libraries_in_use'?' · Unload blocked while VRX libraries are in use':
-              reason==='picker_package_required'?' · Import Picker 1.2.8 before unloading':'';
+              reason==='picker_package_required'?' · Import Picker 1.2.9 before unloading':'';
             observe('picker',pickerVersion??'—',status+hint,actions);
           }else if(pickerState==='absent'){
             const load=actions.find(entry=>entry.action==='install');
