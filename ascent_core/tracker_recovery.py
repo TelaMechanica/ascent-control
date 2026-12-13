@@ -208,8 +208,23 @@ exclusive_uart() {
     done
     return 0
 }
+uart_released() {
+    # The stock display opens the panel port again when uart-session
+    # releases its lock. Accept one descriptor on that exact executable.
+    seen=no
+    for fd in /proc/[0-9]*/fd/*; do
+        test "$fd" -ef /dev/ttyS0 || continue
+        test "$seen" = no || return 1
+        proc=${fd%/fd/*}
+        gui=/ar8030soc/GlassesUI
+        test -x "$gui" && test ! -L "$gui" || return 1
+        test "$(readlink "$proc/exe")" = "$gui" && test "$proc/exe" -ef "$gui" || return 1
+        seen=yes
+    done
+    return 0
+}
 idle() {
-    exclusive_uart "" || return 1
+    uart_released || return 1
     for f in "$run/bridge.pid" "$run/settings.pid" "$port"; do
         absent "$f" || return 1
     done

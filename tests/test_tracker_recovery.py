@@ -424,3 +424,37 @@ def test_only_closed_panel_sockets_can_be_cleaned(tmp_path):
     path.unlink()
     path.touch()
     assert not allowed()
+
+
+def test_idle_accepts_only_stock_display_handback(tmp_path):
+    uart = tmp_path/'tty'
+    uart.touch()
+    gui = tmp_path/'GlassesUI'
+    gui.touch(mode=0o755)
+    proc = tmp_path/'proc/111'
+    owner = proc/'fd/4'
+    owner.parent.mkdir(parents=True)
+    code = tr._COMMON[tr._COMMON.index('uart_released()'):tr._COMMON.index('idle()')]
+    code = code.replace('/proc/', str(tmp_path/'proc')+'/').replace('/dev/ttyS0', str(uart))
+    code = code.replace('/ar8030soc/GlassesUI', str(gui))
+
+    def released():
+        return subprocess.run(['sh', '-c', code + 'uart_released']).returncode == 0
+
+    assert released()
+    owner.symlink_to(uart)
+    assert not released()
+    foreign = tmp_path/'other/GlassesUI'
+    foreign.parent.mkdir()
+    foreign.touch(mode=0o755)
+    (proc/'exe').symlink_to(foreign)
+    assert not released()
+    (proc/'exe').unlink()
+    (proc/'exe').symlink_to(gui)
+    assert released()
+    (owner.parent/'5').symlink_to(uart)
+    assert not released()
+    (owner.parent/'5').unlink()
+    gui.unlink()
+    gui.symlink_to(foreign)
+    assert not released()
