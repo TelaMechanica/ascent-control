@@ -2,25 +2,25 @@
 
 ## Receiver hardware inventory
 
-The shared catalog includes board- and firmware-scoped observations for Classic,
-Pro and both identified Max variants. `python tools/widget_sdk.py hardware`
+The shared catalog includes board- and firmware-scoped observations for Ascent VRX,
+Ascent VRX Pro and both identified Ascent VRX Max variants. `python tools/widget_sdk.py hardware`
 prints the offline catalog, including family-only observations. Hosts attach
 matching historical facts to the current selection and the SDK can consume
 them on an identified receiver and boot. Existing widgets retain their live
 operation checks. Hardware qualification remains with the operator.
 
-Revision 4 of the Classic, Pro and Max HF definitions adds scoped storage
-observations. Classic reports firmware-described controller interfaces, Pro
-reports SPI NAND, and HF reports NAND and its observed logical extent. Max WF
-retains its measured flash capacity. Generic Max has no verified medium.
+Revision 4 of the Ascent VRX, Ascent VRX Pro and Ascent VRX Max HF definitions adds scoped storage
+observations. Ascent VRX reports firmware-described controller interfaces, Ascent VRX Pro
+reports SPI NAND, and HF reports NAND and its observed logical extent. Ascent VRX Max WF
+retains its measured flash capacity. Generic Ascent VRX Max has no verified medium.
 
 Hardware profile revision 3 introduced the Service Mode client key type for each
-identified receiver. Classic selects ECDSA P-256. Pro, Max, Max WF and Max HF
+identified receiver. Ascent VRX selects ECDSA P-256. Ascent VRX Pro, Ascent VRX Max, Ascent VRX Max WF and Ascent VRX Max HF
 select Ed25519. The same choice applies when firmware is missing or new.
 The advanced manual credential view uses the profile for its initial choice.
 Individual receiver enrollment still determines which credential is trusted.
 
-The embedded NetRunner status read can report an active Max access point from
+The embedded NetRunner status read can report an active Ascent VRX Max access point from
 the persistent startup service's own wlan0 control socket. The receiver boot
 and live radio observations must agree. The hardware profile still describes
 the recorded module and driver. Each operation retains its ownership checks.
@@ -36,8 +36,8 @@ importer checks the desktop and receiver archives against their pinned digests.
 
 ## Receiver model profiles in AC and AC+
 
-Implementation `eadf0e4` adds one revisioned catalog for Classic, Pro, Max,
-Max WF and Max HF. The desktop reports the selected receiver model. Reviewed
+Implementation `eadf0e4` adds one revisioned catalog for Ascent VRX, Ascent VRX Pro, Ascent VRX Max,
+Ascent VRX Max WF and Ascent VRX Max HF. The desktop reports the selected receiver model. Reviewed
 Picker and NetRunner can receive the same description for their current receiver
 and boot. Widget authors can inspect the catalog offline with
 `python tools/widget_sdk.py profiles`. See the [SDK contract](sdk/README.md#receiver-hardware-profiles).
@@ -52,7 +52,7 @@ checkouts still need reconciliation before repinning. Physical qualification
 and release review are pending.
 
 Widget Manager uses the shared model profile to select the Picker inventory
-provider. Max-specific release offers require a matching receiver session and
+provider. Ascent VRX Max-specific release offers require a matching receiver session and
 a positive inventory result. A missing model or conflicting identity leaves
 the affected package actions unavailable. The sidebar shows receiver-owned
 Picker and NetRunner pages from the same inventory used by Widget Manager.
@@ -62,15 +62,15 @@ A host-only Picker preview can open independently of receiver inventory.
 ## Embedded Picker recovery
 
 The embedded Picker restores the enrolled receiver path for manual selection, the Industrial candidate-slot read behavior, one-time migration of
-existing desktop preferences, and separate MAX overlay visibility. The reviewed
+existing desktop preferences, and separate Ascent VRX Max overlay visibility. The reviewed
 widget process resolves the aircraft and confirms target power before the host
 checks the exact enrolled receiver and current fleet. The host sends one
 receiver-owned switch request with no retry. The widget validates the receiver
 receipt before showing the result.
 
-The MAX Widget Manager visibility action changes only the receiver's
+The Ascent VRX Max Widget Manager visibility action changes only the receiver's
 `display_hidden` flag. Normal Picker configuration Apply preserves current
-receiver visibility. Classic visibility remains outside this change.
+receiver visibility. Ascent VRX visibility remains outside this change.
 
 The pinned Picker ZIP passed an isolated desktop-to-host SELECT test with a
 synthetic receiver receipt. The receiver and video overlay still require bench
@@ -91,11 +91,11 @@ assets require inspection of the final installer before upload. The public
 AC+ profile lacks the first-access provider, so factory-fresh one-click AC+
 activation is outside the test scope.
 
-## VRX MAX HF device artwork
+## Ascent VRX Max HF device artwork
 
-The exact Ascent VRX MAX HF identity now uses the operator-approved Caddx PC Tool
+The exact Ascent VRX Max HF identity now uses the operator-approved Caddx PC Tool
 3.0.6 C image with exact artwork provenance. The PNG matches the vendor bundle
-byte-for-byte. MAX WF and generic MAX retain their existing artwork. The image
+byte-for-byte. Ascent VRX Max WF and generic Ascent VRX Max retain their existing artwork. The image
 is part of the reviewed Windows publish inventory.
 
 ## Windows publish verification on pull requests
@@ -247,7 +247,7 @@ The entries below retain their original temporal scope. Earlier statements that
 publication is held, a branch is local or PR #24 is draft are superseded by the
 current checkpoint above. Earlier packaging and test counts remain historical.
 
-The 0.43.62 maintenance candidate includes shared MAX Ethernet functions and
+The 0.43.62 maintenance candidate includes shared Ascent VRX Max Ethernet functions and
 withholds the defective HD Pro tester build. See RELEASE_0.43.62.md for scope.
 Local full host regression: 620 passed and 55 subtests passed. Source/privacy,
 runtime inventory and camera-boundary checks passed. Windows package and fresh
@@ -260,7 +260,7 @@ widgets remain private. Host checks
 and package validation do not establish hardware qualification.
 
 Repeater Ethernet identity/role/QoS and guarded bind/role requests remain public.
-Desktop publish inputs now include the MAX Ethernet worker and coverage document;
+Desktop publish inputs now include the Ascent VRX Max Ethernet worker and coverage document;
 manifest-to-publish regression checks guard against future omissions.
 
 ## AC+ and SDK development review
@@ -584,7 +584,7 @@ the fixed root was never selectable, and the strict rejection now passes.
 
 Tracking issue: #39; full legacy migration remains #36. The pure host policy
 recommends a retained compatible key without generating/replacing one. Known
-classic Ground identity restricts readiness to ECDSA P-256; unknown compatibility
+Ascent VRX Ground identity restricts readiness to ECDSA P-256; unknown compatibility
 remains unknown. Readiness refuses incompatible selection before credential load
 and independently checks the actual loaded public-key algorithm before SSH or
 enrollment lookup. Settings explains the restriction, while server gates remain
@@ -618,9 +618,9 @@ verification. Hardware qualification for this restoration is pending.
 
 ### NetRunner receiver bundle in Widget Manager
 
-The reviewed NetRunner receiver ZIP lists its Classic, MAX and Pro variants
-during the local package scan. Classic is available in the archive only. The
-existing Receiver Manager admits the MAX and eligible Pro variants after its
+The reviewed NetRunner receiver ZIP lists its Ascent VRX, Ascent VRX Max and Ascent VRX Pro variants
+during the local package scan. Ascent VRX is available in the archive only. The
+existing Receiver Manager admits the Ascent VRX Max and eligible Ascent VRX Pro variants after its
 normal enrollment and target checks. A scan does not contact the receiver.
 Import checks for a conflicting library file before writing any variant, then
 publishes the complete receiver ZIP after its admitted files. Receiver

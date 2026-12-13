@@ -16,7 +16,7 @@ Both PRs are merged; the source is on `main`, not only on a review branch.
 | Private integrations | Initial-access installation and receiver widget implementations excluded | Separate reviewed ownership/composition; no private source import |
 
 The public release profile is enabled for AC. The cleaned AC+ changes are being
-integrated into the same repository. MAX Ethernet Live HID and RTSP can share
+integrated into the same repository. Ascent VRX Max Ethernet Live HID and RTSP can share
 the Live page in source. The simultaneous control, playback and failsafe paths
 still need receiver qualification. The AC+ product profile remains review-only.
 

@@ -17,7 +17,7 @@ overlay and refreshed base and replacement pins.
 
 The private composition includes the Expanded RF (FCC) Mode control on Manage
 RF. It uses the selected receiver's existing enrolled Service Mode lease and
-accepts the exact older MAX WF hardware and 19.2.4 firmware tuple. Later MAX
+accepts the exact older Ascent VRX Max WF hardware and 19.2.4 firmware tuple. Later Ascent VRX Max
 firmware can use different mode values and remains unsupported here. The
 operator reviews the receiver identity and the reboot action before submission.
 Readback can confirm the requested vendor flag only on the same authenticated

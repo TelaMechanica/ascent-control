@@ -15,7 +15,7 @@ existing public primitives and firmware policy. Four static-review findings fixe
 
 **Verification boundary (read this):** the orchestration logic and its firmware policy
 are unit-tested with doubles; the first-access primitive is bench-proven on *prior*
-builds (MAX/VRX 19.2.14, Pro 18.21.10). **There is no factory-fresh, one-press bench
+builds (Ascent VRX Max and Ascent VRX 19.2.14, Ascent VRX Pro 18.21.10). **There is no factory-fresh, one-press bench
 record for the exact 0.50.2 public build.** The strongest honest claim is "functional:
 proven orchestrator design, re-qualify on your unit" — never "proven on this build."
 
@@ -85,9 +85,9 @@ gains an acknowledgment control (future, hash re-pin).
 
 `service_firmware.py` already held the two-tier model. Decisions recorded:
 
-- **Validated (auto-proceed, `stage1_supported`):** VRX, VRX MAX HF/WF @ **19.2.14**
-  (operator end-to-end confirmation 2026-10-27); VRX Pro @ **18.21.10** — **added this
-  change**, operator-designated. Honest caveat: the 2026-10-30 Pro bench reached
+- **Validated (auto-proceed, `stage1_supported`):** Ascent VRX, Ascent VRX Max HF/WF @ **19.2.14**
+  (operator end-to-end confirmation 2026-10-27); Ascent VRX Pro @ **18.21.10** — **added this
+  change**, operator-designated. Honest caveat: the 2026-10-30 Ascent VRX Pro bench reached
   VERIFIED with an independent pinned-key SSH check but the first-access *tool timed
   out*, so the checkpoint graded it PARTIAL; the operator elevated it to validated for
   distribution. A matching stage-2 row was added (the SSH auth demonstrates a readable
@@ -132,11 +132,11 @@ A second static review of the wiring (commit `e9ae15f`) raised five:
    been obtained), `untouched` (provably no write). `unknown` never projects to
    "not modified"; the pinned UI's boolean gets the safe direction, the precise state is
    in `modification_state`.
-4. **(high) Pro policy graded VERIFIED on a PARTIAL bench.** **Fix:** new
-   `OPERATOR_DESIGNATED` grade; the Pro 18.21.10 Stage-1 row keeps the observed managed
+4. **(high) Ascent VRX Pro policy graded VERIFIED on a PARTIAL bench.** **Fix:** new
+   `OPERATOR_DESIGNATED` grade; the Ascent VRX Pro 18.21.10 Stage-1 row keeps the observed managed
    auth, the original PARTIAL first-access grade, and the operator designation as
    **separate fields**, and discloses that the (platform, version) key also admits other
-   MAX models on 18.21.10.
+   Ascent VRX Max models on 18.21.10.
 5. **(medium) Stamp placement unverified.** **Fix:** both the pair verifier and the
    publish-only check now require the stamp **beside the application** (install root),
    anchored on `AscentControl.exe`/`.dll`, not merely somewhere in the tree.

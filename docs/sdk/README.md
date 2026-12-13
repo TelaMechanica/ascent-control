@@ -254,9 +254,9 @@ document for receiver and boot binding and their offered operations.
 | `unknown` | The observations did not identify a model. |
 | `ambiguous` | The observations support conflicting definitions. |
 
-Classic, Max WF and Max HF target 19.2.14 and 19.2.17. Pro stays on
-18.21.10. Matching a Max target lets
-widgets use the shared Max platform references. HF 19.2.17 has no live
+Ascent VRX, Ascent VRX Max WF and Ascent VRX Max HF target 19.2.14 and 19.2.17. Ascent VRX Pro stays on
+18.21.10. Matching an Ascent VRX Max target lets
+widgets use the shared Ascent VRX Max platform references. HF 19.2.17 has no live
 board-specific qualification in this catalog. Check operation availability
 separately for each session.
 
@@ -299,7 +299,7 @@ old observation and read the host again. Hardware support, live state, edition
 policy and authorization remain separate inputs to operation handling.
 
 The embedded NetRunner status document may also carry
-`observed_access_point: {"interface":"wlan0","state":"enabled"}` for a Max
+`observed_access_point: {"interface":"wlan0","state":"enabled"}` for an Ascent VRX Max
 receiver. This live field requires a current hostapd status reply on the
 persistent AP control socket and a verified receiver boot. Missing evidence
 leaves the AP state unknown. Use the runtime capability document for available
@@ -324,12 +324,12 @@ future kinds. An empty list or an absent kind leaves that detail unknown.
 
 For a matched model, the host combines observations for its firmware with
 documented platform facts. A `family_reference` applies across the family.
-Max WF and HF share the RK3568, Picker RC input on UART2 and NetRunner's
+Ascent VRX Max WF and HF share the RK3568, Picker RC input on UART2 and NetRunner's
 AIC8800 family and aic8800_fdrv driver reference. A scoped observation takes
 precedence, such as the AIC8800DC module on WF 19.2.17. Baseband and RF board
 observations retain their variant scope. Read current AP state separately.
 
-A `regional_mode_evidence` row records a past qualification. On Max WF
+A `regional_mode_evidence` row records a past qualification. On Ascent VRX Max WF
 19.2.17 the host read the FCC flag and expanded table status twice. Use a
 fresh receiver observation for current state. The shared WF and HF read
 path does not transfer a result between variants or authorize changes.
@@ -366,8 +366,8 @@ bound `running` observation for the desktop shortcut. A value of
 `local_preview` permits a local desktop preview. The desktop can also obtain
 this preview choice from the current selection's `picker_page_source` in
 `/api/device-capabilities`. NetRunner's receiver shortcut follows its bound
-`present` observation, including a verified Classic handoff with unknown
-payload version. A reviewed Max Picker with an observed overlay visibility
+`present` observation, including a verified Ascent VRX handoff with unknown
+payload version. A reviewed Ascent VRX Max Picker with an observed overlay visibility
 can offer the corresponding `show` or `hide` operation.
 
 An available operation carries the exact release ID and receiver payload version
@@ -408,13 +408,13 @@ was verified.
 For a recorded-video consumer such as Pixler, exercise the same policy with
 a local recorded source and synthetic status. Keep the identity of that
 recording separate from receiver and boot identity. A recorded source can
-prove the widget's playback and status handling. Live MAX frame access
+prove the widget's playback and status handling. Live Ascent VRX Max frame access
 requires a separately qualified host binding.
 
 ## Tracker home elevation
 
 The admitted Tracker desktop view owns the elevation field and its units. In AC+
-the view asks its embedding host for the selected USB MAX's setting using
+the view asks its embedding host for the selected USB Ascent VRX Max's setting using
 `ascent:tracker:home` window messages. Both sides check the sending window and
 exact origin. The request contains a UUID `requestId` and an `action` of `read`
 or `set`. A set also supplies finite `home_msl_m` in metres above mean sea

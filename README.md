@@ -36,7 +36,7 @@ verify step, and on any failure the activation reports the receiver's state hone
 outcome is unknown.
 
 Automatic first access is gated by recorded firmware evidence: it proceeds on
-qualified firmware (currently VRX / VRX Max on 19.2.14 and VRX Pro on 18.21.10),
+qualified firmware (currently Ascent VRX / Ascent VRX Max on 19.2.14 and Ascent VRX Pro on 18.21.10),
 proceeds only with an explicit operator acknowledgment on unproven firmware of a
 proven platform, and is otherwise blocked. **This release has not been re-qualified
 on hardware for every unit — re-qualify Service Mode on your own receiver before
@@ -106,10 +106,10 @@ include these hardware connections and images used in firmware-update tests:
 
 | Hardware | Firmware when connected | Target Firmware |
 |---|---|---|
-| VRX | 16.5.3, 17.5.3, 18.21.3, 19.2.4 | `Ascent_G_Gnd_19_2_14.img` |
-| VRX Max HF | 18.21.7 | `Ascent_VRX_Max_19_2_14.img` |
-| VRX Max WF | 18.20.5, 19.2.4 | `Ascent_VRX_Max_19_2_14.img` |
-| VRX Pro | 18.21.10 | N/A |
+| Ascent VRX | 16.5.3, 17.5.3, 18.21.3, 19.2.4 | `Ascent_G_Gnd_19_2_14.img` |
+| Ascent VRX Max HF | 18.21.7 | `Ascent_VRX_Max_19_2_14.img` |
+| Ascent VRX Max WF | 18.20.5, 19.2.4 | `Ascent_VRX_Max_19_2_14.img` |
+| Ascent VRX Pro | 18.21.10 | N/A |
 | GT Pro / GT Max | 17.5.3, 17.5.14, 17.5.15, 19.2.4, 19.2.5, 19.2.13 | `Ascent_G_Sky_19_2_14.img` |
 | Relay | 19.2.9 | `Ascent_Relay_19_2_14.img` |
 | GT Pro Z40 | 16.5.8; subsequent custom 19.2.14 reflashes | `Ascent_G_Sky_19_2_14_z40_1.img` |
@@ -132,7 +132,7 @@ These six identities are firmware-analysis coverage; individual silicon stepping
 were not recorded for every physical flash above. One finding was the expansion
 from compatibility mask `0x07` in the examined stock 19.2.4 image to `0x3F` in
 18.21.8: firmware version numbering alone does not establish silicon compatibility.
-VRX, VRX Max and VRX Pro use the separate **Rockchip RK3568** receiver platform.
+Ascent VRX, Ascent VRX Max and Ascent VRX Pro use the separate **Rockchip RK3568** receiver platform.
 
 ## Build the released Windows MSI
 
@@ -199,14 +199,14 @@ Private components remain outside this public license grant. The public AC+
 foundations and SDK preview are included in current source; they are not included
 in the 0.43.62 MSI. See the [current transition status](docs/PUBLIC_TRANSITION_STATUS.md).
 
-MAX Ethernet connections also offer RTSP viewing, scoped link/channel information and confirmed short menu/pairing requests. See [Ethernet coverage and bench limits](docs/MAX_ETHERNET.md).
+Ascent VRX Max Ethernet connections also offer RTSP viewing, scoped link/channel information and confirmed short menu/pairing requests. See [Ethernet coverage and bench limits](docs/MAX_ETHERNET.md).
 
 ## Released maintenance scope
 
-The 0.43.62 maintenance release packages MAX Ethernet RTSP, scoped receiver
+The 0.43.62 maintenance release packages Ascent VRX Max Ethernet RTSP, scoped receiver
 observations and confirmed short menu/pairing requests already in source.
 Operator-confirmed Ethernet playback is bounded evidence; physical menu/pairing
-and other firmware combinations remain unqualified. Pro telemetry tap, receiver
+and other firmware combinations remain unqualified. Ascent VRX Pro telemetry tap, receiver
 widgets and Picker are not included in the 0.43.62 public MSI. The public source
 checkpoint does not add their private implementations.
 
