@@ -1015,13 +1015,25 @@ def test_picker_manager_distinguishes_exact_payload_from_live_owner(monkeypatch)
     monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
     binding = service._widget_target_document(target)
     inventory = ''.join(f'{name} {digest}\n' for name, digest in _PICKER_MAX_FILES.items())
-    trailer = 'running yes\nmapped no\nstartup yes\nPICKER_INVENTORY_COMPLETE\n'
+    trailer = 'release absent\nrunning yes\nmapped no\nstartup yes\nPICKER_INVENTORY_COMPLETE\n'
     exact = {'rc': 0, 'stdout': inventory + trailer}
     owner = 'STATUS result=status lifecycle=1 loaded=1 faulted=0'
     for status, expected in ((owner, 'Loaded'), (owner + ' loaded=0', 'Runtime unavailable')):
         replies.extend([exact, {'rc': 0, 'stdout': status + '\n'}])
         assert service.picker_max_inventory(reviewed_target=binding) == {
             'version': '1.2.1', 'state': expected, 'libraries_mapped': False}
+    from ascent_core.picker_unload import PICKER_RELEASE
+    paired = trailer.replace('release absent', 'release ' + PICKER_RELEASE.digest)
+    replies.extend([{'rc': 0, 'stdout': inventory + paired}, {'rc': 0, 'stdout': owner + '\n'}])
+    assert service.picker_max_inventory(reviewed_target=binding) == {
+        'version': '1.2.9', 'component_version': '1.2.1', 'state': 'Loaded', 'libraries_mapped': False}
+    for invalid in (paired.replace('startup yes', 'startup no'),
+                    paired.replace(PICKER_RELEASE.digest, '0' * 64)):
+        replies.append({'rc': 0, 'stdout': inventory + invalid})
+        assert service.picker_max_inventory(reviewed_target=binding) == {'state': 'Unknown'}
+    changed = inventory.replace(next(iter(_PICKER_MAX_FILES.values())), 'f' * 64)
+    replies.append({'rc': 0, 'stdout': changed + paired})
+    assert service.picker_max_inventory(reviewed_target=binding) == {'state': 'Unknown'}
     for running in ('yes', 'no'):
         flags = trailer.replace('mapped no', 'mapped yes').replace('running yes', 'running ' + running)
         replies.append({'rc': 0, 'stdout': inventory + flags})
@@ -1076,36 +1088,71 @@ def test_picker_upload_requires_a_pinned_asset_and_exact_receiver_receipt(monkey
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize('action, verified', [('install', True), ('install', False),
-                                                ('unload', True), ('unload', False)])
+@pytest.mark.parametrize('action, verified', [
+    (action, success) for action in ('install', 'update', 'unload', 'recover') for success in (True, False)
+])
 def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, tmp_path, action, verified):
     from contextlib import nullcontext
-    from ascent_core import picker_unload, reviewed_receiver_program
+    from ascent_core import picker_unload as pk, reviewed_receiver_program
     from ascent_core.service_receiver import _PICKER_MAX_FILES, _PICKER_MAX_INVENTORY, _PICKER_RUNTIME_STATUS
 
-    loading = action == 'install'
-    (tmp_path / picker_unload.PICKER_MAX_BUNDLE).write_bytes(b'fixture')
+    loading = action in ('install', 'update')
+    (tmp_path / pk.PICKER_MAX_BUNDLE).write_bytes(b'fixture')
     monkeypatch.setattr(reviewed_receiver_program, 'read_receiver_provider', lambda *_: b'fixture')
-    monkeypatch.setattr(picker_unload, 'picker_max_program', lambda *_, **__: object())
-    monkeypatch.setattr(picker_unload, 'picker_max_load_assets', lambda _: {})
+    monkeypatch.setattr(pk, 'verify_picker_pair', lambda *_: None)
+    monkeypatch.setattr(pk, 'picker_max_program', lambda *_, **__: object())
+    monkeypatch.setattr(pk, 'picker_max_load_assets', lambda _: {})
     calls = []
     lease = SimpleNamespace(check=lambda: None)
+    boot = '12345678-1234-1234-1234-123456789abc'
+    token = 'a' * 32
+    monkeypatch.setattr('ascent_core.service_receiver.secrets.token_hex', lambda _: token)
+    owner = 'ac1_' + boot + '_360_' + token
+    guard, release = pk.lock_commands(owner, token)
+    installed = action in ('update', 'unload')
+    paired = not loading
 
-    def worker(*_, **__):
-        calls.append('provider')
+    def worker(_archive, _program, execute, **options):
+        nonlocal installed
+        assert action in ('install', 'unload')
+        execute(pk.provider_claim(loading), 12)
+        if loading:
+            execute('stage', 20)
+        installed = loading
+        execute(pk.RELEASE_LOCK, 12)
+        assert release not in calls
         return {'ok': True, 'effects': 'LOADED' if loading else 'REMOVED'}
 
     def command(enrollment, name, _timeout):
+        nonlocal paired
         assert enrollment is lease
         calls.append(name)
+        def ok(value):
+            return {'rc': 0, 'stdout': value + '\n'}
+        if name.endswith(pk.acquire_lock(token, loading)):
+            assert name.startswith('test "$(cat /proc/sys/kernel/random/boot_id)" = ' + boot)
+            return ok(owner)
+        if name == release:
+            return ok('PICKER_RELEASED')
+        if name == guard + 'stage':
+            return ok('staged')
+        if name == guard + 'echo PICKER_VERIFIED':
+            return ok('PICKER_VERIFIED')
+        if name.startswith(guard):
+            assert name.endswith(pk.PICKER_RELEASE.commit(pk.PICKER_MAX_ROOT) if loading
+                                 else pk.PICKER_RELEASE.remove(pk.PICKER_MAX_ROOT))
+            if verified:
+                paired = loading
+            return ok('RELEASE_COMMITTED' if loading else 'RELEASE_REMOVED')
         if name == _PICKER_RUNTIME_STATUS:
-            return {'rc': 0, 'stdout': f'STATUS result=status lifecycle=1 loaded={int(verified)} faulted=0\n'}
+            return ok('STATUS result=status lifecycle=1 loaded=1 faulted=0')
         assert name == _PICKER_MAX_INVENTORY
-        files = _PICKER_MAX_FILES if loading or not verified else dict.fromkeys(_PICKER_MAX_FILES, 'absent')
-        active = 'yes' if loading or not verified else 'no'
+        files = _PICKER_MAX_FILES if installed else dict.fromkeys(_PICKER_MAX_FILES, 'absent')
+        active = 'yes' if installed else 'no'
         lines = [*(f'{key} {value}' for key, value in files.items()),
-                 f'running {active}', f'mapped {active}', f'startup {active}', 'PICKER_INVENTORY_COMPLETE']
-        return {'rc': 0, 'stdout': '\n'.join(lines) + '\n'}
+                 'release ' + (pk.PICKER_RELEASE.digest if paired else 'absent'),
+                 f'running {active}', 'mapped no', f'startup {active}', 'PICKER_INVENTORY_COMPLETE']
+        return ok('\n'.join(lines))
 
     monkeypatch.setattr(reviewed_receiver_program, 'run_receiver_program', worker)
     target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
@@ -1115,17 +1162,20 @@ def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, 
                               enrollments=None, transport=SimpleNamespace(_run_reviewed_widget_command=command),
                               enabled=lambda: True)
     monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(lease))
-    request = dict(reviewed_target=service._widget_target_document(target), library=tmp_path, action=action)
+    request = dict(reviewed_target=(target.binding, service._widget_target_document(target)), library=tmp_path,
+                   action=action, expected_boot_id=boot, release_id='picker-max-1.2.9')
     if verified:
         service.apply_picker_max_action(**request)
     else:
         error = 'PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED'
         with pytest.raises(AccessDenied, match=error):
             service.apply_picker_max_action(**request)
-    expected = ['provider', _PICKER_MAX_INVENTORY]
-    if loading or not verified:
-        expected.append(_PICKER_RUNTIME_STATUS)
-    assert calls == expected
+    assert calls[-1] == release and calls.count(release) == 1
+    assert calls.count(_PICKER_MAX_INVENTORY) >= 2
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        service.apply_picker_max_action(**{**request, 'reviewed_target': (
+            ReceiverBinding(3, 'fixture', 'attached'), service._widget_target_document(target))})
+    assert calls.count(release) == 1
 
 
 @pytest.mark.parametrize('interrupted', [False, True])
@@ -1144,6 +1194,7 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
     monkeypatch.setattr(picker_unload, 'PICKER_MAX_LOAD', replace(
         picker_unload.PICKER_MAX_LOAD, archive_digest=sha256(provider).hexdigest()))
     (tmp_path / picker_unload.PICKER_MAX_BUNDLE).write_bytes(b'bundle fixture')
+    monkeypatch.setattr(picker_unload, 'verify_picker_pair', lambda *_: None)
     monkeypatch.setattr(picker_unload, 'picker_max_load_assets', lambda _: {'picker-ascent_picker_rt': b'fixture'})
     calls = []
     install_lock = picker_unload.provider_claim(True)
@@ -1151,7 +1202,8 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
     token = 'a' * 32
     monkeypatch.setattr('ascent_core.service_receiver.secrets.token_hex', lambda _: token)
     owner = 'ac1_12345678-1234-1234-1234-123456789abc_360_' + token
-    acquire = picker_unload.acquire_lock(token, True)
+    boot = owner.split('_')[1]
+    acquire = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot} || exit 9\n' + picker_unload.acquire_lock(token, True)
     _, release = picker_unload.lock_commands(owner, token)
 
     def run(_enrollment, command, _timeout):
@@ -1180,7 +1232,8 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
     monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
     error = 'WIDGET_PROGRAM_UNCONFIRMED' if interrupted else 'PICKER_LOAD_UNCONFIRMED'
     with pytest.raises(AccessDenied, match=error):
-        service.apply_picker_max_action(reviewed_target=service._widget_target_document(target),
+        service.apply_picker_max_action(reviewed_target=(target.binding, service._widget_target_document(target)),
+                                        expected_boot_id=boot, release_id='picker-max-1.2.9',
                                         library=tmp_path, action='install')
     assert calls == ([acquire, release] if interrupted else [acquire, _PICKER_MAX_INVENTORY, release])
 

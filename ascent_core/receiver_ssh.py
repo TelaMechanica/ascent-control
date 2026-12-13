@@ -55,6 +55,12 @@ ap_ready() {
 """
 
 
+def netrunner_writer_guard(root):
+    """Serialize receipt and component changes even if the component directory moves."""
+    parent = root.rsplit('/', 1)[0]
+    return f'test "$(readlink -f {parent})" = {parent}; exec 9<{parent}; flock -n 9'
+
+
 def netrunner_boot_guard(expected_boot_id):
     """Check the boot inside each SSH command before its first side effect."""
     if expected_boot_id is None:
@@ -339,7 +345,7 @@ class ReadinessSsh:
         # A competing recovery can win the rename, but cannot share the result.
         # Every subsequent interruption leaves the same immutable plan to resume.
         command = guard + '; '.join([
-            'set -e', *checks, f'claim={lock}/pending-{tx}-{expected_boot_id}-$$',
+            'set -e', netrunner_writer_guard(root), *checks, f'claim={lock}/pending-{tx}-{expected_boot_id}-$$',
             'test ! -e "$claim"', 'test ! -L "$claim"', f'mv {journal} "$claim"',
             *moves, *final, 'sync', 'rm "$claim"', f'rmdir {lock}', 'echo NETRUNNER_RECOVERED',
         ])
@@ -463,7 +469,7 @@ class ReadinessSsh:
                       if expected_boot_id is not None else [])
         command = '; '.join([
             'set -e', 'umask 077', f'test ! -L {root}', f'test "$(readlink -f {root})" = {root}',
-            *boot_check, f'mkdir {lock}', f"trap 'rmdir {lock}' 0", *tests, f'mkdir {backup}', *copy,
+            *boot_check, netrunner_writer_guard(root), f'mkdir {lock}', f"trap 'rmdir {lock}' 0", *tests, f'mkdir {backup}', *copy,
             f'journal={lock}/pending-{transaction}-$(cat /proc/sys/kernel/random/boot_id)-$$',
             f'echo "{stamp}" > "$journal"', 'sync',
             "trap '" + '; '.join(['set +e', *restore, f'rmdir {backup}', unlock]) + "' 0",
@@ -521,6 +527,7 @@ script={_NETRUNNER_STARTUP}
 config=$root/boot.conf
 marker=$root/.resume-ap
 [ "$(readlink -f "$root")" = "$root" ]
+{netrunner_writer_guard(_NETRUNNER_ROOT)}
 mkdir "$root/.install-lock"
 stage=
 trap 'if [ -n "$stage" ]; then rm -f "$stage"; fi; rmdir "$root/.install-lock"' EXIT
@@ -539,7 +546,7 @@ chmod 755 "$stage"
 ln -T "$stage" "$script"
 rm "$marker"
 sync
-"$script" start </dev/null >/dev/null 2>&1
+"$script" start 9<&- </dev/null >/dev/null 2>&1
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
     if ap_ready; then echo NETRUNNER_AP_RESTORED; exit 0; fi
     sleep 1
@@ -595,6 +602,7 @@ exit 7
         {_MAX_AP_CHECK if resume_ap else ''}
         test ! -L {root}
         test "$(readlink -f {root})" = {root}
+        {netrunner_writer_guard(root)}
         if ! mkdir {lock} 2>/dev/null; then
             if [ -d {lock} ] && [ ! -L {lock} ]; then
                 echo NETRUNNER_RECEIVER_LOCK_HELD
@@ -782,7 +790,7 @@ exit 7
                         if ! pidof hostapd udhcpd wpa_supplicant >/dev/null; then
                             addresses=$(ip -o -4 addr show dev wlan0) || break
                             if [ -z "$addresses" ] || ap_address; then
-                                {_NETRUNNER_STARTUP} start </dev/null >/dev/null 2>&1
+                                {_NETRUNNER_STARTUP} start 9<&- </dev/null >/dev/null 2>&1
                             fi
                             break
                         fi

@@ -422,7 +422,8 @@ def test_widget_release_offers_match_receiver_profile_and_session(name, firmware
     def offers(widget):
         return receiver_lifecycle(report, [])['widgets'][widget]['operations'][action]['offers']
 
-    assert offers('picker') == ([{'release_id': 'picker-max-1.2.1', 'receiver_payload_version': '1.2.1'}]
+    picker_version = '1.2.1' if loaded else '1.2.9'
+    assert offers('picker') == ([{'release_id': 'picker-max-' + picker_version, 'receiver_payload_version': picker_version}]
                                 if family == 'max' else [])
     assert offers('mapster') == ([{'release_id': f'mapster-{family}-{version}', 'receiver_payload_version': version}]
                                  if family else [])

@@ -802,10 +802,10 @@ def netrunner_widget_status():
                 picker = service.picker_max_inventory(reviewed_target=target)
         except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
             picker = None
-        if family == 'max' and picker and picker.get('state') in ('Absent', 'Loaded', 'Runtime unavailable'):
+        if family == 'max' and picker and picker.get('state') in ('Absent', 'Loaded', 'Runtime unavailable', 'Interrupted'):
             # Require a verified path back to a working installation before removal.
             picker['load_available'] = picker_max_load_available(local_settings.widget_library_root())
-        if family == 'max' and picker and picker.get('state') == 'Loaded' and picker.get('version') == '1.2.1':
+        if family == 'max' and picker and picker.get('state') == 'Loaded' and picker.get('version') in ('1.2.1', '1.2.9'):
             try:
                 picker.update(service.picker_max_visibility(reviewed_target=target))
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
@@ -869,8 +869,8 @@ def netrunner_widget_action(body):
     if body['widget_id'] == 'mapster' and (body['action'] not in ('install', 'unload')
                                            or body.get('release_id') != 'mapster-max-1.2.3'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
-    if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload', 'show', 'hide')
-                                          or body.get('release_id') != 'picker-max-1.2.1'):
+    if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload', 'update', 'recover', 'show', 'hide')
+                                          or body.get('release_id') not in ('picker-max-1.2.1', 'picker-max-1.2.9')):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if body['widget_id'] != 'picker' and body['action'] in ('show', 'hide'):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
@@ -894,7 +894,8 @@ def netrunner_widget_action(body):
                     reviewed_target=body['expected_target'], visible=body['action'] == 'show')
                 return {'ok': True, 'widget_id': 'picker', 'action': body['action'], **visibility}
             service.apply_picker_max_action(
-                reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
+                reviewed_target=(binding, body['expected_target']), library=local_settings.widget_library_root(),
+                expected_boot_id=session['boot_id'], release_id=body['release_id'],
                 action=body['action'])
             return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
@@ -6709,7 +6710,9 @@ class Handler(SimpleHTTPRequestHandler):
                  'application': ROOT.parent, 'application_widgets': ROOT.parent / 'Widgets'}
         pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
         if action == 'discover':
-            return {'ok': True, 'packages': tracker_bench.discover(roots, pins),
+            rejected = []
+            packages = tracker_bench.discover(roots, pins, rejected=rejected)
+            return {'ok': True, 'packages': packages, 'incompatible': rejected,
                     'tracker': tracker_bench.view.status(),
                     'monitors': self.server.reviewed_widget_views.status(),
                     'declarative': self.server.declarative_widget_views.status()}
@@ -6795,7 +6798,7 @@ class Handler(SimpleHTTPRequestHandler):
                                    'picker_config': picker_config, 'picker_select': picker_select})
                 if review in (reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
                               reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER,
-                              reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER):
+                              reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS):
                     from ascent_core.service_access import AccessDenied
                     try:
                         service = _receiver_service()

@@ -606,6 +606,13 @@ PROFILE_NETRUNNER = replace(CLIENT_LINK_NETRUNNER,
     revision='c31757469fc75046908bb56ba0cbf82164a4b0cd',
     digest='54c8f7125931d294c383b9a228b044f41ee379c87bd8e1feb77c2ba492ba9ed3')
 
+OBSERVED_AP_NETRUNNER = replace(PROFILE_NETRUNNER,
+    revision='81c0dcce08af08032ed20957270cedd5b842b4f6',
+    digest='2e901fab94713717b3e8c26e003949f9e9eef2eede8f3e017e6c2edae580a09c')
+PROFILE_NETRUNNERS = (OBSERVED_AP_NETRUNNER, PROFILE_NETRUNNER)
+RUNTIME_NETRUNNERS = (CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER,
+                      CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, *PROFILE_NETRUNNERS)
+
 _RUNTIME_CAPABILITIES = """
 def operation(connected, eligible=True, reason='receiver_state_required'):
     if not connected:
@@ -1022,7 +1029,7 @@ LIBRARY_ACTIONS_MAPSTER = replace(CURRENT_MAPSTER, receiver_page=True, revision=
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, *RUNTIME_PICKERS, _NETRUNNER, CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, PROFILE_NETRUNNER, _MAPSTER, CURRENT_MAPSTER, LIBRARY_ACTIONS_MAPSTER)
+    for entry in (_PICKER, *RUNTIME_PICKERS, _NETRUNNER, *RUNTIME_NETRUNNERS, _MAPSTER, CURRENT_MAPSTER, LIBRARY_ACTIONS_MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -1336,7 +1343,12 @@ class RunningView:
                 else:
                     bootstrap += _MAPSTER_LOCAL_ONLY
             else:
-                if review in (CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, PROFILE_NETRUNNER) and binding is not None and netrunner_network is not None:
+                if review in PROFILE_NETRUNNERS:
+                    from .tracker_bench import UNIFIED_WIDGET_SPECS
+                    version = next(spec[1] for spec in UNIFIED_WIDGET_SPECS.values() if spec[2] == review)
+                    # The standalone component version predates the unified release.
+                    bootstrap += f'\nimport widget_versions\nwidget_versions.NETRUNNER_VERSION = {version!r}\n'
+                if review in RUNTIME_NETRUNNERS and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
                                                     netrunner_startup, netrunner_startup_install,
                                                     netrunner_startup_save, netrunner_ap_channels, netrunner_scan,

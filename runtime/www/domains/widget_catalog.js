@@ -132,7 +132,32 @@
     }
     const receiverRows=node('tbody');
     const receiverNotice=node('p');
-    const importedVersions=new Map(), observations=new Map();
+    const importedVersions=new Map(), observations=new Map(), incoming=new Map();
+    let verifiedReport=null;
+    function pendingUpgrade(id,observed){
+      const pkg=incoming.get(id), report=verifiedReport;
+      if(!pkg||!observed||!report||!sameReceiver(report.receiver,selectedTarget))return null;
+      const row=boundWidgets(report)?.[id];
+      if(!['running','present'].includes(row?.receiver_state)||
+         !row.importable_upgrades?.includes(pkg.version)||!observed.version||
+         compareVersions(pkg,{version:observed.version})>=0||
+         observed.entries.some(item=>item.action==='update'&&item.version===pkg.version))return null;
+      return {label:'Upgrade '+pkg.version+' (import first)',action:'update',version:pkg.version,
+        run:()=>upgradeFromDisk(id,pkg,report)};
+    }
+    async function upgradeFromDisk(id,pkg,report){
+      if(closed||packageBusy||receiverBusy||incoming.get(id)!==pkg||verifiedReport!==report)return;
+      const original=boundWidgets(report)?.[id];
+      const operation=await refreshPackages('import',{source:pkg.source,name:pkg.name,sha256:pkg.sha256},true);
+      if(closed||!operation)return;
+      if(!operation.packages.some(item=>item.id===id&&item.source==='library'&&item.name===pkg.name&&
+          item.kind==='unified'&&item.sha256===pkg.sha256&&item.version===pkg.version)){
+        receiverNotice.textContent='Import could not be verified. Rescan the packages before upgrading.';
+        return;
+      }
+      // Import alone grants no receiver authority. Require a new, exact host offer.
+      await refreshReceiver(null,{id,version:pkg.version,original,report});
+    }
     function observe(id, version, status, entries, importedOnly=false){
       observations.set(id,{version,status,entries,importedOnly});
     }
@@ -143,8 +168,11 @@
         const observed=observations.get(id);
         if(observed?.importedOnly&&!importedVersions.has(id))continue;
         const fallback=selectedTarget||connected?'Unknown':'Offline';
+        const upgrade=pendingUpgrade(id,observed);
+        const entries=upgrade?[upgrade,...observed.entries]:observed?.entries??[];
+        const status=entries.some(entry=>entry.action==='update')?(observed?.status??fallback)+' · Upgrade available':observed?.status??fallback;
         packageRow(Object.hasOwn(titles,id)?titles[id]:id,observed?.version??'—',
-          observed?.status??fallback,observed?.entries??[],null,receiverRows,importedVersions.get(id)??'—');
+          status,entries,null,receiverRows,importedVersions.get(id)??'—');
       }
     }
     function syncImports(items){
@@ -182,10 +210,10 @@
       receiverPanel.appendChild(receiverBody);
       root.appendChild(receiverPanel);
     }
-    async function refreshReceiver(operation){
+    async function refreshReceiver(operation,afterImport){
       if(!selectedTarget||closed||receiverBusy)return;
       receiverBusy=true;
-      observations.clear();renderStatus();
+      verifiedReport=null;observations.clear();renderStatus();
       receiverNotice.textContent=operation?'Applying receiver widget change…':'Reading receiver widgets…';
       let actionProblem='';
       try{
@@ -194,7 +222,9 @@
           const reply=await request('/api/widgets/manager/action','POST',body).catch(()=>null);
           if(closed)return;
           if(reply?.ok!==true){
-            if(reply?.error==='PICKER_REVIEWED_PACKAGE_REQUIRED'||reply?.error==='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+            if(operation.widget_id==='mapster'&&['MAPSTER_REVIEWED_PACKAGE_REQUIRED','WIDGET_PROVIDER_ARCHIVE_UNVERIFIED','WIDGET_ARCHIVE_INVALID'].includes(reply?.error))
+              actionProblem='Import the verified Mapster ZIP and retry.';
+            else if(reply?.error==='PICKER_REVIEWED_PACKAGE_REQUIRED'||reply?.error==='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
               actionProblem='Import the current Picker ZIP into the Widgets library.';
             else if(reply?.error==='PICKER_RECEIVER_LOCK_HELD')
               actionProblem='Picker is locked. Let the current operation finish. After an interruption, retry in six minutes. If still locked, check the receiver.';
@@ -202,6 +232,8 @@
               actionProblem='Picker could not verify the receiver lock. Refresh the receiver status before retrying.';
             else if(reply?.error==='PICKER_PAYLOAD_REQUIRED'||reply?.error==='PICKER_PAYLOAD_UNVERIFIED')
               actionProblem='Import the current Picker ZIP before loading.';
+            else if(['NETRUNNER_RELEASE_UNVERIFIED','NETRUNNER_RECEIPT_UNVERIFIED','NETRUNNER_RECEIPT_UNCONFIRMED'].includes(reply?.error))
+              actionProblem='NetRunner could not verify the paired release. Check the imported ZIP and refresh receiver status.';
             else if(reply?.error==='NETRUNNER_RECOVERY_CONFLICT')
               actionProblem='Recovery could not verify the earlier update. Check the package and receiver before retrying.';
             else if(reply?.error==='WIDGET_BOOT_CHANGED')
@@ -219,6 +251,21 @@
           actionProblem='The receiver restarted before the widget change could be verified.';
         onReceiverReport?.(report);
         const widgets=boundWidgets(report);
+        if(widgets)verifiedReport=report;
+        if(afterImport){
+          const {id,version,original,report:prior}=afterImport;
+          const row=widgets?.[id], update=row?.operations?.update;
+          const offers=update?.available===true&&Array.isArray(update.offers)?update.offers.filter(
+            entry=>entry?.receiver_payload_version===version&&typeof entry.release_id==='string'):[];
+          if(offers.length===1&&receiverBoot(prior)===bootId&&prior.receiver.device_id===report.receiver.device_id&&
+             Number.isSafeInteger(report.selection_epoch)&&report.selection_epoch===prior.selection_epoch&&
+             row.receiver_state===original.receiver_state&&row.receiver_payload_version===original.receiver_payload_version){
+            receiverBusy=false;
+            return await refreshReceiver({widget_id:id,action:'update',version,confirm:true,...receiverActionTarget,
+              release_id:offers[0].release_id});
+          }
+          actionProblem='Imported. VRX unchanged. Review the receiver and package compatibility before upgrading.';
+        }
         const netrunner=widgets?.netrunner;
         if(lastUnload&&(lastUnload.bootId!==bootId||netrunner?.receiver_state!=='absent'))lastUnload=null;
         const loaded=netrunner?.receiver_state==='present';
@@ -239,7 +286,7 @@
               actionProblem='The receiver did not verify the Mapster runtime.';
           }else if(operation.widget_id==='picker'){
             const observed=report.picker_inventory;
-            if(operation.action==='unload'){
+            if(['unload','recover'].includes(operation.action)){
               if(pickerState==='absent'&&observed?.state==='Absent')lastPickerUnload={bootId,version:operation.version};
               else actionProblem='The receiver did not verify Picker removal.';
             }else if(operation.action==='show'||operation.action==='hide'){
@@ -249,7 +296,7 @@
                      observed?.state==='Loaded'&&observed.version===operation.version){
               lastPickerUnload=null;
             }else actionProblem='The receiver did not verify the Picker runtime.';
-          }else if(operation.action==='unload'){
+          }else if(operation.action==='unload'||(operation.action==='recover'&&operation.release_id.endsWith('@clear'))){
             if(netrunner?.receiver_state==='absent'&&report.files_present===false)lastUnload={bootId,version:operation.version};
             else actionProblem='The receiver did not verify removal.';
           }else if(installed===operation.version){
@@ -299,6 +346,8 @@
             const hint=reason==='picker_libraries_in_use'?' · Unload blocked while VRX libraries are in use':
               reason==='picker_package_required'?' · Import Picker 1.2.9 before unloading':'';
             observe('picker',pickerVersion??'—',status+hint,actions);
+          }else if(pickerState==='interrupted'){
+            observe('picker','—','Removal interrupted',actions);
           }else if(pickerState==='absent'){
             const load=actions.find(entry=>entry.action==='install');
             observe('picker','—','Unloaded',actions,!lastPickerUnload&&!load);
@@ -336,7 +385,7 @@
     }
     // Presentation only. Keep the complete discovery result for the sidebar and receiver.
     function conflictingBuild(versions,key){return versions.get(key)?.size>1;}
-    function displayPackages(items){
+    function displayPackages(items,incompatible=[]){
       const copies=new Map(), versions=new Map(), prefixes=new Map();
       for(const item of items){
         if(!item||typeof item.name!=='string'||typeof item.id!=='string'||!Object.hasOwn(sources,item.source))continue;
@@ -355,7 +404,18 @@
         prefixes.get(prefix).add(digest);
       }
       const groups=[...copies.values()];
-      syncImports(groups.map(group=>group.item));
+      incoming.clear();
+      for(const {item,digest,versionKey} of groups){
+        if(!digest||item.kind!=='unified'||item.source==='library'||conflictingBuild(versions,versionKey)||
+           groups.some(g=>g.item.source==='library'&&g.item.id===item.id&&g.item.kind==='unified'&&compareVersions(g.item,item)<=0))continue;
+        if(!incoming.has(item.id)||compareVersions(item,incoming.get(item.id))<0)incoming.set(item.id,item);
+      }
+      syncImports(groups.filter(g=>!conflictingBuild(versions,g.versionKey)).map(group=>group.item));
+      for(const item of incompatible){
+        if(item?.reason!=='package_verification_failed'||!Object.hasOwn(titles,item.id)||!Object.hasOwn(sources,item.source))continue;
+        packageRow(titles[item.id],item.version,'INCOMPATIBLE · Package verification failed. Download a fresh ZIP.',
+          [],item.name,packageRows,sources[item.source]);
+      }
       const unifiedIds=new Set(groups.filter(({item})=>item.kind==='unified'&&item.source==='library').map(({item})=>item.id));
       const widgets=new Map();
       for(const group of groups){
@@ -423,7 +483,7 @@
       }
     }
     let packageBusy=false;
-    async function refreshPackages(action, body){
+    async function refreshPackages(action, body,upgrade=false){
       if(closed||packageBusy)return;
       packageBusy=true;rescan.disabled=true;packageStatus.textContent='Scanning for widget packages…';
       packageRows.replaceChildren();
@@ -432,7 +492,7 @@
           const result=await request('/api/widgets/packages/'+action,'POST',body);
           if(closed)return;
           if(!result?.ok)throw Error('Widget action did not complete.');
-          if(action==='import'){
+          if(action==='import'&&!upgrade){
             if(receiverBusy)refreshAfterImport=true;
             else void refreshReceiver();
           }
@@ -445,11 +505,11 @@
         onLoadedWidgets?.({tracker:result.tracker,declarative,monitors,packages:result.packages});
         packageStatus.textContent=action==='import'?'Package imported. The VRX has not changed.':
           result.packages.length?'':'No supported widget ZIPs found.';
-        displayPackages(result.packages);
+        displayPackages(result.packages,Array.isArray(result.incompatible)?result.incompatible:[]);
         return result;
       }catch(problem){
         if(!closed){
-          syncImports([]);
+          incoming.clear();syncImports([]);
           packageStatus.textContent=problem.message||'Widget package action was not confirmed.';
         }
       }finally{packageBusy=false;if(!closed)draw();}

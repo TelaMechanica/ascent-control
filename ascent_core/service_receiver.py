@@ -19,7 +19,7 @@ import sqlite3
 import subprocess
 from threading import RLock
 import time
-from .picker_unload import PICKER_MAX_FILES as _PICKER_MAX_FILES
+from .picker_unload import PICKER_MAX_FILES as _PICKER_MAX_FILES, PICKER_MAX_ROOT, PICKER_RELEASE
 from .receiver_profiles import receiver_profile_fields, reported_receiver_family, resolve_receiver_profile
 from .service_access import AccessDenied
 from .service_credentials import CredentialError
@@ -106,6 +106,13 @@ _PICKER_MAX_INVENTORY = r"""set -e
         else test "$?" -eq 1
         fi
     done
+""" + PICKER_RELEASE.probe() + r"""
+    # Require the reviewed startup entry as well as the five live files.
+    if [ "$previous" != absent ] && [ -e /usrdata/ascent/widgets/picker/picker-start.sh ]; then
+        test ! -L /etc/init.d/S99zascentpicker
+        test -x /etc/init.d/S99zascentpicker
+        cmp -s /etc/init.d/S99zascentpicker /usrdata/ascent/widgets/picker/picker-start.sh
+    fi
     printf 'running %s\nmapped %s\nstartup %s\nPICKER_INVENTORY_COMPLETE\n' "$running" "$mapped" "$startup"
 """
 
@@ -837,7 +844,7 @@ class ReceiverService:
         if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 4096:
             return None
         lines = output.splitlines()
-        if (len(lines) != len(_PICKER_MAX_FILES) + 4 or lines[-1] != 'PICKER_INVENTORY_COMPLETE'
+        if (len(lines) != len(_PICKER_MAX_FILES) + 5 or lines[-1] != 'PICKER_INVENTORY_COMPLETE'
                 or any(line not in (field + ' yes', field + ' no')
                        for field, line in zip(('running', 'mapped', 'startup'), lines[-4:-1]))):
             return None
@@ -847,12 +854,22 @@ class ReceiverService:
             if name != expected or not re.fullmatch('absent|[0-9a-f]{64}', value):
                 return None
             files[name] = value
+        paired = lines[-5] == 'release ' + PICKER_RELEASE.digest
+        if not paired and lines[-5] != 'release absent':
+            return {'state': 'Unknown'}
         if files != _PICKER_MAX_FILES:
             absent = (all(value == 'absent' for value in files.values())
                       and lines[-4:-1] == ['running no', 'mapped no', 'startup no'])
+            if absent and paired:
+                # The provider finished removal before the host removed its receipt.
+                return {'state': 'Interrupted'}
             return {'state': 'Absent' if absent else 'Unknown'}
         # Stock processes can keep the Picker libraries mapped after its runtime exits.
-        installed = {'version': '1.2.1', 'libraries_mapped': lines[-3] == 'mapped yes'}
+        installed = {'version': PICKER_RELEASE.component_version, 'libraries_mapped': lines[-3] == 'mapped yes'}
+        if paired:
+            if lines[-2] != 'startup yes':
+                return {'state': 'Unknown'}
+            installed.update(version=PICKER_RELEASE.version, component_version=PICKER_RELEASE.component_version)
         if lines[-4] != 'running yes':
             return {**installed, 'state': 'Runtime unavailable'}
 
@@ -873,32 +890,39 @@ class ReceiverService:
                     state = 'Loaded'
         return {**installed, 'state': state}
 
-    def apply_picker_max_action(self, *, reviewed_target, library, action):
-        from .picker_unload import PICKER_MAX_BUNDLE, PICKER_MAX_PROVIDERS, picker_max_load_assets, picker_max_program
+    def apply_picker_max_action(self, *, reviewed_target, library, action, expected_boot_id, release_id):
+        from .picker_unload import (PICKER_MAX_BUNDLE, PICKER_MAX_PROVIDERS, picker_max_load_assets,
+                                    picker_max_program, verify_picker_pair)
         from .reviewed_receiver_program import read_receiver_provider, run_receiver_program
         from .widget_catalog_io import open_folder
         from .widget_sdk import MAX_ARCHIVE_BYTES
 
         self._require()
         target = self._selector.capture()
-        if reviewed_target != self._widget_target_document(target):
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if (not target.serial_number or
                 reported_receiver_family(target.device_name, ignore_case=True) != 'max'):
             raise AccessDenied('PICKER_RECEIVER_UNSUPPORTED')
 
-        if action not in ('install', 'unload'):
+        if not isinstance(expected_boot_id, str) or not re.fullmatch(
+                r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', expected_boot_id):
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        allowed = {'picker-max-' + PICKER_RELEASE.version}
+        if action == 'unload':
+            allowed.add('picker-max-' + PICKER_RELEASE.component_version)
+        if action not in ('install', 'unload', 'update', 'recover') or release_id not in allowed:
             raise AccessDenied('PICKER_ACTION_INVALID')
-        loading = action == 'install'
+        loading = action in ('install', 'update')
         bundle = None
         try:
             with open_folder(library) as folder:
                 archive = read_receiver_provider(folder, PICKER_MAX_PROVIDERS)
-                if loading:
-                    try:
-                        bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
-                    except OSError:
-                        raise AccessDenied('PICKER_PAYLOAD_REQUIRED') from None
+                try:
+                    bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
+                except OSError:
+                    raise AccessDenied('PICKER_PAYLOAD_REQUIRED') from None
+                verify_picker_pair(folder, archive, bundle)
         except OSError:
             raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
 
@@ -909,7 +933,8 @@ class ReceiverService:
         token = secrets.token_hex(16)
         marker = 'PICKER_INSTALL_LOCKED' if loading else 'PICKER_UNLOAD_LOCKED'
         guard = release = owner = None
-        absence_confirmed = False
+        absence_confirmed = worker_released = False
+        boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {expected_boot_id} || exit 9\n'
         with self.enrolled(target, key_type=None) as enrollment:
             def run(command, timeout):
                 enrollment.check()
@@ -927,27 +952,42 @@ class ReceiverService:
                 guard = release = owner = None
 
             def execute(command, timeout):
-                nonlocal guard, release, owner, absence_confirmed
+                nonlocal guard, release, owner, absence_confirmed, worker_released
+                if worker_released:
+                    raise AccessDenied('PICKER_LOCK_UNCONFIRMED')
                 # The provider command and timeout have already passed the
                 # fingerprint gate. AC owns lock lifetime across worker exits.
                 if command == provider_claim(loading) and timeout == 12 and guard is None:
-                    reply = run(acquire_lock(token, loading), 12)
+                    reply = run(boot_guard + acquire_lock(token, loading), 12)
+                    if reply.get('rc') == 9:
+                        raise AccessDenied('WIDGET_BOOT_CHANGED')
                     if reply.get('rc') == 8:
                         raise AccessDenied('PICKER_RECEIVER_LOCK_HELD')
                     if reply.get('rc') != 0:
                         raise AccessDenied('PICKER_LOCK_UNCONFIRMED')
                     owner = reply.get('stdout', '').strip()
                     guard, release = lock_commands(owner, token)
+                    if owner.split('_')[1] != expected_boot_id:
+                        raise AccessDenied('WIDGET_BOOT_CHANGED')
+                    if action == 'unload':
+                        before = self._picker_max_inventory(enrollment) or {}
+                        if (before.get('state') not in ('Loaded', 'Runtime unavailable')
+                                or before.get('libraries_mapped') is not False
+                                or release_id != 'picker-max-' + before.get('version', '')):
+                            raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
                     return {'exit': 0, 'stdout': marker}
                 if command == RELEASE_LOCK:
-                    unlock()
+                    # AC holds the same lease through verification and receipt readback.
+                    if guard is None:
+                        raise AccessDenied('PICKER_LOCK_UNCONFIRMED')
+                    worker_released = True
                     return {'exit': 0, 'stdout': ''}
                 if '.install-lock' in command and ('mkdir ' in command or 'rmdir ' in command):
                     raise AccessDenied('PICKER_LOCK_UNCONFIRMED')
                 if loading and guard and not absence_confirmed:
                     observed = run(_PICKER_MAX_INVENTORY, 8)
                     expected = [*(f'{name} absent' for name in _PICKER_MAX_FILES),
-                                'running no', 'mapped no', 'startup no', 'PICKER_INVENTORY_COMPLETE']
+                                'release absent', 'running no', 'mapped no', 'startup no', 'PICKER_INVENTORY_COMPLETE']
                     output = observed.get('stdout')
                     absence_confirmed = (observed.get('rc') == 0 and isinstance(output, str)
                                          and len(output) <= 4096 and output.splitlines() == expected)
@@ -957,28 +997,53 @@ class ReceiverService:
                 return run((guard or '') + command, timeout)
 
             def upload(filename):
-                if not guard or not absence_confirmed or filename not in assets:
+                if worker_released or not guard or not absence_confirmed or filename not in assets:
                     raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
                 enrollment.check()
                 result = self._transport._upload_reviewed_picker_asset(enrollment, filename, assets[filename], owner=owner, token=token)
                 enrollment.check()
                 return result
 
+            removing = action in ('unload', 'recover')
+            error = 'PICKER_REMOVAL_UNCONFIRMED' if removing else 'PICKER_LOAD_UNCONFIRMED'
             try:
-                if loading:
-                    outcome = run_receiver_program(archive, program, execute, payload=bundle, upload=upload)
+                if action in ('update', 'recover'):
+                    # The component is byte-identical. Only the reviewed release receipt changes.
+                    execute(provider_claim(loading), 12)
                 else:
-                    outcome = run_receiver_program(archive, program, execute)
+                    options = {'payload': bundle, 'upload': upload} if loading else {}
+                    outcome = run_receiver_program(archive, program, execute, **options)
+                    if (not worker_released or outcome.get('ok') is not True or
+                            outcome.get('effects') != ('LOADED' if loading else 'REMOVED')):
+                        raise AccessDenied(error)
+                observed = self._picker_max_inventory(enrollment) or {}
+                if removing:
+                    if observed.get('state') != ('Interrupted' if release_id == 'picker-max-' + PICKER_RELEASE.version
+                                                  else 'Absent'):
+                        raise AccessDenied(error)
+                    command = PICKER_RELEASE.remove(PICKER_MAX_ROOT)
+                    marker_expected = 'RELEASE_REMOVED'
+                else:
+                    if (observed.get('state') != 'Loaded' or
+                            observed.get('version') != PICKER_RELEASE.component_version):
+                        raise AccessDenied(error)
+                    command = ('set -e\ntest ! -L /etc/init.d/S99zascentpicker\n'
+                               'test -x /etc/init.d/S99zascentpicker\n'
+                               f'cmp -s /etc/init.d/S99zascentpicker {PICKER_MAX_ROOT}/picker-start.sh\n'
+                               + PICKER_RELEASE.commit(PICKER_MAX_ROOT))
+                    marker_expected = 'RELEASE_COMMITTED'
+                result = run(guard + command, 20)
+                if result.get('rc') != 0 or result.get('stdout', '').strip() != marker_expected:
+                    raise AccessDenied(error)
+                final = self._picker_max_inventory(enrollment) or {}
+                expected = {'state': 'Absent'} if removing else {'version': PICKER_RELEASE.version, 'state': 'Loaded'}
+                if any(final.get(k) != v for k, v in expected.items()):
+                    raise AccessDenied(error)
+                reply = run(guard + 'echo PICKER_VERIFIED', 8)
+                if reply.get('rc') != 0 or reply.get('stdout', '').strip() != 'PICKER_VERIFIED':
+                    raise AccessDenied(error)
             finally:
                 unlock()
-            enrollment.check()
-            error = 'PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED'
-            if outcome.get('ok') is not True or outcome.get('effects') != ('LOADED' if loading else 'REMOVED'):
-                raise AccessDenied(error)
-            observed = self._picker_max_inventory(enrollment)
-            expected = {'version': '1.2.1', 'state': 'Loaded'} if loading else {'state': 'Absent'}
-            if not observed or any(observed.get(k) != v for k, v in expected.items()):
-                raise AccessDenied(error)
 
     def picker_view_binding(self):
         self._require()
@@ -2677,7 +2742,111 @@ echo NETRUNNER_STARTUP_SAVED
         release = approved[0]
         return {'id': release + '@' + tx, 'version': supported[release]['version'], 'action': 'recover'}
 
+    _NETRUNNER_COMPONENT_ROOT = '/usrdata/ascent/netrunner'
+
+    def _netrunner_receipt(self, enrollment, pairs, boot_id, *, removed=False):
+        """Never infer a paired release from a local file or a version string."""
+        if not pairs:
+            return None
+        reply = self._netrunner_unload_step(enrollment, next(iter(pairs.values())).probe(), 8, boot_id)
+        if reply.get('rc') == 0 and reply.get('stdout') == 'release absent\n':
+            return None
+        pair = next((p for p in pairs.values() if reply.get('stdout') == f'release {p.digest}\n'), None)
+        if reply.get('rc') != 0 or pair is None:
+            raise AccessDenied('NETRUNNER_RECEIPT_UNVERIFIED')
+        if not removed:
+            reply = self._netrunner_unload_step(enrollment, pair.verify(self._NETRUNNER_COMPONENT_ROOT), 10, boot_id)
+            if reply.get('rc') != 0 or reply.get('stdout') != 'RELEASE_VERIFIED\n':
+                raise AccessDenied('NETRUNNER_RECEIPT_UNVERIFIED')
+        return pair
+
+    def _write_netrunner_receipt(self, enrollment, pairs, previous, wanted, boot_id):
+        """Compare, commit and independently verify under the same selected boot."""
+        if not boot_id:
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+        from .receiver_ssh import netrunner_writer_guard
+        root = self._NETRUNNER_COMPONENT_ROOT
+        if wanted:
+            body = wanted.commit(root, previous.digest if previous else 'absent')
+            expected = 'RELEASE_COMMITTED'
+        else:
+            body = previous.remove(root)
+            expected = 'RELEASE_REMOVED'
+        # The remover may have deleted an empty tools directory. Its absence
+        # and that of all managed files must still be proved before clearing.
+        command = f"""set -eu
+root={root}
+{netrunner_writer_guard(root)}
+test ! -L "$root"
+if test -e "$root"; then
+    test "$(readlink -f "$root")" = "$root"
+    test ! -e "$root/.install-lock"
+    test ! -L "$root/.install-lock"
+fi
+(
+{body}
+)
+"""
+        reply = self._netrunner_unload_step(enrollment, command, 15, boot_id)
+        if (reply.get('rc') != 0 or reply.get('stdout') != expected + '\n'
+                or self._netrunner_receipt(enrollment, pairs, boot_id) != wanted):
+            raise AccessDenied('NETRUNNER_RECEIPT_UNCONFIRMED')
+
     def netrunner_widget_status(self, *, library, release_pins):
+        from .tracker_bench import imported_netrunner_pair, netrunner_pairs
+
+        target = self._selector.capture()
+        report = self._netrunner_component_status(library=library, release_pins=release_pins)
+        if (target.binding != self._selector.capture().binding
+                or report['receiver'] != self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if report.get('recovery_required') or 'files_present' not in report:
+            return report
+        profile, supported = self._netrunner_releases(target, release_pins)
+        release, pairs = netrunner_pairs(profile, supported)
+        if not pairs:
+            return report
+        installed = report['installed_version']
+        try:
+            with self.enrolled(target, key_type=None) as enrollment:
+                current = self._netrunner_receipt(enrollment, pairs, None, removed=not report['files_present'])
+            if current and not report['files_present']:
+                return dict(report, recovery_required=True, available_releases=[
+                    dict(id=release + '@clear', version=current.version, action='recover')])
+            if current and installed != current.component_version:
+                raise AccessDenied('NETRUNNER_RECEIPT_UNVERIFIED')
+        except AccessDenied as exc:
+            if str(exc) != 'NETRUNNER_RECEIPT_UNVERIFIED':
+                raise
+            return dict(report, installed_version=None, recovery_required=True, available_releases=[])
+        try:
+            wanted = imported_netrunner_pair(library, release_pins, pairs)
+        except (OSError, ValueError):
+            wanted = None
+            report['package_error'] = 'NETRUNNER_RELEASE_UNVERIFIED'
+            report['available_releases'] = [item for item in report['available_releases']
+                                            if item['action'] == 'unload']
+        if installed:
+            report['importable_upgrades'] = [pair.version for pair in pairs.values()
+                                             if pair.component_version == installed and
+                                             (not current or self._netrunner_newer(pair, current))]
+        offers = report['available_releases']
+        if current:
+            report.update(installed_version=current.version, component_version=installed)
+            offers[:] = [dict(id=release, version=current.version, action='unload')]
+        if wanted and (not current or self._netrunner_newer(wanted, current)):
+            eligible = (not report['files_present'] or installed is not None)
+            if eligible:
+                offers[:] = [entry for entry in offers if entry['action'] == 'unload']
+                offers.append(dict(id=release + '@' + wanted.version, version=wanted.version,
+                                   action='update' if installed else 'install'))
+        return report
+
+    @staticmethod
+    def _netrunner_newer(wanted, current):
+        return tuple(map(int, wanted.version.split('.'))) > tuple(map(int, current.version.split('.')))
+
+    def _netrunner_component_status(self, *, library, release_pins):
         from .widget_sdk import PackageInvalid, read_release_payload
         from .tracker_bench import netrunner_unified_release
 
@@ -2754,6 +2923,54 @@ echo NETRUNNER_STARTUP_SAVED
         target = self._selector.capture()
         if reviewed_target != self._widget_target_document(target):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        from .tracker_bench import imported_netrunner_pair, netrunner_pairs
+        profile, supported = self._netrunner_releases(target, release_pins)
+        component, pairs = netrunner_pairs(profile, supported)
+        if pairs and action == 'recover' and release_id == component + '@clear':
+            with self.enrolled(target, key_type=None) as enrollment:
+                current = self._netrunner_receipt(enrollment, pairs, expected_boot_id, removed=True)
+                if not current:
+                    raise AccessDenied('NETRUNNER_RECOVERY_CONFLICT')
+                self._write_netrunner_receipt(enrollment, pairs, current, None, expected_boot_id)
+                return secrets.token_hex(8)
+
+        current = wanted = None
+        if pairs and action != 'recover':
+            if not expected_boot_id:
+                raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+            if action in ('install', 'update') and isinstance(release_id, str) and '@' in release_id:
+                try:
+                    wanted = imported_netrunner_pair(library, release_pins, pairs)
+                except (OSError, ValueError) as exc:
+                    raise AccessDenied('NETRUNNER_RELEASE_UNVERIFIED') from exc
+                if not wanted or release_id != component + '@' + wanted.version:
+                    raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
+                release_id = component
+        if action in ('install', 'update', 'rollback'):
+            from .tracker_bench import prepare_netrunner_unified_release
+            from .widget_sdk import read_release_payload
+            pin = supported.get(release_id) if isinstance(release_id, str) else None
+            if pin is None:
+                raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
+            archive = Path(library) / (release_id + '.zip')
+            try:
+                read_release_payload(archive, archive_digest=pin['sha256'], file_digests=pin['files'])
+            except FileNotFoundError:
+                prepare_netrunner_unified_release(library, release_id, release_pins)
+        if pairs and action != 'recover':
+            with self.enrolled(target, key_type=None) as enrollment:
+                current = self._netrunner_receipt(enrollment, pairs, expected_boot_id)
+                if current and action != 'unload' and (
+                        not wanted or action != 'update' or not self._netrunner_newer(wanted, current)):
+                    raise AccessDenied('NETRUNNER_RELEASE_DIRECTION_INVALID')
+                if wanted and action == 'update':
+                    observed = self._transport.inspect_netrunner_tools(enrollment)
+                    enrollment.check()
+                    if observed == wanted.files:
+                        # Identical payload: change only the release record. No
+                        # service restart, startup edit or Wi-Fi interruption.
+                        self._write_netrunner_receipt(enrollment, pairs, current, wanted, expected_boot_id)
+                        return secrets.token_hex(8)
         if action == 'recover':
             if not expected_boot_id:
                 raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
@@ -2773,18 +2990,6 @@ echo NETRUNNER_STARTUP_SAVED
                 if active != pending[4]:
                     raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
                 return pending[0]
-        if action in ('install', 'update', 'rollback'):
-            from .tracker_bench import prepare_netrunner_unified_release
-            from .widget_sdk import read_release_payload
-            _, supported = self._netrunner_releases(target, release_pins)
-            pin = supported.get(release_id) if isinstance(release_id, str) else None
-            if pin is None:
-                raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
-            archive = Path(library) / (release_id + '.zip')
-            try:
-                read_release_payload(archive, archive_digest=pin['sha256'], file_digests=pin['files'])
-            except FileNotFoundError:
-                prepare_netrunner_unified_release(library, release_id, release_pins)
         resume_payload = None
         if action in ('install', 'unload') and expected_boot_id:
             profile, supported = self._netrunner_releases(target, release_pins)
@@ -2834,6 +3039,8 @@ echo NETRUNNER_STARTUP_SAVED
                 self._verify_netrunner_boot(enrollment, target, expected_boot_id)
                 if remaining != dict.fromkeys(pin['files']):
                     raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
+                if current:
+                    self._write_netrunner_receipt(enrollment, pairs, current, None, expected_boot_id)
             return transaction
         transaction = self.apply_selected_netrunner_download(expected_binding=target.binding, key_type=None,
             library=library, release_id=release_id, release_pins=release_pins, action=action,
@@ -2844,6 +3051,9 @@ echo NETRUNNER_STARTUP_SAVED
                 self._transport.resume_netrunner_ap(enrollment, payload=resume_payload, pin=pin,
                     expected_boot_id=expected_boot_id)
                 self._verify_netrunner_boot(enrollment, target, expected_boot_id)
+        if wanted:
+            with self.enrolled(target, key_type=None) as enrollment:
+                self._write_netrunner_receipt(enrollment, pairs, current, wanted, expected_boot_id)
         return transaction
 
     def _verify_netrunner_boot(self, enrollment, target, expected_boot_id):

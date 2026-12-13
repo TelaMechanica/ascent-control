@@ -135,6 +135,10 @@ UNIFIED_WIDGET_SPECS = {
         'netrunner', '2.10.8', reviewed_views.AP_DEFAULTS_NETRUNNER,
         'ascent-netrunner-bench-f853ee4.zip', NETRUNNER_BUNDLE,
     ),
+    'ascent-netrunner-2.10.12.zip': (
+        'netrunner', '2.10.12', reviewed_views.OBSERVED_AP_NETRUNNER,
+        'ascent-netrunner-bench-81c0dcc.zip', NETRUNNER_BUNDLE,
+    ),
     'ascent-netrunner-2.10.11.zip': (
         'netrunner', '2.10.11', reviewed_views.PROFILE_NETRUNNER,
         'ascent-netrunner-bench-c317574.zip', NETRUNNER_BUNDLE,
@@ -211,13 +215,13 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
             item['receiver_page'] = True
         if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.LIBRARY_ACTIONS_MAPSTER,
                        reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
-                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER):
+                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER):
             item['preferred'] = True
         if monitor is reviewed_views.SETUP_NETRUNNER:
             item['setup_workflow'] = True
-        if monitor in (reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER):
+        if monitor in (reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS):
             item['client_link_capabilities'] = True
-        if monitor in (reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER):
+        if monitor in (reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS):
             item['runtime_capabilities'] = True
         if monitor is reviewed_views.AP_DEFAULTS_NETRUNNER:
             item['ap_defaults'] = True
@@ -316,6 +320,10 @@ def receiver_lifecycle(report, packages):
                [item for item in candidates if item.get('action') == 'recover'], extra_actions=('recover',))
     else:
         widget('netrunner', netrunner_state, installed, candidates)
+        if netrunner_state == 'present' and report.get('importable_upgrades'):
+            widgets['netrunner']['importable_upgrades'] = report['importable_upgrades']
+        if netrunner_state == 'present' and report.get('component_version'):
+            widgets['netrunner']['receiver_component_version'] = report['component_version']
 
     picker = report.get('picker_inventory') or {}
     source = picker_page_source(profile) if bound else None
@@ -323,20 +331,32 @@ def receiver_lifecycle(report, packages):
     if source == 'receiver':
         picker_state = {'Loaded': 'running', 'Absent': 'absent',
                         'Runtime unavailable': 'runtime_unavailable'}.get(picker.get('state'), 'unknown')
+    from .picker_unload import PICKER_RELEASE
+    current, legacy = PICKER_RELEASE.version, PICKER_RELEASE.component_version
+    if source == 'receiver' and family == 'max' and picker.get('state') == 'Interrupted':
+        picker_state = 'interrupted'
     picker_version = picker.get('version')
     picker_offers = []
     if family == 'max' and picker_state == 'absent' and picker.get('load_available') is True:
-        picker_offers.append({'action': 'install', 'id': 'picker-max-1.2.1', 'version': '1.2.1'})
-    elif family == 'max' and picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
+        picker_offers.append({'action': 'install', 'id': 'picker-max-' + current, 'version': current})
+    elif picker_state == 'interrupted' and picker.get('load_available') is True:
+        picker_offers.append({'action': 'recover', 'id': 'picker-max-' + current, 'version': current})
+    elif family == 'max' and picker_version in (current, legacy) and picker_state in ('running', 'runtime_unavailable'):
         if picker.get('libraries_mapped') is False and picker.get('load_available') is True:
-            picker_offers.append({'action': 'unload', 'id': 'picker-max-1.2.1', 'version': picker_version})
+            picker_offers.append({'action': 'unload', 'id': 'picker-max-' + picker_version, 'version': picker_version})
+        if picker_state == 'running' and picker_version == legacy and picker.get('load_available') is True:
+            picker_offers.append({'action': 'update', 'id': 'picker-max-' + current, 'version': current})
         visible = picker.get('visible')
         if picker_state == 'running' and isinstance(visible, bool):
-            picker_offers.append({'action': 'hide' if visible else 'show', 'id': 'picker-max-1.2.1', 'version': picker_version})
-    widget('picker', picker_state, picker_version, picker_offers, extra_actions=('show', 'hide'))
+            picker_offers.append({'action': 'hide' if visible else 'show', 'id': 'picker-max-' + picker_version, 'version': picker_version})
+    widget('picker', picker_state, picker_version, picker_offers, extra_actions=('show', 'hide', 'recover'))
+    if family == PICKER_RELEASE.family and picker_state == 'running' and picker_version == legacy:
+        widgets['picker']['importable_upgrades'] = [current]
+    if picker.get('component_version') == legacy and picker_version == current and picker_state in ('running', 'runtime_unavailable'):
+        widgets['picker']['receiver_component_version'] = legacy
     if family == 'max' and picker_state in ('running', 'runtime_unavailable') and picker.get('libraries_mapped') is True:
         widgets['picker']['operations']['unload']['reason'] = 'picker_libraries_in_use'
-    elif family == 'max' and picker_version == '1.2.1' and picker.get('load_available') is not True:
+    elif family == 'max' and picker_version in (current, legacy) and picker.get('load_available') is not True:
         widgets['picker']['operations']['unload']['reason'] = 'picker_package_required'
     if source:
         widgets['picker']['page_source'] = source
@@ -383,7 +403,7 @@ def receiver_lifecycle(report, packages):
             'receiver_session': report.get('receiver_session'), 'widgets': widgets}
 
 
-def discover(roots, pins):
+def discover(roots, pins, *, rejected=None):
     # Each desktop release still checks its complete outer inventory and hashes.
     # Multiple releases can carry identical, already reviewed receiver bytes.
     @lru_cache(maxsize=1)
@@ -436,13 +456,21 @@ def discover(roots, pins):
                         # reached. Only unreviewed candidates draw down the shared budget.
                         if is_reviewed:
                             if not 0 < size <= limit:
-                                continue
+                                raise ValueError('Invalid reviewed widget size')
                         else:
                             if not 0 < size <= min(limit, budget):
                                 continue
                             budget -= size
                         _, item, _ = _package(folder, name, pins, size, prepare_netrunner=prepare_netrunner)
-                    except (OSError, ValueError, PackageInvalid):
+                    except (ValueError, PackageInvalid):
+                        # Keep invalid packages out of the sidebar and all executable offers.
+                        # Report only filenames from the fixed host release catalog.
+                        if rejected is not None and name in UNIFIED_WIDGET_SPECS:
+                            widget, version = UNIFIED_WIDGET_SPECS[name][:2]
+                            rejected.append(dict(id=widget, name=name, version=version, source=source,
+                                                 reason='package_verification_failed'))
+                        continue
+                    except OSError:
                         continue
                     rows.append({'source': source, 'name': name, **item})
         except OSError:
@@ -533,6 +561,42 @@ def reviewed_unified_component(library, widget, names):
             _, files = _unified_widget(data, package, {})
             return next(files[name] for name in names if name in members)
     raise FileNotFoundError('No matching reviewed widget package')
+
+
+def netrunner_pairs(profile, pins):
+    """Known receiver receipts are independent of which computer supplied them."""
+    from .widget_release import PairedRelease
+
+    family = {'max': 'max', 'pro-18.21.10': 'pro'}.get(profile)
+    release = NETRUNNER_VARIANTS.get(family)
+    pin = pins.get(release)
+    if not pin or not pin.get('startup_sha256'):
+        return None, {}
+    return release, {
+        name: PairedRelease('netrunner', family, version, pin['version'], review.digest,
+                            RECEIVER_BUNDLES[bundle][2], pin['files'])
+        for name, (widget, version, review, _, bundle) in UNIFIED_WIDGET_SPECS.items()
+        if widget == 'netrunner' and review in reviewed_views.PROFILE_NETRUNNERS
+    }
+
+
+def imported_netrunner_pair(library, pins, pairs):
+    """Require an intact combined release and the matching imported provider."""
+    with open_folder(library) as folder:
+        for package, pair in sorted(pairs.items(), reverse=True,
+                                    key=lambda entry: tuple(map(int, entry[1].version.split('.')))):
+            try:
+                entry = folder.stat(package)
+            except FileNotFoundError:
+                continue
+            raw = folder.read(package, entry, MAX_CONSOLIDATED_BYTES)
+            _, components = _unified_widget(raw, package, pins)
+            desktop, bundle = UNIFIED_WIDGET_SPECS[package][3:]
+            for name in (desktop, bundle, NETRUNNER_VARIANTS[pair.family] + '.zip'):
+                if folder.read(name, folder.stat(name), MAX_CONSOLIDATED_BYTES) != components[name]:
+                    raise ValueError('NetRunner imported component differs from selected release')
+            return pair
+    return None
 
 
 def netrunner_unified_release(library, release_id, pins):
@@ -789,10 +853,17 @@ def netrunner_startup_payload(library, pin):
     import sys
     from tempfile import TemporaryDirectory
 
-    review = reviewed_views.PROFILE_NETRUNNER
-    name = f'ascent-netrunner-bench-{review.build}.zip'
     with open_folder(library) as folder:
-        data = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+        for review in reviewed_views.PROFILE_NETRUNNERS:
+            name = f'ascent-netrunner-bench-{review.build}.zip'
+            try:
+                entry = folder.stat(name)
+            except FileNotFoundError:
+                continue
+            data = folder.read(name, entry, MAX_ARCHIVE_BYTES)
+            break
+        else:
+            raise FileNotFoundError('No reviewed NetRunner startup provider')
     reviewed_views.verify_view(data, review)
     with TemporaryDirectory() as directory:
         root = Path(directory)

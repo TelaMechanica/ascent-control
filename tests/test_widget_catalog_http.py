@@ -493,3 +493,18 @@ def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action):
     assert request(server, 'POST', endpoint, token=TOKEN, body=body) == (
         200, dict(ok=True, widget_id='mapster', action=action))
     assert calls == [dict(reviewed_target=(7, target), boot_id=boot, action=action, library=tmp_path)]
+
+
+def test_known_corrupt_widget_is_reported_but_never_admitted(server, monkeypatch, tmp_path):
+    library = tmp_path / 'library'
+    library.mkdir()
+    name = 'ascent-mapster-1.2.3.zip'
+    (library / name).write_bytes(b'invalid')
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: library)
+    monkeypatch.setattr(app, 'ROOT', tmp_path)
+    monkeypatch.setattr(app.Path, 'home', lambda: tmp_path)
+    (tmp_path / 'netrunner-download-pins.json').write_text('{}', encoding='utf-8')
+    code, reply = request(server, 'GET', '/api/widgets/packages/discover', token=TOKEN)
+    assert code == 200 and not reply['packages']
+    assert reply['incompatible'] == [dict(id='mapster', version='1.2.3', name=name, source='library',
+                                         reason='package_verification_failed')]

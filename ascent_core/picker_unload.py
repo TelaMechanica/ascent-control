@@ -5,6 +5,7 @@ from hashlib import sha256
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
+from .widget_release import PairedRelease
 from .service_access import AccessDenied
 from .reviewed_receiver_program import ReceiverProgram, read_receiver_provider
 
@@ -60,6 +61,13 @@ PICKER_MAX_LOAD = replace(
     },
 )
 PICKER_MAX_BUNDLE = 'ascent-picker-1.2.1-bundle.zip'
+PICKER_MAX_ROOT = '/usrdata/ascent/widgets/picker'
+PICKER_RELEASE = PairedRelease(
+    'picker', 'max', '1.2.9', '1.2.1', PICKER_MAX_LOAD.archive_digest,
+    '5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a', PICKER_MAX_FILES,
+)
+
+
 # Keep old views identifiable, but never give a legacy unload provider write access.
 _PICKER_MAX_PRESENTATIONS = {
     'ascent-picker-bench-c92487b.zip': 'f91dee4131dbb85046faf602ae99fc586efbb530e8e42383dafcd4d9979b8daf',
@@ -81,7 +89,7 @@ def picker_max_program(archive, *, loading):
 
 def picker_max_load_assets(bundle):
     """Return the exact five upload assets from the reviewed receiver bundle."""
-    if sha256(bundle).hexdigest() != '5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a':
+    if sha256(bundle).hexdigest() != PICKER_RELEASE.bundle_sha256:
         raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
     try:
         with ZipFile(BytesIO(bundle)) as outer:
@@ -95,6 +103,22 @@ def picker_max_load_assets(bundle):
     return {'picker-' + name: data for name, data in files.items()}
 
 
+def verify_picker_pair(folder, provider, bundle):
+    """Do not pair orphaned components from an interrupted import."""
+    from .tracker_bench import MAX_CONSOLIDATED_BYTES, _unified_widget
+
+    name = f'ascent-picker-{PICKER_RELEASE.version}.zip'
+    try:
+        package = folder.read(name, folder.stat(name), MAX_CONSOLIDATED_BYTES)
+        info, components = _unified_widget(package, name, {})
+        if (info['id'] != PICKER_RELEASE.widget or info['version'] != PICKER_RELEASE.version
+                or components.get(info['desktop_name']) != provider
+                or components.get(PICKER_MAX_BUNDLE) != bundle):
+            raise ValueError('Component mismatch')
+    except (OSError, ValueError):
+        raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
+
+
 def picker_max_load_available(library):
     """Check the reviewed desktop provider and receiver bundle without contacting either."""
     from .widget_catalog_io import open_folder
@@ -104,6 +128,7 @@ def picker_max_load_available(library):
         with open_folder(library) as folder:
             provider = read_receiver_provider(folder, PICKER_MAX_PROVIDERS)
             bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
+            verify_picker_pair(folder, provider, bundle)
         picker_max_program(provider, loading=True)
         return bool(picker_max_load_assets(bundle))
     except (OSError, AccessDenied):

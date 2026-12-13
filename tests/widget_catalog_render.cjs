@@ -38,9 +38,11 @@ function managerReport(report){
  const picker=report.picker_inventory;
  if(picker)widgets.picker={page_source:'receiver',operations:{},receiver_payload_version:picker.version??null,
   receiver_state:({Loaded:'running',Absent:'absent','Runtime unavailable':'runtime_unavailable'})[picker.state]??'unknown'};
- if(picker?.state==='Absent'&&picker.load_available)offer('picker','load','picker-max-1.2.1','1.2.1');
- if(['Loaded','Runtime unavailable'].includes(picker?.state)&&picker.version==='1.2.1')
-  offer('picker','unload','picker-max-1.2.1',picker.version);
+ if(picker?.state==='Absent'&&picker.load_available)offer('picker','load','picker-max-1.2.9','1.2.9');
+ if(['Loaded','Runtime unavailable'].includes(picker?.state)&&['1.2.1','1.2.9'].includes(picker.version))
+  offer('picker','unload','picker-max-'+picker.version,picker.version);
+ if(picker?.state==='Loaded'&&picker.version==='1.2.1'&&picker.load_available)
+  offer('picker','update','picker-max-1.2.9','1.2.9');
  const mapster=report.mapster_inventory,classic=report.receiver.device_name==='Ascent_VRX';
  const version=classic?'1.2.5':'1.2.2',release=classic?'mapster-classic-1.2.5':'mapster-max-1.2.2';
  if(mapster?.ok&&mapster.files_present===false&&mapster.load_available)offer('mapster','load',release,version);
@@ -385,12 +387,12 @@ function mount(request, options={}){
     action=body;
     return {ok:true};
    }
-   return {ok:true,receiver_session,receiver,picker_inventory:action?{state:finalState,version:'1.2.1'}:
+   return {ok:true,receiver_session,receiver,picker_inventory:action?{state:finalState,version:'1.2.9'}:
     {state:'Absent',load_available:true}};
   },{advanced:false,selectedTarget:receiver});
   await flush();
   assert(manager.root.textContent.includes('Unloaded'));
-  await button(manager.root,'Load 1.2.1').onclick();
+  await button(manager.root,'Load 1.2.9').onclick();
   assert.equal(action.widget_id,'picker');
   assert.equal(action.action,'install');
   assert.equal(action.expected_target.serial_number,receiver.serial_number);
@@ -591,6 +593,53 @@ function mount(request, options={}){
   pending.page.close();
  }
 
+ // A pending desktop import is never permission to write to a receiver.
+ for(const scenario of ['verified','boot','selection','no-offer','conflict','offline','incompatible']){
+  const pkg={id:'picker',name:'ascent-picker-1.2.9.zip',sha256:'c'.repeat(64),source:'downloads',kind:'unified',version:'1.2.9'};
+  let added=false,written=false;
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/discover')){
+    if(scenario==='incompatible')return {ok:true,packages:[],incompatible:[{...pkg,reason:'package_verification_failed'}]};
+    const packages=[pkg];
+    if(scenario==='conflict')packages.push({...pkg,sha256:'d'.repeat(64)});
+    if(added)packages.push({...pkg,source:'library'});
+    return {ok:true,packages};
+   }
+   if(path.endsWith('/import')){
+    assert.deepEqual(JSON.parse(JSON.stringify(body)),{source:'downloads',name:pkg.name,sha256:pkg.sha256});
+    added=true;
+    return {ok:true};
+   }
+   if(path.endsWith('/action')){
+    assert.equal(scenario,'verified');
+    assert.equal(body.action,'update');assert.equal(body.release_id,'picker-max-1.2.9');
+    assert.equal(body.expected_boot_id,bootId);
+    assert(added);written=true;
+    return {ok:true};
+   }
+   const session=added&&scenario==='boot'?{...receiver_session,boot_id:'87654321-1234-1234-1234-123456789abc'}:receiver_session;
+   const version=written?'1.2.9':'1.2.1';
+   const update={available:true,offers:[{release_id:'picker-max-1.2.9',receiver_payload_version:pkg.version}]};
+   return {...verified,selection_epoch:added&&scenario==='selection'?9:7,receiver_session:session,
+    picker_inventory:{state:'Loaded',version},lifecycle:{...bound,receiver_session:session,widgets:{
+     picker:{receiver_state:'running',page_source:'receiver',receiver_payload_version:version,
+      importable_upgrades:['1.2.9'],operations:added&&!written&&scenario!=='no-offer'?{update}:{}}}}};
+  },{advanced:false,observePackages:true,selectedTarget:scenario==='offline'?null:receiver});
+  await flush();
+  const upgrade=button(view.root,'Upgrade 1.2.9 (import first)');
+  if(['conflict','offline','incompatible'].includes(scenario)){
+   assert(!upgrade);
+   if(scenario==='incompatible'){
+    assert(view.root.textContent.includes('INCOMPATIBLE'));
+    assert(!button(view.root,'IMPORT'));
+   }
+  }else{
+   assert(upgrade);await upgrade.onclick();await flush();
+   assert(added);assert.equal(written,scenario==='verified');
+   assert(view.root.textContent.includes(written?'Widget status verified.':'VRX unchanged'));
+  }
+  view.page.close();
+ }
  // Only byte-identical packages collapse. Ranking is numeric and per widget.
  const makePackage=(version,digest,source='downloads',name=version+'.zip')=>({
   id:'tracker',version,source,name,kind:'host',sha256:digest

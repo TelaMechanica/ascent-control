@@ -1086,6 +1086,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\widget_release.py">
+      <Link>ascent_core\widget_release.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\service_dependencies.py">
       <Link>ascent_core\service_dependencies.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

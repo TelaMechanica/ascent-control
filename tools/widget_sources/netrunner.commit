@@ -1,6 +1,6 @@
-tree 1b04afff69cd7d754ba777a74cf122bb4d459f22
-parent de63c7a3c67c76bbe7ae9cece147377c2f74db03
-author TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797171191 -0500
-committer TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797171191 -0500
+tree cb29a3bac369890ca9bef1376e409358e5837968
+parent fcb13d60d97cfd89d75ecceac65ebc86f20a7040
+author TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797183489 -0500
+committer TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797183489 -0500
 
-Reconcile embedded network controls with saved AP preferences and display the AC receiver profile
+Show observed access points without enabling temporary AP controls and redact test build paths

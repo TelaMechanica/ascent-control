@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ascent_core import tracker_bench
 
-PACKAGES = ('ascent-mapster-1.2.3.zip', 'ascent-picker-1.2.9.zip', 'ascent-netrunner-2.10.11.zip')
+PACKAGES = ('ascent-mapster-1.2.3.zip', 'ascent-picker-1.2.9.zip', 'ascent-netrunner-2.10.11.zip', 'ascent-netrunner-2.10.12.zip')
 
 
 def check_picker_provider(library, desktop):
@@ -145,6 +145,33 @@ def check_mapster(library, desktop, root):
         manager.close()
 
 
+def check_netrunner_view(library, desktop, version, root):
+    """Read the packaged view with an observed AP and no Wi-Fi write bindings."""
+    from ascent_core import reviewed_views
+    from ascent_core.receiver_profiles import receiver_profile_fields, resolve_receiver_profile
+
+    session = {'receiver_id': 'fixture', 'boot_id': 'fixture-boot'}
+    profile = resolve_receiver_profile('Ascent_VRX_max_WF', '19.2.17')
+    observed = {'state': 'enabled', 'interface': 'wlan0'}
+    def network():
+        return dict(interfaces_text='wlan0', device_name='Ascent_VRX_max_WF',
+                    receiver_session=session, observed_access_point=observed, observed_wifi_mode=None,
+                    **receiver_profile_fields(profile, '19.2.17'))
+
+    views = reviewed_views.ReviewedViews()
+    try:
+        views.load(library, root / 'config', desktop, binding='fixture', netrunner_network=network)
+        with build_opener(ProxyHandler({})).open(views.status()[0]['url'] + 'status', timeout=8) as response:
+            report = json.load(response)
+        caps = report['runtime_capabilities']
+        if (report['control_version'] != version or report.get('observed_access_point') != observed
+                or caps['receiver_session'] != session or caps['receiver_profile']['definition_id'] != 'vrx.max.wf'
+                or any(op['available'] for op in caps['operations'].values())):
+            raise ValueError('NetRunner did not preserve the observed-only AP and receiver session')
+    finally:
+        views.close()
+
+
 def check(package, source, receiver_bundle, *, output_directory=None):
     widget, version, review, desktop, receiver = tracker_bench.UNIFIED_WIDGET_SPECS[package]
     source = source.resolve()
@@ -188,6 +215,11 @@ def check(package, source, receiver_bundle, *, output_directory=None):
             check_picker_provider(library, components[desktop])
             check_picker_view(components[desktop], review, root)
         if widget == 'netrunner':
+            check_netrunner_view(library, desktop, version, root)
+            for family in ('max', 'pro-18.21.10'):
+                _, pairs = tracker_bench.netrunner_pairs(family, pins)
+                if tracker_bench.imported_netrunner_pair(library, pins, pairs) != pairs[package]:
+                    raise ValueError('Imported NetRunner release does not match the receiver receipt')
             release = pins[tracker_bench.NETRUNNER_VARIANTS['max']]
             helper_digest = release['files']['ascent_wifi_channels']
             script = subprocess.check_output(
