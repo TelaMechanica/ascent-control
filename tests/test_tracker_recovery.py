@@ -458,3 +458,23 @@ def test_idle_accepts_only_stock_display_handback(tmp_path):
     gui.unlink()
     gui.symlink_to(foreign)
     assert not released()
+
+
+def test_compressed_volume_restore_checks_mount_and_actual_free_space(rig):
+    data = _backup(rig)
+    assert rig.execute('unload').returncode == 0
+    mounts = rig.tmp_path/'mounts'
+    script = rig.command(BOOT, 'restore', data).replace('/proc/mounts', str(mounts))
+    script = script.replace('$(free_kib "$base")', '27860')
+
+    def attempt(text):
+        return subprocess.run(['sh', '-c', text], input=data, capture_output=True)
+
+    mounts.write_text(f'ubi / ubifs rw 0 0\nvol {rig.base} ext4 rw 0 0\n')
+    assert attempt(script).returncode
+    mounts.write_text('ubi / ubifs rw 0 0\n')
+    assert attempt(script.replace('27860', '24000')).returncode
+    assert attempt(script.replace('test "27860"', 'test "3000"')).returncode
+    assert not rig.root.exists() and not (rig.held/'S99ztracker').exists()
+    assert attempt(script).returncode == 0
+    assert rig.root.exists()

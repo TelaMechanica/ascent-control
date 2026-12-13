@@ -525,7 +525,20 @@ for file in $files; do
         present=$((present+size))
     fi
 done
-test "$((available+present))" -ge 38912
+# UBIFS accounts for compressed blocks in df but logical blocks in du.
+# This exact verified deployment occupied about 20 MiB on the measured
+# volume. Keep a 4 MiB reserve and check actual free space after each copy.
+floor=38912
+if awk -v dir="$base" '
+    $2=="/" || dir==$2 || index(dir,$2 "/")==1 {
+        if (length($2)>=longest) { longest=length($2); fs=$3 }
+    }
+    END { exit (fs!="ubifs") }
+' /proc/mounts; then
+    floor=24576
+fi
+test "$available" -ge 4096
+test "$((available+present))" -ge "$floor"
 stage=$(mktemp -d "$base/.restore-tracker.XXXXXX")
 idle
 check_system
@@ -536,6 +549,8 @@ test "$(digest "$held/position.conf")" = "$config"
 for file in $files; do
     if absent "$held/$file"; then
         cp -a "$reference/$file" "$stage/$file"
+        sync
+        test "$(free_kib "$base")" -ge 4096
         mv -T "$stage/$file" "$held/$file"
     fi
 done

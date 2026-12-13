@@ -1286,8 +1286,8 @@
       "target": "ascent_core/tracker_station.py"
     },
     {
-      "bytes": 22813,
-      "sha256": "d71bf4ab3d2a8f67332921a87d98464efa028ab5705b94260dbcacfa72a56877",
+      "bytes": 23343,
+      "sha256": "bd1d8b346924bece3aadb2510ac8e9eabba9f6f485d9ea315d1f4491227f9bc3",
       "source": "ascent_core/tracker_recovery.py",
       "target": "ascent_core/tracker_recovery.py"
     },
@@ -1415,7 +1415,7 @@
     "ascent_core/tracker_bench.py": "b2640e15cc604b29d50d7c6f08665ef5261d2c3970e0ce75a949b7288064bf00",
     "ascent_core/tracker_home_worker.py": "4c1805e69c6430daab2cfbc5d2fa00fe98d3869d590da82961093bf7fc95975b",
     "ascent_core/tracker_inventory.py": "7a035bb448d311266bc231aad7ac268c1d8fde389e706c1702640b1f689e52a8",
-    "ascent_core/tracker_recovery.py": "d71bf4ab3d2a8f67332921a87d98464efa028ab5705b94260dbcacfa72a56877",
+    "ascent_core/tracker_recovery.py": "bd1d8b346924bece3aadb2510ac8e9eabba9f6f485d9ea315d1f4491227f9bc3",
     "ascent_core/tracker_station.py": "e13ba2521649022cd521b72df91a5bb7024568cc9a3447050c7a5cea7b70dd18",
     "ascent_core/tracker_status_worker.py": "d76cd4e0c9ecc6cf6235de2f6d0e4eea812b6723b9d8e0973a3c68cb8250acd4",
     "ascent_core/widget_catalog.py": "8d609a8b89331ad5a4e74b6d60e958bdf8f4d22a734c1e0cd5167b76116f879c",
@@ -1744,7 +1744,7 @@
     "tests/test_tracker_home.py": "f308f1873cfd9c2006d30c3ab865cc25404fe6ae1356b052963f87667bda4641",
     "tests/test_tracker_package_lifecycle.py": "347753352b1699eec60d2ab82e511cec6e471751eb91ae60685a6d437634d952",
     "tests/test_tracker_receiver_lifecycle.py": "fb39296f56fb1175bd4897a503e92756fc69368c8732c8e06a4ac07f19887879",
-    "tests/test_tracker_recovery.py": "8fcbd22322bbb251f5f8205d169f3069c279f123f1af3ea759f832907a9ed16d",
+    "tests/test_tracker_recovery.py": "4b0860cbb95fd4f557fa560f4fc7b532981ac507c481194c41d6570d24899088",
     "tests/test_tracker_station.py": "587c6a87bb9961a6b285186dc6577099759005787ca9c4552be39ecf3b7a15c0",
     "tests/test_tracker_status.py": "c2a825981d615a3be0d68bca79ebaf32bfdbf0cdd8c650f765d21981c1dfb421",
     "tests/test_vtx_recovery.py": "fea8c3d79585099ee307d472f7c99db1cf275573f203df040dd4dc7fb8605223",
