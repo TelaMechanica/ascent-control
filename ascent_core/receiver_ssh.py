@@ -94,7 +94,7 @@ def _option_path(path):
     return '"' + text + '"'
 
 
-def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5):
+def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5, limit=16384):
     data = bytearray(); oversized = Event()
     with subprocess.Popen(args, stdin=source, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
@@ -104,7 +104,7 @@ def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5):
                     chunk = pipe.read(4096)
                     if not chunk: break
                     if keep:
-                        if len(data) + len(chunk) > 16384:
+                        if len(data) + len(chunk) > limit:
                             oversized.set()
                             process.kill()
                             break

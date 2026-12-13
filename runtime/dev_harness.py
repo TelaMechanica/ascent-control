@@ -813,8 +813,12 @@ def netrunner_widget_status():
         report = {**report, 'picker_inventory': picker}
         if family == 'max':
             try:
-                report['tracker_inventory'] = service.tracker_inventory(
+                from ascent_core import tracker_station
+                tracker = service.tracker_inventory(
                     reviewed_target=(binding, target), boot_id=initial_session['boot_id'])
+                report['tracker_inventory'] = tracker_station.observation(
+                    service, (binding, target), initial_session['boot_id'], tracker,
+                    local_settings.widget_library_root(), local_settings.config_root())
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['tracker_inventory'] = {'state': 'unknown'}
             try:
@@ -858,8 +862,13 @@ def netrunner_widget_action(body):
     from ascent_core.widget_sdk import PackageInvalid
 
     fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
+    if isinstance(body, dict) and body.get('widget_id') == 'tracker':
+        fields.add('expected_selection_epoch')
+        if (body.get('release_id') != 'tracker-max-wf-station' or body.get('action') not in ('install', 'unload')
+                or type(body.get('expected_selection_epoch')) is not int):
+            return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
-            or body['widget_id'] not in ('netrunner', 'picker', 'mapster') or body['confirm'] is not True
+            or body['widget_id'] not in ('netrunner', 'picker', 'mapster', 'tracker') or body['confirm'] is not True
             or body['action'] not in ('install', 'update', 'rollback', 'unload', 'recover', 'show', 'hide')
             or not isinstance(body['expected_target'], dict)
             or not isinstance(body['expected_boot_id'], str)
@@ -883,6 +892,13 @@ def netrunner_widget_action(body):
         binding, session = service.widget_manager_session(reviewed_target=body['expected_target'])
         if session['boot_id'] != body['expected_boot_id']:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if body['widget_id'] == 'tracker':
+            from ascent_core import tracker_station
+            if body['expected_selection_epoch'] != binding.selection_epoch:
+                raise AccessDenied('RECEIVER_BINDING_CHANGED')
+            tracker_station.apply(service, (binding, body['expected_target']), session['boot_id'],
+                                  body['action'], local_settings.widget_library_root(), local_settings.config_root())
+            return {'ok': True, 'widget_id': 'tracker', 'action': body['action']}
         if body['widget_id'] == 'mapster':
             service.mapster_max_operation(
                 reviewed_target=(binding, body['expected_target']), boot_id=session['boot_id'],

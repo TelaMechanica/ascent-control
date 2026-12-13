@@ -224,6 +224,10 @@
           if(reply?.ok!==true){
             if(operation.widget_id==='mapster'&&['MAPSTER_REVIEWED_PACKAGE_REQUIRED','WIDGET_PROVIDER_ARCHIVE_UNVERIFIED','WIDGET_ARCHIVE_INVALID'].includes(reply?.error))
               actionProblem='Import the verified Mapster ZIP and retry.';
+            else if(reply?.error==='TRACKER_PACKAGE_REQUIRED')
+              actionProblem='Import the reviewed Tracker package before unloading.';
+            else if(reply?.error==='TRACKER_RECOVERY_UNVERIFIED')
+              actionProblem='Tracker recovery could not be verified. Keep the saved copy and refresh this receiver.';
             else if(reply?.error==='PICKER_REVIEWED_PACKAGE_REQUIRED'||reply?.error==='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
               actionProblem='Import the current Picker ZIP into the Widgets library.';
             else if(reply?.error==='PICKER_RECEIVER_LOCK_HELD')
@@ -276,7 +280,14 @@
         const pickerVersion=receiverPicker&&typeof picker.receiver_payload_version==='string'?picker.receiver_payload_version:null;
         if(lastPickerUnload&&(lastPickerUnload.bootId!==bootId||pickerState!=='absent'))lastPickerUnload=null;
         if(operation&&!actionProblem){
-          if(operation.widget_id==='mapster'){
+          if(operation.widget_id==='tracker'){
+            const state=widgets?.tracker;
+            if(operation.action==='unload'){
+              if(state?.receiver_state!=='absent'||report.tracker_inventory?.station_action!=='install')
+                actionProblem='Tracker removal or the saved copy could not be verified.';
+            }else if(state?.receiver_state!=='running'||!state.legacy||!state.startup)
+              actionProblem='Tracker startup could not be verified.';
+          }else if(operation.widget_id==='mapster'){
             const state=widgets?.mapster;
             if(operation.action==='unload'){
               if(state?.receiver_state!=='absent'||report.mapster_inventory?.files_present!==false)
@@ -316,8 +327,9 @@
             return entry.offers.filter(offer=>typeof offer?.release_id==='string'&&typeof offer.receiver_payload_version==='string')
               .map(offer=>({
                 action,version:offer.receiver_payload_version,
-                label:['install','update','rollback','recover'].includes(action)?labels[action]+' '+offer.receiver_payload_version:labels[action],
+                label:widgetId==='tracker'?labels[action]:['install','update','rollback','recover'].includes(action)?labels[action]+' '+offer.receiver_payload_version:labels[action],
                 run:()=>refreshReceiver({widget_id:widgetId,action,confirm:true,...receiverActionTarget,
+                  ...(widgetId==='tracker'?{expected_selection_epoch:report.selection_epoch}:{}),
                   release_id:offer.release_id,version:offer.receiver_payload_version})
               }));
           });
@@ -359,8 +371,13 @@
         if(tracker?.legacy===true&&typeof tracker.startup==='boolean'&&
            ['running','runtime_unavailable'].includes(tracker.receiver_state)){
           const runtime=tracker.receiver_state==='running'?'Loaded':'Runtime unavailable';
-          observe('tracker','Legacy',runtime+' · Startup '+(tracker.startup?'on':'off'),[]);
-        }else if(tracker?.receiver_state==='absent')observe('tracker','—','Unloaded',[],true);
+          const entries=Number.isInteger(report.selection_epoch)?lifecycleActions('tracker'):[];
+          const hint=tracker.operations?.unload?.reason==='tracker_package_required'?' · Import Tracker to unload':'';
+          observe('tracker','Legacy',runtime+' · Startup '+(tracker.startup?'on':'off')+hint,entries);
+        }else if(tracker?.receiver_state==='absent'){
+          const entries=Number.isInteger(report.selection_epoch)?lifecycleActions('tracker'):[];
+          observe('tracker','—',entries.length?'Unloaded · Recovery saved':'Unloaded',entries,!entries.length);
+        }
         const mapster=widgets?.mapster;
         if(['running','runtime_unavailable'].includes(mapster?.receiver_state)){
           const version=mapster.receiver_payload_version;

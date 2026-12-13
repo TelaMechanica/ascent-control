@@ -1,0 +1,255 @@
+"""Synthetic shell and transfer tests. No receiver or production credential."""
+from contextlib import contextmanager
+from hashlib import sha256
+from pathlib import Path
+import os
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+from ascent_core import tracker_recovery as tr
+
+
+BOOT = '00000000-1111-2222-3333-444444444444'
+pytestmark = pytest.mark.skipif(os.name != 'posix', reason='receiver shell fixture')
+
+
+@pytest.fixture
+def rig(tmp_path, monkeypatch):
+    base = tmp_path / 'widgets'
+    root = base / 'tracker'
+    held = base / '.tracker-preserved'
+    init = tmp_path / 'init'
+    runtime = tmp_path / 'runtime'
+    init.mkdir()
+    runtime.mkdir()
+    for name in ('station-lifecycle.lock', 'lifecycle.lock'):
+        (runtime/name).touch()
+    release = root / 'station-settings' / tr._CURRENT
+    for dirname in ('receiver', 'host'):
+        (release/dirname).mkdir(parents=True)
+    (release/'host/station.py').write_bytes(b'synthetic')
+    (root/'station-settings/current').symlink_to(tr._CURRENT)
+    (root/'station-settings/install.lock').touch()
+    (base/'.tracker-install.lock').touch()
+    (root/'data').mkdir()
+    (root/'data/egm96_15.gtx').write_bytes(b'grid')
+    (root/'position.conf').write_bytes(b'never transfer')
+    (root/'.old').mkdir()
+    (root/'.old/history').write_bytes(b'preserved')
+    rtc = init/'S99y-ascent-rtc'
+    rtc.write_bytes(b'rtc')
+    bridge = root/'S99ztracker'
+    settings = release/'receiver/S99ztracker-settings'
+    for hook, name in ((bridge, 'bridge'), (settings, 'settings')):
+        hook.write_text(f'''#!/bin/sh
+test ! -f "{tmp_path}/{name}-fail-$1" || exit 2
+echo "{name} $1" >> "{tmp_path}/log"
+case "$1" in
+start) touch "{runtime}/{name}";;
+stop) rm -f "{runtime}/{name}";;
+esac
+''')
+        hook.chmod(0o700)
+        (runtime/name).touch()
+    (init/bridge.name).symlink_to(bridge)
+    (init/settings.name).symlink_to(root/'station-settings/current/receiver'/settings.name)
+    for name in ('tracker-ingress','uart-session','python/bin/python3.11','python/lib/a.py','deps/a.py','host/b.py'):
+        path = root/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_bytes(b'synthetic')
+        path.chmod(0o700)
+    cache = root/'python/lib/__pycache__/a.cpython-311.pyc'
+    cache.parent.mkdir(parents=True)
+    cache.write_bytes(b'discarded cache')
+    manifest = sorted((p.relative_to(root).as_posix(),sha256(p.read_bytes()).hexdigest())
+                      for p in root.rglob('*') if p.is_file() and p != cache
+                      and p.relative_to(root).parts[0] in tr._ROOTS.split())
+    tree = sha256(''.join(f'{value}  {name}\n' for name,value in manifest).encode()).hexdigest()
+    monkeypatch.setattr(tr,'_TREE',tree)
+    folders = sorted(p.relative_to(root).as_posix() for p in root.rglob('*')
+                     if p.is_dir() and not p.is_symlink() and p.name != '__pycache__'
+                     and p.relative_to(root).parts[0] in tr._ROOTS.split())
+    monkeypatch.setattr(tr,'_DIRECTORIES',sha256(''.join(k+'\n' for k in folders).encode()).hexdigest())
+    monkeypatch.setattr(tr,'_LINKS',{'station-settings/current':tr._CURRENT})
+    def command(boot,action,data=None):
+        raw = tr._command(boot, action, data)
+        text = raw[raw.index('set -eu'):]
+        text = text[:text.index('check_system()')] + '''
+check_system() { test "$(cat "$init/S99y-ascent-rtc")" = rtc; }
+check_data() { test "$(cat "$1/position.conf")" = "never transfer"; }
+''' + text[text.index('links()'):]
+        text = text[:text.index('healthy()')] + '''
+healthy() { test -f "$run/bridge" && test -f "$run/settings"; }
+idle() { test ! -f "$run/bridge" && test ! -f "$run/settings" && test ! -e "$run/foreign"; }
+''' + text[text.index('start()'):]
+        return (text.replace('/usrdata/ascent/widgets',str(base)).replace('/etc/init.d',str(init))
+                .replace('/tmp/ascent-tracker',str(runtime)).replace(' -eq 6\n',' -eq 1\n')
+                .replace(' -eq 701\n',f' -eq {len(manifest)}\n')
+                .replace('$3!=0',f'$3!={os.getuid()}').replace('sync\n',':\n'))
+    def execute(action,data=None):
+        script=command(BOOT, action, data)
+        return subprocess.run(['sh','-c',script],input=data,capture_output=True,timeout=8)
+    return SimpleNamespace(**locals())
+
+
+def _backup(rig):
+    result = rig.execute('backup')
+    assert result.returncode == 0, result.stderr
+    archive=tr._bundle(result.stdout)
+    path=tr._persist(rig.tmp_path,archive)
+    assert tr._load(path)==archive
+    raw=tr.gzip.decompress(archive)
+    assert b'never transfer' not in raw and b'discarded cache' not in raw and b'preserved' not in raw
+    return archive
+
+
+def test_repeated_true_removal_and_independent_restore(rig):
+    for _ in range(3):
+        archive=_backup(rig)
+        removed=rig.execute('unload')
+        assert removed.returncode == 0 and removed.stdout == b'TRACKER_UNLOADED\n',removed.stderr
+        assert not rig.root.exists() and not list(rig.init.glob('S99ztracker*'))
+        assert not any((rig.held/k).exists() for k in tr._ROOTS.split())
+        assert (rig.held/'position.conf').read_bytes()==b'never transfer'
+        assert (rig.held/'.old/history').read_bytes()==b'preserved'
+        restored=rig.execute('restore',archive)
+        assert restored.returncode == 0 and restored.stdout==b'TRACKER_RESTORED\n',restored.stderr
+        assert not rig.cache.exists() and not rig.held.exists()
+        assert (rig.root/'data/egm96_15.gtx').read_bytes()==b'grid'
+        assert rig.rtc.read_bytes()==b'rtc'
+    assert (rig.tmp_path/'log').read_text().splitlines()==[
+        'settings stop','bridge stop','bridge start','settings start']*3
+
+
+def test_modified_runtime_rejected_before_stopping(rig):
+    (rig.root/'deps/unknown').touch()
+    assert rig.execute('unload').returncode
+    assert not (rig.tmp_path/'log').exists()
+
+
+def test_altered_live_symlink_rejected(rig):
+    link=rig.root/'station-settings/current'
+    link.unlink()
+    link.symlink_to(rig.release)
+    assert rig.execute('backup').returncode
+    assert not (rig.tmp_path/'log').exists()
+
+
+def test_failed_stop_restarts_both_without_deleting(rig):
+    (rig.tmp_path/'bridge-fail-stop').touch()
+    assert rig.execute('unload').returncode
+    assert rig.bridge.exists() and (rig.runtime/'bridge').exists() and (rig.runtime/'settings').exists()
+    assert (rig.init/rig.settings.name).exists()
+
+
+def test_foreign_uart_and_tampered_archive_cannot_restore(rig):
+    data=_backup(rig)
+    assert rig.execute('unload').returncode==0
+    (rig.runtime/'foreign').touch()
+    assert rig.execute('restore',data).returncode
+    assert not rig.root.exists()
+    (rig.runtime/'foreign').unlink()
+    result=subprocess.run(['sh','-c',rig.command(BOOT,'restore',data)],input=data[:-2],capture_output=True)
+    assert result.returncode and not rig.root.exists()
+    assert rig.execute('restore',data).returncode==0
+
+
+def test_host_rejects_unapproved_backup_and_stale_boot(rig):
+    data=_backup(rig)
+    with pytest.raises(tr.AccessDenied):
+        tr._command(None,'unload')
+    with pytest.raises(tr.AccessDenied):
+        tr._command(BOOT+'; false','unload')
+    (rig.root/'deps/a.py').write_bytes(b'changed')
+    other=subprocess.check_output(['tar','czf','-',*tr._ROOTS.split()],cwd=rig.root)
+    with pytest.raises(tr.AccessDenied):
+        tr._bundle(other)
+    path=tr._persist(rig.tmp_path,data)
+    path.write_bytes(b'corrupt')
+    with pytest.raises(tr.AccessDenied):
+        tr._load(path)
+
+
+def test_interrupted_before_and_during_directory_moves(rig):
+    data = _backup(rig)
+    for boundary in ('rm "$settings"', 'mv -T "$root" "$held"', 'mv -T "$held/$file" "$retired/$file"'):
+        script = rig.command(BOOT, 'unload', None).replace(boundary, boundary + '; kill -KILL $$', 1)
+        result = subprocess.run(['sh', '-c', script],capture_output=True)
+        assert result.returncode != 0
+        result = rig.execute('restore',data)
+        assert result.returncode == 0, result.stderr
+        assert rig.settings.exists() and rig.bridge.exists()
+        assert (rig.root/'position.conf').read_bytes()==b'never transfer'
+
+
+def test_interrupted_restore_never_executes_mixed_tree(rig):
+    data = _backup(rig)
+    assert rig.execute('unload').returncode == 0
+    (rig.held/'tracker-ingress').write_bytes(b'unverified')
+    assert rig.execute('restore',data).returncode
+    assert not rig.root.exists() and not (rig.init/rig.bridge.name).exists()
+    assert (rig.held/'tracker-ingress').read_bytes()==b'unverified'
+
+
+def test_rejected_start_keeps_recoverable_settings(rig):
+    data = _backup(rig)
+    assert rig.execute('unload').returncode == 0
+    marker=rig.tmp_path/'settings-fail-start'
+    marker.touch()
+    assert rig.execute('restore',data).returncode
+    assert (rig.held/'position.conf').read_bytes()==b'never transfer'
+    marker.unlink()
+    assert rig.execute('restore',data).returncode==0
+
+
+def test_host_transfer_rechecks_receiver_and_receipt(rig,monkeypatch):
+    from unittest.mock import Mock
+    target=SimpleNamespace(device_name='Ascent_VRX_max_WF',serial_number='fixture',binding='test',
+                           hardware='Ascent-VRX-Max-V2.2-10.0',firmware='Ascent_VRX_Max_19_2_17')
+    service=Mock()
+    service._selector.capture.return_value=target
+    service._widget_target_document.return_value='approved'
+    @contextmanager
+    def session(*args,**kwargs):
+        yield Mock()
+    service.enrolled=session
+    @contextmanager
+    def channel(*args,**kwargs):
+        assert kwargs["channel_timeout"] == 70
+        yield ['ssh'], {}
+    service._transport._authenticated_args=channel
+    calls=[]
+    def transfer(args,env,source,timeout,limit):
+        assert BOOT in args[-1] and timeout == 65
+        payload=source.read() or None
+        action='restore' if payload else 'unload' if 'TRACKER_UNLOADED' in args[-1] else 'backup'
+        if 'TRACKER_REHEARSED' in args[-1]:
+            action='rehearse'
+        calls.append(action)
+        result=rig.execute(action,payload)
+        assert len(result.stdout) < limit
+        return result.returncode,result.stdout
+    monkeypatch.setattr(tr, '_capture_keyscan',transfer)
+    reviewed=('test','approved')
+    path=tr.run(service,reviewed,BOOT,'unload',rig.tmp_path)
+    assert path.is_file() and calls==['backup','rehearse','unload']
+    tr.run(service,reviewed,BOOT,'restore',path)
+    assert calls[-1]=='restore' and rig.bridge.exists()
+    target.firmware='unknown'
+    with pytest.raises(tr.AccessDenied):
+        tr.run(service,reviewed,BOOT,'unload',rig.tmp_path)
+    assert calls==['backup','rehearse','unload','restore']
+
+
+def test_rehearsal_checks_extraction_before_live_stop(rig):
+    data = _backup(rig)
+    result = rig.execute('rehearse', data)
+    assert result.returncode == 0 and result.stdout == b'TRACKER_REHEARSED\n', result.stderr
+    command = rig.command(BOOT, 'rehearse', data)
+    for script, payload in ((command, data[:-1]), (command.replace('tar xzf', 'false'), data),
+                            (command.replace('test "$available" -ge 98304', 'false'), data)):
+        result = subprocess.run(['sh', '-c', script], input=payload, capture_output=True)
+        assert result.returncode != 0 and not result.stdout
+        assert rig.bridge.exists() and rig.settings.exists() and not rig.held.exists()
+        assert not list(rig.base.glob('.restore-tracker.*'))

@@ -523,6 +523,27 @@ function mount(request, options={}){
   assert.equal(statusRows(view.root)[0][3],loaded?'Unloaded':'Loaded');
   view.page.close();
  }
+ for(const loaded of [true,false]){
+  let action;
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){action=body;return {ok:true};}
+   const present=action?!loaded:loaded;
+   const offer={available:true,offers:[{release_id:'tracker-max-wf-station',receiver_payload_version:'Legacy'}]};
+   return {...verified,selection_epoch:12,tracker_inventory:{station_action:present?'unload':'install'},
+    lifecycle:{...bound,widgets:{tracker:{receiver_state:present?'running':'absent',
+      legacy:present,startup:present,operations:{[present?'unload':'load']:offer}}}}};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  await button(view.root,loaded?'Unload':'Load').onclick();
+  assert.equal(action.widget_id,'tracker');
+  assert.equal(action.release_id,'tracker-max-wf-station');
+  assert.equal(action.expected_selection_epoch,12);
+  assert.equal(action.action,loaded?'unload':'install');
+  assert.equal(action.expected_boot_id,bootId);
+  assert(view.root.textContent.includes('Widget status verified.'));
+  assert.equal(statusRows(view.root)[0][3],loaded?'Unloaded · Recovery saved':'Loaded · Startup on');
+  view.page.close();
+ }
  const legacy=mount(async()=>({...verified,lifecycle:{...bound,widgets:{tracker:{
    receiver_state:'running',legacy:true,startup:false,receiver_payload_version:null,operations:{}}}}}),
    {advanced:false,selectedTarget:receiver});

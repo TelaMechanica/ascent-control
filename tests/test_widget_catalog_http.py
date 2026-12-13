@@ -508,3 +508,30 @@ def test_known_corrupt_widget_is_reported_but_never_admitted(server, monkeypatch
     assert code == 200 and not reply['packages']
     assert reply['incompatible'] == [dict(id='mapster', version='1.2.3', name=name, source='library',
                                          reason='package_verification_failed')]
+
+
+@pytest.mark.parametrize('action', ['install', 'unload'])
+def test_tracker_station_http_contract(server, monkeypatch, tmp_path, action):
+    from types import SimpleNamespace
+    from ascent_core import tracker_station
+
+    boot = '12345678-1234-1234-1234-123456789abc'
+    binding = SimpleNamespace(selection_epoch=12)
+    target = dict(device_id='fixture')
+    service = SimpleNamespace(widget_manager_session=lambda **_: (binding, {'boot_id': boot}))
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path/'widgets')
+    calls = []
+    monkeypatch.setattr(tracker_station, 'apply', lambda *args: calls.append(args))
+    body = dict(widget_id='tracker', action=action, release_id='tracker-max-wf-station',
+                expected_target=target, expected_boot_id=boot, expected_selection_epoch=12, confirm=True)
+    endpoint = '/api/widgets/manager/action'
+    for invalid in [dict(action='update'), dict(release_id='other'), dict(expected_selection_epoch=True),
+                    dict(path='other'), dict(expected_selection_epoch=13), dict(confirm=False),
+                    dict(expected_boot_id='22345678-1234-1234-1234-123456789abc')]:
+        assert request(server, 'POST', endpoint, token=TOKEN, body=body | invalid)[0] == 409
+    assert not calls
+    assert request(server, 'POST', endpoint, token=TOKEN, body=body) == (
+        200, dict(ok=True, widget_id='tracker', action=action))
+    assert calls == [(service, (binding, target), boot, action, tmp_path/'widgets', tmp_path)]

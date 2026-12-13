@@ -1,0 +1,134 @@
+"""Widget Manager admission for the unversioned two-way Max WF station."""
+from hashlib import sha256
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+
+from . import tracker_bench, tracker_recovery as recovery
+from .service_access import AccessDenied
+from .widget_catalog_io import open_folder
+
+RELEASE = 'tracker-max-wf-station'
+_FAILURES = (OSError, ValueError, EOFError, tarfile.TarError, subprocess.TimeoutExpired)
+
+
+def _supported(receiver):
+    return (str(receiver.get('device_name')).lower() == 'ascent_vrx_max_wf'
+            and receiver.get('firmware') == 'Ascent_VRX_Max_19_2_17'
+            and receiver.get('hardware') == 'Ascent-VRX-Max-V2.2-10.0'
+            and isinstance(receiver.get('serial_number'), str) and bool(receiver['serial_number'].strip()))
+
+
+def _private(config, receiver, create=False):
+    # Scope recovery to the physical unit, not a changing USB path, boot
+    # or browser-selected folder. Never return the folder over HTTP.
+    if not _supported(receiver):
+        raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
+    key = sha256(('ascent.tracker.station.v1\0' + receiver['serial_number']).encode()).hexdigest()
+    path = Path(config)
+    if not path.is_absolute():
+        raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
+    with open_folder(path):
+        pass
+    for component in ('Recovery', 'Tracker', key):
+        path /= component
+        if create:
+            path.mkdir(mode=0o700, exist_ok=True)
+        with open_folder(path):
+            pass
+    return path
+
+
+def _retained(directory):
+    with open_folder(directory) as folder, folder.entries() as entries:
+        names = [item.name for item in entries if re.fullmatch(r'tracker-[a-f0-9]{64}[.]tgz', item.name)]
+        if len(names) != 1:
+            raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
+        name = names[0]
+        data = folder.read(name, folder.stat(name), recovery._MAX)
+        folder.check()
+    if (name != 'tracker-' + sha256(data).hexdigest() + '.tgz' or
+            recovery._bundle(data) != data):
+        raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
+    return directory / name
+
+
+def _desktop(library):
+    name = tracker_bench.STATUS_DESKTOP_BUNDLE
+    try:
+        data = tracker_bench._read(library, name)
+    except (OSError, ValueError):
+        return False
+    return sha256(data).hexdigest() == tracker_bench.BUNDLES[name][1]
+
+
+def _inspect(service, reviewed_target, boot_id, action):
+    service._require()
+    target = service._selector.capture()
+    if (not boot_id or reviewed_target != (target.binding, service._widget_target_document(target))
+            or not _supported(reviewed_target[1])):
+        raise AccessDenied('RECEIVER_BINDING_CHANGED')
+    # Read-only checks specific to the candidate action. Action execution
+    # repeats every guard including the complete receiver file fingerprint.
+    script = recovery._command(boot_id, 'backup').removesuffix(recovery._CAPTURE)
+    if action == 'install':
+        script = script.removesuffix(recovery._LIVE) + """
+absent "$root"
+absent "$main"
+absent "$settings"
+check_data "$held"
+idle
+for file in $files; do absent "$held/$file"; done
+"""
+    with service.enrolled(target, key_type=None) as enrollment:
+        enrollment.check()
+        reply, session = service._read_widget_session(enrollment, target,
+            '(\n' + script + '\necho TRACKER_READY\n) 2>/dev/null', 30)
+        enrollment.check()
+    if target.binding != service._selector.capture().binding or session.get('boot_id') != boot_id:
+        raise AccessDenied('RECEIVER_BINDING_CHANGED')
+    return reply.get('rc') == 0 and reply.get('stdout') == 'TRACKER_READY\n'
+
+
+def observation(service, reviewed_target, boot_id, inventory, library, config):
+    receiver = reviewed_target[1]
+    if not _supported(receiver):
+        return inventory
+    if inventory.get('state') == 'running' and inventory.get('legacy') is True and inventory.get('startup') is True:
+        action = 'unload'
+        if not _desktop(library):
+            return dict(inventory, station_reason='tracker_package_required')
+    elif inventory.get('state') == 'absent':
+        action = 'install'
+    else:
+        return inventory
+    try:
+        if action == 'install':
+            _retained(_private(config, receiver))
+        if _inspect(service, reviewed_target, boot_id, action):
+            return dict(inventory, station_action=action)
+    except _FAILURES + (AccessDenied,):
+        pass
+    return inventory
+
+
+def apply(service, reviewed_target, boot_id, action, library, config):
+    receiver = reviewed_target[1]
+    if action not in ('install', 'unload') or not _supported(receiver):
+        raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
+    if action == 'unload' and not _desktop(library):
+        raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
+    try:
+        if not _inspect(service, reviewed_target, boot_id, action):
+            raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
+        directory = _private(config, receiver, create=action == 'unload')
+        if action == 'unload':
+            def verified(receipt):
+                if not _desktop(library) or _retained(_private(config, receiver)) != receipt:
+                    raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
+            recovery.run(service, reviewed_target, boot_id, 'unload', directory, before_unload=verified)
+        else:
+            recovery.run(service, reviewed_target, boot_id, 'restore', _retained(directory))
+    except _FAILURES:
+        raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED') from None

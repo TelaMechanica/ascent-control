@@ -1,0 +1,449 @@
+"""Exact two-way station recovery for the measured Ascent VRX Max WF release.
+
+Host-only entry points. The receiver shell never runs a Python recovery agent.
+Only reviewed application files cross the wire. Position, grid, old rollback
+records and settings stay on the same receiver throughout.
+"""
+from hashlib import sha256
+import gzip
+import io
+import os
+from pathlib import Path, PurePosixPath
+import re
+import tarfile
+from tempfile import TemporaryFile, NamedTemporaryFile
+
+from .service_access import AccessDenied
+from .receiver_ssh import _capture_keyscan, netrunner_boot_guard
+
+# SHA-256 of sorted sha256sum lines for the base package with deployed
+# adapter, both reviewed settings releases and their empty installation lock.
+# Generated Python caches are excluded. Never reintroduce unverified bytecode.
+_TREE = '688445cd460957d091747ded2a49a61fc8818857f254f2d8843d068b7946c3f9'
+_DIRECTORIES = 'a0c7646b023b09659e7f722f8aadd4b3ea7bb697e21f266cfdb5d17dea0e9739'
+_ROOTS = 'S99ztracker tracker-ingress uart-session python deps host station-settings'
+_CURRENT = 'd95aea5e11b58ee9e89a926113bdc1f25063cb3295b4e1f8c61c6ddf4dd34052'
+_LINKS = {
+    'station-settings/current': _CURRENT,
+    'python/lib/libexpat.so.1': 'libexpat.so.1.8.10',
+    'python/lib/libexpatw.so.1': 'libexpatw.so.1.8.10',
+    'python/lib/libffi.so.8': 'libffi.so.8.1.2',
+    'python/lib/libz.so.1': 'libz.so.1.2.13',
+    'python/lib/python3.11/_sysconfigdata__linux_aarch64-linux-gnu.py': '_sysconfigdata__aarch64-linux-gnu.py',
+}
+_MAX = 24 * 1024 * 1024
+
+
+def _require(ok):
+    if not ok:
+        raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
+
+
+def _bundle(source):
+    """Rebuild a bounded archive in memory, never extract untrusted paths."""
+    _require(isinstance(source, bytes) and 0 < len(source) <= _MAX)
+    with gzip.GzipFile(fileobj=io.BytesIO(source)) as compressed:
+        raw = compressed.read(64 * 1024 * 1024 + 1)
+    _require(len(raw) <= 64 * 1024 * 1024)
+    entries, links, seen = {}, {}, set()
+    with tarfile.open(fileobj=io.BytesIO(raw), mode='r:') as archive:
+        for item in archive:
+            name = item.name
+            path = PurePosixPath(name)
+            _require(name not in seen and len(seen) < 1200 and path.parts
+                     and not path.is_absolute() and '..' not in path.parts and str(path) == name
+                     and path.parts[0] in _ROOTS.split() and len(name) <= 255
+                     and not any(ord(c) < 32 or ord(c) >= 127 for c in name))
+            seen.add(name)
+            if item.isdir():
+                continue
+            if item.issym():
+                _require(_LINKS.get(name) == item.linkname)
+                links[name] = item.linkname
+                continue
+            _require(item.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and item.size <= _MAX)
+            if name.startswith('python/') and name.endswith('.pyc'):
+                _require(re.fullmatch(r'python/.+/__pycache__/[^/]+[.]cpython-311[.]pyc', name))
+                continue
+            entries[name] = (archive.extractfile(item).read(), item.mode)
+    manifest = ''.join(sha256(entries[k][0]).hexdigest() + '  ' + k + '\n' for k in sorted(entries))
+    _require(sha256(manifest.encode()).hexdigest() == _TREE and links == _LINKS)
+    out = io.BytesIO()
+    with gzip.GzipFile(fileobj=out, mode='wb', mtime=0, compresslevel=3) as stream:
+        with tarfile.open(fileobj=stream, mode='w', format=tarfile.GNU_FORMAT) as package:
+            for name, (contents, mode) in sorted(entries.items()):
+                info = tarfile.TarInfo(name)
+                info.mode = 0o700 if mode & 0o111 else 0o600
+                info.size = len(contents)
+                package.addfile(info, io.BytesIO(contents))
+            for name, dest in sorted(links.items()):
+                info = tarfile.TarInfo(name)
+                info.type, info.linkname = tarfile.SYMTYPE, dest
+                package.addfile(info)
+    return out.getvalue()
+
+
+def _persist(directory, payload):
+    directory = Path(directory)
+    _require(directory.is_dir() and not directory.is_symlink())
+    path = directory / ('tracker-' + sha256(payload).hexdigest() + '.tgz')
+    if not path.exists():
+        with NamedTemporaryFile(dir=directory, delete=False) as f:
+            tmp = Path(f.name)
+            try:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+                f.close()
+                os.replace(tmp, path)
+            finally:
+                tmp.unlink(missing_ok=True)
+        if os.name != 'nt':
+            fd = os.open(directory, os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    _require(_load(path) == payload)
+    return path
+
+
+def _load(path):
+    _require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= _MAX)
+    payload = path.read_bytes()
+    _require(path.name == 'tracker-' + sha256(payload).hexdigest() + '.tgz'
+             and _bundle(payload) == payload)
+    return payload
+
+
+_COMMON = r"""
+set -eu
+umask 077
+export LC_ALL=C
+base=/usrdata/ascent/widgets
+root=$base/tracker
+held=$base/.tracker-preserved
+init=/etc/init.d
+run=/tmp/ascent-tracker
+port=/tmp/esp/lock
+main=$init/S99ztracker
+settings=$init/S99ztracker-settings
+target=$root/station-settings/current/receiver/S99ztracker-settings
+files='@ROOTS@'
+die() { exit 76; }
+absent() { test ! -e "$1" && test ! -L "$1"; }
+ordinary() { test -f "$1" && test ! -L "$1"; }
+digest() { v=$(sha256sum "$1") || die; echo "${v%% *}"; }
+check_system() {
+    test "$(readlink -f "$base")" = "$base"
+    test "$(readlink -f "$init")" = "$init"
+    test "$(uname -m)" = aarch64
+    ordinary "$init/S99y-ascent-rtc"
+    test "$(digest "$init/S99y-ascent-rtc")" = ee7851f3997c1e868ff8ba7e942d293e438c3289b1c7853a1d36ada0fba4f753
+    for fw in /ar8030soc/fw/esp_fw_*_*_*.bin; do absent "$fw" || die; done
+}
+check_data() {
+    test "$(readlink -f "$1")" = "$1"
+    ordinary "$1/position.conf"
+    test "$(wc -c < "$1/position.conf")" -le 256
+    test "$(readlink -f "$1/data")" = "$1/data"
+    ordinary "$1/data/egm96_15.gtx"
+    test "$(digest "$1/data/egm96_15.gtx")" = c02a6eb70a7a78efebe5adf3ade626eb75390e170bb8b3f36136a2c28f5326a0
+}
+links() {
+    test "$(readlink "$main")" = "$root/S99ztracker" &&
+    test "$(readlink "$settings")" = "$target"
+}
+verify() (
+    set -eu
+    cd "$1"
+    for n in python deps host station-settings; do test -d "$n"; test ! -L "$n"; done
+    for n in S99ztracker tracker-ingress uart-session python/bin/python3.11 station-settings/current/receiver/S99ztracker-settings; do
+        ordinary "$n"; test -x "$n"
+    done
+    test -z "$(find $files ! -type f ! -type d ! -type l -print)"
+    test -z "$(find $files | grep -E '[^a-zA-Z0-9_./-]' || :)"
+    dirs=$(find $files -type d | sed '/^python.*[/]__pycache__$/d' | sort | sha256sum)
+    test "${dirs%% *}" = @DIRECTORIES@
+    test "$(find $files -type l | wc -l)" -eq 6
+    @LINKS@
+    test "$(find $files -type f | xargs ls -ldn | awk '$2!=1 || $3!=0 {n++} END {print n+0}')" -eq 0
+    test "$(find $files -type f | sed '/^python.*[.]pyc$/d' | wc -l)" -eq 701
+    test "$(find python -type f -name '*.pyc' | grep -Evc '/__pycache__/[^/]+[.]cpython-311[.]pyc$' || :)" -eq 0
+    hashes=$(find $files -type f | sed '/^python.*[.]pyc$/d' | sort | xargs sha256sum | sha256sum)
+    test "${hashes%% *}" = @TREE@
+)
+healthy() {
+    ordinary "$run/bridge.pid" && ordinary "$run/settings.pid" && ordinary "$port" || return 1
+    bridge=$(cat "$run/bridge.pid") || return 1
+    supervisor=$(cat "$run/settings.pid") || return 1
+    case "$bridge:$supervisor" in *[!0-9:]*|:*|*:) return 1;; esac
+    test "$(readlink /proc/$bridge/exe)" = "$root/python/bin/python3.11" &&
+    test "$(readlink /proc/$supervisor/exe)" = "$root/python/bin/python3.11" &&
+    test "$(tr '\000' '\n' < /proc/$bridge/cmdline | sed -n '2p')" = "$root/host/receiver_ingress.py" &&
+    test "$(tr '\000' '\n' < /proc/$supervisor/cmdline | sed -n '2p')" = "$root/station-settings/current/host/station_supervisor.py" &&
+    test -S "$run/panel-station.sock" && test -S "$run/panel-reply.sock" &&
+    test -s "$run/status.json" || return 1
+    n=0
+    for exe in /proc/[0-9]*/exe; do
+        test "$(readlink "$exe" || :)" = "$root/tracker-ingress" || continue
+        proc=${exe%/exe}
+        owner=$(awk '/^PPid:/ {print $2}' "$proc/status") || return 1
+        test "$(cat "$port")" = "tracker:$owner" || return 1
+        for fd in "$proc"/fd/*; do
+            test "$(readlink "$fd" || :)" = /dev/ttyS0 || continue
+            grep -Eq '^flags:[[:space:]]+[0-7]*[26]$' "$proc/fdinfo/${fd##*/}" || return 1
+            n=$((n+1))
+        done
+    done
+    test "$n" = 1
+}
+idle() {
+    for f in "$run/bridge.pid" "$run/settings.pid" "$run/panel-reply.sock" "$run/panel-station.sock" "$port"; do
+        absent "$f" || return 1
+    done
+    for exe in /proc/[0-9]*/exe; do
+        case "$(readlink "$exe" || :)" in "$root"/*|"$held"/*) return 1;; esac
+    done
+}
+start() {
+    "$main" start 6>&- 7>&- 8>&- 9>&- || return 1
+    "$settings" start 6>&- 7>&- 8>&- 9>&- || return 1
+    i=0
+    until healthy; do test "$i" -lt 15 || return 1; sleep 1; i=$((i+1)); done
+}
+check_system
+ordinary "$base/.tracker-install.lock"
+exec 9<"$base/.tracker-install.lock"
+flock -nx 9
+"""
+
+_LIVE = r"""
+absent "$held"
+absent "$base/.tracker-retired"
+check_data "$root"
+links
+ordinary "$root/station-settings/install.lock"
+exec 8<"$root"
+exec 7<"$root/station-settings/install.lock"
+flock -nx 8
+flock -nx 7
+verify "$root"
+healthy
+"""
+
+_CAPTURE = """
+cd "$root"
+tar czf - $files
+"""
+
+_DETACH = r"""
+# Retain the original directory and all non-package content on-device.
+config=$(digest "$root/position.conf")
+restore() {
+    trap - EXIT HUP INT TERM
+    if absent "$root"; then mv -T "$held" "$root" || die; fi
+    verify "$root"
+    if absent "$main"; then ln -s "$root/S99ztracker" "$main" || die; fi
+    if absent "$settings"; then ln -s "$target" "$settings" || die; fi
+    links || die
+    start || die
+    exit 75
+}
+trap restore EXIT HUP INT TERM
+"$settings" stop
+"$main" stop
+(
+    set -eu
+    ordinary "$run/lifecycle.lock"
+    ordinary "$run/station-lifecycle.lock"
+    exec 5<"$run/lifecycle.lock"
+    exec 6<"$run/station-lifecycle.lock"
+    flock -nx 5
+    flock -nx 6
+    idle
+    links
+    check_system
+    verify "$root"
+    test "$(digest "$root/position.conf")" = "$config"
+    absent "$held"
+    rm "$settings"
+    rm "$main"
+    mv -T "$root" "$held"
+    sync
+)
+trap - EXIT HUP INT TERM
+idle
+check_data "$held"
+test "$(digest "$held/position.conf")" = "$config"
+verify "$held"
+# Only literal reviewed components. No traversal of retained user directories.
+retired=$base/.tracker-retired
+absent "$retired"
+mkdir "$retired"
+for file in $files; do mv -T "$held/$file" "$retired/$file"; done
+verify "$retired"
+sync
+for file in $files; do rm -rf "$retired/$file"; done
+rmdir "$retired"
+for file in $files; do absent "$held/$file"; done
+sync
+check_data "$held"
+idle
+absent "$main"
+absent "$settings"
+absent "$root"
+echo TRACKER_UNLOADED
+"""
+
+# Prove the same transfer, decompression and executable tree on the selected
+# receiver before either running service is stopped. Reserve room for the
+# bounded archive, expanded tree and filesystem overhead.
+_STAGE = r"""
+available=$(df -Pk "$base" | awk 'END {print $4}')
+test "$available" -ge 98304
+stage=$(mktemp -d "$base/.restore-tracker.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+cat > "$stage/archive"
+test "$(digest "$stage/archive")" = @ARCHIVE@
+mkdir "$stage/tree"
+tar xzf "$stage/archive" -C "$stage/tree"
+verify "$stage/tree"
+"""
+
+_REHEARSE = _LIVE + _STAGE + """
+mv -T "$stage/tree" "$stage/verified"
+verify "$stage/verified"
+healthy
+echo TRACKER_REHEARSED
+"""
+
+_RESTORE = r"""
+# Interruption before parking, or after the final rename. Never replace
+# a foreign hook, assume a pidfile owns the port or restart an active owner.
+if ! absent "$root"; then
+    absent "$held"
+    check_data "$root"
+    verify "$root"
+    if ! absent "$main"; then test "$(readlink "$main")" = "$root/S99ztracker"; fi
+    if ! absent "$settings"; then test "$(readlink "$settings")" = "$target"; fi
+    if ! healthy; then
+        idle
+        if absent "$main"; then ln -s "$root/S99ztracker" "$main"; fi
+        if absent "$settings"; then ln -s "$target" "$settings"; fi
+        links
+        start
+    fi
+    links
+    echo TRACKER_RESTORED
+    exit 0
+fi
+absent "$root"
+absent "$main"
+absent "$settings"
+idle
+check_data "$held"
+exec 8<"$held"
+flock -nx 8
+config=$(digest "$held/position.conf")
+@STAGE@
+idle
+check_system
+check_data "$held"
+test "$(digest "$held/position.conf")" = "$config"
+# Interrupted top-level moves may already have left a subset in place.
+# Never overwrite it. Verify the complete result before reactivating.
+for file in $files; do
+    if absent "$held/$file"; then mv -T "$stage/tree/$file" "$held/$file"; fi
+done
+verify "$held"
+idle
+absent "$root"
+mv -T "$held" "$root"
+ln -s "$root/S99ztracker" "$main"
+ln -s "$target" "$settings"
+sync
+links
+if ! start; then
+    "$settings" stop
+    "$main" stop
+    idle
+    links
+    rm "$settings"
+    rm "$main"
+    mv -T "$root" "$held"
+    sync
+    die
+fi
+check_data "$root"
+test "$(digest "$root/position.conf")" = "$config"
+echo TRACKER_RESTORED
+"""
+
+
+def _command(boot_id, operation, payload=None):
+    _require(boot_id and operation in ('backup', 'unload', 'restore', 'rehearse'))
+    links = '\n    '.join(f'test "$(readlink {name})" = {dest}' for name, dest in _LINKS.items())
+    base = (_COMMON.replace('@TREE@', _TREE).replace('@LINKS@', links)
+            .replace('@ROOTS@', _ROOTS).replace('@DIRECTORIES@', _DIRECTORIES))
+    if operation in ('restore', 'rehearse'):
+        _require(payload and _bundle(payload) == payload)
+        script = _RESTORE.replace('@STAGE@', _STAGE) if operation == 'restore' else _REHEARSE
+        action = script.replace('@ARCHIVE@', sha256(payload).hexdigest())
+    else:
+        _require(payload is None)
+        action = _LIVE + (_CAPTURE if operation == 'backup' else _DETACH)
+    return netrunner_boot_guard(boot_id) + base + action
+
+
+def run(service, reviewed_target, boot_id, operation, path, *, before_unload=None):
+    """Private local recovery only. Use a private existing directory for backup/unload.
+
+    Restore takes the content-addressed file returned by backup/unload.
+    No secrets, location, receiver identity or boot ID are written to the archive.
+    """
+    service._require()
+    target = service._selector.capture()
+    _require(reviewed_target == (target.binding, service._widget_target_document(target)))
+    _require(target.serial_number and target.device_name.lower() == 'ascent_vrx_max_wf'
+             and target.hardware == 'Ascent-VRX-Max-V2.2-10.0'
+             and target.firmware == 'Ascent_VRX_Max_19_2_17')
+    _require(operation in ('backup', 'unload', 'restore'))
+    transport = service._transport
+    with service.enrolled(target, key_type=None) as enrollment:
+        def check():
+            enrollment.check()
+            _require(service._selector.capture().binding == target.binding)
+
+        def transfer(action, data=None):
+            command = _command(boot_id, action, data)
+            check()
+            # Dedicated binary transfer with an explicit size cap. Keep ordinary
+            # command output and reviewed widget stdin limits unchanged.
+            with transport._authenticated_args(
+                    target, enrollment.host_public_key, enrollment.credential, check,
+                    stdin=data is not None, channel_timeout=70) as (args, env), TemporaryFile() as source:
+                if data:
+                    source.write(data)
+                    source.seek(0)
+                code, output = _capture_keyscan([*args, command], env, source=source, timeout=65,
+                                                limit=_MAX if action == 'backup' else 1024)
+            check()
+            if action == 'backup':
+                _require(code == 0)
+                return output
+            marker = b'TRACKER_UNLOADED\n' if action == 'unload' else b'TRACKER_RESTORED\n'
+            if action == 'rehearse':
+                marker = b'TRACKER_REHEARSED\n'
+            _require(code == 0 and output == marker)
+
+        if operation == 'restore':
+            transfer('restore', _load(Path(path)))
+            return
+        receipt = _persist(path, _bundle(transfer('backup')))
+        if operation == 'unload':
+            transfer('rehearse', _load(receipt))
+            if before_unload is not None:
+                before_unload(receipt)
+            transfer('unload')
+        return receipt
