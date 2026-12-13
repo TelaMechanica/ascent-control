@@ -421,7 +421,8 @@ def test_resume_after_killed_receiver_shell(tmp_path, monkeypatch, case):
         assert {p.name:p.read_bytes() for p in (root / f'.previous-{tx}').iterdir()} == original
 
 
-def test_persistent_ap_survives_verified_unload_load(tmp_path, monkeypatch):
+@pytest.mark.parametrize('failure', ['none', 'exiting', 'address'])
+def test_persistent_ap_survives_verified_unload_load(tmp_path, monkeypatch, failure):
     """Exercise the receiver scripts with simulated process and interface state."""
     import subprocess
     from ascent_core import receiver_ssh as ssh
@@ -434,6 +435,7 @@ def test_persistent_ap_survives_verified_unload_load(tmp_path, monkeypatch):
     hook.write_text(f'#!/bin/sh\ntouch {online} {address}\n')
     online.touch()
     address.touch()
+    hook.chmod(0o755)
     config = root / 'boot.conf'
     config.write_text("MODE=AP\nSSID='Fixture'\nPSK=" + 'a' * 64 + "\nHIDDEN=0\nCHANNEL=6\n")
     original = config.read_bytes()
@@ -474,6 +476,13 @@ ip() {{
 }}
 hostapd_cli() {{ echo state=ENABLED; echo 'num_sta[0]=0'; }}
 """
+    if failure == 'exiting':
+        prefix = prefix.replace(
+            f'[ -f {online} ] || return 1',
+            f'if [ ! -f {online} ] && [ ! -f {tmp_path}/seen ]; then touch {tmp_path}/seen; echo 777; return 0; fi; '
+            f'[ -f {online} ] || return 1')
+    if failure == 'address':
+        prefix = prefix.replace(f'rm {address}', 'return 2')
     def capture(args, env, **options):
         raw = args[-1]
         if 'program=$(cat)' in raw:
@@ -496,8 +505,18 @@ hostapd_cli() {{ echo state=ENABLED; echo 'num_sta[0]=0'; }}
     en = SimpleNamespace(target=None, host_public_key=None, credential=None, check=lambda: None)
     state = dict(startup_digest=pin['startup_sha256'], expected_boot_id=BOOT)
     assert transport.netrunner_ap_state(en, **state) == 'ACTIVE'
-    transport.remove_netrunner(en, transaction='0123456789abcdef', expected_files=pin['files'],
-                               startup_hashes=[pin['startup_sha256']], expected_boot_id=BOOT, resume_ap=True)
+    options = dict(transaction='0123456789abcdef', expected_files=pin['files'],
+                   startup_hashes=[pin['startup_sha256']], expected_boot_id=BOOT, resume_ap=True)
+    if failure == 'address':
+        with pytest.raises(AccessDenied, match='NETRUNNER_UNLOAD_FAILED_ADDRESS'):
+            transport.remove_netrunner(en, **options)
+        assert transport.netrunner_ap_state(en, **state) == 'ACTIVE'
+        assert config.read_bytes() == original and hook.read_bytes() == script
+        assert transport.inspect_netrunner_tools(en) == pin['files']
+        return
+    transport.remove_netrunner(en, **options)
+    if failure == 'exiting':
+        assert (tmp_path / 'seen').exists()
     assert not any(x.exists() for x in (hook, address, online))
     assert config.read_bytes() == original
     assert not any((root / n).exists() for n in tool_data)

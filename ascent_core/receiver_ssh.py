@@ -764,6 +764,7 @@ exit 7
             done
         fi
         mkdir {retired}
+        phase=STOP
         restore() {{
             failure=$?
             set +e
@@ -773,8 +774,28 @@ exit 7
             done
             if [ -f {retired_startup} ] && [ ! -e {_NETRUNNER_STARTUP} ] && [ ! -L {_NETRUNNER_STARTUP} ] &&
                ({' && '.join(tests)}); then
-                mv {retired_startup} {_NETRUNNER_STARTUP}
+                if mv {retired_startup} {_NETRUNNER_STARTUP} && [ "$resume_ap" = 1 ] &&
+                   approved_startup_file {_NETRUNNER_STARTUP} && valid_ap &&
+                   current_settings=$(settings_stamp) && [ "$saved" = "$current_settings" ]; then
+                    for attempt in 1 2 3; do
+                        if ap_ready; then break; fi
+                        if ! pidof hostapd udhcpd wpa_supplicant >/dev/null; then
+                            addresses=$(ip -o -4 addr show dev wlan0) || break
+                            if [ -z "$addresses" ] || ap_address; then
+                                {_NETRUNNER_STARTUP} start </dev/null >/dev/null 2>&1
+                            fi
+                            break
+                        fi
+                        sleep 1
+                    done
+                    for attempt in 1 2 3 4 5; do
+                        if ap_ready; then break; fi
+                        sleep 1
+                    done
+                    if ! ap_ready; then phase=RESTORE; fi
+                fi
             fi
+            if [ "$resume_ap" = 1 ]; then echo "NETRUNNER_UNLOAD_FAILED_$phase"; fi
             rmdir {retired}
             rmdir {lock}
             exit "$failure"
@@ -791,18 +812,26 @@ exit 7
             elif [ "$?" -eq 2 ] && [ -d "/proc/$pid_to_stop" ]; then exit 1
             fi
         done
+        # A terminating process can still be listed after its /proc executable
+        # disappears. Retry observation only. Never signal a replacement PID.
+        phase=WAIT
+        settled=no
         for attempt in 1 2 3 4 5; do
-            network_inventory
-            if [ -z "$owned" ]; then break; fi
+            if network_inventory && [ -z "$owned" ]; then settled=yes; break; fi
             sleep 1
         done
-        test -z "$owned"
+        test "$settled" = yes
         if [ "$resume_ap" = 1 ]; then
-            ap_address
-            ip -4 addr del 192.168.0.1/24 dev wlan0
+            phase=ADDRESS
+            addresses=$(ip -o -4 addr show dev wlan0)
+            if [ -n "$addresses" ]; then
+                ap_address
+                ip -4 addr del 192.168.0.1/24 dev wlan0
+            fi
             remaining=$(ip -o -4 addr show dev wlan0)
             test -z "$remaining"
         fi
+        phase=FILES
         for name in {tool_names}; do mv "{root}/$name" {retired}/; done
         network_inventory
         test -z "$owned"
@@ -875,6 +904,8 @@ exit 7
         receipt = output.strip()
         if code == 0 and receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_STATE_UNVERIFIED',
                                      b'NETRUNNER_LEGACY_DHCP_ACTIVE', b'NETRUNNER_RECEIVER_LOCK_HELD'):
+            raise AccessDenied(receipt.decode('ascii'))
+        if re.fullmatch(rb'NETRUNNER_UNLOAD_FAILED_(STOP|WAIT|ADDRESS|FILES|RESTORE)', receipt):
             raise AccessDenied(receipt.decode('ascii'))
         if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
             raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')

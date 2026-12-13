@@ -1136,8 +1136,8 @@
       "target": "ascent_core/service_channel.py"
     },
     {
-      "bytes": 50830,
-      "sha256": "1536a12cb0a25001cb1ab38713e5f9b3a5628d8592cbc1208df0b0f21cddff74",
+      "bytes": 52458,
+      "sha256": "72aa7df5bc4e9511458dc664e2b3e99616f1c90582ccbf1047f7ecbd02103dfa",
       "source": "ascent_core/receiver_ssh.py",
       "target": "ascent_core/receiver_ssh.py"
     },
@@ -1359,7 +1359,7 @@
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
     "ascent_core/picker_unload.py": "8665c4b4104b98fb4ee8d01db84fa234e95dadd87add77e2101a6382cfdf8e72",
     "ascent_core/receiver_profiles.py": "24582305ee95f0ce3ac52b2ed89fc80622061454c2dd64b72e6c92399e0ad840",
-    "ascent_core/receiver_ssh.py": "1536a12cb0a25001cb1ab38713e5f9b3a5628d8592cbc1208df0b0f21cddff74",
+    "ascent_core/receiver_ssh.py": "72aa7df5bc4e9511458dc664e2b3e99616f1c90582ccbf1047f7ecbd02103dfa",
     "ascent_core/reviewed_receiver_program.py": "94351f2e66007753d1d3f75cda1a42e4105e2637c20eede4639467124137eaae",
     "ascent_core/reviewed_views.py": "c4219fcc1ffb91aeedce738a2285227b96fcdd12864a4e9e9bf3bbd6c7be646d",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
@@ -1655,7 +1655,7 @@
     "tests/test_mode_a_plt_entries.py": "065f4f95b281c4cf4b91fb25242f87842ad778b9b81a79b6edcf476c10877b83",
     "tests/test_mode_a_scalar_tables.py": "1ff716ac0b466ac4ff3bccf63abb88ddfac32476ae6e4205cb2a242dcb364a27",
     "tests/test_netrunner_ap_refusals.py": "e630c75d62629a1ab32942cfc253be493a2e07224524d2f22028a847c27d3646",
-    "tests/test_netrunner_unified_update.py": "4ce66e48b69befa63f358ed18e4bbea58bfd7b6180a34cf2df70d7b08377afce",
+    "tests/test_netrunner_unified_update.py": "b5415bb85f912e86c0022e03f51e05fc4a5c86f75416704147dc9ec3010417d4",
     "tests/test_network_connection_presets.py": "847497d0c355c48a490742bf9bea777260d934f29990afcb9061500a0a1acc9e",
     "tests/test_offline_cli.py": "2fc23336054364358a2bb7ba237ebe56b72c6fe14f52b08e38af741cc643db99",
     "tests/test_packages.py": "125a4886498f5b832f32963b3444ce66b379e90e3d498995543ad87311de33f4",
