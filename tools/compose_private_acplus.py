@@ -71,11 +71,10 @@ def read_overlay(root, source, *, panel=False):
                      'runtime/acplus_wallpaper.py'}
     if panel:
         # Panel controls now live in both editions. The preview contributes
-        # only the three pinned modules and private firmware assets.
+        # only the three pinned modules and C01 firmware.
         fixed_source = set()
         fixed_payload = {
             'runtime/front_panel_firmware.py', 'runtime/tracker_pairing.py', 'runtime/panel_mapster.py',
-            'runtime/panel-templates/default.bin', 'runtime/panel-templates/tracker.bin',
             'runtime/panel-templates/C01.bin',
         }
     # The overlay is a reviewed file inventory, never a caller-selected module loader.

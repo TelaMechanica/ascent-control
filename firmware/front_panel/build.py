@@ -5,7 +5,7 @@ import hashlib
 import re
 import shutil
 import subprocess
-import tempfile
+import json
 import sys
 
 from prepare_returns import prepare
@@ -119,17 +119,18 @@ def stage(work, costume, tracker, nightwitch):
     return sketch, video
 
 
-def main(nightwitch, costume, output, tracker):
-    windows_temp_path = subprocess.check_output(
-        ['/mnt/c/Windows/System32/cmd.exe', '/c', 'echo', '%TEMP%'], text=True
-    ).strip()
-    windows_temp = Path(subprocess.check_output(
-        ['wslpath', '-u', windows_temp_path], text=True
-    ).strip())
-    work=Path(tempfile.mkdtemp(prefix='ascent-max-r6-',dir=windows_temp))
-    print('Compile directory', work.name, flush=True)
+def main(nightwitch, costume, output, tracker, arduino_root):
+    root = arduino_root.resolve(strict=True)
+    config = root / 'arduino-cli.yaml'
+    directories = json.loads(config.read_text(encoding='utf-8'))['directories']
+    for name in ('data', 'downloads', 'user'):
+        expected = (root / name).resolve(strict=True)
+        if expected.parent != root or directories[name] != win(expected):
+            raise ValueError('Use a dedicated Arduino directory for each toolchain input')
+    work = root / 'stage'
+    work.mkdir()
     sketch, video = stage(work, costume, tracker, nightwitch)
-    subprocess.run([CLI,'compile','--fqbn',BOARD,'--library',win(work/'MatcWire'),'--build-path',win(work/'build'),
+    subprocess.run([CLI,'compile','--config-file',win(config),'--fqbn',BOARD,'--library',win(work/'MatcWire'),'--build-path',win(work/'build'),
                     '--output-dir',win(work/'out'),win(sketch)],cwd=work,check=True)
     app=(work/'out/max_idle.ino.bin').read_bytes()
     if len(app)<240 or app[0]!=233 or app[12:14]!=b'\x09\x00' or app[23]!=1:
@@ -154,5 +155,6 @@ if __name__=='__main__':
     parser.add_argument('--costume',choices=['C01','C02'],default='C01')
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--tracker',type=Path,default=TRACKER_REPOSITORY)
+    parser.add_argument('--arduino-root',type=Path,default=Path('/mnt/c/Temp/ACPanel'))
     args=parser.parse_args()
-    main(args.nightwitch,args.costume,args.output,args.tracker)
+    main(args.nightwitch,args.costume,args.output,args.tracker,args.arduino_root)

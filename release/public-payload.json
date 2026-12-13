@@ -1372,7 +1372,7 @@
   ],
   "licensor": "TelaMechanica",
   "panel_overlay_sources": {
-    "runtime/front_panel_firmware.py": "77f2d8d669363f44499a6a6ad84d55b31ad8539f40958d605f2120371752ca0f",
+    "runtime/front_panel_firmware.py": "9543ea573b37ec6a97dfdd996a5f6dc3f4de3bd379650ab0c78e54d4e6f3d2c8",
     "runtime/panel_mapster.py": "2fee9fac4ee6f9a1f22958a76779b74e3771377bd1335aede387cf161e25e9d1",
     "runtime/tracker_pairing.py": "c64f672b3cb7c465f4392212ea6a5eef0e9b728b80e81a8ebc14c99b8fe588e6"
   },
@@ -1657,7 +1657,7 @@
     "runtime/www/index.html": "dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d",
     "src/Ascent.Desktop/App.xaml": "c224747501fff732ca28f968e11c59109f726e60d69c9668843a3f232552c054",
     "src/Ascent.Desktop/App.xaml.cs": "c6011d45cdad7c170a0c4c0c3038316f2db8313183e0354dab943b2a9cfe0b93",
-    "src/Ascent.Desktop/Ascent.Desktop.csproj": "fd5ff93c87c75abc000fde1ad298011386c83bd023fc840116cc750b59dc3a4c",
+    "src/Ascent.Desktop/Ascent.Desktop.csproj": "d03669bac7c63573c2d9ed192d90c399028ad52ecb83ce8574bc8fada29579f8",
     "src/Ascent.Desktop/Assets/AscentControl.ico": "b1bb2afcf46f9fbf8d233ff84958ccf17596021ab639f11313801ae5f3da652e",
     "src/Ascent.Desktop/Assets/AscentControlIcon.png": "03d93cfd69f86cfe17591f04de53afbdb0d49113e22016838089e9271cb36060",
     "src/Ascent.Desktop/BackendHost.cs": "3e61de3af500c9203cc4c858b4d7415ad038e3b6f6d9aa74a71f9ad18ea12fba",

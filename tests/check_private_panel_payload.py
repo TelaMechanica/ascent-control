@@ -1,7 +1,6 @@
 """Run with the extracted AC+ pyembed/python.exe -I -B and this script's path."""
 from pathlib import Path
 import hashlib
-import json
 import os
 import sys
 import tempfile
@@ -31,7 +30,7 @@ def main():
             settings.set_nightwitch_enabled(enabled)
             assert settings.nightwitch_enabled() is enabled
         assert settings.PANEL_COSTUMES == ('C01',)
-        assert not (root / 'runtime' / 'panel-templates' / 'C02.bin').exists()
+        assert {p.name for p in (root / 'runtime' / 'panel-templates').iterdir()} == {'C01.bin'}
         for costume in settings.PANEL_COSTUMES:
             settings.set_panel_costume(costume)
             bindings = settings.shared_panel_profile()['bindings']
@@ -40,30 +39,14 @@ def main():
             assert hashlib.sha256(data).hexdigest() == receipt['sha256']
             assert all(key in data for key in STOCK)
             print(costume, receipt['sha256'])
-        settings.set_panel_assignment('default', 'up', 'network')
-        for mode, action in [('default', 'network'), ('tracker', 'previous')]:
-            result = firmware.build(mode)
-            output = Path(result['path'])
-            data = output.read_bytes()
-            assert hashlib.sha256(data).hexdigest() == result['sha256']
-            assert firmware.inspect_build(data, mode)['up'] == action
-            assert firmware.transfer_image(mode, result['sha256']) == data
-            assert data.count(b'NW5D-DEFAULT-V1') + data.count(b'NW5D-TRACKER-V1') == 1
-            assert all(key in data for key in STOCK), 'Missing vendor recovery digest'
-            output.unlink()
-            del result['path']
-            print(json.dumps(result, sort_keys=True))
-        peer = bytes([2, 3, 4, 5, 6, 7]).hex(':').upper()
-        result = firmware.build('tracker', partner=peer)
-        output = Path(result['path'])
-        paired = output.read_bytes()
-        checked = firmware.inspect_build(paired, 'tracker', partner=peer)
-        assert checked == result['bindings'] and result['partner'] == peer
-        assert paired != data
-        assert firmware.transfer_image('tracker', result['sha256'], partner=peer) == paired
-        output.unlink()
-        assert Path(firmware.build('tracker')['path']).read_bytes() == data
-        print('Tracker partner verified. Generic template unchanged.')
+        for mode in ('default', 'tracker'):
+            try:
+                firmware.build(mode)
+            except ValueError as error:
+                assert 'missing from this installation' in str(error)
+            else:
+                raise AssertionError('Unexpected legacy template')
+        print('Only C01 is packaged. Both vendor recovery digests verified.')
 
 
 if __name__ == '__main__':

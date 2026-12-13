@@ -8,12 +8,30 @@ histories. The C01 opening comes from runtime/default.m1v in canon. The
 builder requires its exact Git blob and SHA-256. Keep generated images and
 media outside the public source package.
 
-On WSL with Windows Arduino ESP32 2.0.14, run from this directory. Use an
+Use Windows Arduino CLI 0.35.3 and ESP32 2.0.14 from WSL. The C01 build uses
+a separate toolchain under `/mnt/c/Temp/ACPanel`. Physically copy the Arduino
+package and library indexes and signatures into `data`. Under `data/packages`
+include builtin, esp32/hardware/esp32/2.0.14, the ESP32 tools
+xtensa-esp32s3-elf-gcc, esptool_py, mklittlefs and mkspiffs, and
+arduino/tools/dfu-util. Junctions can embed the original profile path in
+the compiled core. Keep the build root outside user profiles.
+
+Create empty downloads and user directories alongside data. Use the
+following JSON in arduino-cli.yaml, adjusting all three paths together
+for an alternate `--arduino-root`. Start with no stage directory. Retain
+the first build separately before repeating with the same path.
+
+```json
+{"directories":{"data":"C:\\Temp\\ACPanel\\data","downloads":"C:\\Temp\\ACPanel\\downloads","user":"C:\\Temp\\ACPanel\\user"}}
+```
+
+Run from this directory. Use an
 existing empty output directory. Pass --tracker and --nightwitch to override
 the workspace defaults.
 
 ```sh
 python3 -B build.py --costume C01 --output "$OUT/C01.bin"
+# For optional two-costume media tests, move the C01 stage aside first.
 python3 -B build.py --costume C02 --output "$OUT/C02.bin"
 python3 -B check_tracker_provider.py
 python3 -B check_boot.py
@@ -96,3 +114,19 @@ Run `python3 -B check_tracker_provider.py
 python3 -B check_boot.py` for the host exchange tests,
 including an interleaved binary reply, duplicate addresses, an empty
 snapshot and an SSID containing binary and delimiter bytes.
+
+
+## Private C01 preview
+
+Use a clean GitHub export matching the verified AC+ Windows publish.
+From the product root, run `python3 -B tools/prepare_panel_preview.py
+--baseline "$BASE" --image "$OUT/C01.bin" --output "$VARIANT"`.
+The new directory holds three verified modules, C01, build tooling and
+a private manifest. Run its `tools/Publish-PrivateACPlus.ps1` with
+`-NightwitchPreview`, the same `-BuildRevision`, the public
+`-PublicBuildDir` and a new `-WorkDir`. Run
+`tests/check_private_panel_payload.py` with the preview's embedded
+Python using `-I -B`. Check the image and every extracted file with the
+workstation publication checker. Keep the variant outside public Git.
+The preview does not authorize a flash. Vendor recovery is independent
+of the two older custom applications, which are excluded.

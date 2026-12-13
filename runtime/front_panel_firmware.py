@@ -120,7 +120,7 @@ def _apply_edits(image, edits):
 # Development inputs from the shared sketch in firmware/front_panel with Tracker 1dabde1. Keep these separate
 # from the reviewed templates accepted by transfer_image.
 _CANDIDATES = {
-    "C01": "39eea23aa82e4ab573fc45d347d0f5531b16628e1f9686f1706761e082932066",
+    "C01": "ca92e7872a9c166355a9f8accea755502462b3cd850694054849ee99c716ed4b",
     "C02": "9e95a103ce043e04e7212e4430ab38958ea20236e55bd9d4dc347860c88c8ed8",
 }
 
