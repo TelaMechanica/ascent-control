@@ -248,6 +248,12 @@ def receiver_lifecycle(report, packages):
     widgets = {}
 
     def widget(widget_id, observed, version, candidates, extra_actions=()):
+        # A desktop import survives disconnects. Receiver versions and offers
+        # belong only to the verified observation that produced them.
+        if observed == 'unknown':
+            candidates = ()
+        if observed in ('unknown', 'absent'):
+            version = None
         by_action = {}
         for action in ('load', 'update', 'unload', 'rollback', *extra_actions):
             offers = [{'release_id': item['id'], 'receiver_payload_version': item['version']}
@@ -269,13 +275,14 @@ def receiver_lifecycle(report, packages):
 
     receiver = report['receiver']
     session = report.get('receiver_session') or {}
-    bound = bool(session.get('boot_id') and session.get('receiver_id')
-                 and session['receiver_id'] == receiver.get('device_id'))
+    boot, unit = session.get('boot_id'), session.get('receiver_id')
+    bound = (isinstance(boot, str) and bool(boot.strip())
+             and isinstance(unit, str) and bool(unit.strip()) and unit == receiver.get('device_id'))
     profile = resolve_receiver_profile(receiver.get('device_name'), receiver.get('firmware')) if bound else {}
     family = profile.get('family')
     installed = report.get('installed_version')
     netrunner_state = 'unknown'
-    valid_observation = bound and profile.get('status') != 'ambiguous'
+    valid_observation = bound and family in ('classic', 'max', 'pro')
     classic_handoff = family == 'classic' and report.get('classic_handoff_verified') is True
     if valid_observation:
         if (isinstance(installed, str) and installed) or classic_handoff:

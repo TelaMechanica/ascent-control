@@ -467,3 +467,33 @@ def test_only_reviewed_max_visibility_observation_offers_overlay_change(model, s
             assert operations[action]['available'] == admitted
             assert operations[action]['offers'] == ([{'release_id': 'picker-max-1.2.1', 'receiver_payload_version': version}]
                                                     if admitted else [])
+
+
+@pytest.mark.parametrize('model,firmware,unit,boot', [
+    ('Ascent_VRX_Max_WF', '19.2.17', 'other', 'boot'),
+    ('Ascent_VRX_Max_WF', '19.2.17', 'fixture', None),
+    ('Ascent_VRX_Max_WF', '19.2.17', 'fixture', '   '),
+    ('Ascent_VRX_Max_WF', '19.2.17', 'fixture', True),
+    ('Ascent_VRX_Max_WF', 'Ascent_VRX_Pro_18_21_10', 'fixture', 'boot'),
+    ('Unknown', '19.2.17', 'fixture', 'boot'),
+])
+def test_unverified_session_or_model_cannot_supply_receiver_versions_or_actions(model, firmware, unit, boot):
+    from ascent_core.tracker_bench import receiver_lifecycle
+
+    report = {
+        'receiver': {'device_id': 'fixture', 'device_name': model, 'firmware': firmware},
+        'receiver_session': {'receiver_id': unit, 'boot_id': boot},
+        'installed_version': '2.10.2',
+        'available_releases': [{'action': 'unload', 'id': 'example', 'version': '2.10.2'}],
+        'picker_inventory': {'state': 'Loaded', 'version': '1.2.1'},
+        'mapster_inventory': {'installed_version': '1.2.3', 'ok': True,
+                              'files_present': True, 'runtime_verified': True},
+    }
+    packages = [{'id': 'netrunner', 'kind': 'unified', 'version': '2.10.11'}]
+    rows = receiver_lifecycle(report, packages)['widgets']
+    assert rows['netrunner']['desktop_package_versions'] == ['2.10.11']
+    for widget in ('netrunner', 'picker', 'mapster'):
+        row = rows[widget]
+        assert row['receiver_state'] == 'unknown'
+        assert row['receiver_payload_version'] is None
+        assert all(not op['available'] and not op['offers'] for op in row['operations'].values())

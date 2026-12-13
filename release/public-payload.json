@@ -1268,8 +1268,8 @@
       "target": "ascent_core/mapster_inventory.py"
     },
     {
-      "bytes": 35515,
-      "sha256": "aef209e0d9e26efa1d19de7496de8b958bcf622c9e83f859f735dd6f9607a689",
+      "bytes": 35879,
+      "sha256": "fc398826c1dd96b7c7d5ed93210cded44361f7e708ce0904122fe10ca54e0e3d",
       "source": "ascent_core/tracker_bench.py",
       "target": "ascent_core/tracker_bench.py"
     },
@@ -1361,7 +1361,7 @@
     "ascent_core/service_receiver.py": "7ef9c189a586e02b97100da98da8fb85e3b78b11a76c13240c337bb31cf2a151",
     "ascent_core/service_records.py": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
-    "ascent_core/tracker_bench.py": "aef209e0d9e26efa1d19de7496de8b958bcf622c9e83f859f735dd6f9607a689",
+    "ascent_core/tracker_bench.py": "fc398826c1dd96b7c7d5ed93210cded44361f7e708ce0904122fe10ca54e0e3d",
     "ascent_core/tracker_home_worker.py": "4c1805e69c6430daab2cfbc5d2fa00fe98d3869d590da82961093bf7fc95975b",
     "ascent_core/widget_catalog.py": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
     "ascent_core/widget_catalog_host.py": "d106b3fbc6719adc5335af9c6f80a63313677636f70fe3d3eb4e475cd24470d1",
@@ -1468,7 +1468,7 @@
     "release/gstreamer-metadata/licenses/LGPL-2.1.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
     "release/gstreamer-metadata/licenses/NOTICE-GStreamer.txt": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
     "release/gstreamer-metadata/licenses/plugin-licenses.json": "ad6a3c526ab3481ecee5499a2d6fc576a3533b68d0a6a8b70c6516c29136aa13",
-    "release/privacy-findings.json": "57134a582b6c852126539a60be8addfd50c60016fc02a6af50b430e9c737b067",
+    "release/privacy-findings.json": "9286378dfbb116f4854247ea83797ac5871f194f5582a1beab83004f557e7aa2",
     "release/product-bases.json": "387c7079da8c8a93a19cafaad859d791a161375e2deea3997cbfd81ef38d3816",
     "requirements-dev.txt": "fa19d50fe5f84c4f365dea3ad6fddc850e1350ccd7b4c5eb753e379f8243129d",
     "runtime/Configure-AscentRNDIS.ps1": "7d966358e078213ed1ea4c6f964f78f24ecca59620af98c505c31584affc905e",
@@ -1677,7 +1677,7 @@
     "tests/test_tracker_package_lifecycle.py": "347753352b1699eec60d2ab82e511cec6e471751eb91ae60685a6d437634d952",
     "tests/test_vtx_recovery.py": "fea8c3d79585099ee307d472f7c99db1cf275573f203df040dd4dc7fb8605223",
     "tests/test_widget_catalog.py": "7d1edf6b6b1b1b7506601ec8c2ec5a741c9a03553330f79c78cdc929d15b0182",
-    "tests/test_widget_catalog_host.py": "5ed85c0d1900ebb88df5804fd491ab86aeb2ecd297556c79fa53c1b7e78efed1",
+    "tests/test_widget_catalog_host.py": "99f0d7a5b7ef9cef8a365c697013528dafd84afbdfbcb71043939c864495d052",
     "tests/test_widget_catalog_http.py": "68e93058aa0ee7b819df9489a34cd405aff20e2e8f7a87fc4384731c1c1b36f1",
     "tests/test_widget_catalog_packaging.py": "4e93189a7ffb319ab2f052dd8414250f79222f7bae110ce7bbe275730583f723",
     "tests/test_widget_catalog_ui.py": "dce568f869f840f9432c4ac1295c2bd64e7413b0db01140693b9bc8f3d100c15",
