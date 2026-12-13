@@ -262,6 +262,23 @@ int main(int argc,char **argv) {
     recovery(argv[1][0]-'0');
     return 0;
   }
+  if(!strcmp(argv[1],"wire4") || !strcmp(argv[1],"wire5")) {
+    present=true;
+    memcpy(alternateDigest,stockDigest[argv[1][4]-'4'],32);
+    setup();
+    int byte;
+    while((byte=getchar())!=EOF) {
+      incoming.push_back(uint8_t(byte));
+      receipt.clear();
+      pollStatus(++nowMs);
+      if(!receipt.empty()) {
+        assert(fwrite(receipt.data(),1,receipt.size(),stdout)==receipt.size());
+        fflush(stdout);
+      }
+    }
+    assert(commits==1 && !selections && !restarts);
+    return 0;
+  }
   if(!strcmp(argv[1],"options")) { testOptions(); return 0; }
   bool drop=!strcmp(argv[1],"drop");
   bool offline=!strcmp(argv[1],"offline"), early=!strcmp(argv[1],"early");

@@ -40,6 +40,40 @@ exec "$root/python/bin/python3.11" -Bs -c 'import json, panel_station; print(jso
 
 _PANEL_RECOVERY_READ = _TRACKER_PAIRING_READ.replace('panel_station.read_pairing()', 'panel_station.read_recovery()')
 
+# Only the private release build may pin exact (costume, factory, running
+# application SHA-256) tuples. Template hashes and local previews are ineligible.
+_APPROVED_PANEL_OPTIONS = frozenset()
+_PANEL_STATION_SHA256 = '7431bfefb02b3fb7a1614bca6aa4fbbea148f1e82263a24cfd3a178dff816e03'
+
+
+def _valid_panel_selectors(values):
+    return (type(values) is list and len(values) == 9 and all(type(i) is int for i in values)
+            and all(i in (0, 2, 3, 4, 6, 10, 11) for i in values[:5])
+            and all(0 <= i <= 8 for i in values[5:]))
+
+
+def _panel_receipt(reply):
+    raw = reply.get('stdout')
+    if reply.get('rc') != 0 or type(raw) is not str or len(raw) > 1024:
+        raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        raise AccessDenied('PANEL_OPTIONS_UNVERIFIED') from None
+    if (type(doc) is not dict or set(doc) != {
+            'revision', 'digest', 'factory', 'costume', 'generation', 'buttons', 'fields'}
+            or any(type(doc[k]) is not str or not re.fullmatch('[a-f0-9]{64}', doc[k])
+                   or doc[k] == '0' * 64 for k in ('revision', 'digest'))
+            or doc['factory'] not in ('1.18.4', '1.18.5') or doc['costume'] not in ('C01', 'C02')
+            or type(doc['generation']) is not int or not 0 <= doc['generation'] <= 0xffffffff
+            or type(doc['buttons']) is not list or len(doc['buttons']) != 5
+            or type(doc['fields']) is not list or not _valid_panel_selectors(doc['buttons'] + doc['fields'])):
+        raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+    pin = (doc['costume'], doc['factory'], doc['digest'])
+    doc['writable'] = pin in _APPROVED_PANEL_OPTIONS and doc['generation'] < 0xffffffff
+    return doc
+
+
 def _factory_transition_command(boot_id, *, probe_only=False):
     """One exclusive MAX maintenance session. No image transfer or widget changes."""
     if not isinstance(boot_id, str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id):
@@ -1173,6 +1207,54 @@ class ReceiverService:
         """Read NetRunner's interface inputs through the selected trust binding."""
         with self.enrolled(target, key_type=key_type) as enrollment:
             return self._transport.read_network_inventory(enrollment)
+
+    def panel_options(self, *, reviewed_target, binding, boot_id, expected=None, selectors=None):
+        """Read through the UART owner. A save requires the exact inspected revision."""
+        self._require()
+        target = self._selector.capture()
+        if (target.binding != binding or reviewed_target != self._widget_target_document(target)
+                or not target.serial_number or target.device_name.lower() not in
+                ('ascent_vrx_max_hf', 'ascent_vrx_max_wf') or type(boot_id) is not str
+                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        saving = expected is not None or selectors is not None
+        if saving and (type(expected) is not str or not re.fullmatch('[0-9a-f]{64}', expected)
+                       or not _valid_panel_selectors(selectors)):
+            raise AccessDenied('PANEL_OPTIONS_INVALID')
+
+        def exchange(args=''):
+            # Execute only the exact source bytes verified here. Ignore station
+            # bytecode caches and do not import siblings from the receiver.
+            program = (
+                'import hashlib, json, sys\n'
+                'source = open("panel_station.py", "rb").read(262145)\n'
+                f'if hashlib.sha256(source).hexdigest() != "{_PANEL_STATION_SHA256}": sys.exit(2)\n'
+                'station = {"__name__": "panel_station"}\n'
+                'exec(compile(source, "panel_station.py", "exec"), station)\n'
+                f'print(json.dumps(station["panel_options"]({args})))')
+            command = ('test "$(cat /proc/sys/kernel/random/boot_id)" = "' + boot_id + '" || exit 2\n'
+                       + _TRACKER_PAIRING_READ.split('exec "', 1)[0]
+                       + 'exec "$root/python/bin/python3.11" -PBsS -c ' + shlex.quote(program))
+            self._require()
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 16)
+            enrollment.check()
+            return _panel_receipt(reply)
+
+        with self.enrolled(target, key_type=None) as enrollment:
+            current = exchange()
+            if not saving:
+                return current
+            if current['revision'] != expected or not current['writable']:
+                raise AccessDenied('PANEL_OPTIONS_READ_ONLY_OR_CHANGED')
+            # The pinned bridge compares the full revision, checks the panel
+            # generation and reads it back. Never retry an ambiguous mutation.
+            saved = exchange(json.dumps(expected) + ', ' + json.dumps(selectors))
+            wanted = dict(current, revision=saved['revision'], buttons=selectors[:5], fields=selectors[5:],
+                          generation=current['generation'] + 1, writable=current['generation'] + 1 < 0xffffffff)
+            if saved['revision'] == expected or saved != wanted or exchange() != saved:
+                raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+            return saved
 
     def stage_panel_fields(self, *, reviewed_target, binding, boot_id, fields):
         """Save a persistent layout with the existing UART owner, without flashing."""

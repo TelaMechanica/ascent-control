@@ -184,3 +184,25 @@ def test_default_edit_preserves_legacy_recovery_actions(tmp_path, monkeypatch):
     settings._write(doc)
     settings.set_panel_assignment("default", "right", "mode")
     assert fw._legacy_bindings("tracker") == custom
+
+
+def test_panel_settings_release_pin_uses_personalized_application_digest(monkeypatch):
+    import front_panel_firmware as fw
+    template = bytes(image(b'NW5D-SHARED-V1'))
+    bindings = dict(up='tracker.source',down='wifi',left='mode',right='network',center='tracker.elevation')
+    digest = hashlib.sha256(template).hexdigest()
+    monkeypatch.setattr(fw, '_CANDIDATES', {'C01': digest})
+    monkeypatch.setattr(fw, '_RELEASED_TEMPLATES', {})
+    with pytest.raises(ValueError):
+        fw.panel_options_release_pin(template, 'C01', '1.18.4', bindings)
+    monkeypatch.setattr(fw, '_RELEASED_TEMPLATES', {'C01':digest})
+    with pytest.raises(ValueError):
+        fw.panel_options_release_pin(template, 'C01', 'unknown', bindings)
+    with pytest.raises(ValueError):
+        fw.panel_options_release_pin(template[:-1], 'C01', '1.18.4', bindings)
+    with pytest.raises(ValueError):
+        fw.panel_options_release_pin(template, 'C01', '1.18.4', dict(bindings,up='invalid'))
+    built = fw.personalize_candidate(template, 'C01', bindings)
+    pin = fw.panel_options_release_pin(template, 'C01', '1.18.4', bindings)
+    assert pin == ('C01', '1.18.4', hashlib.sha256(built[:-32]).hexdigest())
+    assert pin[2] != digest and pin[2] != hashlib.sha256(built).hexdigest()

@@ -276,6 +276,8 @@ def set_panel_field(line, field) -> dict:
 
 
 # Home-screen press actions in physical Up, Down, Left, Right, Center order.
+PANEL_OPTION_CODES = {"none": 0, "wifi": 2, "mode": 3, "network": 4, "tracker.source": 6,
+                      "tracker.elevation": 10, "netrunner.ip": 11}
 PANEL_BUTTONS = ("up", "down", "left", "right", "center")
 _PANEL_DEFAULTS = {
     "default": ("none", "wifi", "mode", "network", "none"),

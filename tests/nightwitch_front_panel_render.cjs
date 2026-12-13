@@ -4,9 +4,24 @@ const {boot} = require('./public_ui_render_check.cjs');
 
 async function main() {
   let deployable=false;
+  const optionCalls=[];
+  let canWrite=false,failRead=false;
+  const installed={costume:'C01',factory:'1.18.5',digest:'d'.repeat(64),revision:'a'.repeat(64),generation:7,
+    bindings:{up:'mode',down:'wifi',left:'none',right:'tracker.source',center:'netrunner.ip'},
+    fields:['tracker.msl','none','receiver.power','receiver.frequency']};
   const stages=[], pushes=[], writes = [], transitions=[], builds=[];
   let rejectSave = false, receiptMode='default';
   const context = boot({fetch: async (url, options) => {
+    if(url==='/api/front-panel/options'){
+      const body=JSON.parse(options.body);
+      optionCalls.push(body);
+      if(failRead)return {ok:false,json:async()=>({ok:false})};
+      const receipt={...installed,writable:canWrite};
+      if(body.action==='save'){
+        Object.assign(receipt,{generation:8,revision:'b'.repeat(64),bindings:body.bindings,fields:body.fields});
+      }
+      return {ok:true,json:async()=>({ok:true,options:receipt})};
+    }
     if(url==='/api/front-panel/stage-fields'){
       const body=JSON.parse(options.body);
       stages.push(body);
@@ -168,6 +183,49 @@ async function main() {
     netrunner:{receiver_state:'present'}}},panel_selection_epoch:4,tracker_boot:{installed:true,startup:false},panel_updater:{state:'tracker'},
     tracker_pairing:{status_only:true,ready:true,linked:false,forwarding:false,sources:0}};
   accept(live);
+  const inspect=element('#inspectPanelOptions'),save=element('#savePanelOptions');
+  const summary=element('#installedPanelOptions'),optionStatus=element('#installedPanelStatus');
+  assert.equal(inspect.disabled,false);
+  assert.equal(save.disabled,true);
+  const original=JSON.stringify(state.app.shared_panel_profile);
+  await inspect.onclick();
+  assert.deepEqual(optionCalls[0],{receiver,boot_id:session.boot_id,selection_epoch:4,action:'inspect'});
+  assert.equal(save.disabled,true);
+  assert.match(optionStatus.textContent,/Read only/);
+  assert.ok(summary.textContent.includes(installed.digest));
+  assert.match(summary.textContent,/C01.*1.18.5.*Generation 7/);
+  assert.match(summary.textContent,/UP · Receiver mode.*DOWN.*LEFT.*RIGHT.*CENTER · NETRUNNER IP/);
+  assert.match(summary.textContent,/1 · Tracker · MSL.*2 · Blank.*3 · POWER.*4 · FREQ/);
+  assert.equal(JSON.stringify(state.app.shared_panel_profile),original);
+  assert.equal(state.app.panel_costume,'C02');
+  assert.equal(state.app.panel_fields[0],'none');
+  canWrite=true;
+  await inspect.onclick();
+  assert.equal(save.disabled,false);
+  context.window.confirm=()=>false;
+  await save.onclick();
+  assert.equal(optionCalls.length,2);
+  context.window.confirm=message=>{assert.match(message,/Installed[\s\S]*This computer/);return true;};
+  await save.onclick();
+  assert.deepEqual(optionCalls[2],{receiver,boot_id:session.boot_id,selection_epoch:4,action:'save',
+    revision:installed.revision,confirmed:true,fields:state.app.panel_fields,
+    bindings:state.app.shared_panel_profile.bindings});
+  assert.match(optionStatus.textContent,/Saved and verified/);
+  assert.match(summary.textContent,/Generation 8/);
+  accept({...live,panel_selection_epoch:5});
+  assert.equal(summary.textContent,'');
+  assert.equal(save.disabled,true);
+  accept(live);
+  const late=inspect.onclick();
+  accept(null);
+  accept(live);
+  await late;
+  assert.equal(save.disabled,true);
+  assert.equal(summary.textContent,'');
+  failRead=true;
+  await inspect.onclick();
+  assert.match(optionStatus.textContent,/Options unavailable/);
+  failRead=false;
   const center=element('#panelButton-center');
   assert.match(content.innerHTML,/5D ASSIGNMENTS[\s\S]*panelButton-center[\s\S]*DISPLAY LINES/);
   assert.doesNotMatch(content.innerHTML,/TRACKER 5D JOYSTICK/);

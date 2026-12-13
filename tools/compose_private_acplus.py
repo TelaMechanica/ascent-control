@@ -70,10 +70,11 @@ def read_overlay(root, source, *, panel=False):
                      'runtime/acplus_fcc.py', 'runtime/caddx_fcc_unlock.py',
                      'runtime/acplus_wallpaper.py'}
     if panel:
+        # Panel controls now live in both editions. The preview contributes
+        # only the three pinned modules and private firmware assets.
+        fixed_source = set()
         fixed_payload = {
-            'ascent_core/service_receiver.py', 'runtime/dev_harness.py', 'runtime/local_settings.py',
             'runtime/front_panel_firmware.py', 'runtime/tracker_pairing.py', 'runtime/panel_mapster.py',
-            'runtime/www/app.css', 'runtime/www/app.js', 'runtime/www/index.html',
             'runtime/panel-templates/default.bin', 'runtime/panel-templates/tracker.bin',
             'runtime/panel-templates/C01.bin',
         }
@@ -83,7 +84,15 @@ def read_overlay(root, source, *, panel=False):
     if not ordinary(source, directory=True):
         raise ValueError('Non-ordinary public source root')
     pinned(fixed_path(source, 'release/public-payload.json'), overlay['public_manifest_sha256'])
+    if panel:
+        manifest = json.loads((source / 'release/public-payload.json').read_text(encoding='utf-8'))
+        modules = manifest.get('panel_overlay_sources', {})
+        if set(modules) != {name for name in fixed_payload if name.endswith('.py')}:
+            raise ValueError('Unexpected panel module inventory')
     for relative, item in overlay['files'].items():
+        if panel and (item.get('public_sha256') or
+                      (relative in modules and modules[relative] != item['private_sha256'])):
+            raise ValueError('Panel preview must use approved modules without replacing public files')
         pinned(fixed_path(root, relative), item['private_sha256'])
         if item.get('public_sha256'):
             pinned(fixed_path(source, relative), item['public_sha256'])

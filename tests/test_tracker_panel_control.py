@@ -124,3 +124,94 @@ def test_field_staging_checks_hardware_binding_and_exact_readback():
         reply['stdout'] = raw
         with pytest.raises(AccessDenied):
             stage()
+
+
+def test_panel_options_verifies_exact_build_revision_and_readback(monkeypatch, tmp_path):
+    from contextlib import nullcontext
+    from hashlib import sha256
+    import shlex
+    from types import SimpleNamespace
+    from ascent_core import service_receiver as host
+    from ascent_core.service_access import AccessDenied
+
+    binding = SimpleNamespace(receiver_identity='fixture', selection_epoch=4)
+    target = SimpleNamespace(binding=binding, serial_number='fixture', device_name='Ascent_VRX_Max_WF',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip='fixture')
+    initial = dict(revision='a'*64, digest='d'*64, generation=7, buttons=[0]*5, fields=[4,7,8,5],
+                   costume='C01', factory='1.18.4')
+    values = [2,3,4,6,10,1,6,0,8]
+    updated = dict(initial, revision='b'*64, generation=8, buttons=values[:5], fields=values[5:])
+    bridge = tmp_path / 'panel_station.py'
+    bridge.write_text(f"""def panel_options(expected=None, selectors=None):
+    if expected is None:
+        return {initial!r}
+    if expected != {'a'*64!r} or selectors != {values!r}:
+        raise ValueError()
+    return {updated!r}
+""")
+    monkeypatch.setattr(host, '_PANEL_STATION_SHA256', sha256(bridge.read_bytes()).hexdigest())
+    calls = []
+    replies = []
+
+    def run(enrollment, command, timeout):
+        assert BOOT in command and '/proc/sys/kernel/random/boot_id' in command
+        assert 'panel-reply.sock' in command and '/dev/' not in command
+        args = shlex.split(command.split('exec "$root/python/bin/python3.11" ', 1)[1])
+        calls.append(args[-1])
+        if replies:
+            return dict(rc=0, stdout=json.dumps(replies.pop(0)))
+        response = subprocess.run([sys.executable, *args], cwd=tmp_path, text=True, capture_output=True)
+        return dict(rc=response.returncode, stdout=response.stdout)
+
+    enabled = True
+    service = host.ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+        enrollments=None, enabled=lambda: enabled, transport=SimpleNamespace(_run_reviewed_widget_command=run))
+    service.enrolled = lambda *a, **k: nullcontext(SimpleNamespace(check=lambda: None))
+    def request(**changes):
+        return service.panel_options(**dict(dict(reviewed_target=service._widget_target_document(target),
+                                                binding=binding, boot_id=BOOT), **changes))
+
+    change = dict(expected=initial['revision'], selectors=values)
+    for invalid in (dict(binding=None), dict(boot_id='old'), dict(expected='x', selectors=values),
+                    dict(expected=initial['revision']), dict(selectors=values),
+                    dict(change, selectors=[True]+values[1:]), dict(change, selectors=values[:-1]+[9])):
+        with pytest.raises(AccessDenied):
+            request(**invalid)
+    enabled = False
+    with pytest.raises(AccessDenied):
+        request()
+    enabled = True
+    target.device_name = 'Ascent_VRX_Pro'
+    with pytest.raises(AccessDenied):
+        request()
+    target.device_name = 'Ascent_VRX_Max_HF'
+    assert not calls
+    assert request() == dict(initial, writable=False)
+    for pin in (None, ('C01','1.18.5',initial['digest']), ('C02','1.18.4',initial['digest']),
+                ('C01','1.18.4',initial['digest'][:-1]+'e')):
+        monkeypatch.setattr(host, '_APPROVED_PANEL_OPTIONS', frozenset([pin]))
+        with pytest.raises(AccessDenied):
+            request(**change)
+    assert all('["panel_options"]()' in cmd for cmd in calls)
+    monkeypatch.setattr(host, '_APPROVED_PANEL_OPTIONS', frozenset([('C01','1.18.4',initial['digest'])]))
+    assert request() == dict(initial, writable=True)
+    for bad in (dict(revision='c'*64), dict(generation=0xffffffff), dict(extra='unexpected'),
+                dict(buttons=[True]*5), dict(fields=[9]*4), dict(generation=False)):
+        replies.append(dict(initial, **bad))
+        with pytest.raises(AccessDenied):
+            request(**change)
+        assert '["panel_options"]()' in calls[-1]
+    for bad in (dict(generation=9), dict(revision=initial['revision']), dict(costume='C02'),
+                dict(buttons=[0]*5), dict(fields=[0]*4), dict(digest='e'*64)):
+        replies.extend([initial,dict(updated, **bad)])
+        with pytest.raises(AccessDenied):
+            request(**change)
+    # Execute the emitted Python for the read, CAS save and stale readback.
+    with pytest.raises(AccessDenied):
+        request(**change)
+    assert sum('["panel_options"]()' not in cmd for cmd in calls[-3:]) == 1
+    replies.extend([initial, updated, updated])
+    assert request(**change) == dict(updated, writable=True)
+    bridge.write_text('raise RuntimeError()')
+    with pytest.raises(AccessDenied):
+        request()

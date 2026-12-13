@@ -17,8 +17,7 @@ TEMPLATES = {
 }
 KEYS = {
     "default": {"none": 0, "wifi": 2, "mode": 3, "network": 4},
-    "shared": {"none": 0, "wifi": 2, "mode": 3, "network": 4, "tracker.source": 6,
-               "tracker.elevation": 10, "netrunner.ip": 11},
+    "shared": local_settings.PANEL_OPTION_CODES,
     # Decode legacy firmware for integrity checks only. New assignments are restricted in local_settings.
     "tracker": {"none": 0, "previous": 1, "next": 2, "stop": 3, "start": 4, "elevation": 5},
 }
@@ -121,7 +120,7 @@ def _apply_edits(image, edits):
 # Development inputs from the shared sketch in firmware/front_panel with Tracker 1dabde1. Keep these separate
 # from the reviewed templates accepted by transfer_image.
 _CANDIDATES = {
-    "C01": "0bca82cb0eca52a087d66938d974bb3bd39ad3176c2a975e0c62c1a28286eedc",
+    "C01": "39eea23aa82e4ab573fc45d347d0f5531b16628e1f9686f1706761e082932066",
     "C02": "9e95a103ce043e04e7212e4430ab38958ea20236e55bd9d4dc347860c88c8ed8",
 }
 
@@ -179,6 +178,15 @@ def _shared_image(costume, bindings):
 
 def released(costume):
     return costume in local_settings.PANEL_COSTUMES and _RELEASED_TEMPLATES.get(costume) == _CANDIDATES[costume]
+
+
+def panel_options_release_pin(template, costume, factory, bindings):
+    """Private release tooling only. Derive a pin without approving or writing it."""
+    if factory not in ("1.18.4", "1.18.5") or not released(costume):
+        raise ValueError("Expected a released template and a verified factory version.")
+    # Use the original compile-time profile. Later NVS changes do not alter the image.
+    image = personalize_candidate(template, costume, bindings)
+    return costume, factory, image[-32:].hex()
 
 
 def shared_transfer_image(costume, digest):

@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from build import HERE, NIGHTWITCH_REPOSITORY, TRACKER_REPOSITORY, stage
+from check_options_wire import check_options_wire
 
 
 def recovery_frames(patch):
@@ -42,6 +43,7 @@ def check():
         subprocess.run(['g++', '-O2', '-std=c++17', '-I', sketch, '-I', root/'MatcWire',
                         HERE/'test_boot_loop.cpp', obj, '-o', exe], check=True)
         sys.path.insert(0, str(HERE.parents[1]))
+        check_options_wire(root, exe)
         for patch in (4, 5):
             subprocess.run([exe, str(patch)], input=recovery_frames(patch), check=True)
         for scenario in ('early', 'delayed', 'offline', 'wrap', 'tracker', 'drop', 'options', 'rounds'):

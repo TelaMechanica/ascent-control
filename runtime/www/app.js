@@ -328,6 +328,8 @@ async function refreshWidgetReceiverReport(){
   if(!key||widgetReceiverKey(widgetReceiverReport?.receiver)!==key)acceptWidgetReceiverReport(null);
   if(!key)return;
   if(state.view==='widgetmanager'&&widgetCatalogPage)return;
+  // Polling during this exclusive transaction would discard a verified read as busy.
+  if(state.view==='frontpanel'&&$('#inspectPanelOptions')?.dataset.pending)return;
   const generation=++widgetReceiverGeneration;
   let report;
   try{report=await fetchJson('/api/widgets/manager',true,45000,'Receiver widget status timed out.');}catch{}
@@ -1151,6 +1153,93 @@ function panelFieldValues(report){
   return values;
 }
 
+const panelLineNames={none:'Blank','receiver.mode':'MODE','receiver.frequency':'FREQ','receiver.power':'POWER',
+    'receiver.mcs':'MCS','tracker.msl':'Tracker · MSL','tracker.link':'Tracker · AAT link','tracker.sources':'Tracker · Sources',
+    'tracker.forwarding':'Tracker · Forwarding'};
+
+let refreshInstalledPanel=()=>{};
+function bindInstalledPanel(inputs){
+  const inspect=$('#inspectPanelOptions'),save=$('#savePanelOptions'),status=$('#installedPanelStatus');
+  const summary=$('#installedPanelOptions'),stage=$('#stagePanelFields');
+  const buttons=['up','down','left','right','center'];
+  let receipt=null,identity=null,generation=0,pending=false;
+  function key(report){
+    if(panelReceiverReason()||!report?.ok||state.activeConnection?.network_target||
+       report.tracker_boot?.installed!==true||report.tracker_boot?.paused||report.panel_updater?.state!=='tracker'||
+       !Number.isInteger(report.panel_selection_epoch)||!report.receiver_session?.boot_id||
+       report.receiver_session.receiver_id!==report.receiver?.device_id||
+       widgetReceiverKey(report.receiver)!==widgetReceiverKey(selectedWidgetTarget()))return '';
+    return JSON.stringify([widgetReceiverKey(report.receiver),report.receiver_session.receiver_id,
+      report.receiver_session.boot_id,report.panel_selection_epoch]);
+  }
+  function describe(options){
+    const actions=state.app.shared_panel_profile.actions;
+    return buttons.map(k=>k.toUpperCase()+' · '+actions[options.bindings[k]]).join('   /   ')+
+      '\n'+options.fields.map((k,i)=>(i+1)+' · '+panelLineNames[k]).join('   /   ');
+  }
+  refreshInstalledPanel=report=>{
+    const current=key(report);
+    if(current!==identity){
+      generation++;identity=current;receipt=null;
+      summary.textContent='';status.textContent='';
+    }
+    if(!current)status.textContent=panelReceiverReason()||'Requires a connected Max with the compatible Tracker bridge running.';
+    inspect.disabled=!current||pending||!!stage.dataset.pending;
+    save.disabled=inspect.disabled||!receipt?.writable||inputs.some(el=>el.dataset.pending);
+  };
+  async function exchange(writing){
+    const report=widgetReceiverReport;
+    if(!identity||key(report)!==identity||pending||stage.dataset.pending||
+       (writing?save.disabled||!receipt?.writable:inspect.disabled))return;
+    const body={action:writing?'save':'inspect',receiver:report.receiver,
+      boot_id:report.receiver_session.boot_id,selection_epoch:report.panel_selection_epoch};
+    if(writing){
+      Object.assign(body,{confirmed:true,revision:receipt.revision,
+        bindings:{...state.app.shared_panel_profile.bindings},fields:[...state.app.panel_fields]});
+      if(!window.confirm('Replace the five buttons and four lines on the connected '+receipt.costume+' panel?'+
+          '\n\nInstalled\n'+describe(receipt)+'\n\nThis computer\n'+describe(body)+
+          '\n\nFirmware, costume and recovery settings stay unchanged.'))return;
+    }
+    const request=generation;
+    const current=()=>request===generation&&key(widgetReceiverReport)===identity&&
+      state.view==='frontpanel'&&$('#inspectPanelOptions')===inspect;
+    widgetReceiverGeneration++;
+    pending=true;stage.dataset.pending=inspect.dataset.pending='true';
+    inspect.disabled=save.disabled=stage.disabled=true;
+    inputs.forEach(el=>el.disabled=true);
+    status.textContent=writing?'Saving and verifying panel options…':'Reading installed panel options…';
+    try{
+      const {ok,data}=await rfPost('/api/front-panel/options',body);
+      if(!current())return;
+      const value=data?.options;
+      if(!ok||data.ok!==true||!value||!/^C0[12]$/.test(value.costume)||!/^1\.18\.[45]$/.test(value.factory)||
+          !/^[0-9a-f]{64}$/.test(value.revision)||!/^[0-9a-f]{64}$/.test(value.digest)||
+          !Number.isInteger(value.generation)||typeof value.writable!=='boolean'||
+          buttons.some(k=>!Object.hasOwn(state.app.shared_panel_profile.actions,value.bindings?.[k]))||
+          !Array.isArray(value.fields)||value.fields.length!==4||value.fields.some(k=>!Object.hasOwn(panelLineNames,k))||
+          (writing&&(value.revision===receipt.revision||value.generation!==receipt.generation+1||
+            value.digest!==receipt.digest||value.costume!==receipt.costume||value.factory!==receipt.factory||
+            buttons.some(k=>value.bindings[k]!==body.bindings[k])||value.fields.some((v,i)=>v!==body.fields[i]))))throw new Error();
+      receipt=value;
+      summary.textContent=value.costume+' · Factory '+value.factory+' · Generation '+value.generation+
+        '\nRunning application SHA-256 '+value.digest+'\n'+describe(value);
+      status.textContent=(writing?'Saved and verified. ':'Read from the panel. ')+
+        (value.writable?'Local preferences remain separate.':'Read only. This build or generation is unavailable for saves.');
+    }catch{
+      if(!current())return;
+      receipt=null;summary.textContent='';
+      status.textContent=writing?'Save unverified. Read installed options before retrying.':
+        'Options unavailable. Check the Tracker bridge and panel firmware. Older versions may lack readback.';
+    }finally{
+      pending=false;delete stage.dataset.pending;delete inspect.dataset.pending;
+      inputs.forEach(el=>el.disabled=false);
+      if(state.view==='frontpanel')updateFrontPanelStartup();
+    }
+  }
+  inspect.onclick=()=>exchange(false);
+  save.onclick=()=>exchange(true);
+}
+
 function updatePanelFields(report){
   const localOnly=!!panelReceiverReason();
   if(localOnly)report=null;
@@ -1188,9 +1277,8 @@ function updatePanelFields(report){
       .map(([name,options])=>'<optgroup label="'+name+'">'+options.join('')+'</optgroup>').join('');
     select.value=saved;
   }
-  const names={none:'Blank','receiver.mode':'MODE','receiver.frequency':'FREQ','receiver.power':'POWER',
-    'receiver.mcs':'MCS','tracker.msl':'Tracker · MSL','tracker.link':'Tracker · AAT link','tracker.sources':'Tracker · Sources',
-    'tracker.forwarding':'Tracker · Forwarding'};
+  refreshInstalledPanel(report);
+  const names=panelLineNames;
   (state.app.panel_fields||[]).forEach((saved,line)=>{
     const input=$('#panelLine'+line);
     if(!input||input.dataset.pending)return;
@@ -1209,7 +1297,12 @@ function sharedPanelPreview(){
     '</label><select id="panelButton-'+esc(key)+'"></select></div>').join('');
   const rows=state.app.panel_fields.map((_,i)=>'<div class="setting-row"><label for="panelLine'+i+
     '">Line '+(i+1)+'</label><select id="panelLine'+i+'"></select><span id="panelValue'+i+'"></span></div>').join('');
-  return panel('SHARED PANEL PREVIEW','<p class="muted">Choose a Nightwitch sprite, 5D controls and four display lines. Changes are saved on this computer.</p>'+
+  return (state.app.edition==='acplus'?panel('INSTALLED ON PANEL',
+    '<div id="installedPanelOptions" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>'+
+    '<div class="toolbar"><button id="inspectPanelOptions" class="secondary" disabled>Read installed options</button>'+
+    '<button id="savePanelOptions" class="action" disabled>Save buttons and lines to panel</button></div>'+
+    '<p id="installedPanelStatus" role="status"></p>'):'')+
+    panel('SHARED PANEL PREVIEW','<p class="muted">Choose a Nightwitch sprite, 5D controls and four display lines. Changes are saved on this computer.</p>'+
     '<div class="setting-row"><label for="panelCostume">Nightwitch Sprite</label><select id="panelCostume"><option value="C01">Mild</option>'+(state.app.panel_costumes?.includes('C02')?'<option value="C02">Wild</option>':'')+'</select></div>'+
     '<div class="toolbar"><button class="secondary" id="checkSharedBuild">Check firmware build</button></div>'+
     '<div role="status" id="sharedBuildResult"></div>')+
@@ -1220,12 +1313,14 @@ function sharedPanelPreview(){
 }
 
 function bindPanelPreview(setShared){
+  refreshInstalledPanel=()=>{};
   if(!state.app.panel_costume)return;
   const costume=$('#panelCostume'), status=$('#panelPreviewStatus');
   costume.value=state.app.panel_costume;
   const buttons=Object.keys(state.app.shared_panel_profile?.bindings||{});
   const inputs=[costume,...state.app.panel_fields.map((_,i)=>$('#panelLine'+i)),
     ...buttons.map(key=>$('#panelButton-'+key))];
+  if(state.app.edition==='acplus')bindInstalledPanel(inputs);
   const check=$('#checkSharedBuild'), result=$('#sharedBuildResult');
   function templateState(){
     check.disabled=!hasPanelTemplate(state.app.panel_costume);

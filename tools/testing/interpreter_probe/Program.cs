@@ -59,6 +59,7 @@ if (args.Length == 1 && args[0] == "token-policy")
         ("POST", "/api/tracker/aat-read"),
         ("POST", "/api/front-panel/build"),
         ("POST", "/api/settings/panel-button"),
+        ("POST", "/api/front-panel/options"),
         ("POST", "/api/front-panel/stage-fields"),
         ("POST", "/api/settings/panel-costume"), ("POST", "/api/settings/panel-field"),
         ("POST", "/api/front-panel/factory"),

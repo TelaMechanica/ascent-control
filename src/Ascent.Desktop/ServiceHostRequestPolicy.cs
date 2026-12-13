@@ -27,6 +27,7 @@ internal static class ServiceHostRequestPolicy
             ("POST", "/api/settings/panel-field") => true,
             ("POST", "/api/front-panel/build") => true,
             ("POST", "/api/settings/panel-button") => true,
+            ("POST", "/api/front-panel/options") => true,
             ("POST", "/api/front-panel/stage-fields") => true,
             ("GET", "/api/acplus/fcc/status") => true,
             ("POST", "/api/acplus/fcc/apply") => true,

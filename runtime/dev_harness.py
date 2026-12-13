@@ -7727,7 +7727,8 @@ class Handler(SimpleHTTPRequestHandler):
             except (OSError, RuntimeError, ValueError, ImportError) as error:
                 self.json_response({"ok": False, "message": sanitize_error(str(error))}, 409)
             return
-        if p == "/api/front-panel/stage-fields":
+        if p in ("/api/front-panel/stage-fields", "/api/front-panel/options"):
+            options = p.endswith("/options")
             from ascent_core.service_access import AccessDenied
             if APP_EDITION != EDITION_ACPLUS or not local_settings.nightwitch_enabled():
                 self.json_response({'ok': False, 'error': 'FRONT_PANEL_DISABLED'}, 403)
@@ -7739,10 +7740,25 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             try:
                 body = self._read_json_body()
-                if (set(body) != {'receiver', 'boot_id', 'selection_epoch', 'fields', 'confirmed'}
-                        or body['confirmed'] is not True or type(body['selection_epoch']) is not int
-                        or not isinstance(body['receiver'], dict) or not body['receiver']
-                        or not isinstance(body['fields'], list)):
+                keys = {'receiver', 'boot_id', 'selection_epoch'}
+                save = options and body.get('action') == 'save'
+                if options:
+                    keys.add('action')
+                    if save:
+                        keys.update(('confirmed', 'revision', 'bindings', 'fields'))
+                    elif body.get('action') != 'inspect':
+                        raise ValueError()
+                else:
+                    keys.update(('confirmed', 'fields'))
+                if (set(body) != keys or type(body['selection_epoch']) is not int
+                        or not isinstance(body['receiver'], dict)
+                        or not isinstance(body['receiver'].get('device_id'), str)
+                        or not body['receiver']['device_id']
+                        or ((save or not options) and (body['confirmed'] is not True
+                                                       or not isinstance(body['fields'], list)))
+                        or (save and (not isinstance(body['bindings'], dict)
+                                      or not isinstance(body['revision'], str)
+                                      or not re.fullmatch('[0-9a-f]{64}', body['revision'])))):
                     raise ValueError()
                 target = body['receiver']
                 service = _receiver_service()
@@ -7759,20 +7775,45 @@ class Handler(SimpleHTTPRequestHandler):
                 if (startup.get('installed') is not True or startup.get('paused')
                         or owner.get('state') != 'tracker'):
                     raise AccessDenied('TRACKER_UNAVAILABLE')
-                fields = local_settings.panel_fields()
-                if fields != body['fields'] or not local_settings.nightwitch_enabled():
-                    raise AccessDenied('PANEL_FIELDS_CHANGED')
-                service.stage_panel_fields(reviewed_target=target, binding=binding,
-                                           boot_id=session['boot_id'], fields=fields)
+                if not local_settings.nightwitch_enabled():
+                    raise AccessDenied('FRONT_PANEL_DISABLED')
+                operation = dict(reviewed_target=target, binding=binding, boot_id=session['boot_id'])
+                if save or not options:
+                    fields = local_settings.panel_fields()
+                    if fields != body['fields']:
+                        raise AccessDenied('PANEL_FIELDS_CHANGED')
+                if options:
+                    codes = local_settings.PANEL_OPTION_CODES
+                    if save:
+                        buttons = local_settings.shared_panel_profile()['bindings']
+                        if body['bindings'] != buttons:
+                            raise AccessDenied('PANEL_BUTTONS_CHANGED')
+                        operation.update(expected=body['revision'], selectors=[
+                            codes[buttons[b]] for b in local_settings.PANEL_BUTTONS] + [
+                            local_settings.PANEL_FIELDS.index(f) for f in fields])
+                    receipt = service.panel_options(**operation)
+                    names = {v: k for k, v in codes.items()}
+                    result = dict(ok=True, options=dict(
+                        revision=receipt['revision'], costume=receipt['costume'], factory=receipt['factory'],
+                        digest=receipt['digest'], generation=receipt['generation'], writable=receipt['writable'],
+                        bindings={k: names[v] for k, v in zip(local_settings.PANEL_BUTTONS, receipt['buttons'])},
+                        fields=[local_settings.PANEL_FIELDS[v] for v in receipt['fields']]))
+                else:
+                    service.stage_panel_fields(**operation, fields=fields)
+                    result = dict(ok=True, persistent=True, fields=fields)
                 current, after = service.widget_manager_session(reviewed_target=target)
                 if (current != binding or after['boot_id'] != session['boot_id']
-                        or fields != local_settings.panel_fields() or not local_settings.nightwitch_enabled()):
-                    raise AccessDenied('PANEL_FIELDS_UNVERIFIED')
-                self.json_response({'ok': True, 'persistent': True, 'fields': fields})
+                        or after['receiver_id'] != target['device_id'] or not local_settings.nightwitch_enabled()
+                        or ((save or not options) and fields != local_settings.panel_fields())
+                        or (save and buttons != local_settings.shared_panel_profile()['bindings'])):
+                    raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+                self.json_response(result)
             except (KeyError, ValueError, TypeError):
-                self.json_response({'ok': False, 'error': 'PANEL_FIELDS_INVALID'}, 400)
+                code = 'PANEL_OPTIONS_INVALID' if options else 'PANEL_FIELDS_INVALID'
+                self.json_response({'ok': False, 'error': code}, 400)
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
-                self.json_response({'ok': False, 'error': 'PANEL_FIELDS_UNVERIFIED'}, 409)
+                code = 'PANEL_OPTIONS_UNVERIFIED' if options else 'PANEL_FIELDS_UNVERIFIED'
+                self.json_response({'ok': False, 'error': code}, 409)
             finally:
                 DEVICE_MUTATION_LOCK.release()
             return

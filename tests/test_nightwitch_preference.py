@@ -647,7 +647,7 @@ def test_local_panel_settings_shared_offline_without_enrollment(tmp_path, monkey
             assert request(port, 'POST', path, body)[0] == 403
             assert request(port, 'POST', path, body, token=token)[0] == 200
         for path in ('front-panel/push', 'front-panel/status', 'front-panel/factory', 'front-panel/probe',
-                     'front-panel/build', 'front-panel/stage-fields', 'tracker/aat-read', 'tracker/panel-control'):
+                     'front-panel/build', 'front-panel/stage-fields', 'front-panel/options', 'tracker/aat-read', 'tracker/panel-control'):
             assert request(port, 'POST', '/api/' + path, {}, token=token)[0] == 403
         assert request(port, 'POST', '/api/settings/nightwitch', {'enabled':False})[0] == 200
         assert request(port, 'POST', '/api/settings/panel-field', {'line':1,'field':'none'}, token=token)[0] == 403
@@ -687,3 +687,78 @@ def test_panel_navigation_remembers_verified_setup_without_enabling_firmware(tmp
     with desktop_server() as port:
         app = request(port, "GET", "/api/app")[1]
         assert app["panel_setup_available"] and not app["nightwitch_enabled"]
+
+
+def test_panel_options_inspect_and_confirm_preserve_independent_draft(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+    monkeypatch.setattr(desktop, 'APP_EDITION', desktop.EDITION_ACPLUS)
+    token = 'c' * 64
+    monkeypatch.setattr(desktop, '_HOST_SESSION_TOKEN', token)
+    receiver = {'device_id': 'max'}
+    binding = SimpleNamespace(selection_epoch=9)
+    session = dict(receiver_id='max', boot_id='12345678-1234-1234-1234-123456789abc')
+    startup = dict(installed=True, startup=False)
+    owner = dict(state='tracker')
+    calls = []
+    current = dict(revision='a'*64, digest='d'*64, generation=3, buttons=[11,10,3,4,6], fields=[6,7,8,1],
+                   costume='C02', factory='1.18.5', writable=True)
+    def options(**kwargs):
+        calls.append(kwargs)
+        if 'expected' in kwargs:
+            return dict(current, revision='b'*64, generation=4, buttons=kwargs['selectors'][:5],
+                        fields=kwargs['selectors'][5:])
+        return current
+    service = SimpleNamespace(widget_manager_session=lambda **kw: (binding, session.copy()),
+                              tracker_boot_inventory=lambda **kw: startup, panel_updater_inventory=lambda **kw: owner,
+                              panel_options=options)
+    monkeypatch.setattr(desktop, '_receiver_service', lambda: service)
+    settings = desktop.local_settings
+    draft = settings.shared_panel_profile()['bindings']
+    fields = settings.panel_fields()
+    save = dict(action='save', confirmed=True, revision=current['revision'], fields=fields, bindings=draft)
+    with desktop_server() as port:
+        def send(auth=token, **changes):
+            body = dict(receiver=receiver, boot_id=session['boot_id'], selection_epoch=9, action='inspect')
+            return request(port, 'POST', '/api/front-panel/options', dict(body, **changes), token=auth)
+        assert send(auth=None)[0] == 403
+        assert send(action='flash')[0] == 400
+        assert send(revision='a'*64)[0] == 400
+        assert send(selection_epoch=8)[0] == 409
+        assert send(boot_id='old')[0] == 409
+        assert send(receiver={'device_id':'other'})[0] == 409
+        assert send(**dict(save, confirmed=False))[0] == 400
+        assert send(**dict(save, revision=''))[0] == 400
+        assert send(**dict(save, fields=['none']*4))[0] == 409
+        assert send(**dict(save, bindings={}))[0] == 409
+        for state in ('present', 'tracker_legacy', 'busy'):
+            owner['state'] = state
+            assert send()[0] == 409
+        owner['state'] = 'tracker'
+        startup['paused'] = True
+        assert send()[0] == 409
+        startup['paused'] = False
+        assert not calls
+        status, result = send()
+        assert status == 200 and result['ok']
+        receipt = result['options']
+        assert receipt['bindings'] == dict(up='netrunner.ip',down='tracker.elevation',left='mode',
+                                            right='network',center='tracker.source')
+        assert receipt['fields'] == ['tracker.msl','receiver.frequency','receiver.power','tracker.link']
+        assert receipt['costume'] == 'C02' and receipt['digest'] == current['digest']
+        assert settings.panel_costume() == 'C01' and settings.shared_panel_profile()['bindings'] == draft
+        assert settings.panel_fields() == fields
+        status, saved = send(**save)
+        assert status == 200 and saved['options']['bindings'] == draft and saved['options']['fields'] == fields
+        assert calls[-1] == dict(reviewed_target=receiver, binding=binding, boot_id=session['boot_id'],
+                                 expected='a'*64, selectors=[0,2,3,4,0,4,7,8,5])
+        def restart(**kwargs):
+            session['boot_id'] = 'changed'
+            return current
+        service.panel_options = restart
+        assert send()[0] == 409
+        monkeypatch.setattr(desktop, 'APP_EDITION', desktop.EDITION_AC)
+        assert send()[0] == 403
+        monkeypatch.setattr(desktop, 'APP_EDITION', desktop.EDITION_ACPLUS)
+        settings.set_nightwitch_enabled(False)
+        assert send()[0] == 403
