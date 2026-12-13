@@ -27,6 +27,34 @@ _NETRUNNER_TEMP_FILES = (*_NETRUNNER_AP_CONFIG_FILES, '/tmp/ascent_wpa.log')
 _NETRUNNER_CONTROL_DIR = '/tmp/ascent_wpa_ctrl'
 
 
+
+# The approved startup hook sources boot.conf. Reattach only the exact AP
+# grammar written by the Max host. Never send settings to the desktop.
+_MAX_AP_CHECK = r"""
+valid_ap() {
+    [ -f "$config" ] && [ ! -L "$config" ] && [ "$(wc -c < "$config")" -le 512 ] || return 1
+    LC_ALL=C awk '
+        NR==1 && $0=="MODE=AP" {next}
+        NR==2 && /^SSID=\047[^\047[:cntrl:]]+\047$/ && length($0)<=39 {next}
+        NR==3 && /^PSK=[a-fA-F0-9]+$/ && length($0)==68 {next}
+        NR==4 && /^HIDDEN=[01]$/ {next}
+        NR==5 && /^CHANNEL=([1-9]|1[0-3])$/ {next}
+        {bad=1}
+        END {exit (bad || NR!=5)}
+    ' "$config" || return 1
+    [ "$(tr -d '\000' < "$config" | wc -c)" = "$(wc -c < "$config")" ]
+}
+ap_address() {
+    addresses=$(ip -o -4 addr show dev wlan0) || return 1
+    printf '%s\n' "$addresses" | awk '$3=="inet" && $4=="192.168.0.1/24" {count++} END {exit !(NR==1 && count==1)}'
+}
+ap_ready() {
+    ap_address && pidof udhcpd >/dev/null && pidof hostapd >/dev/null &&
+    hostapd_cli -p /tmp/var/run/hostapd -i wlan0 status 2>/dev/null | grep -qx 'state=ENABLED'
+}
+"""
+
+
 def netrunner_boot_guard(expected_boot_id):
     """Check the boot inside each SSH command before its first side effect."""
     if expected_boot_id is None:
@@ -449,8 +477,83 @@ class ReadinessSsh:
         if code != 0 or output.strip() != b'NETRUNNER_BUNDLE_ACTIVATED':
             raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
 
+    def netrunner_ap_state(self, enrollment, *, startup_digest, expected_boot_id):
+        """Only a previously running, verified AP is eligible for automatic resume."""
+        if not re.fullmatch('[0-9a-f]{64}', startup_digest):
+            raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+        command = netrunner_boot_guard(expected_boot_id) + _MAX_AP_CHECK + rf"""
+set -e
+root={_NETRUNNER_ROOT}
+script={_NETRUNNER_STARTUP}
+config=$root/boot.conf
+marker=$root/.resume-ap
+test ! -L "$root" && test ! -L "$marker" && test ! -L "$script" || exit 7
+if [ -e "$marker" ]; then
+    [ ! -e "$script" ] && [ -f "$marker" ] && valid_ap || exit 7
+    [ "$(wc -c < "$marker")" -le 256 ] && [ "$(sha256sum "$config")" = "$(cat "$marker")" ] || exit 7
+    echo SAVED
+elif [ -f "$script" ] && [ -f "$config" ] && grep -qx MODE=AP "$config"; then
+    valid_ap
+    test "$(sha256sum "$script" | cut -d ' ' -f1)" = {startup_digest}
+    ap_ready
+    echo ACTIVE
+else
+    echo NONE
+fi
+"""
+        result = self._run_reviewed_widget_command(enrollment, command, 8)
+        enrollment.check()
+        check_netrunner_boot_reply(result.get('stdout', ''))
+        if result.get('rc') != 0 or result.get('stdout') not in ('ACTIVE\n', 'SAVED\n', 'NONE\n'):
+            raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+        return result['stdout'].strip()
+
+    def resume_netrunner_ap(self, enrollment, *, payload, pin, expected_boot_id):
+        if hashlib.sha256(payload).hexdigest() != pin['startup_sha256']:
+            raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+        if self.inspect_netrunner_tools(enrollment) != pin['files']:
+            raise AccessDenied('NETRUNNER_INSTALLED_RELEASE_UNKNOWN')
+        command = netrunner_boot_guard(expected_boot_id) + _MAX_AP_CHECK + rf"""
+set -eu
+umask 077
+root={_NETRUNNER_ROOT}
+script={_NETRUNNER_STARTUP}
+config=$root/boot.conf
+marker=$root/.resume-ap
+[ "$(readlink -f "$root")" = "$root" ]
+mkdir "$root/.install-lock"
+stage=
+trap 'if [ -n "$stage" ]; then rm -f "$stage"; fi; rmdir "$root/.install-lock"' EXIT
+[ -f "$marker" ] && [ ! -L "$marker" ] || exit 7
+[ ! -e "$script" ] && [ ! -L "$script" ] || exit 7
+valid_ap
+[ "$(sha256sum "$config")" = "$(cat "$marker")" ]
+if pidof hostapd udhcpd wpa_supplicant >/dev/null; then exit 7; fi
+addresses=$(ip -o -4 addr show dev wlan0)
+[ -z "$addresses" ]
+stage=$(mktemp "$script.XXXXXX")
+head -c 8193 > "$stage"
+test "$(sha256sum "$stage" | cut -d ' ' -f1)" = {pin['startup_sha256']}
+sh -n "$stage"
+chmod 755 "$stage"
+ln -T "$stage" "$script"
+rm "$marker"
+sync
+"$script" start </dev/null >/dev/null 2>&1
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    if ap_ready; then echo NETRUNNER_AP_RESTORED; exit 0; fi
+    sleep 1
+done
+exit 7
+"""
+        result = self._run_reviewed_widget_command(enrollment, command, 20, source_data=payload)
+        enrollment.check()
+        check_netrunner_boot_reply(result.get('stdout', ''))
+        if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_RESTORED\n':
+            raise AccessDenied('NETRUNNER_STARTUP_INSTALL_UNCONFIRMED')
+
     def remove_netrunner(self, enrollment, *, transaction, expected_files, approved_backups=(), startup_hashes=(),
-                         expected_boot_id=None):
+                         expected_boot_id=None, resume_ap=False):
         """Remove verified NetRunner files once its network processes are idle."""
         if set(expected_files) != set(_NETRUNNER_TOOLS):
             raise AccessDenied('NETRUNNER_TOOL_INVENTORY_INVALID')
@@ -488,6 +591,8 @@ class ReadinessSsh:
         socket = f'{control}/wlan0'
         command = rf"""set -e
         umask 077
+        resume_ap={int(resume_ap)}
+        {_MAX_AP_CHECK if resume_ap else ''}
         test ! -L {root}
         test "$(readlink -f {root})" = {root}
         if ! mkdir {lock} 2>/dev/null; then
@@ -634,6 +739,30 @@ class ReadinessSsh:
             echo NETRUNNER_OWNERSHIP_UNVERIFIED
             exit 0
         fi
+        # Settings belong to the operator. Never stage, print or delete them.
+        settings_stamp() {{
+            for name in boot.conf wpa.conf; do
+                file={root}/$name
+                test ! -L "$file" || return 1
+                if [ -e "$file" ]; then
+                    test -f "$file" || return 1
+                    sha256sum "$file" || return 1
+                fi
+            done
+        }}
+        saved=$(settings_stamp)
+        if [ "$resume_ap" = 1 ]; then
+            config={root}/boot.conf
+            valid_ap
+            ap_ready
+            test -n "$owned"
+            test -f {_NETRUNNER_STARTUP}
+            test "$(hostapd_cli -p /tmp/var/run/hostapd -i wlan0 status | grep -c '^num_sta\[0\]=0$')" = 1
+            for daemon in hostapd udhcpd; do
+                daemon_pid=$(pidof "$daemon")
+                case " $owned " in *" $daemon_pid:"*) ;; *) exit 7;; esac
+            done
+        fi
         mkdir {retired}
         restore() {{
             failure=$?
@@ -668,14 +797,13 @@ class ReadinessSsh:
             sleep 1
         done
         test -z "$owned"
+        if [ "$resume_ap" = 1 ]; then
+            ap_address
+            ip -4 addr del 192.168.0.1/24 dev wlan0
+            remaining=$(ip -o -4 addr show dev wlan0)
+            test -z "$remaining"
+        fi
         for name in {tool_names}; do mv "{root}/$name" {retired}/; done
-        for name in boot.conf wpa.conf; do
-            if [ -e "{root}/$name" ] || [ -L "{root}/$name" ]; then
-                test -f "{root}/$name"
-                test ! -L "{root}/$name"
-                mv "{root}/$name" {retired}/
-            fi
-        done
         network_inventory
         test -z "$owned"
         for previous in {root}/.previous-*; do
@@ -693,16 +821,30 @@ class ReadinessSsh:
             rmdir {root}/startup-backups
         fi
         verify_transient
+        current_settings=$(settings_stamp)
+        test "$saved" = "$current_settings"
         rm -f {transient_files}
         if [ -d {control} ]; then rm -f {socket}; rmdir {control}; fi
         for file in {transient_files} {control}; do test ! -e "$file"; test ! -L "$file"; done
-        rm -f {' '.join(f'{retired}/{name}' for name in (*_NETRUNNER_TOOLS, 'boot.conf', 'wpa.conf'))}
+        rm -f {' '.join(f'{retired}/{name}' for name in _NETRUNNER_TOOLS)}
+        if [ "$resume_ap" = 1 ]; then
+            (set -C; sha256sum "$config" > {root}/.resume-ap)
+        fi
         rm -f {retired_startup}
         rmdir {retired}
         rmdir {lock}
         trap - 0
-        rmdir {root}
-        test ! -e {root}
+        if [ -z "$saved" ]; then
+            rmdir {root}
+            test ! -e {root}
+        else
+            current_settings=$(settings_stamp)
+            test "$saved" = "$current_settings"
+            for file in {root}/* {root}/.[!.]* {root}/..?*; do
+                if [ ! -e "$file" ] && [ ! -L "$file" ]; then continue; fi
+                case "${{file##*/}}" in boot.conf|wpa.conf) ;; .resume-ap) test "$resume_ap" = 1;; *) exit 7;; esac
+            done
+        fi
         test ! -L {root}
         test ! -e {_NETRUNNER_STARTUP}
         test ! -L {_NETRUNNER_STARTUP}

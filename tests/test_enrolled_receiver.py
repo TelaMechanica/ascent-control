@@ -329,7 +329,7 @@ def test_widget_status_verifies_pinned_download_and_action_rechecks_it(monkeypat
     'known-hook-backup', 'unknown-hook-backup',
     'transient', 'unowned-control', 'unexpected', 'stale', 'network', 'bad-pid', 'lock',
     'vendor-process', 'owned-process', 'owned-ap', 'owned-process-stuck', 'legacy-dhcp',
-    'interrupted', 'interrupted-hook',
+    'interrupted', 'interrupted-hook', 'ap-settings', 'client-settings',
 ])
 def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     import hashlib
@@ -364,6 +364,10 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
         startup_backup.write_text('reviewed startup hook' if condition == 'known-hook-backup' else 'unknown hook')
     if condition == 'lock':
         (root / '.install-lock').mkdir()
+    if condition == 'ap-settings':
+        (root / 'boot.conf').write_text('MODE=AP\n')
+    if condition == 'client-settings':
+        (root / 'wpa.conf').write_text('fixture client settings')
     if condition == 'owned-ap':
         ap_config.write_text('widget AP fixture')
     if condition == 'legacy-dhcp':
@@ -432,9 +436,14 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
     request = {'transaction': '0123456789abcdef', 'expected_files': digests,
                'approved_backups': [digests],
                'startup_hashes': [hashlib.sha256(b'reviewed startup hook').hexdigest()]}
-    if condition in ('clear', 'approved-backup', 'known-hook', 'known-hook-backup', 'transient', 'vendor-process', 'owned-process', 'owned-ap'):
+    if condition in ('clear', 'approved-backup', 'known-hook', 'known-hook-backup', 'transient',
+                     'vendor-process', 'owned-process', 'owned-ap', 'ap-settings', 'client-settings'):
+        saved = {p.name: (p.stat().st_ino, p.read_bytes()) for p in root.glob('*.conf')}
         ssh.remove_netrunner(enrollment, **request)
-        assert not root.exists()
+        if saved:
+            assert {p.name: (p.stat().st_ino, p.read_bytes()) for p in root.iterdir()} == saved
+        else:
+            assert not root.exists()
         assert not hook.exists()
         assert not logs.exists()
         assert not control.exists()

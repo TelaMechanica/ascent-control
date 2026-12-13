@@ -118,6 +118,8 @@ def check(package, source, receiver_bundle, *, output_directory=None):
                  helper_digest],
                 cwd=source / 'host',
             )
+            if tracker_bench.netrunner_startup_payload(library, release) != script:
+                raise ValueError('Imported NetRunner cannot rebuild the verified startup script')
             if sha256(script).hexdigest() != release['startup_sha256']:
                 raise ValueError('Generated NetRunner startup script differs from the receiver release pin')
         if output_directory:

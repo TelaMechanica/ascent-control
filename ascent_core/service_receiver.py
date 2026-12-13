@@ -15,6 +15,7 @@ from typing import Callable
 import secrets
 import shlex
 import sqlite3
+import subprocess
 from threading import RLock
 import time
 from .picker_unload import PICKER_MAX_FILES as _PICKER_MAX_FILES
@@ -2371,6 +2372,42 @@ echo NETRUNNER_STARTUP_SAVED
                 if active != pending[4]:
                     raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
                 return pending[0]
+        if action in ('install', 'update', 'rollback'):
+            from .tracker_bench import prepare_netrunner_unified_release
+            from .widget_sdk import read_release_payload
+            _, supported = self._netrunner_releases(target, release_pins)
+            pin = supported.get(release_id) if isinstance(release_id, str) else None
+            if pin is None:
+                raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
+            archive = Path(library) / (release_id + '.zip')
+            try:
+                read_release_payload(archive, archive_digest=pin['sha256'], file_digests=pin['files'])
+            except FileNotFoundError:
+                prepare_netrunner_unified_release(library, release_id, release_pins)
+        resume_payload = None
+        if action in ('install', 'unload') and expected_boot_id:
+            profile, supported = self._netrunner_releases(target, release_pins)
+            pin = supported.get(release_id) if isinstance(release_id, str) else None
+            if profile == 'max' and pin and pin.get('startup_sha256'):
+                with self.enrolled(target, key_type=None) as enrollment:
+                    policy = self._transport.netrunner_ap_state(enrollment,
+                        startup_digest=pin['startup_sha256'], expected_boot_id=expected_boot_id)
+                if policy != 'NONE':
+                    if (policy, action) not in (('SAVED', 'install'), ('ACTIVE', 'unload')):
+                        raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED')
+                    from .tracker_bench import netrunner_startup_payload, netrunner_unified_release
+                    from .widget_sdk import read_release_payload
+                    try:
+                        resume_payload = netrunner_startup_payload(library, pin)
+                        if action == 'unload':
+                            archive = Path(library) / (release_id + '.zip')
+                            try:
+                                read_release_payload(archive, archive_digest=pin['sha256'], file_digests=pin['files'])
+                            except FileNotFoundError:
+                                if netrunner_unified_release(Path(library), release_id, release_pins) is None:
+                                    raise AccessDenied('WIDGET_DOWNLOAD_REQUIRED')
+                    except (ValueError, OSError, subprocess.SubprocessError):
+                        raise AccessDenied('NETRUNNER_STARTUP_UNVERIFIED') from None
         if action == 'unload':
             _, supported = self._netrunner_releases(target, release_pins)
             pin = supported.get(release_id) if isinstance(release_id, str) else None
@@ -2389,7 +2426,7 @@ echo NETRUNNER_STARTUP_SAVED
                     enrollment, transaction=transaction, expected_files=observed,
                     approved_backups=[entry['files'] for entry in supported.values()],
                     startup_hashes=[entry['startup_sha256'] for entry in supported.values() if 'startup_sha256' in entry],
-                    **guard)
+                    **guard, **({'resume_ap': True} if resume_payload else {}))
                 enrollment.check()
                 remaining = self._transport.inspect_netrunner_tools(enrollment)
                 enrollment.check()
@@ -2397,21 +2434,16 @@ echo NETRUNNER_STARTUP_SAVED
                 if remaining != dict.fromkeys(pin['files']):
                     raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
             return transaction
-        if action in ('install', 'update', 'rollback'):
-            from .tracker_bench import prepare_netrunner_unified_release
-            from .widget_sdk import read_release_payload
-            _, supported = self._netrunner_releases(target, release_pins)
-            pin = supported.get(release_id) if isinstance(release_id, str) else None
-            if pin is None:
-                raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
-            archive = Path(library) / (release_id + '.zip')
-            try:
-                read_release_payload(archive, archive_digest=pin['sha256'], file_digests=pin['files'])
-            except FileNotFoundError:
-                prepare_netrunner_unified_release(library, release_id, release_pins)
-        return self.apply_selected_netrunner_download(expected_binding=target.binding, key_type=None,
+        transaction = self.apply_selected_netrunner_download(expected_binding=target.binding, key_type=None,
             library=library, release_id=release_id, release_pins=release_pins, action=action,
             expected_boot_id=expected_boot_id)
+
+        if resume_payload:
+            with self.enrolled(target, key_type=None) as enrollment:
+                self._transport.resume_netrunner_ap(enrollment, payload=resume_payload, pin=pin,
+                    expected_boot_id=expected_boot_id)
+                self._verify_netrunner_boot(enrollment, target, expected_boot_id)
+        return transaction
 
     def _verify_netrunner_boot(self, enrollment, target, expected_boot_id):
         if expected_boot_id is None:

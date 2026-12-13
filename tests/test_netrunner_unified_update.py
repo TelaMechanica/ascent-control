@@ -418,3 +418,93 @@ def test_resume_after_killed_receiver_shell(tmp_path, monkeypatch, case):
     if before:
         assert shared.stat().st_ino == inode
         assert {p.name:p.read_bytes() for p in (root / f'.previous-{tx}').iterdir()} == original
+
+
+def test_persistent_ap_survives_verified_unload_load(tmp_path, monkeypatch):
+    """Exercise the receiver scripts with simulated process and interface state."""
+    import subprocess
+    from ascent_core import receiver_ssh as ssh
+
+    root = tmp_path / 'tools'
+    root.mkdir()
+    hook = tmp_path / 'startup'
+    online = tmp_path / 'online'
+    address = tmp_path / 'address'
+    hook.write_text(f'#!/bin/sh\ntouch {online} {address}\n')
+    online.touch()
+    address.touch()
+    config = root / 'boot.conf'
+    config.write_text("MODE=AP\nSSID='Fixture'\nPSK=" + 'a' * 64 + "\nHIDDEN=0\nCHANNEL=6\n")
+    original = config.read_bytes()
+    tool_data = {n: n.encode() for n in ssh._NETRUNNER_TOOLS}
+    for name, data in tool_data.items():
+        (root / name).write_bytes(data)
+    pin = {'files': {n: sha256(data).hexdigest() for n, data in tool_data.items()},
+           'startup_sha256': sha256(hook.read_bytes()).hexdigest()}
+    script = hook.read_bytes()
+    proc = tmp_path / 'proc'
+    configs = []
+    for pid, name in enumerate(('hostapd', 'udhcpd'), 501):
+        folder = proc / str(pid)
+        folder.mkdir(parents=True)
+        conf = tmp_path / (name + '.conf')
+        configs.append(str(conf))
+        conf.touch()
+        (folder / 'stat').write_text(f'{pid} (fixture) ' + ' '.join(['S'] + ['0'] * 19))
+        (folder / 'exe').symlink_to(hook)
+        (folder / 'cmdline').write_bytes(f'{name}\0{conf}\0'.encode())
+    monkeypatch.setattr(ssh, '_NETRUNNER_ROOT', str(root))
+    monkeypatch.setattr(ssh, '_NETRUNNER_STARTUP', str(hook))
+    monkeypatch.setattr(ssh, '_NETRUNNER_CONTROL_DIR', str(tmp_path / 'control'))
+    monkeypatch.setattr(ssh, '_NETRUNNER_TEMP_FILES', tuple(configs))
+    monkeypatch.setattr(ssh, '_NETRUNNER_AP_CONFIG_FILES', tuple(configs))
+    boot = tmp_path / 'boot'
+    boot.write_text(BOOT)
+    prefix = f"""
+sync() {{ :; }}
+pidof() {{
+  [ -f {online} ] || return 1
+  case "$1" in hostapd) echo 501;; udhcpd) echo 502;; *) echo '501 502';; esac
+}}
+kill() {{ if [ "$1" = 502 ]; then rm {online}; fi; }}
+ip() {{
+  if [ "$1" = -4 ]; then rm {address}
+  elif [ -f {address} ]; then echo '2: wlan0 inet 192.168.0.1/24'; fi
+}}
+hostapd_cli() {{ echo state=ENABLED; echo 'num_sta[0]=0'; }}
+"""
+    def capture(args, env, **options):
+        command = args[-1].replace('/proc/sys/kernel/random/boot_id', str(boot)).replace('/proc/', str(proc) + '/')
+        result = subprocess.run(['sh', '-c', prefix + command], capture_output=True, timeout=5,
+                                stdin=options.get('source'))
+        assert b'Fixture' not in result.stdout
+        return result.returncode, result.stdout
+
+    @contextmanager
+    def authenticated(*_args, **_kwargs):
+        yield ['fixture'], {}
+
+    transport = ssh.ReadinessSsh(channel=None, capture=capture)
+    monkeypatch.setattr(transport, '_authenticated_args', authenticated)
+    en = SimpleNamespace(target=None, host_public_key=None, credential=None, check=lambda: None)
+    state = dict(startup_digest=pin['startup_sha256'], expected_boot_id=BOOT)
+    assert transport.netrunner_ap_state(en, **state) == 'ACTIVE'
+    transport.remove_netrunner(en, transaction='0123456789abcdef', expected_files=pin['files'],
+                               startup_hashes=[pin['startup_sha256']], expected_boot_id=BOOT, resume_ap=True)
+    assert not any(x.exists() for x in (hook, address, online))
+    assert config.read_bytes() == original
+    assert not any((root / n).exists() for n in tool_data)
+    assert transport.netrunner_ap_state(en, **state) == 'SAVED'
+    for change in (b'EXTRA=1\n', b'\x00', b'\n'):
+        config.write_bytes(original + change)
+        with pytest.raises(AccessDenied):
+            transport.netrunner_ap_state(en, **state)
+    config.write_bytes(original)
+    service = ReceiverService(selector=None, credentials=None, enrollments=None, transport=transport, enabled=lambda: True)
+    service._install_netrunner_tools(en, tool_data, pin['files'], None, expected_boot_id=BOOT)
+    with pytest.raises(AccessDenied):
+        transport.resume_netrunner_ap(en, payload=script, pin=pin, expected_boot_id=RESTART)
+    assert not hook.exists()
+    transport.resume_netrunner_ap(en, payload=script, pin=pin, expected_boot_id=BOOT)
+    assert transport.netrunner_ap_state(en, **state) == 'ACTIVE'
+    assert config.read_bytes() == original and hook.read_bytes() == script

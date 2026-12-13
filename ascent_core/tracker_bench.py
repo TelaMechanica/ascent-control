@@ -728,3 +728,34 @@ class TrackerView:
 
 
 view = TrackerView()
+
+def netrunner_startup_payload(library, pin):
+    """Rebuild the pinned hook from the same reviewed desktop provider as the sidebar."""
+    import os
+    import subprocess
+    import sys
+    from tempfile import TemporaryDirectory
+
+    review = reviewed_views.PROFILE_NETRUNNER
+    name = f'ascent-netrunner-bench-{review.build}.zip'
+    with open_folder(library) as folder:
+        data = folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
+    reviewed_views.verify_view(data, review)
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        with ZipFile(BytesIO(data)) as bundle:
+            for path in review.files:
+                if path.startswith('host/') and path.endswith('.py'):
+                    dest = root / path
+                    dest.parent.mkdir(exist_ok=True)
+                    dest.write_bytes(bundle.read(path))
+        program = ('import os,sys;sys.path.insert(0,os.getcwd());'
+                   'from netrunner_persist import build_boot_script;'
+                   'sys.stdout.buffer.write(build_boot_script(channel_digest=sys.argv[1]).encode())')
+        payload = subprocess.check_output(
+            [sys.executable, '-IB', '-c', program, pin['files']['ascent_wifi_channels']],
+            cwd=root / 'host', timeout=10, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env={k: v for k, v in os.environ.items() if k.upper() in ('SYSTEMROOT', 'WINDIR', 'TEMP', 'TMPDIR')})
+    if not 0 < len(payload) <= 8192 or sha256(payload).hexdigest() != pin['startup_sha256']:
+        raise ValueError('Unverified NetRunner startup script')
+    return payload
