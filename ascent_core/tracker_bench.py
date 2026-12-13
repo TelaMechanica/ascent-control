@@ -402,10 +402,12 @@ def receiver_lifecycle(report, packages):
         legacy = (observed in ('running', 'runtime_unavailable') and tracker.get('legacy') is True
                   and type(tracker.get('startup')) is bool)
         action = tracker.get('station_action')
-        station = ((legacy and observed == 'running' and tracker['startup'] and action == 'unload') or
+        interrupted = observed == 'interrupted' and action == 'recover'
+        station = (interrupted or (legacy and observed == 'running' and tracker['startup'] and action == 'unload') or
                    (observed == 'absent' and action == 'install'))
         offers = [{'action': action, 'id': 'tracker-max-wf-station', 'version': 'Legacy'}] if station else []
-        widget('tracker', observed if legacy or observed == 'absent' else 'unknown', None, offers)
+        widget('tracker', observed if legacy or interrupted or observed == 'absent' else 'unknown',
+               None, offers, ('recover',) if interrupted else ())
         if legacy and tracker.get('station_reason') == 'tracker_package_required':
             widgets['tracker']['operations']['unload']['reason'] = 'tracker_package_required'
         if legacy:

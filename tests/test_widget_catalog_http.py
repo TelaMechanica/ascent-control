@@ -510,7 +510,7 @@ def test_known_corrupt_widget_is_reported_but_never_admitted(server, monkeypatch
                                          reason='package_verification_failed')]
 
 
-@pytest.mark.parametrize('action', ['install', 'unload'])
+@pytest.mark.parametrize('action', ['install', 'unload', 'recover'])
 def test_tracker_station_http_contract(server, monkeypatch, tmp_path, action):
     from types import SimpleNamespace
     from ascent_core import tracker_station

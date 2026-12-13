@@ -864,7 +864,7 @@ def netrunner_widget_action(body):
     fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
     if isinstance(body, dict) and body.get('widget_id') == 'tracker':
         fields.add('expected_selection_epoch')
-        if (body.get('release_id') != 'tracker-max-wf-station' or body.get('action') not in ('install', 'unload')
+        if (body.get('release_id') != 'tracker-max-wf-station' or body.get('action') not in ('install', 'unload', 'recover')
                 or type(body.get('expected_selection_epoch')) is not int):
             return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}

@@ -374,6 +374,9 @@
           const entries=Number.isInteger(report.selection_epoch)?lifecycleActions('tracker'):[];
           const hint=tracker.operations?.unload?.reason==='tracker_package_required'?' · Import Tracker to unload':'';
           observe('tracker','Legacy',runtime+' · Startup '+(tracker.startup?'on':'off')+hint,entries);
+        }else if(tracker?.receiver_state==='interrupted'){
+          const entries=Number.isInteger(report.selection_epoch)?lifecycleActions('tracker'):[];
+          observe('tracker','Legacy','Interrupted · Resume to restore Tracker',entries,!entries.length);
         }else if(tracker?.receiver_state==='absent'){
           const entries=Number.isInteger(report.selection_epoch)?lifecycleActions('tracker'):[];
           observe('tracker','—',entries.length?'Unloaded · Recovery saved':'Unloaded',entries,!entries.length);

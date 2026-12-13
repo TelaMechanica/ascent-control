@@ -544,6 +544,26 @@ function mount(request, options={}){
   assert.equal(statusRows(view.root)[0][3],loaded?'Unloaded · Recovery saved':'Loaded · Startup on');
   view.page.close();
  }
+ {
+  let action;
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){action=body;return {ok:true};}
+   const offer={available:true,offers:[{release_id:'tracker-max-wf-station',receiver_payload_version:'Legacy'}]};
+   return {...verified,selection_epoch:12,tracker_inventory:{station_action:action?'unload':'recover'},
+    lifecycle:{...bound,widgets:{tracker:{receiver_state:action?'running':'interrupted',
+      legacy:true,startup:!!action,operations:{[action?'unload':'recover']:offer}}}}};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(!button(view.root,'Load')&&!button(view.root,'Unload'));
+  await button(view.root,'Resume').onclick();
+  assert.equal(action.widget_id,'tracker');
+  assert.equal(action.action,'recover');
+  assert.equal(action.expected_selection_epoch,12);
+  assert.equal(action.expected_boot_id,bootId);
+  assert(button(view.root,'Unload'));
+  assert(view.root.textContent.includes('Widget status verified.'));
+  view.page.close();
+ }
  const legacy=mount(async()=>({...verified,lifecycle:{...bound,widgets:{tracker:{
    receiver_state:'running',legacy:true,startup:false,receiver_payload_version:null,operations:{}}}}}),
    {advanced:false,selectedTarget:receiver});

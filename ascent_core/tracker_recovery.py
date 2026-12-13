@@ -123,6 +123,7 @@ export LC_ALL=C
 base=/usrdata/ascent/widgets
 root=$base/tracker
 held=$base/.tracker-preserved
+retired=$base/.tracker-retired
 init=/etc/init.d
 run=/tmp/ascent-tracker
 port=/tmp/esp/lock
@@ -185,6 +186,7 @@ healthy() {
     test -S "$run/panel-station.sock" && test -S "$run/panel-reply.sock" &&
     test -s "$run/status.json" || return 1
     n=0
+    uart=
     for exe in /proc/[0-9]*/exe; do
         test "$(readlink "$exe" || :)" = "$root/tracker-ingress" || continue
         proc=${exe%/exe}
@@ -193,17 +195,26 @@ healthy() {
         for fd in "$proc"/fd/*; do
             test "$(readlink "$fd" || :)" = /dev/ttyS0 || continue
             grep -Eq '^flags:[[:space:]]+[0-7]*[26]$' "$proc/fdinfo/${fd##*/}" || return 1
+            uart=$fd
             n=$((n+1))
         done
     done
-    test "$n" = 1
+    test "$n" = 1 && exclusive_uart "$uart"
+}
+exclusive_uart() {
+    for fd in /proc/[0-9]*/fd/*; do
+        test "$fd" -ef /dev/ttyS0 || continue
+        test "$fd" = "$1" || return 1
+    done
+    return 0
 }
 idle() {
+    exclusive_uart "" || return 1
     for f in "$run/bridge.pid" "$run/settings.pid" "$run/panel-reply.sock" "$run/panel-station.sock" "$port"; do
         absent "$f" || return 1
     done
     for exe in /proc/[0-9]*/exe; do
-        case "$(readlink "$exe" || :)" in "$root"/*|"$held"/*) return 1;; esac
+        case "$(readlink "$exe" || :)" in "$root"/*|"$held"/*|"$retired"/*) return 1;; esac
     done
 }
 start() {
@@ -278,7 +289,6 @@ check_data "$held"
 test "$(digest "$held/position.conf")" = "$config"
 verify "$held"
 # Only literal reviewed components. No traversal of retained user directories.
-retired=$base/.tracker-retired
 absent "$retired"
 mkdir "$retired"
 for file in $files; do mv -T "$held/$file" "$retired/$file"; done
@@ -313,12 +323,9 @@ tar xzf "$scratch/archive" -C "$stage/tree"
 verify "$stage/tree"
 """
 
-_LOCAL_STAGE = _STAGE.replace('@DESTINATION@', """
-test "$(free_kib "$base")" -ge 38912
-stage=$(mktemp -d "$base/.restore-tracker.XXXXXX")
-""")
+_TEMP_STAGE = _STAGE.replace('@DESTINATION@', 'stage=$scratch/tree-parent; mkdir "$stage"')
 
-_REHEARSE = _LIVE + _STAGE.replace('@DESTINATION@', 'stage=$scratch/tree-parent; mkdir "$stage"') + """
+_REHEARSE = _LIVE + _TEMP_STAGE + """
 mv -T "$stage/tree" "$stage/verified"
 verify "$stage/verified"
 available=$(free_kib "$base")
@@ -331,15 +338,125 @@ healthy
 echo TRACKER_REHEARSED
 """
 
-_RESTORE = r"""
-# Interruption before parking, or after the final rename. Never replace
-# a foreign hook, assume a pidfile owns the port or restart an active owner.
+# Read-only classification under the same installation lock as restore.
+# A parked tree with any surviving package entries is not a completed unload.
+_RESUMABLE = r"""
+paused=$init/.acplus-tracker-paused
+absent "$paused"
+resume=no
+if ! absent "$retired"; then
+    test -d "$retired"
+    test ! -L "$retired"
+    for entry in "$retired"/* "$retired"/.[!.]* "$retired"/..?*; do
+        absent "$entry" && continue
+        case "${entry##*/}" in *[!a-zA-Z0-9_.-]*) die;; esac
+        case " $files " in *" ${entry##*/} "*) :;; *) die;; esac
+    done
+    resume=yes
+fi
 if ! absent "$root"; then
     absent "$held"
     check_data "$root"
     verify "$root"
     if ! absent "$main"; then test "$(readlink "$main")" = "$root/S99ztracker"; fi
     if ! absent "$settings"; then test "$(readlink "$settings")" = "$target"; fi
+    if healthy; then
+        links
+        test "$resume" = yes
+    else
+        idle
+        resume=yes
+    fi
+else
+    absent "$main"
+    absent "$settings"
+    check_data "$held"
+    idle
+    for file in $files; do
+        if ! absent "$held/$file"; then resume=yes; fi
+    done
+fi
+"""
+
+_RESTORE = _RESUMABLE + r"""
+# Rehearse in RAM. The application volume may have room for just one copy.
+# Compare partial trees with the verified archive before deleting anything.
+@STAGE@
+reference=$stage/tree
+subset() (
+    set -eu
+    cd "$1"
+    parts=
+    for file in $files; do
+        if ! absent "$file"; then parts="$parts $file"; fi
+    done
+    : > "$scratch/remove"
+    : > "$scratch/folders"
+    test -n "$parts" || exit 0
+    find $parts -name '*[!a-zA-Z0-9_.-]*' -print > "$scratch/bad"
+    test ! -s "$scratch/bad"
+    find $parts ! -type f ! -type d ! -type l -print > "$scratch/bad"
+    test ! -s "$scratch/bad"
+    find $parts -type d -print > "$scratch/dirs"
+    while read -r dir; do
+        case "$dir" in python/*/__pycache__) dir=${dir%/*};; esac
+        test -d "$reference/$dir"
+        test ! -L "$reference/$dir"
+    done < "$scratch/dirs"
+    find $parts -type l -print > "$scratch/links"
+    while read -r link; do
+        test -L "$reference/$link"
+        test "$(readlink "$link")" = "$(readlink "$reference/$link")"
+    done < "$scratch/links"
+    find $parts -type f -print > "$scratch/files"
+    : > "$scratch/names"
+    while read -r name; do
+        case "$name" in
+            python/*/__pycache__/*.cpython-311.pyc)
+                module=${name##*/}
+                source=${name%/__pycache__/*}/${module%.cpython-311.pyc}.py
+                test -f "$reference/$source"
+                continue;;
+        esac
+        ordinary "$reference/$name"
+        echo "$name" >> "$scratch/names"
+    done < "$scratch/files"
+    if test -s "$scratch/files"; then
+        attrs=$(xargs ls -ldn < "$scratch/files")
+        test "$(echo "$attrs" | awk '$2!=1 || $3!=0 {n++} END {print n+0}')" -eq 0
+    fi
+    if test -s "$scratch/names"; then
+        xargs sha256sum < "$scratch/names" > "$scratch/hashes"
+        cd "$reference"
+        sha256sum -c "$scratch/hashes" >/dev/null
+    fi
+    cat "$scratch/files" "$scratch/links" > "$scratch/remove"
+    sort -r "$scratch/dirs" > "$scratch/folders"
+)
+if absent "$root"; then
+    exec 8<"$held"
+    flock -nx 8
+    subset "$held"
+    idle
+fi
+if ! absent "$retired"; then
+    subset "$retired"
+    check_system
+    if absent "$root"; then idle; else healthy || idle; fi
+    # Remove only the reviewed snapshot. An unexpected arrival must
+    # stop rmdir rather than being swept up in a recursive deletion.
+    (
+        set -eu
+        cd "$retired"
+        if test -s "$scratch/remove"; then xargs rm < "$scratch/remove"; fi
+        if test -s "$scratch/folders"; then xargs rmdir < "$scratch/folders"; fi
+    )
+    rmdir "$retired"
+    sync
+fi
+if ! absent "$root"; then
+    check_data "$root"
+    verify "$root"
     if ! healthy; then
         idle
         if absent "$main"; then ln -s "$root/S99ztracker" "$main"; fi
@@ -356,10 +473,17 @@ absent "$main"
 absent "$settings"
 idle
 check_data "$held"
-exec 8<"$held"
-flock -nx 8
 config=$(digest "$held/position.conf")
-@STAGE@
+available=$(free_kib "$base")
+present=0
+for file in $files; do
+    if ! absent "$held/$file"; then
+        size=$(du -sk "$held/$file" | awk '{print $1}')
+        present=$((present+size))
+    fi
+done
+test "$((available+present))" -ge 38912
+stage=$(mktemp -d "$base/.restore-tracker.XXXXXX")
 idle
 check_system
 check_data "$held"
@@ -367,7 +491,10 @@ test "$(digest "$held/position.conf")" = "$config"
 # Interrupted top-level moves may already have left a subset in place.
 # Never overwrite it. Verify the complete result before reactivating.
 for file in $files; do
-    if absent "$held/$file"; then mv -T "$stage/tree/$file" "$held/$file"; fi
+    if absent "$held/$file"; then
+        cp -a "$reference/$file" "$stage/$file"
+        mv -T "$stage/$file" "$held/$file"
+    fi
 done
 verify "$held"
 idle
@@ -401,7 +528,7 @@ def _command(boot_id, operation, payload=None):
             .replace('@ROOTS@', _ROOTS).replace('@DIRECTORIES@', _DIRECTORIES))
     if operation in ('restore', 'rehearse'):
         _require(payload and _bundle(payload) == payload)
-        script = _RESTORE.replace('@STAGE@', _LOCAL_STAGE) if operation == 'restore' else _REHEARSE
+        script = _RESTORE.replace('@STAGE@', _TEMP_STAGE) if operation == 'restore' else _REHEARSE
         action = script.replace('@ARCHIVE@', sha256(payload).hexdigest())
     else:
         _require(payload is None)

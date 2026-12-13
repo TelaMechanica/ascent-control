@@ -72,14 +72,9 @@ def _inspect(service, reviewed_target, boot_id, action):
     # Read-only checks specific to the candidate action. Action execution
     # repeats every guard including the complete receiver file fingerprint.
     script = recovery._command(boot_id, 'backup').removesuffix(recovery._CAPTURE)
-    if action == 'install':
-        script = script.removesuffix(recovery._LIVE) + """
-absent "$root"
-absent "$main"
-absent "$settings"
-check_data "$held"
-idle
-for file in $files; do absent "$held/$file"; done
+    if action != 'unload':
+        script = script.removesuffix(recovery._LIVE) + recovery._RESUMABLE + """
+if [ "$resume" = yes ]; then echo TRACKER_RESUME; exit 0; fi
 """
     with service.enrolled(target, key_type=None) as enrollment:
         enrollment.check()
@@ -88,26 +83,35 @@ for file in $files; do absent "$held/$file"; done
         enrollment.check()
     if target.binding != service._selector.capture().binding or session.get('boot_id') != boot_id:
         raise AccessDenied('RECEIVER_BINDING_CHANGED')
-    return reply.get('rc') == 0 and reply.get('stdout') == 'TRACKER_READY\n'
+    if reply.get('rc') == 0:
+        if reply.get('stdout') == 'TRACKER_RESUME\n' and action != 'unload':
+            return 'recover'
+        if reply.get('stdout') == 'TRACKER_READY\n':
+            return 'unload' if action == 'unload' else 'install'
+    return None
 
 
 def observation(service, reviewed_target, boot_id, inventory, library, config):
     receiver = reviewed_target[1]
     if not _supported(receiver):
         return inventory
-    if inventory.get('state') == 'running' and inventory.get('legacy') is True and inventory.get('startup') is True:
-        action = 'unload'
-        if not _desktop(library):
-            return dict(inventory, station_reason='tracker_package_required')
-    elif inventory.get('state') == 'absent':
-        action = 'install'
-    else:
+    live = (inventory.get('state') == 'running' and inventory.get('legacy') is True
+            and inventory.get('startup') is True)
+    if not (live or inventory.get('state') == 'absent' or
+            (inventory.get('state') == 'runtime_unavailable' and inventory.get('legacy') is True)):
         return inventory
     try:
-        if action == 'install':
-            _retained(_private(config, receiver))
-        if _inspect(service, reviewed_target, boot_id, action):
-            return dict(inventory, station_action=action)
+        if live:
+            if not _desktop(library):
+                inventory = dict(inventory, station_reason='tracker_package_required')
+            elif _inspect(service, reviewed_target, boot_id, 'unload') == 'unload':
+                return dict(inventory, station_action='unload')
+        _retained(_private(config, receiver))
+        action = _inspect(service, reviewed_target, boot_id, 'recover')
+        if action == 'recover':
+            return dict(inventory, state='interrupted', station_action='recover')
+        if action == 'install' and inventory.get('state') == 'absent':
+            return dict(inventory, station_action='install')
     except _FAILURES + (AccessDenied,):
         pass
     return inventory
@@ -115,12 +119,12 @@ def observation(service, reviewed_target, boot_id, inventory, library, config):
 
 def apply(service, reviewed_target, boot_id, action, library, config):
     receiver = reviewed_target[1]
-    if action not in ('install', 'unload') or not _supported(receiver):
+    if action not in ('install', 'unload', 'recover') or not _supported(receiver):
         raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
     if action == 'unload' and not _desktop(library):
         raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
     try:
-        if not _inspect(service, reviewed_target, boot_id, action):
+        if _inspect(service, reviewed_target, boot_id, action) != action:
             raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
         directory = _private(config, receiver, create=action == 'unload')
         if action == 'unload':

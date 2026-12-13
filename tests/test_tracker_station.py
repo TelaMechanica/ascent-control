@@ -120,3 +120,34 @@ def test_rejects_linked_storage_and_wrong_model(session):
     s.receiver['device_name'] = 'Ascent_VRX_Max_HF'
     assert s.observe(LIVE) == LIVE
     assert not s.calls
+
+
+@pytest.mark.parametrize('inventory', [
+    dict(state='absent'), dict(LIVE, state='runtime_unavailable', startup=False), LIVE])
+def test_resume_requires_current_receiver_exact_archive_and_fresh_inspection(session, inventory):
+    s = session
+    s.package.write_bytes(s.data)
+    s.apply('unload')
+    s.service._read_widget_session.return_value = ({'rc': 0, 'stdout': 'TRACKER_RESUME\n'}, {'boot_id': BOOT})
+    row = s.lifecycle(inventory)
+    assert row['receiver_state'] == 'interrupted'
+    assert {k for k, v in row['operations'].items() if v['available']} == {'recover'}
+    assert row['operations']['recover']['offers'][0]['release_id'] == station.RELEASE
+    with pytest.raises(AccessDenied):
+        s.apply('install')
+    s.apply('recover')
+    assert s.calls == ['unload', 'restore']
+    s.service._read_widget_session.return_value = ({'rc': 0, 'stdout': 'TRACKER_READY\n'}, {'boot_id': BOOT})
+    assert s.lifecycle(LIVE)['operations']['unload']['available']
+    with pytest.raises(AccessDenied):
+        s.apply('recover')
+    s.service._read_widget_session.return_value = ({'rc': 0, 'stdout': 'TRACKER_RESUME\n'}, {'boot_id': 'other'})
+    assert 'station_action' not in s.observe(inventory)
+    with pytest.raises(AccessDenied):
+        s.apply('recover')
+    s.service._read_widget_session.return_value = ({'rc': 0, 'stdout': 'TRACKER_RESUME\n'}, {'boot_id': BOOT})
+    s.receiver['serial_number'] = 'other'
+    with pytest.raises(AccessDenied):
+        s.apply('recover')
+    assert 'station_action' not in s.observe(inventory)
+    assert s.calls == ['unload', 'restore']

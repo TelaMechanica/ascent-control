@@ -73,7 +73,9 @@ esac
     monkeypatch.setattr(tr,'_DIRECTORIES',sha256(''.join(k+'\n' for k in folders).encode()).hexdigest())
     monkeypatch.setattr(tr,'_LINKS',{'station-settings/current':tr._CURRENT})
     def command(boot,action,data=None):
-        raw = tr._command(boot, action, data)
+        return adapt(tr._command(boot, action, data))
+
+    def adapt(raw):
         text = raw[raw.index('set -eu'):]
         text = text[:text.index('check_system()')] + '''
 check_system() { test "$(cat "$init/S99y-ascent-rtc")" = rtc; }
@@ -270,3 +272,129 @@ def test_rehearsal_accounts_for_reclaimed_space_before_unload(rig):
     assert subprocess.run(['sh', '-c', restore], input=data, capture_output=True).returncode
     assert rig.held.exists() and not rig.root.exists()
     assert rig.execute('restore', data).returncode == 0
+
+
+def _interrupted_retirement(rig, boundary):
+    archive = _backup(rig)
+    script = rig.command(BOOT, 'unload').replace(boundary, boundary + '; kill -KILL $$', 1)
+    assert subprocess.run(['sh', '-c', script], capture_output=True).returncode != 0
+    return archive
+
+
+@pytest.mark.parametrize('boundary', [
+    'mv -T "$held/$file" "$retired/$file"', 'verify "$retired"', 'rm -rf "$retired/$file"'])
+def test_retired_survivors_are_checked_and_next_unload_remains_possible(rig, boundary):
+    archive = _interrupted_retirement(rig, boundary)
+    retired = rig.base/'.tracker-retired'
+    assert retired.is_dir()
+    restored = rig.execute('restore', archive)
+    assert not restored.returncode, restored.stderr
+    assert not retired.exists()
+    assert (rig.root/'position.conf').read_bytes() == b'never transfer'
+    assert (rig.root/'.old/history').read_bytes() == b'preserved'
+    assert (rig.root/'data/egm96_15.gtx').read_bytes() == b'grid'
+    assert rig.execute('unload').returncode == 0
+    assert rig.execute('restore', archive).returncode == 0
+
+
+def test_foreign_retired_fragments_and_uart_owner_are_preserved(rig):
+    archive = _interrupted_retirement(rig, 'verify "$retired"')
+    retired = rig.base/'.tracker-retired'
+    for path in (retired/'extra', retired/'deps/extra', retired/'python/lib/__pycache__/user.cpython-311.pyc',
+                 rig.runtime/'foreign',
+                 rig.init/'.acplus-tracker-paused', rig.held/'host'):
+        path.write_bytes(b'private')
+        assert rig.execute('restore', archive).returncode != 0
+        assert path.read_bytes() == b'private'
+        assert (retired/'S99ztracker').exists() and not rig.root.exists()
+        path.unlink()
+    link = retired/'host/link'
+    link.symlink_to(rig.held)
+    assert rig.execute('restore', archive).returncode != 0 and link.is_symlink()
+    link.unlink()
+    (retired/'host/b.py').write_bytes(b'modified')
+    assert rig.execute('restore', archive).returncode != 0
+    assert (retired/'host/b.py').read_bytes() == b'modified'
+    assert (rig.held/'position.conf').read_bytes() == b'never transfer'
+    assert not (rig.init/rig.bridge.name).exists()
+
+
+def test_already_running_with_retired_bytes_does_not_restart_station(rig):
+    archive = _backup(rig)
+    retired = rig.base/'.tracker-retired'
+    retired.mkdir()
+    (retired/'tracker-ingress').write_bytes((rig.root/'tracker-ingress').read_bytes())
+    assert rig.execute('restore', archive).returncode == 0
+    assert not retired.exists() and not (rig.tmp_path/'log').exists()
+    assert rig.execute('unload').returncode == 0
+
+
+def test_manager_observes_real_interrupted_shell_then_recovers_and_unloads(rig, monkeypatch):
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+    from ascent_core import tracker_station as station
+
+    receiver = dict(device_name='Ascent_VRX_Max_WF', firmware='Ascent_VRX_Max_19_2_17',
+                    hardware='Ascent-VRX-Max-V2.2-10.0', serial_number='fixture-only', device_id='local')
+    target = SimpleNamespace(binding=7, **receiver)
+    reviewed = (target.binding, receiver)
+    service = Mock()
+    service._selector.capture.return_value = target
+    service._widget_target_document.return_value = receiver
+    service.enrolled.return_value = nullcontext(Mock())
+    service._transport._authenticated_args.side_effect = lambda *args, **kwargs: nullcontext((['ssh'], {}))
+
+    def read(enrollment, target, body, timeout):
+        assert BOOT in body
+        result = subprocess.run(['sh', '-c', '(\n' + rig.adapt(body)], text=True,
+                                capture_output=True, timeout=8)
+        return {'rc': result.returncode, 'stdout': result.stdout}, {'boot_id': BOOT}
+
+    def transfer(args, env, source, timeout, limit):
+        assert BOOT in args[-1]
+        result = subprocess.run(['sh', '-c', rig.adapt(args[-1])], input=source.read(),
+                                capture_output=True, timeout=8)
+        return result.returncode, result.stdout
+
+    service._read_widget_session.side_effect = read
+    monkeypatch.setattr(tr, '_capture_keyscan', transfer)
+    monkeypatch.setattr(station, '_desktop', lambda library: True)
+    data = _interrupted_retirement(rig, 'mv -T "$held/$file" "$retired/$file"')
+    tr._persist(station._private(rig.tmp_path, receiver, create=True), data)
+
+    def observe(state):
+        return station.observation(service, reviewed, BOOT, state, rig.tmp_path, rig.tmp_path)
+
+    def apply(action):
+        station.apply(service, reviewed, BOOT, action, rig.tmp_path, rig.tmp_path)
+
+    absent = {'state': 'absent'}
+    assert observe(absent) == {'state': 'interrupted', 'station_action': 'recover'}
+    (rig.runtime/'foreign').touch()
+    assert observe(absent) == absent
+    with pytest.raises(tr.AccessDenied):
+        apply('recover')
+    (rig.runtime/'foreign').unlink()
+    apply('recover')
+    assert observe(dict(state='running', legacy=True, startup=True))['station_action'] == 'unload'
+    apply('unload')
+    assert observe(absent)['station_action'] == 'install'
+    apply('install')
+    assert (rig.root/'position.conf').read_bytes() == b'never transfer'
+
+
+def test_uart_owner_is_checked_even_without_lockfile(tmp_path):
+    uart = tmp_path/'tty'
+    uart.touch()
+    owner = tmp_path/'proc/111/fd/4'
+    owner.parent.mkdir(parents=True)
+    owner.symlink_to(uart)
+    code = tr._COMMON[tr._COMMON.index('exclusive_uart()'):tr._COMMON.index('idle()')]
+    code = code.replace('/proc/', str(tmp_path/'proc')+'/').replace('/dev/ttyS0', str(uart))
+
+    def exclusive(path):
+        return subprocess.run(['sh', '-c', code + 'exclusive_uart "$1"', 'sh', str(path)]).returncode == 0
+
+    assert exclusive(owner) and not exclusive('')
+    (owner.parent/'5').symlink_to(uart)
+    assert not exclusive(owner)
