@@ -438,6 +438,15 @@ function mount(request, options={}){
  consolidated.page.close();
  const statusRows=root=>walk(walk(root).filter(n=>n.tagName==='table')[1])
   .filter(n=>n.tagName==='tr').slice(1).map(row=>row.children.slice(0,4).map(cell=>cell.textContent));
+ for(const [state,expected] of [['running','Loaded'],['runtime_unavailable','Runtime unavailable']]){
+  const view=mount(async()=>({...verified,lifecycle:{...bound,widgets:{mapster:{
+   receiver_state:state,receiver_payload_version:'1.2.3',operations:{}}}}}),
+   {advanced:false,selectedTarget:receiver});
+  await flush();
+  assert.deepEqual(statusRows(view.root),[['Mapster','—','1.2.3',expected]]);
+  assert(!button(view.root,'Unload'));
+  view.page.close();
+ }
  const inventory=[
   ...['2.10.9','2.10.10','2.10.11'].map((version,i)=>({id:'netrunner',name:version+'.zip',
    source:i===2?'downloads':'library',version,kind:'unified'})),

@@ -11,6 +11,7 @@ from test_service_local_http import app, server, request, TOKEN
     ('Ascent_VRX_Pro', '18.21.10', None, 'stable', None),
     ('Ascent_VRX', '19.2.14', 'classic', 'stable', None),
     ('Ascent_VRX_Max_WF', '19.2.14', 'max', 'stable', None),
+    ('Ascent_VRX_Max_WF', '19.2.17', 'max', 'stable', None),
     ('Ascent_VRX_Max_HF', 'Ascent_VRX_Pro_18_21_10', None, 'stable', None),
     ('Unknown', '', None, 'stable', None),
     ('Ascent_VRX_Max', 'fixture', 'max', 'boot', 'WIDGET_BOOT_CHANGED'),
@@ -48,6 +49,11 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
     monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(SimpleNamespace(check=lambda: None)))
     receiver = service._widget_target_document(first)
     monkeypatch.setattr(service, 'netrunner_widget_status', lambda **_: {'receiver': receiver})
+    def mapster_inventory(*, reviewed_target, boot_id):
+        assert reviewed_target == (first.binding, receiver) and boot_id == boot
+        return dict(ok=True, files_present=True, runtime_verified=True, installed_version='1.2.3',
+                    unload_available=False)
+    monkeypatch.setattr(service, 'mapster_inventory', mapster_inventory)
     observed = []
     def inventory(family, target):
         assert target == receiver
@@ -70,6 +76,10 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
         assert report['receiver_session'] == report['lifecycle']['receiver_session']
         assert report['receiver_session']['boot_id'] == boot
         assert report['receiver_session']['receiver_id'] == receiver['device_id']
+        if provider == 'max':
+            row = report['lifecycle']['widgets']['mapster']
+            assert row['receiver_state'] == ('running' if model.endswith('_WF') and firmware == '19.2.17' else 'unknown')
+            assert not any(operation['available'] for operation in row['operations'].values())
 
 
 def complete(instance):

@@ -2196,6 +2196,27 @@ echo NETRUNNER_STARTUP_SAVED
                 'serial_number': target.serial_number, 'hardware': target.hardware,
                 'firmware': target.firmware, 'host': target.host, 'source_ip': target.source_ip}
 
+    def mapster_inventory(self, *, reviewed_target, boot_id):
+        """Bind a release observation to the selected generation and receiver boot."""
+        from .mapster_inventory import READ_STATUS, classify, supported_versions
+
+        self._require()
+        target = self._selector.capture()
+        receiver = self._widget_target_document(target)
+        if reviewed_target != (target.binding, receiver):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if not target.serial_number or not supported_versions(receiver):
+            raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply, session = self._read_widget_session(enrollment, target, READ_STATUS, 10)
+            enrollment.check()
+        if not boot_id or session['boot_id'] != boot_id:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if target.binding != self._selector.capture().binding:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return classify(receiver, reply)
+
     def widget_manager_session(self, *, reviewed_target=None):
         """Read the selected receiver's boot identity through its existing enrollment."""
         self._require()

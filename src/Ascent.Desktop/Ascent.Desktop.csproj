@@ -1006,6 +1006,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\mapster_inventory.py">
+      <Link>ascent_core\mapster_inventory.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\tracker_bench.py">
       <Link>ascent_core\tracker_bench.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

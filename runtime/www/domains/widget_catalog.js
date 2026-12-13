@@ -279,6 +279,12 @@
             observe('picker','—','Unknown',[]);
           }
         }
+        const mapster=widgets?.mapster;
+        if(['running','runtime_unavailable'].includes(mapster?.receiver_state)){
+          const version=mapster.receiver_payload_version;
+          if(typeof version==='string'&&version)
+            observe('mapster',version,mapster.receiver_state==='running'?'Loaded':'Runtime unavailable',[]);
+        }
         renderStatus();
         receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){

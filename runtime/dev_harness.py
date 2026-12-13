@@ -793,6 +793,12 @@ def netrunner_widget_status():
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 pass
         report = {**report, 'picker_inventory': picker}
+        if family == 'max':
+            try:
+                report['mapster_inventory'] = service.mapster_inventory(
+                    reviewed_target=(binding, target), boot_id=initial_session['boot_id'])
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                report['mapster_inventory'] = {'ok': False, 'error': 'MAPSTER_STATUS_UNAVAILABLE'}
         from ascent_core import tracker_bench
         packages = tracker_bench.discover({'library': local_settings.widget_library_root()}, pins)
         current_binding, session = service.widget_manager_session()

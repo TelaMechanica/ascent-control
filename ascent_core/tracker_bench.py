@@ -310,7 +310,11 @@ def receiver_lifecycle(report, packages):
         offers = []
         if reviewed_release and mapster.get('ok') is True and mapster.get('stock') is not True:
             release, version = reviewed_release
-            if mapster.get('files_present') is False:
+            from .mapster_inventory import supported_versions
+            if installed == '1.2.3' and installed in supported_versions(receiver) and mapster.get('files_present') is True:
+                # Recognition does not authorize the legacy removal or installation path.
+                mapster_state = 'running' if mapster.get('runtime_verified') is True else 'runtime_unavailable'
+            elif mapster.get('files_present') is False:
                 mapster_state = 'absent'
                 if mapster.get('load_available') is True:
                     offers.append({'action': 'install', 'id': release, 'version': version})
