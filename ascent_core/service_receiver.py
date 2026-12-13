@@ -1667,7 +1667,7 @@ class ReceiverService:
         program = picker_max_program(archive, loading=loading)
         assets = picker_max_load_assets(bundle) if loading else {}
 
-        from .picker_unload import RELEASE_LOCK, acquire_lock, lock_commands, provider_claim
+        from .picker_unload import RELEASE_LOCK, acquire_lock, lock_commands, provider_claim, reconcile_claim
         token = secrets.token_hex(16)
         marker = 'PICKER_INSTALL_LOCKED' if loading else 'PICKER_UNLOAD_LOCKED'
         guard = release = owner = None
@@ -1697,6 +1697,11 @@ class ReceiverService:
                 # fingerprint gate. AC owns lock lifetime across worker exits.
                 if command == provider_claim(loading) and timeout == 12 and guard is None:
                     reply = run(boot_guard + acquire_lock(token, loading), 12)
+                    # SSH can disconnect before or after exclusive creation.
+                    # Only reconcile this token before the worker receives its
+                    # first grant. Never replay a payload or lifecycle command.
+                    if reply.get('rc') == 255 and reply.get('stdout') == '':
+                        reply = run(boot_guard + reconcile_claim(token, loading), 12)
                     if reply.get('rc') == 9:
                         raise AccessDenied('WIDGET_BOOT_CHANGED')
                     if reply.get('rc') == 8:

@@ -283,3 +283,45 @@ def test_upload_checks_ownership_after_stdin(tmp_path, monkeypatch, takeover):
         assert upload() == {'remote_path': '/tmp/' + filename}
         assert (tmp_path / filename).read_bytes() == payload
     assert not list(tmp_path.glob(filename + '.*'))
+
+
+@pytest.mark.parametrize('loading', [True, False])
+def test_lost_picker_claim_only_recovers_same_live_receipt_or_free_path(tmp_path, loading):
+    from ascent_core import picker_unload as picker
+
+    root = tmp_path / 'picker'
+    if not loading:
+        root.mkdir()
+    lock = root / '.install-lock'
+    uptime = tmp_path / 'uptime'
+    uptime.write_text('100.25 0\n')
+    token = 'a' * 32
+
+    def run(command):
+        script = command.replace(picker._LOCK_ROOT, str(root)).replace('/proc/uptime', str(uptime))
+        return subprocess.run(['sh', '-c', script], text=True, capture_output=True, timeout=5)
+
+    resolve = picker.reconcile_claim(token, loading)
+    first = run(resolve)
+    assert first.returncode == 0
+    owner = first.stdout.strip()
+    assert run(resolve).stdout.strip() == owner
+    assert run(picker.reconcile_claim('b' * 32, loading)).returncode == 8
+    assert run(picker.lock_commands(owner, token)[1]).returncode == 0
+    claimed = run(picker.acquire_lock(token, loading))
+    assert claimed.returncode == 0
+    assert run(resolve).stdout == claimed.stdout
+    (lock / 'extra').mkdir()
+    assert run(resolve).returncode == 8
+    (lock / 'extra').rmdir()
+    for now in (400, 461):
+        uptime.write_text(f'{now}.1 0\n')
+        assert run(resolve).returncode == 8
+        assert (lock / owner).is_dir()
+    (lock / owner).rmdir()
+    assert run(resolve).returncode == 8
+    assert lock.is_dir()
+    lock.rmdir()
+    lock.symlink_to(tmp_path)
+    assert run(resolve).returncode == 8
+    assert lock.is_symlink()

@@ -1148,8 +1148,8 @@
       "target": "ascent_core/service_enrollment.py"
     },
     {
-      "bytes": 215174,
-      "sha256": "a8ddaa3caa304ebde0e0a06d00ca3c257dc4ab53a4cb1f420dd77a68c501ad6c",
+      "bytes": 215590,
+      "sha256": "7eaa362ba85cc6c0406d912802a241aad1cb89d73078e41f37f39f4edce915ab",
       "source": "ascent_core/service_receiver.py",
       "target": "ascent_core/service_receiver.py"
     },
@@ -1358,8 +1358,8 @@
       "target": "runtime/caddx_fcc_unlock.py"
     },
     {
-      "bytes": 11155,
-      "sha256": "db9f06ad92cb8b3f350be81fe7689a4f65a9393345ac256dbb8e5e4f5d9fa2d1",
+      "bytes": 12526,
+      "sha256": "74c1c80848e066e668c77cde940ecc65e31f3c960d66a8d7d78f541e13bdeac9",
       "source": "ascent_core/picker_unload.py",
       "target": "ascent_core/picker_unload.py"
     },
@@ -1406,7 +1406,7 @@
     "ascent_core/mapster_lifecycle.py": "4782e63dbe88b54b1a0a2b62a8336948004ff9586650a1d67d7935ecf88d2dcb",
     "ascent_core/mapster_status.py": "48bb0074401c1c992f9607b44413f1cc7c137f65e091cd15b3f8b3388d4705db",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
-    "ascent_core/picker_unload.py": "db9f06ad92cb8b3f350be81fe7689a4f65a9393345ac256dbb8e5e4f5d9fa2d1",
+    "ascent_core/picker_unload.py": "74c1c80848e066e668c77cde940ecc65e31f3c960d66a8d7d78f541e13bdeac9",
     "ascent_core/receiver_profiles.py": "85adc42590df17559264315777b0b337034c3f0342e83bec692efb99366b6edb",
     "ascent_core/receiver_ssh.py": "f0219f3d303c661b4474d0ad7006d70cf1b8e9b5fed0ac973caa34b2c8474faf",
     "ascent_core/reviewed_receiver_program.py": "94351f2e66007753d1d3f75cda1a42e4105e2637c20eede4639467124137eaae",
@@ -1420,7 +1420,7 @@
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "59e2cc9d47b762cbfbfccfc7d00950194388c13b004807d620506ae5bc5b21e0",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "a8ddaa3caa304ebde0e0a06d00ca3c257dc4ab53a4cb1f420dd77a68c501ad6c",
+    "ascent_core/service_receiver.py": "7eaa362ba85cc6c0406d912802a241aad1cb89d73078e41f37f39f4edce915ab",
     "ascent_core/service_records.py": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
     "ascent_core/tracker_bench.py": "b2640e15cc604b29d50d7c6f08665ef5261d2c3970e0ce75a949b7288064bf00",
@@ -1694,7 +1694,7 @@
     "tests/test_desktop_receiver_profile.py": "9b6426cb3872de9e7c75a55d6042b30283c25031ab5070e518bd4a2b93e79f14",
     "tests/test_device_config.py": "31d1c9e3d35f1bc3242566792cd9dc074e7a7d27cd1f691a07785199e6d950ea",
     "tests/test_device_session_integration.py": "10419db5e4acb5c221f56993234e818a08401bd96e7621d0badd3b5d94c5d9fc",
-    "tests/test_enrolled_receiver.py": "d056c8b42fdc33c2a17f5d5212876ddbb5bf7466e0c5a165b99b719b3a137dff",
+    "tests/test_enrolled_receiver.py": "3db73167869008cdb2b60f349fb1030d16385d2ea068f80c57d80a7544f4df3f",
     "tests/test_firmware_upgrade.py": "7eff5391756ee169c89d7465dd6464fb5d6376dd769ab42fc9cf24c879c943af",
     "tests/test_framework_review_followup.py": "32ca385a2f3573f4fd8ebf60a603fb5ffdd2d9ea859da36d29f86301e96b1c39",
     "tests/test_framework_scaffold.py": "e0470cc35a5abcbcb2de221f26687b1424681ea5d2371cd293153f1dd2bc6e34",
@@ -1740,7 +1740,7 @@
     "tests/test_sdk_receiver_profile.py": "fae0b38cf158d8ffe45370ea6b5fc1a5f0eada190fe6120de00b60aa3e97d0fa",
     "tests/test_service_channel.py": "ea60b8dc0db626aa5665e4c06ddb8dec2350c62ab3a8a7efa628a7c91b093ea0",
     "tests/test_service_credentials.py": "be03d1b9048009579f407b1dd17ea977a6c602a172c11eb010cfe5e3723a2929",
-    "tests/test_service_dependency_pack.py": "a0336b213a7ddcdf37ca63adaf7ba400c6c97215cb5fe818101e662be2b1f6d0",
+    "tests/test_service_dependency_pack.py": "4e0b897b03364d32996656ccef2f986606dc93e64588274b42abe1fb52711f6d",
     "tests/test_service_enrollment.py": "a2c731afaaafd9bd586c191b722baa275f13f56479c2802cb27d6b8c67c8fe85",
     "tests/test_service_key_policy.py": "9a3c81a0048d5f0ea1cb3955bf31e9f427fdbe77c87464c98895d9342d2950fb",
     "tests/test_service_local_http.py": "3c05e359fff805d70b8222b100aea957a201806c9214fd738d58bee1f0986ed5",

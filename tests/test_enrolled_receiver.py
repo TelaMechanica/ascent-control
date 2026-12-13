@@ -1091,7 +1091,8 @@ def test_picker_upload_requires_a_pinned_asset_and_exact_receiver_receipt(monkey
 @pytest.mark.parametrize('action, verified', [
     (action, success) for action in ('install', 'update', 'unload', 'recover') for success in (True, False)
 ])
-def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, tmp_path, action, verified):
+@pytest.mark.parametrize('claim', ['normal', 'disconnect', 'held', 'ambiguous', 'lost_twice', 'reboot'])
+def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, tmp_path, action, verified, claim):
     from contextlib import nullcontext
     from ascent_core import picker_unload as pk, reviewed_receiver_program
     from ascent_core.service_receiver import _PICKER_MAX_FILES, _PICKER_MAX_INVENTORY, _PICKER_RUNTIME_STATUS
@@ -1131,6 +1132,21 @@ def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, 
             return {'rc': 0, 'stdout': value + '\n'}
         if name.endswith(pk.acquire_lock(token, loading)):
             assert name.startswith('test "$(cat /proc/sys/kernel/random/boot_id)" = ' + boot)
+            if claim in ('disconnect', 'lost_twice', 'reboot'):
+                return {'rc': 255, 'stdout': ''}
+            if claim == 'held':
+                return {'rc': 8, 'stdout': ''}
+            if claim == 'ambiguous':
+                return {'rc': 255, 'stdout': 'partial'}
+            return ok(owner)
+        if name.endswith(pk.reconcile_claim(token, loading)):
+            assert name.startswith('test "$(cat /proc/sys/kernel/random/boot_id)" = ' + boot)
+            assert len(calls) == 2
+            if claim == 'lost_twice':
+                return {'rc': 255, 'stdout': ''}
+            if claim == 'reboot':
+                return {'rc': 9, 'stdout': ''}
+            assert claim == 'disconnect'
             return ok(owner)
         if name == release:
             return ok('PICKER_RELEASED')
@@ -1164,6 +1180,13 @@ def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, 
     monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(lease))
     request = dict(reviewed_target=(target.binding, service._widget_target_document(target)), library=tmp_path,
                    action=action, expected_boot_id=boot, release_id='picker-max-1.2.9')
+    if claim not in ('normal', 'disconnect'):
+        error = {'held': 'PICKER_RECEIVER_LOCK_HELD', 'reboot': 'WIDGET_BOOT_CHANGED'}.get(
+            claim, 'PICKER_LOCK_UNCONFIRMED')
+        with pytest.raises(AccessDenied, match=error):
+            service.apply_picker_max_action(**request)
+        assert len(calls) == (2 if claim in ('lost_twice', 'reboot') else 1)
+        return
     if verified:
         service.apply_picker_max_action(**request)
     else:

@@ -150,6 +150,45 @@ def acquire_lock(token, loading):
     return _claim(token, loading) + 'printf "%s\\n" "$owner"\n'
 
 
+def reconcile_claim(token, loading):
+    """Resolve a lost SSH reply before the provider has permission to write.
+
+    Recover only this request's live receipt. If the first request never
+    acquired the lock, use exclusive creation. Never retire an existing
+    lease here, including an expired or empty one.
+    """
+    import re
+    if not re.fullmatch('[0-9a-f]{32}', token):
+        raise ValueError('Invalid operation identifier')
+    create = 'mkdir -p "$root"' if loading else 'test -d "$root"'
+    return rf"""set -eu
+root={_LOCK_ROOT}
+test ! -L "$root"
+{create}
+test "$(readlink -f "$root")" = "$root"
+lock=$root/.install-lock
+boot=$(cat /proc/sys/kernel/random/boot_id)
+now=$(cut -d. -f1 /proc/uptime)
+case "$now" in ''|*[!0-9]*) exit 7;; esac
+if [ ! -e "$lock" ] && [ ! -L "$lock" ]; then
+    owner=ac1_${{boot}}_$((now+360))_{token}
+    mkdir "$lock" || exit 8
+    mkdir "$lock/$owner" || exit 7
+else
+    test -d "$lock" && test ! -L "$lock" || exit 8
+    set -- "$lock"/ac1_${{boot}}_*_{token}
+    test "$#" = 1 && test -d "$1" && test ! -L "$1" || exit 8
+    owner=${{1##*/}}
+    test "$(ls -A "$lock")" = "$owner" || exit 8
+    stamp=${{owner#ac1_${{boot}}_}}
+    until_s=${{stamp%_*}}
+    case "$until_s" in ''|*[!0-9]*) exit 8;; esac
+    test "$until_s" -gt "$((now+60))" && test "$until_s" -le "$((now+360))" || exit 8
+fi
+printf '%s\n' "$owner"
+"""
+
+
 def inline_claim():
     """Use the same receipt format for one-command writers without a provider."""
     return _claim('$(cat /proc/sys/kernel/random/uuid | tr -d "-")', False) + """
