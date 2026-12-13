@@ -248,8 +248,25 @@ def test_rehearsal_checks_extraction_before_live_stop(rig):
     assert result.returncode == 0 and result.stdout == b'TRACKER_REHEARSED\n', result.stderr
     command = rig.command(BOOT, 'rehearse', data)
     for script, payload in ((command, data[:-1]), (command.replace('tar xzf', 'false'), data),
-                            (command.replace('test "$available" -ge 98304', 'false'), data)):
+                            (command.replace('test "$available" -ge 4096', 'false'), data)):
         result = subprocess.run(['sh', '-c', script], input=payload, capture_output=True)
         assert result.returncode != 0 and not result.stdout
         assert rig.bridge.exists() and rig.settings.exists() and not rig.held.exists()
         assert not list(rig.base.glob('.restore-tracker.*'))
+
+
+def test_rehearsal_accounts_for_reclaimed_space_before_unload(rig):
+    data = _backup(rig)
+    command = rig.command(BOOT, 'rehearse', data)
+    command = command.replace('available=$(free_kib "$base")', 'available=7664')
+    command = command.replace('reclaimed=$(cd "$root" && du -sk $files', 'reclaimed=$(echo 35500')
+    result = subprocess.run(['sh', '-c', command], input=data, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    result = subprocess.run(['sh', '-c', command.replace('echo 35500', 'echo 4000')],
+                            input=data, capture_output=True)
+    assert result.returncode and rig.bridge.exists()
+    assert rig.execute('unload').returncode == 0
+    restore = rig.command(BOOT, 'restore', data).replace('$(free_kib "$base")', '38000')
+    assert subprocess.run(['sh', '-c', restore], input=data, capture_output=True).returncode
+    assert rig.held.exists() and not rig.root.exists()
+    assert rig.execute('restore', data).returncode == 0

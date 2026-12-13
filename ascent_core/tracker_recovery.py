@@ -296,24 +296,37 @@ absent "$root"
 echo TRACKER_UNLOADED
 """
 
-# Prove the same transfer, decompression and executable tree on the selected
-# receiver before either running service is stopped. Reserve room for the
-# bounded archive, expanded tree and filesystem overhead.
+# Keep the archive off the constrained application volume. Rehearse in
+# temporary storage, then extract on the target filesystem for atomic moves.
 _STAGE = r"""
-available=$(df -Pk "$base" | awk 'END {print $4}')
-test "$available" -ge 98304
-stage=$(mktemp -d "$base/.restore-tracker.XXXXXX")
-trap 'rm -rf "$stage"' EXIT
-cat > "$stage/archive"
-test "$(digest "$stage/archive")" = @ARCHIVE@
+free_kib() { df -Pk "$1" | awk 'END {print $4}'; }
+test "$(free_kib /tmp)" -ge 98304
+test "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge 131072
+scratch=$(mktemp -d /tmp/ascent-tracker-check.XXXXXX)
+stage=
+trap 'if [ -n "$stage" ]; then rm -rf "$stage"; fi; rm -rf "$scratch"' EXIT
+cat > "$scratch/archive"
+test "$(digest "$scratch/archive")" = @ARCHIVE@
+@DESTINATION@
 mkdir "$stage/tree"
-tar xzf "$stage/archive" -C "$stage/tree"
+tar xzf "$scratch/archive" -C "$stage/tree"
 verify "$stage/tree"
 """
 
-_REHEARSE = _LIVE + _STAGE + """
+_LOCAL_STAGE = _STAGE.replace('@DESTINATION@', """
+test "$(free_kib "$base")" -ge 38912
+stage=$(mktemp -d "$base/.restore-tracker.XXXXXX")
+""")
+
+_REHEARSE = _LIVE + _STAGE.replace('@DESTINATION@', 'stage=$scratch/tree-parent; mkdir "$stage"') + """
 mv -T "$stage/tree" "$stage/verified"
 verify "$stage/verified"
+available=$(free_kib "$base")
+test "$available" -ge 4096
+reclaimed=$(cd "$root" && du -sk $files | awk '{n+=$1} END {print n}')
+required=$(du -sk "$stage/verified" | awk '{print $1}')
+test "$((available+reclaimed))" -ge 38912
+test "$((available+reclaimed))" -ge "$((required+4096))"
 healthy
 echo TRACKER_REHEARSED
 """
@@ -388,7 +401,7 @@ def _command(boot_id, operation, payload=None):
             .replace('@ROOTS@', _ROOTS).replace('@DIRECTORIES@', _DIRECTORIES))
     if operation in ('restore', 'rehearse'):
         _require(payload and _bundle(payload) == payload)
-        script = _RESTORE.replace('@STAGE@', _STAGE) if operation == 'restore' else _REHEARSE
+        script = _RESTORE.replace('@STAGE@', _LOCAL_STAGE) if operation == 'restore' else _REHEARSE
         action = script.replace('@ARCHIVE@', sha256(payload).hexdigest())
     else:
         _require(payload is None)
