@@ -19,8 +19,8 @@ jobs:
             receiver_release: v1.2.1
             receiver_bundle: ascent-picker-1.2.1-bundle.zip
           - widget: netrunner
-            public_revision: ebf91ea713c34625ce63f9c3a69bd2a0b03136f2
-            package: ascent-netrunner-2.10.10.zip
+            public_revision: c31757469fc75046908bb56ba0cbf82164a4b0cd
+            package: ascent-netrunner-2.10.11.zip
             receiver_release: v2.10.2
             receiver_bundle: ascent-netrunner-2.10.2-bundle.zip
     steps:

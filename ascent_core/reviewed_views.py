@@ -208,6 +208,10 @@ CLIENT_LINK_NETRUNNER = replace(CAPABILITIES_NETRUNNER,
     revision='b61dd8ef72f7bc14cc880548e2dfc3289bacb75e',
     digest='f773cc8798dc7ce7d74650f900433eb81c1625a5a81dbca40a6bb08994566422')
 
+PROFILE_NETRUNNER = replace(CLIENT_LINK_NETRUNNER,
+    revision='c31757469fc75046908bb56ba0cbf82164a4b0cd',
+    digest='54c8f7125931d294c383b9a228b044f41ee379c87bd8e1feb77c2ba492ba9ed3')
+
 _RUNTIME_CAPABILITIES = """
 def operation(connected, eligible=True, reason='receiver_state_required'):
     if not connected:
@@ -621,7 +625,7 @@ NetrunnerHost.document = network_document
 
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, *RUNTIME_PICKERS, _NETRUNNER, CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
+    for entry in (_PICKER, *RUNTIME_PICKERS, _NETRUNNER, CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, PROFILE_NETRUNNER, _MAPSTER, CURRENT_MAPSTER)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -866,7 +870,7 @@ class RunningView:
                            HOME=private_data, USERPROFILE=private_data)
                 bootstrap += _MAPSTER_HOST_ONLY
             else:
-                if review in (CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER) and binding is not None and netrunner_network is not None:
+                if review in (CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER, CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, PROFILE_NETRUNNER) and binding is not None and netrunner_network is not None:
                     self.network = _NetRunnerNetwork(netrunner_network, netrunner_rtsp, netrunner_rtsp_update,
                                                     netrunner_startup, netrunner_startup_install,
                                                     netrunner_startup_save, netrunner_ap_channels, netrunner_scan,

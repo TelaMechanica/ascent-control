@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ascent_core import tracker_bench
 
-PACKAGES = ('ascent-picker-1.2.7.zip', 'ascent-netrunner-2.10.10.zip')
+PACKAGES = ('ascent-picker-1.2.7.zip', 'ascent-netrunner-2.10.11.zip')
 
 
 def check_picker_view(data, review, root):
