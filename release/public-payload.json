@@ -1262,8 +1262,8 @@
       "target": "runtime/caddx_display_profiles.py"
     },
     {
-      "bytes": 34048,
-      "sha256": "54228d394def3e0765e8b48807f55d97adad0b431886ab46797ebc992e014701",
+      "bytes": 34632,
+      "sha256": "9944e3ddcb850024b0492a884e5d0c160ae427a43e8b161d986b7ebe3d8ae226",
       "source": "ascent_core/tracker_bench.py",
       "target": "ascent_core/tracker_bench.py"
     },
@@ -1354,7 +1354,7 @@
     "ascent_core/service_receiver.py": "be0084395d420beac25dde2cb0fa2896f8c1b09f8727dae12cd65291fe35fb0a",
     "ascent_core/service_records.py": "2386ce224102734ca4bcd9a80f236a3a517d056e38fa65c5016b4368eecfd5e2",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
-    "ascent_core/tracker_bench.py": "54228d394def3e0765e8b48807f55d97adad0b431886ab46797ebc992e014701",
+    "ascent_core/tracker_bench.py": "9944e3ddcb850024b0492a884e5d0c160ae427a43e8b161d986b7ebe3d8ae226",
     "ascent_core/tracker_home_worker.py": "4c1805e69c6430daab2cfbc5d2fa00fe98d3869d590da82961093bf7fc95975b",
     "ascent_core/widget_catalog.py": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
     "ascent_core/widget_catalog_host.py": "b6bf44287722aba066dd19316cf254b30bdfc78f4f4c921c78644701556cc1ce",
@@ -1666,7 +1666,7 @@
     "tests/test_service_windows_parity.py": "043ea06eac1a69fd1d5678425877a68413dcc8fbcbe89599940321b45812b901",
     "tests/test_shared_import.py": "ca3c244f53ed026db7533c9c0f54b5971f14abdb9980406503db42d2f0cf0178",
     "tests/test_tracker_home.py": "f308f1873cfd9c2006d30c3ab865cc25404fe6ae1356b052963f87667bda4641",
-    "tests/test_tracker_package_lifecycle.py": "1e5f8c340d3e95bbca1492d2c24a9a0dbf39dfb279b2a77bda05875b274ccf56",
+    "tests/test_tracker_package_lifecycle.py": "f26c000b3e644646f7a3816da0e49e9ad4b7b2e883669a8dcaf5c3045e35cec8",
     "tests/test_vtx_recovery.py": "fea8c3d79585099ee307d472f7c99db1cf275573f203df040dd4dc7fb8605223",
     "tests/test_widget_catalog.py": "7d1edf6b6b1b1b7506601ec8c2ec5a741c9a03553330f79c78cdc929d15b0182",
     "tests/test_widget_catalog_host.py": "5ed85c0d1900ebb88df5804fd491ab86aeb2ecd297556c79fa53c1b7e78efed1",

@@ -383,7 +383,20 @@ def discover(roots, pins):
                     rows.append({'source': source, 'name': name, **item})
         except OSError:
             continue
-    return sorted(rows, key=lambda row: (row['id'], row['version'], row['name'], row['source']))
+    # The sidebar takes the first eligible monitor. Its build field is a
+    # commit prefix, so rank verified desktop artifacts by release instead.
+    releases = {}
+    for widget, version, _, desktop, _ in UNIFIED_WIDGET_SPECS.values():
+        release = tuple(map(int, version.split('.')))
+        key = (widget, desktop)
+        releases[key] = max(releases.get(key, ()), release)
+
+    def order(row):
+        release = releases.get((row['id'], row['name'])) if row['kind'] == 'monitor' else None
+        rank = tuple(-n for n in release) if release else (0, 0, 0)
+        return row['id'], rank, row['version'], row['name'], row['source']
+
+    return sorted(rows, key=order)
 
 
 def _netrunner_profiles(data, pins, version):

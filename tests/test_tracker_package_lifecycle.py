@@ -207,3 +207,17 @@ def test_netrunner_bundle_profiles_are_local_and_conflicting_import_is_non_mutat
     assert not tracker_bench.import_candidate(roots, library, 'downloads', name, pins)
     assert (library / name).read_bytes() == package.read_bytes()
     assert all((library / filename).read_bytes() == data for filename, data in derived.items())
+
+
+def test_sidebar_prefers_newest_verified_desktop_release_over_commit_order(tmp_path, monkeypatch):
+    # Old Picker's build sorts first alphabetically. NetRunner exercises 9 vs 10.
+    packages = ['ascent-picker-1.2.6.zip', 'ascent-picker-1.2.7.zip',
+                'ascent-netrunner-2.10.9.zip', 'ascent-netrunner-2.10.10.zip',
+                'ascent-netrunner-2.10.11.zip']
+    names = [tracker_bench.UNIFIED_WIDGET_SPECS[package][3] for package in packages]
+    for name in names:
+        (tmp_path / name).write_bytes(b'fixture')
+    monkeypatch.setattr(tracker_bench.reviewed_views, 'verify_view', lambda data, review: None)
+    rows = tracker_bench.discover({'library': tmp_path}, {})
+    for widget, expected in [('picker', names[:2]), ('netrunner', names[2:])]:
+        assert [row['name'] for row in rows if row['id'] == widget] == expected[::-1]
