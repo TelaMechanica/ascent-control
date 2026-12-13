@@ -1160,8 +1160,8 @@
       "target": "ascent_core/receiver_profiles.py"
     },
     {
-      "bytes": 12891,
-      "sha256": "b25feea705b7844505d46daae250ebc0e80708205a495e34b1c03365af01217e",
+      "bytes": 15590,
+      "sha256": "c4ddc9acced5fd9b0df6a4e6bc32d74cea4a92c88013afd3ad6435f05f84aed4",
       "source": "ascent_core/widget_sdk.py",
       "target": "ascent_core/widget_sdk.py"
     },
@@ -1366,7 +1366,7 @@
     "ascent_core/widget_catalog.py": "c6b61c71ab66a90d91ac475dc4a9bdc664eb7ad2a76ce5474445e475bf5c49c3",
     "ascent_core/widget_catalog_host.py": "d106b3fbc6719adc5335af9c6f80a63313677636f70fe3d3eb4e475cd24470d1",
     "ascent_core/widget_catalog_io.py": "a24c29c7d98150e39786b86bc10c96781eb814fe750efe87b5e89959c2fcf4f9",
-    "ascent_core/widget_sdk.py": "b25feea705b7844505d46daae250ebc0e80708205a495e34b1c03365af01217e",
+    "ascent_core/widget_sdk.py": "c4ddc9acced5fd9b0df6a4e6bc32d74cea4a92c88013afd3ad6435f05f84aed4",
     "ascent_core/windows_key_material.py": "b6e828d7bfa7bb02eef7df4216ecaa10f1b8f9bc7d9a3cfec5c6f2f12859399d",
     "ascent_core/windows_tools.py": "ad398d48e036aac7cff2fdd49d95cbeecde9d69a490245b858a38480be45d969",
     "docs/ACPLUS_SERVICE_MODE_REVIEW.md": "171b67a7afc4b706a21629e38bd86a91e11090dbb2729836d29fb0690885c938",
@@ -1682,7 +1682,7 @@
     "tests/test_widget_catalog_packaging.py": "4e93189a7ffb319ab2f052dd8414250f79222f7bae110ce7bbe275730583f723",
     "tests/test_widget_catalog_ui.py": "dce568f869f840f9432c4ac1295c2bd64e7413b0db01140693b9bc8f3d100c15",
     "tests/test_widget_catalog_windows.py": "74a9a0e6219ea8beed6bd4b9a84d24814aa69798689344e2fc9dac31a428d21c",
-    "tests/test_widget_dependencies.py": "036a828b59750a93c0744a109b490bc6ccf6f7687a69b607f3de6aa5cb585b5a",
+    "tests/test_widget_dependencies.py": "7cfa2ac8b8a75ca27162ba0c5a9b8e8d364eae947f165cfcc3126d7b16359173",
     "tests/test_widget_independence.py": "17735d37e7ffda09a603e1eda8c5bf557ec243c5804e550f4fa42686e08e0528",
     "tests/test_widget_layout_atomic_write.py": "819f79a87b81f86fca69556de57619fae632c01a1160c297cd95d109956d919a",
     "tests/test_widget_layout_store.py": "ffafdaa377cfb9ac5823ce8bd5635c92a2fa218e92ef6b45367c1bf6003649b3",

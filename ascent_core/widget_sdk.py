@@ -271,3 +271,57 @@ def plan_dependencies(installed, observed, managed, widget, requested):
         changes.append({'component': name, 'action': action, 'before': current,
                         'after': current if action == 'retain' else target})
     return {'schema': 'ascent.widget.dependency-plan.v1', 'widget': widget, 'changes': changes}
+
+
+def recover_dependencies(installed, before, managed, widget, requested, observed, *, rollback=False):
+    """Reconcile a host-owned dependency snapshot with fresh component digests.
+
+    Call only after verifying receiver identity, the original package and the
+    exclusive operation lease. The first five arguments must come from the
+    durable pre-operation record. No widget-supplied plan is accepted. A
+    missing key in either observation means confirmed absent. The caller must
+    reject incomplete scans before using this function.
+
+    Apply the returned steps with digest preconditions, then read back and
+    call again. Publish ownership only when no steps remain. The caller keeps
+    the original bytes available until it commits or finishes rolling back.
+    """
+    if type(rollback) is not bool or not isinstance(observed, dict):
+        raise PackageInvalid('Missing or invalid recovery observation')
+    plan = plan_dependencies(installed, before, managed, widget, requested)
+    remaining = []
+    next_managed = managed.copy()
+    for change in plan['changes']:
+        name = change['component']
+        old, new = change['before'], change['after']
+        actual = observed.get(name)
+        if (actual is None and name in observed) or actual not in (old, new):
+            raise PackageInvalid(f'Recheck {name}: unexpected bytes during recovery')
+        if not rollback and old != new:
+            if new is None:
+                next_managed.pop(name, None)
+            else:
+                next_managed[name] = new
+        target = old if rollback else new
+        if actual != target:
+            action = 'remove' if target is None else 'install' if actual is None else 'update'
+            remaining.append(dict(component=name, action=action, before=actual, after=target))
+
+    # A sibling widget may share components outside this operation's change set.
+    for owner, requirements in installed.items():
+        if owner != widget:
+            for name, digest in requirements.items():
+                if observed.get(name) != digest:
+                    raise PackageInvalid(f'Recheck {name}: {owner} dependency changed')
+    if remaining:
+        # Restore or install replacements before retiring previous files.
+        remaining.sort(key=lambda change: change['action'] == 'remove')
+        return {'changes': remaining, 'ownership': None}
+
+    owners = {owner: requirements.copy() for owner, requirements in installed.items()}
+    if not rollback:
+        if requested is None:
+            owners.pop(widget)
+        else:
+            owners[widget] = requested.copy()
+    return {'changes': [], 'ownership': {'installed': owners, 'managed': next_managed}}
