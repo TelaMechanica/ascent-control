@@ -751,6 +751,10 @@ if [ -d "$root" ] && [ ! -L "$root" ]; then
         done
     fi
 fi
+echo __WIFI_AP_STATUS__
+if [ -d "$root/control" ] && [ ! -L "$root/control" ]; then
+    hostapd_cli -p "$root/control" -i wlan0 status 2>/dev/null || true
+fi
 echo __WIFI_END__
 """
 
@@ -765,10 +769,26 @@ echo __WIFI_END__
         if not link_marker or not stations_marker:
             return None, {}
         stations, _, ownership = stations.removesuffix('__WIFI_END__\n').partition('__WIFI_AP_OWNER__\n')
+        ownership, _, ap_status = ownership.partition('__WIFI_AP_STATUS__\n')
         owner_lines = ownership.splitlines()
         ownership_observed = {'ap_cleanup_pending': True} if owner_lines[:1] == ['started'] else {}
         modes = re.findall(r'^\s*type (AP|managed)\s*$', info, re.MULTILINE)
         if len(modes) != 1:
+            # Some MAX firmware has no `iw`. A fresh hostapd control response
+            # plus both independently checked owned daemons can establish this
+            # application's AP. A missing or malformed response stays unknown.
+            states = re.findall(r'^state=([A-Z_]+)$', ap_status, re.MULTILINE)
+            freqs = re.findall(r'^freq=([0-9]{4,5})$', ap_status, re.MULTILINE)
+            if (not modes and owner_lines == ['started', 'hostapd', 'dhcp']
+                    and states == ['ENABLED'] and len(freqs) == 1):
+                frequency = int(freqs[0])
+                channel = (frequency - 2407) // 5
+                if 1 <= channel <= 13 and frequency == 2407 + channel * 5:
+                    observed = {**ownership_observed, 'ap_owned': True, 'channel': channel}
+                    ssids = re.findall(r'^ssid\[0\]=([^\r\n]+)$', ap_status, re.MULTILINE)
+                    if len(ssids) == 1 and ssids[0].isprintable() and len(ssids[0].encode('utf-8')) <= 32:
+                        observed['ssid'] = ssids[0]
+                    return 'AP', observed
             return None, ownership_observed
         mode = 'AP' if modes[0] == 'AP' else 'CLIENT'
         observed = dict(ownership_observed)
@@ -1551,6 +1571,11 @@ printf '%s\n' "$status" | sed -n 's/^bssid=//p'
             check_view()
         if result.get('rc') == 11:
             raise AccessDenied('NETRUNNER_AP_RADIO_IN_USE')
+        output = result.get('stdout')
+        if result.get('rc') != 0 and isinstance(output, str):
+            failed = re.fullmatch(r'NETRUNNER_AP_FAILED:(CONFIG|LINK|ADDRESS|HOSTAPD|AP_READY|DHCP|VERIFY|VERIFY_HOSTAPD_(?:MISSING|INVALID|EXITED|MISMATCH)|VERIFY_DHCP_(?:MISSING|INVALID|EXITED|MISMATCH))\n', output)
+            if failed:
+                raise AccessDenied('NETRUNNER_AP_START_' + failed[1])
         if result.get('rc') != 0 or result.get('stdout') != 'NETRUNNER_AP_STARTED\n':
             raise AccessDenied('NETRUNNER_AP_START_UNCONFIRMED')
         return {'ok': True, 'state': 'AP'}
@@ -1659,11 +1684,44 @@ current=$(ip -o -4 addr show dev wlan0)
 umask 077
 mkdir "$root" || exit 11
 assigned=no
+stage=CONFIG
 is_owned() {
     [ -f "$1" ] || return 1
     read -r pid < "$1" || return 1
     case "$pid" in ''|*[!0-9]*) return 1;; esac
     [ "$pid" -gt 1 ] && tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$2"
+}
+adopt_owned_pid() {
+    name=$1; file=$2; config=$3; found=
+    [ ! -e "$file" ] || return 1
+    for candidate in $(pidof "$name" 2>/dev/null || :); do
+        case "$candidate" in ''|*[!0-9]*) continue;; esac
+        [ "$candidate" -gt 1 ] || continue
+        if tr '\000' '\n' < "/proc/$candidate/cmdline" 2>/dev/null | grep -Fxq "$config"; then
+            [ -z "$found" ] || return 1
+            found=$candidate
+        fi
+    done
+    [ -n "$found" ] || return 1
+    (set -C; printf '%s\n' "$found" > "$file") 2>/dev/null
+}
+wait_owned() {
+    name=$1; file=$2; config=$3
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        is_owned "$file" "$config" && return 0
+        if [ ! -e "$file" ]; then adopt_owned_pid "$name" "$file" "$config" || :; fi
+        is_owned "$file" "$config" && return 0
+        sleep 0.2
+    done
+    return 1
+}
+owner_reason() {
+    [ -f "$1" ] || { echo MISSING; return; }
+    read -r checked_pid < "$1" || { echo INVALID; return; }
+    case "$checked_pid" in ''|*[!0-9]*) echo INVALID; return;; esac
+    [ "$checked_pid" -gt 1 ] || { echo INVALID; return; }
+    [ -r "/proc/$checked_pid/cmdline" ] || { echo EXITED; return; }
+    echo MISMATCH
 }
 cleanup() {
     if is_owned "$root/dhcp.pid" "$root/dhcp.conf"; then kill "$pid" || true; fi
@@ -1671,6 +1729,7 @@ cleanup() {
     if [ "$assigned" = yes ]; then ip -4 addr del 192.168.0.1/24 dev wlan0 || true; fi
     rm -f "$root/hostapd.pid" "$root/hostapd.conf" "$root/dhcp.pid" "$root/dhcp.conf" "$root/leases" "$root/started"
     rmdir "$root/control" "$root" 2>/dev/null || true
+    printf 'NETRUNNER_AP_FAILED:%s\n' "$stage"
 }
 trap cleanup EXIT
 trap 'exit 13' HUP INT TERM
@@ -1685,10 +1744,14 @@ pidfile /tmp/ascent-netrunner-ap-v1/dhcp.pid
 lease_file /tmp/ascent-netrunner-ap-v1/leases
 DHCP
 touch "$root/leases"
+stage=LINK
 ip link set dev wlan0 up
-ip -4 addr add 192.168.0.1/24 dev wlan0 label wlan0:ascent-ap
+stage=ADDRESS
+ip -4 addr add 192.168.0.1/24 dev wlan0
 assigned=yes
+stage=HOSTAPD
 hostapd -B -P "$root/hostapd.pid" "$root/hostapd.conf" >/dev/null 2>&1
+stage=AP_READY
 ready=no
 for attempt in 1 2 3 4 5 6 7 8; do
     if hostapd_cli -p "$root/control" -i wlan0 status 2>/dev/null | grep -qx state=ENABLED; then
@@ -1698,9 +1761,16 @@ for attempt in 1 2 3 4 5 6 7 8; do
     sleep 1
 done
 [ "$ready" = yes ]
-is_owned "$root/hostapd.pid" "$root/hostapd.conf"
+stage=VERIFY_HOSTAPD_MISSING
+if ! wait_owned hostapd "$root/hostapd.pid" "$root/hostapd.conf"; then
+    stage="VERIFY_HOSTAPD_$(owner_reason "$root/hostapd.pid")"; exit 12
+fi
+stage=DHCP
 udhcpd "$root/dhcp.conf" >/dev/null 2>&1
-is_owned "$root/dhcp.pid" "$root/dhcp.conf"
+stage=VERIFY_DHCP_MISSING
+if ! wait_owned udhcpd "$root/dhcp.pid" "$root/dhcp.conf"; then
+    stage="VERIFY_DHCP_$(owner_reason "$root/dhcp.pid")"; exit 12
+fi
 echo NETRUNNER_AP_STARTED > "$root/started"
 trap - EXIT
 echo NETRUNNER_AP_STARTED
@@ -2024,6 +2094,7 @@ echo NETRUNNER_STARTUP_SAVED
 
     def netrunner_widget_status(self, *, library, release_pins):
         from .widget_sdk import PackageInvalid, read_release_payload
+        from .tracker_bench import netrunner_unified_release
 
         self._require()
         target = self._selector.capture()
@@ -2048,7 +2119,11 @@ echo NETRUNNER_STARTUP_SAVED
                                      archive_digest=pin['sha256'], file_digests=pin['files'])
                 archive_state = 'verified'
             except FileNotFoundError:
-                archive_state = 'missing'
+                try:
+                    archive_state = ('verified' if netrunner_unified_release(root, release_id, release_pins)
+                                     is not None else 'missing')
+                except (OSError, PackageInvalid):
+                    archive_state = 'invalid'
             except (OSError, PackageInvalid):
                 archive_state = 'invalid'
             archives.append({'id': release_id, 'version': pin['version'], 'state': archive_state})
@@ -2069,8 +2144,12 @@ echo NETRUNNER_STARTUP_SAVED
         return {'receiver': self._widget_target_document(target), 'installed_version': installed,
                 'files_present': present, 'available_releases': available, 'release_archives': archives}
 
-    def apply_netrunner_widget_action(self, *, reviewed_target, library, release_id, release_pins, action):
+    def apply_netrunner_widget_action(self, *, reviewed_target, library, release_id, release_pins, action,
+                                      expected_boot_id=None):
         self._require()
+        if expected_boot_id is not None and (not isinstance(expected_boot_id, str) or
+                not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)):
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
         target = self._selector.capture()
         if reviewed_target != self._widget_target_document(target):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
@@ -2097,8 +2176,21 @@ echo NETRUNNER_STARTUP_SAVED
                 if remaining != dict.fromkeys(pin['files']):
                     raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')
             return transaction
+        if action in ('install', 'update', 'rollback'):
+            from .tracker_bench import prepare_netrunner_unified_release
+            from .widget_sdk import read_release_payload
+            _, supported = self._netrunner_releases(target, release_pins)
+            pin = supported.get(release_id) if isinstance(release_id, str) else None
+            if pin is None:
+                raise AccessDenied('NETRUNNER_RELEASE_NOT_APPROVED')
+            archive = Path(library) / (release_id + '.zip')
+            try:
+                read_release_payload(archive, archive_digest=pin['sha256'], file_digests=pin['files'])
+            except FileNotFoundError:
+                prepare_netrunner_unified_release(library, release_id, release_pins)
         return self.apply_selected_netrunner_download(expected_binding=target.binding, key_type=None,
-            library=library, release_id=release_id, release_pins=release_pins, action=action)
+            library=library, release_id=release_id, release_pins=release_pins, action=action,
+            expected_boot_id=expected_boot_id)
 
     def _settle_netrunner_ap_before_unload(self, enrollment):
         command = (
@@ -2164,10 +2256,8 @@ owned_pid() {
 ap=$(owned_pid hostapd) || exit 11
 dhcp=$(owned_pid dhcp) || exit 11
 [ -z "$ap" ] || [ "$ap" != "$dhcp" ] || exit 11
-addresses=$(ip -o -4 addr show dev wlan0)
-ours=$(ip -o -4 addr show dev wlan0 label wlan0:ascent-ap)
+ours=$(ip -o -4 addr show dev wlan0)
 if [ -n "$ours" ]; then
-    [ "$addresses" = "$ours" ] || exit 11
     printf '%s\n' "$ours" | awk '$3=="inet" && $4=="192.168.0.1/24" {count++} END {exit !(NR==1 && count==1)}' || exit 11
 fi
 stop_daemon() {
@@ -2188,7 +2278,7 @@ if [ -n "$ours" ]; then
     [ "$(ip -o -4 addr show dev wlan0)" = "$ours" ] || exit 12
     ip -4 addr del 192.168.0.1/24 dev wlan0
 fi
-remaining=$(ip -o -4 addr show dev wlan0 label wlan0:ascent-ap)
+remaining=$(ip -o -4 addr show dev wlan0)
 [ -z "$remaining" ]
 rm -f "$root/hostapd.pid" "$root/hostapd.conf" "$root/dhcp.pid" "$root/dhcp.conf" "$root/leases"
 if [ -d "$root/control" ]; then rmdir "$root/control"; fi
@@ -2198,7 +2288,7 @@ echo NETRUNNER_AP_STOPPED
 """
 
     def apply_selected_netrunner_download(self, *, expected_binding, key_type, library,
-                                         release_id, release_pins, action):
+                                         release_id, release_pins, action, expected_boot_id=None):
         """Resolve a local widget download using the current enrolled receiver."""
         self._require()
         target = self._selector.capture()
@@ -2216,10 +2306,11 @@ echo NETRUNNER_AP_STOPPED
             raise AccessDenied('WIDGET_DOWNLOAD_REQUIRED')
         versions = {entry['version']: entry['files'] for entry in supported.values()}
         return self.apply_netrunner_download(target, key_type=key_type, archive=archive,
-            archive_digest=pin['sha256'], version=pin['version'], approved_versions=versions, action=action)
+            archive_digest=pin['sha256'], version=pin['version'], approved_versions=versions, action=action,
+            expected_boot_id=expected_boot_id)
 
     def apply_netrunner_download(self, target, *, key_type, archive, archive_digest,
-                                 version, approved_versions, action):
+                                 version, approved_versions, action, expected_boot_id=None):
         """Stage and apply a receiver-profile release selected by the application."""
         from .widget_sdk import stage_release_payload
 
@@ -2229,11 +2320,15 @@ echo NETRUNNER_AP_STOPPED
         with stage_release_payload(archive, archive_digest=archive_digest, file_digests=pins) as staged:
             verified_files = {name: (staged / name).read_bytes() for name in pins}
             return self.manage_netrunner_release(target, key_type=key_type, verified_files=verified_files,
-                version=version, approved_versions=approved_versions, action=action)
+                version=version, approved_versions=approved_versions, action=action,
+                expected_boot_id=expected_boot_id)
 
     def manage_netrunner_release(self, target, *, key_type, verified_files,
-                                 version, approved_versions, action):
+                                 version, approved_versions, action, expected_boot_id=None):
         """Use an application-owned release and the receiver's observed installed version."""
+        if expected_boot_id is not None and (not isinstance(expected_boot_id, str) or
+                not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)):
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
         if action not in ('install', 'update', 'rollback'):
             raise AccessDenied('NETRUNNER_ACTION_INVALID')
         names = ('ascent_wifi_channels', 'wpa_cli', 'wpa_supplicant')
@@ -2260,9 +2355,18 @@ echo NETRUNNER_AP_STOPPED
                 if requested == previous or (requested > previous) != (action == 'update'):
                     raise AccessDenied('NETRUNNER_RELEASE_DIRECTION_INVALID')
                 expected = observed
-            return self._install_netrunner_tools(enrollment, verified_files, digests, expected)
+            transaction = self._install_netrunner_tools(enrollment, verified_files, digests, expected,
+                                                       expected_boot_id=expected_boot_id)
+            if expected_boot_id is not None:
+                reply, session = self._read_widget_session(enrollment, target, ':', 5)
+                if reply.get('rc') != 0 or not session.get('boot_id'):
+                    raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+                if session['boot_id'] != expected_boot_id:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+            return transaction
 
-    def _install_netrunner_tools(self, enrollment, verified_files, digests, expected_current):
+    def _install_netrunner_tools(self, enrollment, verified_files, digests, expected_current,
+                                 *, expected_boot_id=None):
         """Transfer and activate an application-verified package within one enrollment."""
         transaction = secrets.token_hex(8)
         self._transport.prepare_netrunner_stage(enrollment)
@@ -2270,8 +2374,10 @@ echo NETRUNNER_AP_STOPPED
             self._transport.stage_netrunner_tool(enrollment, filename=name,
                 transaction=transaction, payload=verified_files[name], expected_digest=digests[name])
         self._transport.verify_netrunner_stage(enrollment, transaction=transaction, expected_files=digests)
-        self._transport.activate_netrunner_stage(enrollment, transaction=transaction,
-            expected_files=digests, expected_current=expected_current)
+        activation = {'transaction': transaction, 'expected_files': digests, 'expected_current': expected_current}
+        if expected_boot_id is not None:
+            activation['expected_boot_id'] = expected_boot_id
+        self._transport.activate_netrunner_stage(enrollment, **activation)
         enrollment.check()
         observed = self._transport.inspect_netrunner_tools(enrollment)
         enrollment.check()
