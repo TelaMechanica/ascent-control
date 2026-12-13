@@ -273,3 +273,71 @@ def test_unknown_firmware_without_a_reachable_sshd_stays_blocked(monkeypatch):
     result = app.local_service_activate({})
     assert result['ok'] is False and result['state'] == 'BLOCKED'
     assert not any(e[0] == 'install_key' for e in log)   # unproven firmware, exploit withheld
+
+
+# -- A6 regression: desktop disable/re-enable preserves enrollment -- #
+#
+# Reconciliation matrix A6: the recovered USB/trust-recovery work edits the service
+# modules, so the preserve-side property it must not break needs an explicit lock.
+# The pieces existed separately -- `test_already_enrolled_reverifies_without_reinstalling`
+# (activation reuses enrollment) and the HTTP disable tests in test_service_local_http.py
+# (disable retires the session) -- but nothing tied them across a full disable -> re-enable
+# cycle. `set_desktop_service_mode` is documented to "end desktop access without changing
+# enrollment or receiver state"; this pins that contract end to end.
+
+
+def test_disable_then_reenable_preserves_enrollment_and_reverifies_without_reinstall(
+        monkeypatch, tmp_path):
+    from ascent_core.service_enrollment import ReceiverEnrollment, ProtectedEnrollments
+    from ascent_core.service_records import host_key_fingerprint
+    from test_service_credentials import FakeProtection, synthetic
+
+    # The enrollment store lives at config_root()/receiver-trust-v1 (see
+    # _current_receiver_service). Point config_root at a temp dir and seed a real
+    # enrollment record there, so "untouched by the cycle" is a faithful on-disk claim.
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    store_root = tmp_path / 'receiver-trust-v1'
+    store = ProtectedEnrollments(store_root, protector=FakeProtection())
+    key = synthetic().public_key
+    enrolled = ReceiverEnrollment('synthetic-receiver-a', key, host_key_fingerprint(key))
+    store.save_new(enrolled)
+    before = sorted((p.name, p.read_bytes()) for p in store_root.glob('*.dpapi'))
+    assert before, 'precondition: an enrollment record exists on disk'
+
+    class _Views:
+        def status(self):
+            return []                      # no bound widget views to stop
+        def unload(self, name):            # pragma: no cover - must not be reached
+            raise AssertionError('no bound view should be unloaded')
+
+    # A real disable -> re-enable cycle through the lifecycle handler.
+    monkeypatch.setattr(app, '_SERVICE_MODE_ENABLED', True)
+    monkeypatch.setattr(app, '_RECEIVER_SERVICE', None)
+    assert app.set_desktop_service_mode({'enabled': False}, _Views()) == {
+        'ok': True, 'enabled': False}
+    assert app._SERVICE_MODE_ENABLED is False
+    assert app.local_service_activate({})['error'] == 'SERVICE_MODE_DISABLED'   # disabled blocks
+    assert app.set_desktop_service_mode({'enabled': True}, _Views()) == {
+        'ok': True, 'enabled': True}
+    assert app._SERVICE_MODE_ENABLED is True
+
+    # (a) enrollment preserved: the on-disk record is byte-for-byte unchanged.
+    after = sorted((p.name, p.read_bytes()) for p in store_root.glob('*.dpapi'))
+    assert after == before, 'disable/re-enable must not alter the enrollment record'
+    assert store.lookup('synthetic-receiver-a') == enrolled
+
+    # (b) the activation after the cycle reuses it: fresh publickey-auth verification
+    #     ran, ENROLL was skipped, and the key was NOT reinstalled.
+    svc, log = _wire(monkeypatch, trusted=True)
+    probe_calls = {'n': 0}
+    real_probe = svc.enrollment_authenticated
+    def _counting_probe():
+        probe_calls['n'] += 1
+        return real_probe()
+    svc.enrollment_authenticated = _counting_probe
+
+    result = app.local_service_activate({})
+    assert result['ok'] is True
+    assert result['already_verified'] is True                 # ENROLL SKIPPED_ALREADY_ENROLLED
+    assert probe_calls['n'] >= 1, 'fresh publickey-auth verification did not run'
+    assert not any(e[0] == 'install_key' for e in log)        # key NOT reinstalled
