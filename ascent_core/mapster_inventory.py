@@ -32,6 +32,17 @@ def supported_versions(receiver):
     return ('1.2.2',)
 
 
+# Linux truncates /proc/uptime to centiseconds. A millisecond publication
+# within the current tick can appear up to 9 ms ahead. Compare ticks for
+# future dates and keep the original millisecond limit for stale data.
+STATUS_CLOCK = r"""
+     split($0,t," ")
+     tick=int(t[1]*100+0.5)
+     fresh_clock=(t[1] ~ /^[0-9]+[.][0-9][0-9]$/ && length(stamp) &&
+                  int(stamp/10)<=tick && tick*10-stamp<=3000)
+"""
+
+
 # No paths or shell expressions come from a widget. Check the manifest shape
 # before asking sha256sum to read it. A running process may predate the files.
 READ_STATUS = r"""(
@@ -56,8 +67,8 @@ if test -f "$status" && test ! -L "$status"; then
         if ($1=="map_file_missing" && $2 ~ /^[01]$/) missing=$2
         next
     }
-    {split($0,t," "); age=t[1]*1000-stamp
-     if (length(stamp) && length(missing) && age>=0 && age<=3000) print missing
+    {""" + STATUS_CLOCK + r"""
+     if (fresh_clock && length(missing)) print missing
      else print "unknown"}' "$status" /proc/uptime
 else echo unknown; fi
 )"""

@@ -124,3 +124,31 @@ def test_engine_observation_checks_generation_and_boot(change):
         error = 'RECEIVER_BINDING_CHANGED' if change == 'selection' else 'WIDGET_BOOT_CHANGED'
         with pytest.raises(AccessDenied, match=error):
             service.mapster_max_operation(**kwargs)
+
+
+@pytest.mark.parametrize('stamp, floor, valid', [
+    (100009, 100001, True), (100010, 0, False), (100000, 100001, False),
+    (97000, 0, True), (96999, 0, False), ('invalid', 0, False),
+])
+def test_real_status_clock_in_manager_and_engine(tmp_path, stamp, floor, valid):
+    import shutil
+    import subprocess
+    from ascent_core.mapster_lifecycle import _CHECK
+
+    if not shutil.which('awk'):
+        pytest.skip('requires awk')
+    status = tmp_path / 'status'
+    status.write_text(f'published_ms={stamp}\nmap_file_missing=0\n')
+    uptime = tmp_path / 'uptime'
+    uptime.write_text('100.00 81.74\n')
+    for script in (READ_STATUS, _CHECK):
+        fragment = script.split("'FILENAME==ARGV[1]", 1)[1].split("' \"$status\" /proc/uptime", 1)[0]
+        result = subprocess.run(['awk', '-F=', '-v', f'floor={floor}', 'FILENAME==ARGV[1]' + fragment,
+                                 str(status), str(uptime)], capture_output=True, text=True)
+        assert not result.stderr
+        if script == READ_STATUS:
+            assert result.returncode == 0
+            assert result.stdout.strip() == ('0' if valid or stamp == 100000 else 'unknown')
+        else:
+            assert result.returncode == (0 if valid else 1)
+            assert result.stdout.strip() == ('0' if valid else '')

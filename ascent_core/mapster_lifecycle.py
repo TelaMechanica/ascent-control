@@ -2,7 +2,7 @@
 from hashlib import sha256
 import re
 
-from .mapster_inventory import RELEASES, supported_versions
+from .mapster_inventory import RELEASES, STATUS_CLOCK, supported_versions
 from .service_access import AccessDenied
 from .widget_sdk import PackageInvalid, verify_release_payload
 
@@ -112,8 +112,8 @@ fresh() {
         if ($1=="map_file_missing" && $2 ~ /^[01]$/) absent=$2
         next
     }
-    {split($0,t," "); age=t[1]*1000-stamp
-     if (!length(stamp) || !length(absent) || stamp<floor || age<0 || age>3000) exit 1
+    {""" + STATUS_CLOCK + r"""
+     if (!fresh_clock || !length(absent) || stamp<floor) exit 1
      print absent}' "$status" /proc/uptime
 }
 command -v pidof >/dev/null

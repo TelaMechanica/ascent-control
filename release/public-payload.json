@@ -1262,8 +1262,8 @@
       "target": "runtime/caddx_display_profiles.py"
     },
     {
-      "bytes": 3410,
-      "sha256": "8853aba51b0323bc9a0154fe11386700b6c2a6881762e051dabeb9bd41533808",
+      "bytes": 3798,
+      "sha256": "455a588f3e73ea1b656514dc943b727d93a6428f3fd9bd7729fada6dfc5198aa",
       "source": "ascent_core/mapster_inventory.py",
       "target": "ascent_core/mapster_inventory.py"
     },
@@ -1310,8 +1310,8 @@
       "target": "ascent_core/mapster_status.py"
     },
     {
-      "bytes": 10501,
-      "sha256": "4782e63dbe88b54b1a0a2b62a8336948004ff9586650a1d67d7935ecf88d2dcb",
+      "bytes": 10481,
+      "sha256": "966b43d89bb4bba212db1d998ddd0f9f51af94b7f110ffb0c426b2f0fc95d887",
       "source": "ascent_core/mapster_lifecycle.py",
       "target": "ascent_core/mapster_lifecycle.py"
     },
@@ -1402,8 +1402,8 @@
     "ascent_core/enrollment_commands.py": "e13a939f264bf890c876fc02f34d4ec6ee18da8232d1cff795b6d4054320b64b",
     "ascent_core/first_access.py": "855a37ab080a257edc68271de3db401d906a92ace7667904e26f7f894dc69d30",
     "ascent_core/first_access_session.py": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
-    "ascent_core/mapster_inventory.py": "8853aba51b0323bc9a0154fe11386700b6c2a6881762e051dabeb9bd41533808",
-    "ascent_core/mapster_lifecycle.py": "4782e63dbe88b54b1a0a2b62a8336948004ff9586650a1d67d7935ecf88d2dcb",
+    "ascent_core/mapster_inventory.py": "455a588f3e73ea1b656514dc943b727d93a6428f3fd9bd7729fada6dfc5198aa",
+    "ascent_core/mapster_lifecycle.py": "966b43d89bb4bba212db1d998ddd0f9f51af94b7f110ffb0c426b2f0fc95d887",
     "ascent_core/mapster_status.py": "48bb0074401c1c992f9607b44413f1cc7c137f65e091cd15b3f8b3388d4705db",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
     "ascent_core/picker_unload.py": "74c1c80848e066e668c77cde940ecc65e31f3c960d66a8d7d78f541e13bdeac9",
@@ -1709,7 +1709,7 @@
     "tests/test_local_background_image.py": "25e644a6f714dfcaf2138e03b26fefb9fd45857aeac62347e3c3c250e3015945",
     "tests/test_mapster_cot_ethernet.py": "c5a712c04b920c39cbb1c8a19ee3d4d32d45eae61ed1caa517f48ad1e2801697",
     "tests/test_mapster_cot_recovery.py": "da6aee309de1f57deefbf3f74fadd1cd090a093b52e23db897588b81c6f8e53a",
-    "tests/test_mapster_inventory.py": "ac7613f776b8236616c1493bc7cffb508b2d1474bc5264a103dc59d3eb784c17",
+    "tests/test_mapster_inventory.py": "a2750f729097a74fbc3ebe0320e8a08ce023390449e01c7be25a5debdca9b8af",
     "tests/test_mapster_launch.py": "c6ec6dbe01aa5512ea92ed3cfdb8c9c570cbe39d70130161af84c2682055f42c",
     "tests/test_mapster_layout_recovery.py": "09bca36c2798a5482de6aa3d7fa7f37f7837313fbe268311bc8b35b672a603aa",
     "tests/test_mapster_max_lifecycle.py": "b1eaaf6570a63d2de8b0838f7876bb9216bb301edba3d83777dcb47829e149e5",
