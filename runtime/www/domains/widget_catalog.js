@@ -37,7 +37,7 @@
        !lifecycle.widgets||typeof lifecycle.widgets!=='object'||Array.isArray(lifecycle.widgets))return null;
     return lifecycle.widgets;
   }
-  function mount({root, document, request, advanced=false, onLoadedWidgets, onReceiverReport, selectedTarget=null, schedule=global.setTimeout, cancel=global.clearTimeout}) {
+  function mount({root, document, request, advanced=false, onLoadedWidgets, onReceiverReport, selectedTarget=null, connected=false, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
     root.replaceChildren();
@@ -122,9 +122,12 @@
     {
       const receiverPanel=node('div',undefined,'panel');
       const receiverBody=node('div',undefined,'panel-body');
-      receiverBody.appendChild(node('h3','VRX WIDGETS'));
-      receiverBody.appendChild(node('p',selectedTarget?selectedTarget.device_name+' · Serial '+selectedTarget.serial_number:'DISCONNECTED','muted'));
+      receiverBody.appendChild(node('h3','WIDGET STATUS'));
+      receiverBody.appendChild(node('p',selectedTarget?selectedTarget.device_name+' · Serial '+selectedTarget.serial_number:connected?'VRX STATUS UNKNOWN':'VRX DISCONNECTED','muted'));
       receiverNotice.setAttribute('role','status');
+      if(!selectedTarget)receiverNotice.textContent=connected
+        ?'Receiver status is unavailable. Check the selected device and Service Mode.'
+        :'Offline tools remain available in the sidebar. Connect a VRX to check installed widgets.';
       receiverBody.appendChild(receiverNotice);
       const receiverTable=node('table');
       receiverTable.style.tableLayout='fixed';
@@ -257,7 +260,7 @@
         const declarative=Array.isArray(result.declarative)?result.declarative:[];
         const monitors=Array.isArray(result.monitors)?result.monitors:[];
         onLoadedWidgets?.({tracker:result.tracker,declarative,monitors,packages:result.packages});
-        packageStatus.textContent=action==='import'?'Package imported.':
+        packageStatus.textContent=action==='import'?'Package imported. The VRX has not changed.':
           result.packages.length?'':'No supported widget ZIPs found.';
         const packages=new Map();
         for(const item of result.packages){

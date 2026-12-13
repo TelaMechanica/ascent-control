@@ -4854,14 +4854,15 @@ function closeWidgetCatalogPage(){
 }
 function renderWidgetManager(){
   const target=selectedWidgetTarget();
-  const targetKey=widgetReceiverKey(target);
+  const connected=state.activeConnection?.connected===true;
+  const targetKey=widgetReceiverKey(target)??(connected?'unverified':null);
   if(widgetCatalogPage&&widgetCatalogTarget===targetKey)return;
   closeWidgetCatalogPage();
   widgetCatalogTarget=targetKey;
   if(!globalThis.AscentWidgetCatalog){$('#content').textContent='Widget catalog interface is unavailable.';return;}
   widgetCatalogPage=globalThis.AscentWidgetCatalog.mount({root:$('#content'),document,
     advanced:advancedOn(),
-    selectedTarget:target,
+    selectedTarget:target,connected,
     onReceiverReport:acceptWidgetReceiverReport,
     onLoadedWidgets:syncLoadedWidgetMenu,
     request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?(body?.widget_id==='picker'&&body.action==='install'?250000:120000):15000,

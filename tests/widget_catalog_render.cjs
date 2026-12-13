@@ -165,6 +165,11 @@ function mount(request, options={}){
 
  const sha256='a'.repeat(64);
  const text='<img src=x onerror=synthetic()>';
+ const unverified=mount(async()=>doc(),{advanced:false,connected:true});
+ await flush();
+ assert(unverified.root.textContent.includes('VRX STATUS UNKNOWN'));
+ assert(!unverified.root.textContent.includes('DISCONNECTED'));
+ unverified.page.close();
  const packages=[
   {source:'library',name:'fixture.zip',id:'fixture',version:'0.1.0',kind:'preview',sha256},
   {source:'library',name:'tracker.zip',id:'tracker',version:'0.1.5',kind:'host'},
@@ -183,6 +188,8 @@ function mount(request, options={}){
  },{advanced:false,observePackages:true,onLoadedWidgets:value=>{navigation=value;}});
  await flush();
  assert.equal(walk(catalog.root).filter(n=>n.tagName==='table').length,2);
+ assert.deepEqual(walk(catalog.root).filter(n=>n.tagName==='h3').map(n=>n.textContent),['WIDGET PACKAGES','WIDGET STATUS']);
+ assert(catalog.root.textContent.includes('VRX DISCONNECTED'));
  assert.equal(walk(catalog.root).filter(n=>n.tagName==='td'&&n.textContent==='IMPORTED').length,3);
  assert(!/PC widget tools|Open Tracker|Close Tracker|desktop view|preview|127\.0\.0\.1/i.test(catalog.root.textContent));
  assert(!catalog.root.textContent.includes(text));
