@@ -8,12 +8,46 @@ from shutil import copyfileobj
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from urllib.request import ProxyHandler, build_opener
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ascent_core import tracker_bench
 
-PACKAGES = ('ascent-picker-1.2.6.zip', 'ascent-netrunner-2.10.10.zip')
+PACKAGES = ('ascent-picker-1.2.7.zip', 'ascent-netrunner-2.10.10.zip')
+
+
+def check_picker_view(data, review, root):
+    """Exercise the packaged child with a synthetic read-only MAX session."""
+    from ascent_core import reviewed_views
+    from ascent_core.receiver_profiles import receiver_profile_fields, resolve_receiver_profile
+
+    def status():
+        profile = resolve_receiver_profile('Ascent_VRX_max_WF', '19.2.17')
+        return {
+            'runtime_text': ('STATUS result=status enabled=1 active=0 cur=-1 busy=0 faulted=0 '
+                             'outcome=0 phase=0 reason=0 target=- commanded=-\n'),
+            'receiver_session': {'receiver_id': 'fixture', 'boot_id': 'fixture-boot'},
+            **receiver_profile_fields(profile, '19.2.17'),
+        }
+
+    reviewed_views.verify_view(data, review)
+    opener = build_opener(ProxyHandler({}))
+    view = reviewed_views.RunningView(data, review, root, binding='fixture', picker_runtime=status)
+    try:
+        for route in ('picker.js', 'api/picker?host=1', 'api/picker/runtime'):
+            with opener.open(view.url + route, timeout=8) as response:
+                payload = response.read()
+            if b'pickerAck' in payload or b'acknowledged' in payload:
+                raise ValueError('Picker still requires first-use acknowledgment')
+            if route == 'api/picker/runtime':
+                caps = json.loads(payload)['runtime_capabilities']
+                if caps['receiver_profile']['definition_id'] != 'vrx.max.wf':
+                    raise ValueError('Embedded Picker lost the selected hardware profile')
+                if caps['operations']['picker.select']['available'] is not False:
+                    raise ValueError('Picker offered an unbound receiver write')
+    finally:
+        view.close()
 
 
 def check(package, source, receiver_bundle, *, output_directory=None):
@@ -53,6 +87,8 @@ def check(package, source, receiver_bundle, *, output_directory=None):
         for name in (desktop, receiver):
             if (library / name).read_bytes() != components[name]:
                 raise ValueError(f'Imported component differs from {name}')
+        if widget == 'picker':
+            check_picker_view(components[desktop], review, root)
         if widget == 'netrunner':
             release = pins[tracker_bench.NETRUNNER_VARIANTS['max']]
             helper_digest = release['files']['ascent_wifi_channels']

@@ -14,8 +14,8 @@ jobs:
       matrix:
         include:
           - widget: picker
-            public_revision: fc419d8f09a05456f17ded1ad2c78e2f3220fe2d
-            package: ascent-picker-1.2.6.zip
+            public_revision: 66b98509e2d1aa7b36fd8d1392659a746c48fab6
+            package: ascent-picker-1.2.7.zip
             receiver_release: v1.2.1
             receiver_bundle: ascent-picker-1.2.1-bundle.zip
           - widget: netrunner

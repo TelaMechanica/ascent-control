@@ -1,6 +1,6 @@
-tree 0a6b5c2dc4a411c037d5f4d161749a0401fb1f20
-parent 3f2ca295658a034f7d2db989c84c087e9c83bc54
-author TelaMechanica <TelaMechanica@users.noreply.github.com> 1796168771 -0500
-committer TelaMechanica <TelaMechanica@users.noreply.github.com> 1796168771 -0500
+tree 7152fa60264984ecddd23cb319badd5aa5d8084f
+parent c9ba2c63f3a66257520a63181d6adc0890f7c02f
+author TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797170850 -0500
+committer TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797170850 -0500
 
-Gate Picker actions on verified receiver capabilities
+Remove the Picker first-use gate and ignore legacy acknowledgment settings
