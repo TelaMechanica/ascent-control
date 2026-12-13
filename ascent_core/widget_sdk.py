@@ -207,3 +207,67 @@ def _inspect_archive(source, *, include_view=False):
     except (zipfile.BadZipFile, zlib.error, EOFError, KeyError, UnicodeError, ValueError,
             OSError, OverflowError, RuntimeError, NotImplementedError) as exc:
         raise PackageInvalid('Malformed package') from exc
+
+
+def plan_dependencies(installed, observed, managed, widget, requested):
+    """Compute a read-only component delta from trusted host inventories.
+
+    installed maps each widget to its exact component requirements. observed
+    maps component IDs to measured SHA-256 digests. managed records the last
+    verified digest of each component installed by AC. A requested mapping
+    replaces this widget's requirements. None means unload. This function
+    never accepts paths, executes code or establishes publisher trust.
+    """
+    def identifier(value):
+        if not isinstance(value, str) or not re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', value):
+            raise PackageInvalid('Invalid component or widget identifier')
+
+    def inventory(items):
+        if not isinstance(items, dict):
+            raise PackageInvalid('Missing component inventory')
+        for name, digest in items.items():
+            identifier(name)
+            if not isinstance(digest, str) or not re.fullmatch(r'[a-f0-9]{64}', digest):
+                raise PackageInvalid(f'Invalid digest for {name}')
+
+    identifier(widget)
+    inventory(observed)
+    inventory(managed)
+    if not isinstance(installed, dict):
+        raise PackageInvalid('Missing widget inventory')
+    previous = installed.get(widget, {})
+    owners = {}
+    for owner, requirements in installed.items():
+        identifier(owner)
+        inventory(requirements)
+        for name, digest in requirements.items():
+            if observed.get(name) != digest:
+                raise PackageInvalid(f'Recheck {name}: installed requirements differ from receiver')
+            if owner != widget:
+                owners.setdefault(name, set()).add(owner)
+    if requested is None:
+        if widget not in installed:
+            raise PackageInvalid('Cannot unload an unrecorded widget')
+        requested = {}
+    inventory(requested)
+    changes = []
+    for name in sorted(previous.keys() | requested.keys()):
+        current = observed.get(name)
+        target = requested.get(name)
+        if name in managed and managed[name] != current:
+            raise PackageInvalid(f'Recheck {name}: managed component changed')
+        if target is None:
+            action = 'retain' if name in owners or name not in managed else 'remove'
+        elif current == target:
+            action = 'reuse'
+        elif name in owners:
+            raise PackageInvalid(f'{name} is required by {", ".join(sorted(owners[name]))}')
+        elif current is None:
+            action = 'install'
+        elif name in managed and name in previous:
+            action = 'update'
+        else:
+            raise PackageInvalid(f'Cannot replace {name}: ownership not established')
+        changes.append({'component': name, 'action': action, 'before': current,
+                        'after': current if action == 'retain' else target})
+    return {'schema': 'ascent.widget.dependency-plan.v1', 'widget': widget, 'changes': changes}
