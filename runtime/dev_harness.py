@@ -6746,8 +6746,11 @@ class Handler(SimpleHTTPRequestHandler):
             tracker_bench.view.open(library, local_settings.save_root() / 'tracker-status.json', body['name'],
                                     parent_origin=f'http://127.0.0.1:{self.server.server_address[1]}')
             return {'ok': True, 'tracker': tracker_bench.view.status()}
-        if action == 'load' and set(body) == {'name', 'sha256'}:
-            self.server.declarative_widget_views.load(library, body['name'], body['sha256'])
+        if action == 'load' and set(body) in ({'name', 'sha256'}, {'name', 'sha256', 'previous_sha256'}):
+            previous = body.get('previous_sha256')
+            if 'previous_sha256' in body and (not isinstance(previous, str) or not re.fullmatch(r'[a-f0-9]{64}', previous)):
+                raise ValueError('Invalid previous widget digest')
+            self.server.declarative_widget_views.load(library, body['name'], body['sha256'], previous=previous)
             return {'ok': True}
         if action == 'unload' and set(body) == {'name'} and isinstance(body['name'], str):
             if body['name'] not in reviewed_views.REVIEWS:

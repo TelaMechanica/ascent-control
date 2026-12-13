@@ -249,6 +249,8 @@ connect({connected:true,serial_identity:classicTarget});
 connect({connected:true,serial_identity:proTarget});
 ok(!selectedPicker(),'Switching away and back invalidates the earlier Pro observation');
 ui.state.app={service_mode_available:false};
+ui.syncLoadedWidgetMenu({packages:[pickerPackage]});
+ok(selectedPicker()?.packageName===pickerPackage.name&&!selectedPicker()?.scope,'AC can launch imported Picker locally from the sidebar');
 ui.syncLoadedWidgetMenu({declarative:[preview]});
 ok(selectedPicker()?.text===preview.text,'AC keeps its host-only preview with a receiver attached');
 ui.syncLoadedWidgetMenu({});

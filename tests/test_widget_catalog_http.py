@@ -363,6 +363,13 @@ def test_declarative_view_load_checks_exact_library_snapshot(server, monkeypatch
     assert action('unload', {'id': loaded['id'], 'sha256': selection['sha256']}) == 200
     assert discover()['declarative'] == []
     assert action('load', {'name': name, 'sha256': updated}) == 200
+    package(file, version='0.4.0')
+    latest = discover()['packages'][0]['sha256']
+    replacement = {'name': name, 'sha256': latest, 'previous_sha256': selection['sha256']}
+    assert action('load', replacement) == 409
+    assert discover()['declarative'][0]['sha256'] == updated
+    assert action('load', {**replacement, 'previous_sha256': updated}) == 200
+    assert discover()['declarative'][0]['sha256'] == latest
     server.server_close()
     assert server.declarative_widget_views.status() == []
 

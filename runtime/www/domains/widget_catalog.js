@@ -37,7 +37,7 @@
        !lifecycle.widgets||typeof lifecycle.widgets!=='object'||Array.isArray(lifecycle.widgets))return null;
     return lifecycle.widgets;
   }
-  function mount({root, document, request, advanced=false, onLoadedWidgets, onOpenMonitor, onReceiverReport, selectedTarget=null, schedule=global.setTimeout, cancel=global.clearTimeout}) {
+  function mount({root, document, request, advanced=false, onLoadedWidgets, onReceiverReport, selectedTarget=null, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
     root.replaceChildren();
@@ -45,15 +45,16 @@
     const packagesPanel=node('div',undefined,'panel');
     const packagesBody=node('div',undefined,'panel-body');
     packagesPanel.appendChild(packagesBody);root.appendChild(packagesPanel);
+    packagesBody.appendChild(node('h3','WIDGET PACKAGES'));
     const actions=node('div',undefined,'toolbar');packagesBody.appendChild(actions);
     const rescan=node('button','Scan for widgets','secondary');rescan.type='button';actions.appendChild(rescan);
     const open=node('button','Open Widgets folder','secondary');open.type='button';actions.appendChild(open);
     const packageStatus=node('p');packageStatus.setAttribute('role','status');packagesBody.appendChild(packageStatus);
     const packageTable=node('table');
     packageTable.style.tableLayout='fixed';
-    function packageHeader(){
+    function packageHeader(receiver=false){
       const header=node('thead'),row=node('tr');
-      for(const label of ['Name','Version','Status','']){
+      for(const label of (receiver?['Widget','VRX version','VRX status','']:['Widget','Package version','Location','Library status',''])){
         const cell=node('th',label);cell.setAttribute('scope','col');
         if(!label)cell.setAttribute('aria-label','Widget actions');
         row.appendChild(cell);
@@ -77,23 +78,18 @@
     const sources={library:'Widgets library', downloads:'Downloads',
       application:'AC / AC+ folder',application_widgets:'AC / AC+ Widgets folder'};
     const titles={tracker:'Tracker',picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
-    function packageRow(name, build, state, entries, filename, destination=packageRows){
+    function packageRow(name, build, state, entries, filename, destination=packageRows, location){
       const row=node('tr');
       if(destination===packageRows&&filename)row.title=filename;
       row.appendChild(node('td',name));
       row.appendChild(node('td',build));
-      const stateClass=destination===receiverRows?{Loaded:'good',Unloaded:'bad',Imported:'muted'}[state]:undefined;
+      if(destination===packageRows)row.appendChild(node('td',location));
+      const stateClass=destination===receiverRows?{Loaded:'good',Unloaded:'muted'}[state]:undefined;
       row.appendChild(node('td',state,stateClass));
       const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
-      if(destination===desktopRows){
-        for(const entry of entries){
-          const button=node('button',entry.label,'secondary');button.type='button';
-          button.onclick=()=>entry.run?entry.run():refreshPackages(entry.action,entry.body);
-          actions.appendChild(button);
-        }
-      }else if(destination===packageRows && entries.length===1 && entries[0].action==='import'){
+      if(destination===packageRows && entries.length===1 && entries[0].action==='import'){
         const entry=entries[0];
-        const button=node('button','↓','secondary widget-package-gear');button.type='button';
+        const button=node('button','IMPORT','secondary');button.type='button';
         button.setAttribute('aria-label',entry.label);
         button.title=entry.label;
         button.onclick=()=>refreshPackages(entry.action,entry.body);
@@ -123,32 +119,21 @@
     const receiverRows=node('tbody');
     const receiverNotice=node('p');
     let receiverBusy=false, lastUnload=null, lastPickerUnload=null;
-    if(selectedTarget){
+    {
       const receiverPanel=node('div',undefined,'panel');
       const receiverBody=node('div',undefined,'panel-body');
-      receiverBody.appendChild(node('h3','VRX widgets'));
-      receiverBody.appendChild(node('p',selectedTarget.device_name+' · Serial '+selectedTarget.serial_number,'muted'));
+      receiverBody.appendChild(node('h3','VRX WIDGETS'));
+      receiverBody.appendChild(node('p',selectedTarget?selectedTarget.device_name+' · Serial '+selectedTarget.serial_number:'DISCONNECTED','muted'));
       receiverNotice.setAttribute('role','status');
       receiverBody.appendChild(receiverNotice);
       const receiverTable=node('table');
       receiverTable.style.tableLayout='fixed';
-      receiverTable.appendChild(packageHeader());
+      receiverTable.appendChild(packageHeader(true));
       receiverTable.appendChild(receiverRows);
       receiverBody.appendChild(receiverTable);
       receiverPanel.appendChild(receiverBody);
       root.appendChild(receiverPanel);
     }
-    const desktopRows=node('tbody');
-    const desktopPanel=node('div',undefined,'panel');
-    const desktopBody=node('div',undefined,'panel-body');
-    const desktopTable=node('table');
-    desktopTable.style.tableLayout='fixed';
-    desktopTable.appendChild(packageHeader('Version'));
-    desktopTable.appendChild(desktopRows);
-    desktopBody.appendChild(node('h3','PC widget tools'));
-    desktopBody.appendChild(desktopTable);
-    desktopPanel.appendChild(desktopBody);
-    let desktopAttached=false;
     async function refreshReceiver(operation){
       if(!selectedTarget||closed||receiverBusy)return;
       receiverBusy=true;
@@ -231,8 +216,8 @@
         const archives=Array.isArray(report.release_archives)?report.release_archives:[];
         const imported=archives.find(item=>item?.state==='verified'&&typeof item.version==='string');
         if(loaded||lastUnload||imported||report.files_present)
-          packageRow('NetRunner',loaded?(installed??'—'):(lastUnload?.version??imported?.version??'—'),
-            loaded?'Loaded':report.files_present?'Unknown':lastUnload?'Unloaded':'Imported',
+          packageRow('NetRunner',installed??'—',
+            loaded?'Loaded':netrunner?.receiver_state==='absent'&&!report.files_present?'Unloaded':'Unknown',
             lifecycleActions('netrunner'),null,receiverRows);
         if(receiverPicker){
           const actions=lifecycleActions('picker');
@@ -241,7 +226,7 @@
           }else if(pickerState==='absent'){
             const load=actions.find(entry=>entry.action==='install');
             if(lastPickerUnload||load)
-              packageRow('Picker',lastPickerUnload?.version??load.version,lastPickerUnload?'Unloaded':'Imported',actions,null,receiverRows);
+              packageRow('Picker','—','Unloaded',actions,null,receiverRows);
           }else{
             packageRow('Picker','—','Unknown',[],null,receiverRows);
           }
@@ -258,7 +243,7 @@
     async function refreshPackages(action, body){
       if(closed||packageBusy)return;
       packageBusy=true;rescan.disabled=true;packageStatus.textContent='Scanning for widget packages…';
-      packageRows.replaceChildren();desktopRows.replaceChildren();desktopPanel.hidden=true;
+      packageRows.replaceChildren();
       try{
         if(action){
           const result=await request('/api/widgets/packages/'+action,'POST',body);
@@ -272,81 +257,21 @@
         const declarative=Array.isArray(result.declarative)?result.declarative:[];
         const monitors=Array.isArray(result.monitors)?result.monitors:[];
         onLoadedWidgets?.({tracker:result.tracker,declarative,monitors,packages:result.packages});
-        const isPreviewAction=typeof body?.sha256==='string';
-        packageStatus.textContent=action==='import'?'Package is in the Widgets library.':
-          action==='load'?(isPreviewAction?'Widget preview loaded.':'Desktop view loaded.'):
-          action==='unload'?(isPreviewAction?'Widget preview unloaded.':'Desktop view unloaded.'):
-          (result.packages.length||result.tracker?.loaded||declarative.length||monitors.length)?'':'No supported widget ZIPs found.';
+        packageStatus.textContent=action==='import'?'Package imported.':
+          result.packages.length?'':'No supported widget ZIPs found.';
         const packages=new Map();
         for(const item of result.packages){
           if(!item||typeof item.name!=='string'||typeof item.id!=='string'||!Object.hasOwn(sources,item.source))continue;
           const key=JSON.stringify([item.name,item.sha256||null]);
           if(!packages.has(key)||item.source==='library')packages.set(key,item);
         }
-        const activeTracker=result.tracker?.loaded===true?result.tracker:null;
-        const trackerActions=activeTracker?[{label:'Close Tracker',action:'unload',body:{}}]:[];
-        if(typeof activeTracker?.url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(activeTracker.url))
-          trackerActions.unshift({label:'Open Tracker',run:()=>onOpenMonitor?.('tracker')});
-        let trackerListed=false;
-        const listedPreviews=new Set();
-        const listedMonitors=new Set();
-        function monitorActions(view){
-          const actions=[{label:'Close desktop view',action:'unload',body:{name:view.name}}];
-          if(view.id!=='netrunner'&&typeof view.url==='string'&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))
-            actions.unshift({label:'Open desktop view',run:()=>onOpenMonitor?.(view.id)});
-          return actions;
-        }
         const unifiedIds=new Set([...packages.values()].filter(item=>item.kind==='unified').map(item=>item.id));
         for(const item of packages.values()){
           if(unifiedIds.has(item.id)&&item.kind!=='unified')continue;
           const inLibrary=item.source==='library';
-          const actions=[];
-          const preview=declarative.find(view=>view?.id===item.id&&view.name===item.name&&view.sha256===item.sha256);
-          const tracker=inLibrary&&item.kind==='host'&&activeTracker?.name===item.name;
-          const monitor=inLibrary&&item.kind==='monitor'&&monitors.find(view=>view?.name===item.name);
-          const name=preview?.display_name||(Object.hasOwn(titles,item.id)?titles[item.id]:item.id);
-          const state=inLibrary?'Imported':'Available in '+sources[item.source];
-          const fileActions=inLibrary?[]:[{label:'Import to Widgets',action:'import',body:{source:item.source,name:item.name}}];
-          packageRow(name,item.version,state,fileActions,item.name);
-          if(!inLibrary)continue;
-
-          let desktopState='Ready';
-          if(tracker){
-            desktopState='Open';trackerListed=true;actions.push(...trackerActions);
-          }else if(item.kind==='host'&&item.id==='tracker'){
-            actions.push({label:'Open Tracker',run:async()=>{
-              const loaded=await refreshPackages('load',{name:item.name});
-              if(loaded?.tracker?.loaded===true&&loaded.tracker.name===item.name)
-                onOpenMonitor?.('tracker');
-            }});
-          }else if(monitor){
-            desktopState='Open';listedMonitors.add(monitor);actions.push(...monitorActions(monitor));
-          }else if(item.kind==='monitor'&&item.id!=='netrunner'){
-            actions.push({label:'Load desktop view',action:'load',body:{name:item.name}});
-          }else if(preview){
-            desktopState='Preview loaded';listedPreviews.add(preview);
-            actions.push({label:'Unload preview',action:'unload',body:{id:preview.id,sha256:preview.sha256}});
-          }else if(item.kind==='preview'&&/^[a-f0-9]{64}$/.test(item.sha256)
-            &&!declarative.some(view=>view?.id===item.id)){
-            actions.push({label:'Load preview',action:'load',body:{name:item.name,sha256:item.sha256}});
-          }
-          if(actions.length)packageRow(name,item.version,desktopState,actions,null,desktopRows);
-        }
-        if(activeTracker&&!trackerListed)packageRow('Tracker','','Open',trackerActions,null,desktopRows);
-        for(const view of monitors){
-          if(view&&Object.hasOwn(titles,view.id)&&!listedMonitors.has(view)&&!unifiedIds.has(view.id))
-            packageRow(titles[view.id],view.build,'Open',monitorActions(view),null,desktopRows);
-        }
-        for(const view of declarative){
-          if(!view||typeof view.id!=='string'||typeof view.text!=='string'||typeof view.display_name!=='string'
-            ||!/^[a-f0-9]{64}$/.test(view.sha256))continue;
-          if(!listedPreviews.has(view))
-            packageRow(view.display_name,view.version,'Preview loaded',[
-              {label:'Unload preview',action:'unload',body:{id:view.id,sha256:view.sha256}}],null,desktopRows);
-        }
-        if(desktopRows.children.length){
-          if(!desktopAttached){root.appendChild(desktopPanel);desktopAttached=true;}
-          desktopPanel.hidden=false;
+          const name=Object.hasOwn(titles,item.id)?titles[item.id]:item.id;
+          const fileActions=inLibrary?[]:[{label:'Import '+name,action:'import',body:{source:item.source,name:item.name}}];
+          packageRow(name,item.version,inLibrary?'IMPORTED':'ON DISK ONLY',fileActions,item.name,packageRows,sources[item.source]);
         }
         return result;
       }catch(problem){

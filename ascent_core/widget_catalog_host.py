@@ -173,7 +173,7 @@ class DeclarativeViews:
         with self._lock:
             return [dict(view) for view in self._views.values()]
 
-    def load(self, library, name, expected):
+    def load(self, library, name, expected, *, previous=None):
         package = read_declarative_view(library, name, expected)
         with self._lock:
             if self._closed:
@@ -183,8 +183,11 @@ class DeclarativeViews:
                 active = self._views[identity]
                 if active['name'] == name and active['sha256'] == expected:
                     return
-                raise ValueError('Unload the active version before loading another')
-            if len(self._views) >= 16:
+                if previous != active['sha256']:
+                    raise ValueError('Active widget version changed')
+            elif previous is not None:
+                raise ValueError('Expected active widget is missing')
+            elif len(self._views) >= 16:
                 raise ValueError('Too many loaded widget views')
             self._views[identity] = {
                 'id': identity, 'name': name, 'sha256': expected,

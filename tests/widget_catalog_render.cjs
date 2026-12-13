@@ -153,10 +153,10 @@ function mount(request, options={}){
  assert.equal(walk(netrunner.root).filter(node=>node.tagName==='button'&&/scan/i.test(node.textContent)).length,1);
  assert(!netrunner.root.textContent.includes('VRX Classic'));
  assert.deepEqual(walk(netrunner.root).filter(node=>node.tagName==='th').map(cell=>cell.textContent),
-   ['Name','Version','Status','']);
- assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Available in Downloads'));
- const importButton=walk(netrunner.root).find(node=>node.attrs['aria-label']==='Import to Widgets');
- assert.equal(importButton.textContent,'↓');
+   ['Widget','Package version','Location','Library status','','Widget','VRX version','VRX status','']);
+ assert(netrunner.root.textContent.includes('NetRunner 2.10.2 Downloads ON DISK ONLY'));
+ const importButton=walk(netrunner.root).find(node=>node.attrs['aria-label']==='Import NetRunner');
+ assert.equal(importButton.textContent,'IMPORT');
  assert(!importButton.attrs.popovertarget);
  assert(!button(netrunner.root,'Load'));
  await importButton.onclick();
@@ -165,83 +165,33 @@ function mount(request, options={}){
 
  const sha256='a'.repeat(64);
  const text='<img src=x onerror=synthetic()>';
- let loaded=false,navigation;
- const preview=mount(async(path,method,body)=>{
-  const item={source:'library',name:'fixture.zip',id:'fixture',version:'0.1.0',kind:'preview',sha256};
-  if(path.endsWith('/packages/discover'))return {ok:true,packages:[item],
-    declarative:loaded?[{id:item.id,name:item.name,version:item.version,display_name:'Fixture',text,sha256}]:[]};
-  if(path.endsWith('/packages/load')){
-   assert.equal(method,'POST');assert.equal(body.name,item.name);assert.equal(body.sha256,sha256);
-   loaded=true;return {ok:true};
-  }
-  if(path.endsWith('/packages/unload')){
-   assert.equal(method,'POST');assert.equal(body.id,item.id);assert.equal(body.sha256,sha256);
-   loaded=false;return {ok:true};
-  }
-  return doc();
+ const packages=[
+  {source:'library',name:'fixture.zip',id:'fixture',version:'0.1.0',kind:'preview',sha256},
+  {source:'library',name:'tracker.zip',id:'tracker',version:'0.1.5',kind:'host'},
+  {source:'downloads',name:'tracker.zip',id:'tracker',version:'0.1.5',kind:'host'},
+  {source:'library',name:'picker.zip',id:'picker',version:'1.2.7',kind:'monitor'}
+ ];
+ let navigation;
+ const writes=[];
+ const catalog=mount(async(path,method)=>{
+   if(method==='POST')writes.push(path);
+   if(path.endsWith('/packages/discover'))return {ok:true,packages,
+    declarative:[{...packages[0],display_name:'Fixture',text}],
+    tracker:{loaded:true,name:'tracker.zip',url:'http://127.0.0.1:43210/'},
+    monitors:[{id:'picker',name:'picker.zip',url:'http://127.0.0.1:43211/'}]};
+   return doc();
  },{advanced:false,observePackages:true,onLoadedWidgets:value=>{navigation=value;}});
  await flush();
- assert(!preview.root.textContent.includes(text));
- await button(preview.root,'Load preview').onclick();
- assert(!preview.root.textContent.includes(text));
+ assert.equal(walk(catalog.root).filter(n=>n.tagName==='table').length,2);
+ assert.equal(walk(catalog.root).filter(n=>n.tagName==='td'&&n.textContent==='IMPORTED').length,3);
+ assert(!/PC widget tools|Open Tracker|Close Tracker|desktop view|preview|127\.0\.0\.1/i.test(catalog.root.textContent));
+ assert(!catalog.root.textContent.includes(text));
+ assert(!walk(catalog.root).some(n=>n.tagName==='img'));
  assert.equal(navigation.declarative[0].text,text);
- assert(!walk(preview.root).some(node=>node.tagName==='img'));
- assert(!button(preview.root,'Load preview'));
- await button(preview.root,'Unload preview').onclick();
- assert(!preview.root.textContent.includes(text));assert(button(preview.root,'Load preview'));
- assert.equal(navigation.declarative.length,0);
- preview.page.close();
-
- let activeTracker=null, openedTracker=0, keepRunning=false;
- const requestedTrackers=[];
- const legacyTracker={name:'ascent-tracker-widget-bench-f2310b8.zip',id:'tracker',version:'f2310b8',kind:'host'};
- const newTracker={...legacyTracker,name:'ascent-tracker-home-view-d6d41a0.zip',version:'0.1.5-bench.d6d41a0'};
- const tracker=mount(async(path,method,body)=>{
-  if(path.endsWith('/packages/load')){
-    requestedTrackers.push(body.name);
-    if(!keepRunning)activeTracker=body.name;
-    return {ok:true};
-  }
-  return {ok:true,packages:[{...legacyTracker,source:'library'},{...newTracker,source:'downloads'},
-    {...newTracker,source:'library'}],tracker:activeTracker?{
-    loaded:true,name:activeTracker,url:'http://127.0.0.1:43210/'}:{loaded:false}};
- },{advanced:false,observePackages:true,onOpenMonitor:id=>{assert.equal(id,'tracker');openedTracker++;}});
- await flush();
- assert(!button(tracker.root,'Import to Widgets'));
- function openTrackerRow(version){
-  const row=walk(tracker.root).find(n=>n.tagName==='tr'&&n.children[1]?.textContent===version&&button(n,'Open Tracker'));
-  return button(row,'Open Tracker').onclick();
- }
- await openTrackerRow(newTracker.version);
- assert.deepEqual(requestedTrackers,[newTracker.name]);
- assert.equal(openedTracker,1);
- await openTrackerRow(legacyTracker.version);
- assert.deepEqual(requestedTrackers,[newTracker.name,legacyTracker.name]);
- assert.equal(openedTracker,2);
- keepRunning=true;
- await openTrackerRow(newTracker.version);
- assert.equal(openedTracker,2,'A discovery result for a different running file cannot confirm the requested row');
- tracker.page.close();
-
- let monitorLoaded=false,monitorNavigation,openedMonitor;
- const monitorName='ascent-picker-bench-e37f654.zip';
- const monitor=mount(async(path,method,body)=>{
-  if(path.endsWith('/packages/load')){assert.equal(body.name,monitorName);monitorLoaded=true;return {ok:true};}
-  if(path.endsWith('/packages/unload')){assert.equal(body.name,monitorName);monitorLoaded=false;return {ok:true};}
-  return {ok:true,packages:[{name:monitorName,id:'picker',version:'e37f654',kind:'monitor',source:'library'}],
-   monitors:monitorLoaded?[{id:'picker',name:monitorName,build:'e37f654',url:'http://127.0.0.1:43211/'}]:[]};
- },{advanced:false,observePackages:true,onLoadedWidgets:value=>{monitorNavigation=value;},onOpenMonitor:id=>{openedMonitor=id;}});
- await flush();
- assert(!monitorNavigation.monitors.length);
- await button(monitor.root,'Load desktop view').onclick();
- assert.equal(monitorNavigation.monitors[0].id,'picker');
- assert(!walk(monitor.root).some(node=>node.tagName==='a'&&node.href==='http://127.0.0.1:43211/'));
- await button(monitor.root,'Open desktop view').onclick();
- assert.equal(openedMonitor,'picker');
- assert(!button(monitor.root,'Unload'));
- await button(monitor.root,'Close desktop view').onclick();
- assert(!monitorNavigation.monitors.length);
- monitor.page.close();
+ assert.equal(navigation.tracker.name,'tracker.zip');
+ assert.equal(navigation.monitors[0].id,'picker');
+ assert.deepEqual(writes,[]);
+ catalog.page.close();
 
  const bootId='12345678-1234-1234-1234-123456789abc';
  const receiver_session={receiver_id:'fixture-id',boot_id:bootId};
@@ -317,7 +267,7 @@ function mount(request, options={}){
    assert.equal(action.confirm,true);
    assert.equal(action.release_id,'netrunner-max-2.10.2');
    assert.equal(action.version,undefined);
-   assert.equal(walk(widgets.root).some(node=>node.textContent==='Unloaded'&&node.className==='bad'),removed);
+   assert.equal(walk(widgets.root).some(node=>node.textContent==='Unloaded'&&node.className==='muted'),removed);
    if(scenario==='restarted')
     assert(widgets.root.textContent.includes('The receiver restarted before the widget change could be verified.'));
    else if(!removed)assert(widgets.root.textContent.includes('The receiver did not verify removal.'));
@@ -344,7 +294,7 @@ function mount(request, options={}){
    {release_id:'bound-picker-package',receiver_payload_version:'offered-version'}]}}});
  for(const [page,receiverState,label,version] of [
   ['receiver','running','Loaded','bound-version'],['receiver','runtime_unavailable','Runtime unavailable','bound-version'],
-  ['receiver','unknown','Unknown','—'],['receiver','absent','Imported','offered-version'],['local_preview','running',null,null],
+  ['receiver','unknown','Unknown','—'],['receiver','absent','Unloaded','—'],['local_preview','running',null,null],
  ]){
   const manager=mount(async()=>({ok:true,receiver,receiver_session,
    picker_inventory:{state:'Loaded',version:'unbound-version'},
@@ -375,7 +325,7 @@ function mount(request, options={}){
   assert.equal(action.expected_target.serial_number,receiver.serial_number);
    assert.equal(action.expected_boot_id,bootId);
   assert.equal(action.confirm,true);
-  assert.equal(walk(pickerWidgets.root).some(node=>node.textContent==='Unloaded'&&node.className==='bad'),finalState==='Absent');
+  assert.equal(walk(pickerWidgets.root).some(node=>node.textContent==='Unloaded'&&node.className==='muted'),finalState==='Absent');
   if(finalState==='Unknown')assert(pickerWidgets.root.textContent.includes('The receiver did not verify Picker removal.'));
   if(finalState==='Absent'){
    rebooted=true;
@@ -396,7 +346,7 @@ function mount(request, options={}){
     {state:'Absent',load_available:true}};
   },{advanced:false,selectedTarget:receiver});
   await flush();
-  assert(manager.root.textContent.includes('Imported'));
+  assert(manager.root.textContent.includes('Unloaded'));
   await button(manager.root,'Load 1.2.1').onclick();
   assert.equal(action.widget_id,'picker');
   assert.equal(action.action,'install');
@@ -462,7 +412,7 @@ function mount(request, options={}){
   await flush();
   assert.equal(walk(classicWidgets.root).some(node=>node.textContent==='Loaded'&&node.className==='good'),state==='present');
   const row=walk(classicWidgets.root).find(node=>node.tagName==='tr'&&node.textContent.startsWith('NetRunner'));
-  assert.equal(row.textContent.includes('fixture-local-version'),state!=='present');
+  assert.equal(row.textContent.includes('fixture-local-version'),false);
   assert(!button(classicWidgets.root,'Unload'));
   classicWidgets.page.close();
  }

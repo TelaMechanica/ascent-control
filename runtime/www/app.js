@@ -396,6 +396,10 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       packageName:netrunnerPackage?.name,packageSource:netrunnerPackage?.source,
       text:netrunnerPackage?'':'Import the current NetRunner ZIP to open its page.'});
   }
+  if(localPicker&&pickerPackage&&!loadedWidgetPages.has('loaded-widget:picker')){
+    loadedWidgetPages.set('loaded-widget:picker',{id:'picker',name:'Picker',
+      packageName:pickerPackage.name,packageSource:pickerPackage.source});
+  }
   if(pickerLoaded&&!loadedWidgetPages.has('loaded-widget:picker')){
     loadedWidgetPages.set('loaded-widget:picker',{id:'picker',name:'Picker',scope:key,
       packageName:pickerPackage?.name,packageSource:pickerPackage?.source,
@@ -411,10 +415,26 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     if(pkg)loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',packageName:pkg.name,
       packageSource:pkg.source,desktopName:pkg.desktop_name});
   }
+  const previews=(Array.isArray(packages)?packages:[]).filter(item=>
+    item?.source==='library'&&item.kind==='preview'&&typeof item.name==='string'&&
+    typeof item.id==='string'&&!Object.hasOwn(monitorNames,item.id)&&item.id!=='tracker'&&
+    /^[a-f0-9]{64}$/.test(item.sha256)).sort(compareTrackerVersions);
+  for(const item of previews){
+    const page='loaded-widget:'+item.id;
+    if(!loadedWidgetPages.has(page))loadedWidgetPages.set(page,{
+      id:item.id,name:item.id,packageName:item.name,sha256:item.sha256
+    });
+  }
   for(const view of Array.isArray(declarative)?declarative:[]){
     if(view?.id==='netrunner'||(view?.id==='picker'&&!localPicker)||typeof view?.id!=='string'||typeof view.display_name!=='string'||typeof view.text!=='string')continue;
     const key='loaded-widget:'+view.id;
-    if(!loadedWidgetPages.has(key))loadedWidgetPages.set(key,{name:view.display_name,text:view.text});
+    const candidate=loadedWidgetPages.get(key);
+    if(candidate?.sha256&&candidate.sha256!==view.sha256){
+      candidate.previousDigest=view.sha256;
+      continue;
+    }
+    if(!candidate||(candidate.sha256&&candidate.sha256===view.sha256&&candidate.packageName===view.name))
+      loadedWidgetPages.set(key,{name:view.display_name,text:view.text});
   }
   menu.querySelectorAll('[data-loaded-widget]').forEach(item=>item.remove());
   for(const [key,view] of loadedWidgetPages){
@@ -493,10 +513,17 @@ function renderLoadedWidget(view){
       try{
         const result=await fetchJson('/api/widgets/packages/load',true,15000,'Widget view timed out.',{
           method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({name:view.packageName,source:view.packageSource})});
+          body:JSON.stringify({name:view.packageName,source:view.packageSource,sha256:view.sha256,previous_sha256:view.previousDigest})});
         if(result?.ok!==true)throw Error('Widget view could not start.');
         const found=await fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.');
         if(view.scope&&view.scope!==widgetReceiverKey(selectedWidgetTarget()))return;
+        if(view.sha256){
+          if(!found?.declarative?.some(item=>item.id===view.id&&item.name===view.packageName&&item.sha256===view.sha256))
+            throw Error('Widget package changed.');
+          syncLoadedWidgetMenu(found);
+          if(state.view==='loaded-widget:'+view.id)render();
+          return;
+        }
         const opened=view.id==='tracker'?(found?.tracker?.loaded===true?[{...found.tracker,id:'tracker'}]:[]):found?.monitors;
         if(!opened?.some(item=>item.id===view.id&&item.name===(view.desktopName||view.packageName)&&
           (!view.scope||widgetReceiverKey(item.receiver)===view.scope)&&
@@ -4837,7 +4864,6 @@ function renderWidgetManager(){
     selectedTarget:target,
     onReceiverReport:acceptWidgetReceiverReport,
     onLoadedWidgets:syncLoadedWidgetMenu,
-    onOpenMonitor:id=>setNav('loaded-widget:'+id),
     request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?(body?.widget_id==='picker'&&body.action==='install'?250000:120000):15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
