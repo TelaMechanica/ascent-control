@@ -341,3 +341,114 @@ def test_disable_then_reenable_preserves_enrollment_and_reverifies_without_reins
     assert result['already_verified'] is True                 # ENROLL SKIPPED_ALREADY_ENROLLED
     assert probe_calls['n'] >= 1, 'fresh publickey-auth verification did not run'
     assert not any(e[0] == 'install_key' for e in log)        # key NOT reinstalled
+
+
+# -- A6 follow-up (Codex review of 80a84ca): prove the saved enrollment is actually
+# REUSED, not a mock that assumes trust. These drive the REAL
+# ReceiverService.enrollment_authenticated() -- the function that decides "already set
+# up" -- backed by a real ProtectedEnrollments store, with ONLY the SSH transport (the
+# genuine receiver boundary) doubled. Trust is therefore derived from the persisted
+# record + the selected receiver identity, the same throughout the cycle.
+
+
+def _reuse_env(tmp_path):
+    from types import SimpleNamespace
+    from ascent_core.service_access import ReceiverBinding
+    from ascent_core.service_target import ReceiverTarget
+    from ascent_core.service_channel import LOOPBACK
+    from ascent_core.service_receiver import ReceiverService
+    from ascent_core.service_enrollment import ProtectedEnrollments
+    from ascent_core.service_credentials import CredentialError
+    from test_service_credentials import FakeProtection, synthetic
+
+    import base64
+    import struct
+    credential = synthetic()                       # ssh-ed25519 managed credential
+    _host_blob = struct.pack('>I', 11) + b'ssh-ed25519' + struct.pack('>I', 32) + bytes([5]) * 32
+    host_key = 'ssh-ed25519 ' + base64.b64encode(_host_blob).decode()   # valid synthetic host key
+    target = ReceiverTarget(ReceiverBinding(1, 'synthetic-receiver', 'synthetic-binding'),
+                            LOOPBACK, LOOPBACK, 1, 'synthetic-port', 'synthetic-firmware',
+                            'synthetic-receiver')
+
+    class Selector:
+        def capture(self): return target
+        def check(self, t):
+            from ascent_core.service_access import AccessDenied
+            if t != target: raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        check_selection = check
+
+    class Vault:                                    # kind-aware, like _selected_service_credential
+        def __init__(self, kind): self.kind = kind
+        def load(self):
+            if self.kind == 'ed25519': return credential
+            raise CredentialError('CREDENTIAL_NOT_PRESENT')   # only an ed25519 key is held
+
+    calls = {'observe': 0, 'authenticate': 0, 'discard': 0}
+
+    class Transport:                                # the one genuine receiver boundary, doubled
+        def observe(self, t, check): check(); calls['observe'] += 1; return host_key
+        def authenticate(self, t, host_public_key, cred, check):
+            check(); calls['authenticate'] += 1
+            assert cred == credential               # the credential the record selected is used
+            return ('proof',)
+        def discard(self, proof): calls['discard'] += 1
+
+    store = ProtectedEnrollments(tmp_path / 'records', protector=FakeProtection())
+    state = [True]
+    controller = ReceiverService(selector=Selector(), credentials=lambda kind: Vault(kind),
+                                 enrollments=store, transport=Transport(), enabled=lambda: state[0])
+    return SimpleNamespace(controller=controller, store=store, state=state, calls=calls,
+                           credential=credential, target=target, host_key=host_key,
+                           records_dir=tmp_path / 'records')
+
+
+def _records_bytes(env):
+    return sorted(p.read_bytes() for p in env.records_dir.glob('*.dpapi'))
+
+
+def test_enrollment_authenticated_reuses_the_persisted_record_across_the_cycle(tmp_path):
+    from ascent_core.service_enrollment import ReceiverEnrollment
+    from ascent_core.service_records import host_key_fingerprint
+    from ascent_core.service_access import AccessDenied
+    env = _reuse_env(tmp_path)
+    record = ReceiverEnrollment(env.target.binding.receiver_identity, env.host_key,
+                                host_key_fingerprint(env.credential.public_key))
+    env.store.save_new(record)
+    before = _records_bytes(env)
+
+    # reuse: lookup(identity) found the record, its client credential authenticated.
+    assert env.controller.enrollment_authenticated() is True
+    assert env.calls['authenticate'] == 1 and env.calls['discard'] == 1
+
+    env.state[0] = False                                   # desktop disable
+    with pytest.raises(AccessDenied, match='PROVIDER_UNAVAILABLE'):
+        env.controller.enrollment_authenticated()
+
+    env.state[0] = True                                    # re-enable: SAME persisted record
+    assert env.controller.enrollment_authenticated() is True
+    assert _records_bytes(env) == before                   # record byte-identical across cycle
+    assert env.store.lookup(env.target.binding.receiver_identity) == record
+
+
+def test_enrollment_authenticated_is_false_without_a_persisted_record(tmp_path):
+    # negative (missing): no record for this identity -> not reused, transport never reached.
+    env = _reuse_env(tmp_path)
+    assert env.controller.enrollment_authenticated() is False
+    assert env.calls['authenticate'] == 0
+
+
+def test_enrollment_authenticated_is_false_on_mismatched_enrollment(tmp_path):
+    # negative (mismatched): a record exists for the identity, but its client fingerprint
+    # is a DIFFERENT key than the held credential -> not our enrollment, read False.
+    import base64
+    import struct
+    from ascent_core.service_enrollment import ReceiverEnrollment
+    from ascent_core.service_records import host_key_fingerprint
+    env = _reuse_env(tmp_path)
+    other_blob = struct.pack('>I', 11) + b'ssh-ed25519' + struct.pack('>I', 32) + bytes([9]) * 32
+    other_pub = 'ssh-ed25519 ' + base64.b64encode(other_blob).decode()
+    record = ReceiverEnrollment(env.target.binding.receiver_identity, env.host_key,
+                                host_key_fingerprint(other_pub))
+    env.store.save_new(record)
+    assert env.controller.enrollment_authenticated() is False
+    assert env.calls['authenticate'] == 0                  # mismatch rejected before auth
