@@ -655,3 +655,28 @@ transfer or final verification. Device-reported flash completion remains
 visible when final verification is incomplete. The existing timing budget is
 retained. The target version is inferred from the filename, and physical bridge
 and reconnect qualification is pending.
+
+## Nightwitch shared panel candidate
+
+The Ascent VRX Max WF and HF panel preview includes C01 Mild. Its approved interim
+idle cycles through ten six-second Gen 1 actions. The opening waits for
+receiver readiness. Menu exit resumes from rest. Finishers are excluded.
+The four default display lines are Mode, Frequency, Power and RX MCS.
+Missing readings show a dash. The panel keeps the configured selectors
+when Tracker reporting stops. Saved three-line layouts gain Mode at the top.
+
+Windows AC and AC+ composition checks and the host bridge simulation passed
+against the PR 5 candidate. Live telemetry, peer replacement, deployment and
+factory return still require physical qualification. The private preview
+keeps the shared firmware transfer gate closed.
+
+Both editions expose local panel preferences in Settings. AC+ shows Manage
+Front Panel after verified Service Mode setup on a supported Max. It remains
+available offline. Use Default Front Panel hides the manager and preserves
+the saved assignments. Returning to factory firmware requires a separate
+confirmed action. C02 is deferred.
+
+Private firmware templates and a compatible receiver bridge are required
+for hardware deployment. Panel settings, display assignments and 5D profiles
+can be edited offline. The paired link and station controls still require
+hardware qualification.

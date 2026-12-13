@@ -1,8 +1,12 @@
 # Publisher trust direction for the provisional SDK
 
-Status: proposed implementation contract for independent review. No signing or
-production execution is implemented. The operator retains the final trust-policy
-decision; reviewer recommendation is not operator acceptance of an executor.
+Anyone may create and import a declarative widget without registering a
+publisher or requesting vendor approval. SDK 0.2 local forms run without
+receiver access. SDK 0.3 can request a read-only hardware profile. A grant
+is specific to the package and current receiver session.
+
+The following proposal covers future executable packages and authenticated
+release catalogs. It does not add a signing requirement to declarative widgets.
 
 The open framework separates four independent decisions:
 

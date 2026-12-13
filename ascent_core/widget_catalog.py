@@ -44,7 +44,7 @@ def _inspect(data, *, include_view=False):
 
 
 def read_declarative_view(library, name, expected):
-    """Revalidate a user-selected SDK ZIP snapshot before displaying its text."""
+    """Revalidate a user-selected SDK ZIP snapshot before displaying its local view."""
     if (not isinstance(name, str) or not _safe_name(name) or not name.lower().endswith('.zip')
             or not isinstance(expected, str) or not re.fullmatch(r'[a-f0-9]{64}', expected)):
         raise ValueError('Invalid declarative view selection')

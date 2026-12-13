@@ -164,7 +164,18 @@ def check_desktop(root):
     actual={p.relative_to(root).as_posix() for p in (root/'runtime').rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix!='.pyc'}
     profile=json.loads((root/'release/public-payload.json').read_text())
     desktop={item['source']:item for item in profile['files'] if item['source'].startswith('runtime/')}
-    reviewed=set(expected)|set(desktop)
+    # Panel helpers are source inputs for the separate AC+ preview only.
+    # Their hashes are checked here without admitting them to the desktop.
+    panel=profile.get('panel_overlay_sources', {})
+    names={'runtime/front_panel_firmware.py','runtime/tracker_pairing.py','runtime/panel_mapster.py'}
+    if set(panel)!=names or names.intersection(desktop):
+        raise SystemExit('Unexpected panel overlay inventory.')
+    for name in names:
+        path=root/name
+        _ordinary(path)
+        if hashlib.sha256(path.read_bytes()).hexdigest()!=panel[name]:
+            raise SystemExit('Panel overlay source has changed: '+name)
+    reviewed=set(expected)|set(desktop)|names
     if actual!=reviewed:
         raise SystemExit('Runtime inventory differs from the reviewed import manifest.')
     from verify_public_build import check_python

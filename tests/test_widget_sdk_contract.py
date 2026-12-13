@@ -24,11 +24,14 @@ def test_cli_reports_local_contract_without_package():
     result = run_sdk("contract")
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == package_contract() == {
-        "sdk": "0.1.0-dev",
+        "sdk": "0.3.0-dev",
         "manifest_schema": "ascent.widget.v0",
-        "manifest_sdk": "0.1",
+        "manifest_sdk": "0.2",
         "allowed_capabilities": ["host.version.read"],
-        "view_types": ["text"],
+        "view_types": ["text", "form"],
+        "legacy_text_sdk": "0.1",
+        "form_capabilities": [],
+        "profile_form": {"sdk": "0.3", "capabilities": ["receiver.profile.read"]},
         "executable": False,
     }
 

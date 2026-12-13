@@ -2,6 +2,41 @@ using System.Diagnostics;
 using System.Text.Json;
 using Ascent.Desktop;
 
+// Compare the two owned Windows publishes without launching the desktop or touching hardware.
+if (args.Length == 3 && args[0] == "panel-publish-policy")
+{
+    var backend = new Uri("http://127.0.0.1:45678/");
+    var view = new object();
+    int cases = 0;
+    foreach (var privateBuild in new[] { false, true })
+    {
+        var root = Path.GetFullPath(args[privateBuild ? 2 : 1]);
+        if (File.ReadAllText(Path.Combine(root, "ascent_edition.txt")).Trim() != "acplus") return 2;
+        var assembly = System.Reflection.Assembly.LoadFile(Path.Combine(root, "AscentControl.dll"));
+        var method = assembly.GetType("Ascent.Desktop.ServiceHostRequestPolicy", true)!
+            .GetMethod("ShouldAttach", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        foreach (var path in new[] { "front-panel/probe", "front-panel/build", "front-panel/factory",
+            "front-panel/push", "front-panel/status", "tracker/aat-read", "tracker/panel-control",
+            "service-mode/local/activate", "service-mode/local/enabled" })
+        {
+            bool Expected(string page, string verb, object sender, bool script, bool expected)
+            {
+                ++cases;
+                return (bool)method.Invoke(null, new object[] {backend, view, sender, page,
+                    new Uri(backend, "/api/" + path).ToString(), verb, script})! == expected;
+            }
+            var home = backend.ToString();
+            if (!Expected(home, "POST", view, true, privateBuild || path.StartsWith("service-mode/")) ||
+                !Expected(home, "GET", view, true, false) ||
+                !Expected(home, "POST", view, false, false) ||
+                !Expected(home, "POST", new object(), true, false) ||
+                !Expected("https://widget.invalid/", "POST", view, true, false)) return 1;
+        }
+    }
+    Console.WriteLine(JsonSerializer.Serialize(new { passed = true, publish_policy_cases = cases }));
+    return 0;
+}
+
 if (args.Length == 1 && args[0] == "token-policy")
 {
     var backend = new Uri("http://127.0.0.1:45678/");
@@ -17,9 +52,19 @@ if (args.Length == 1 && args[0] == "token-policy")
         passed.Add(!Check(Origin("/"), Origin("/api/service-mode/local/" + path), method, false));
     }
     foreach (var entry in new[] {
+        ("POST", "/api/tracker/panel-control"),
+        ("POST", "/api/front-panel/probe"),
+        ("POST", "/api/front-panel/push"),
+        ("POST", "/api/front-panel/status"),
+        ("POST", "/api/tracker/aat-read"),
+        ("POST", "/api/front-panel/build"),
+        ("POST", "/api/settings/panel-button"),
+        ("POST", "/api/front-panel/stage-fields"),
+        ("POST", "/api/settings/panel-costume"), ("POST", "/api/settings/panel-field"),
+        ("POST", "/api/front-panel/factory"),
         ("GET", "/api/widgets/local/catalog"), ("POST", "/api/widgets/local/rescan"), ("POST", "/api/widgets/local/open-folder"),
         ("GET", "/api/widgets/packages/discover"), ("POST", "/api/widgets/packages/import"),
-        ("POST", "/api/widgets/tracker/home"),
+        ("POST", "/api/widgets/tracker/home"), ("POST", "/api/widgets/packages/profile"),
         ("POST", "/api/widgets/packages/load"), ("POST", "/api/widgets/packages/unload"),
         ("GET", "/api/vtx-recovery"), ("POST", "/api/vtx-recovery/action"),
         ("POST", "/api/service-mode/local/enabled"),

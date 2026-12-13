@@ -245,14 +245,84 @@ def check(package, source, receiver_bundle, *, output_directory=None):
         print(f'Imported {package} from {review.revision} with receiver component {receiver}')
 
 
+def build_catalog(packages, sequence, *, previous=None):
+    """Catalog reviewed distribution ZIPs only. Never invoke a widget or read receiver state."""
+    from ascent_core import widget_release_catalog as catalog
+
+    releases = {}
+    if previous is not None:
+        for item in catalog.validate_catalog(previous)['releases']:
+            releases[item['package']['name']] = item
+    if not packages:
+        raise ValueError('No reviewed ZIPs supplied')
+    for name, data in packages.items():
+        if name not in PACKAGES or not isinstance(data, bytes) or len(data) > catalog.MAX_PACKAGE_BYTES:
+            raise ValueError('Expected a reviewed distribution ZIP')
+        widget, version, review, desktop, receiver = tracker_bench.UNIFIED_WIDGET_SPECS[name]
+        owner, component, digest = tracker_bench.RECEIVER_BUNDLES[receiver]
+        if owner != widget or review.widget != widget:
+            raise ValueError('Reviewed components belong to different widgets')
+        releases[name] = {
+            'widget': widget, 'version': version, 'repository': 'TelaMechanica/ascent-' + widget,
+            'sdk': catalog.RUNTIME_SCHEMA, 'package_schema': catalog.PACKAGE_SCHEMA,
+            'additional_permissions': [],
+            'package': {'name': name, 'sha256': sha256(data).hexdigest()},
+            'provider': {'name': desktop, 'revision': review.revision, 'sha256': review.digest},
+            'bundle': {'name': receiver, 'version': component, 'sha256': digest},
+        }
+    doc = {'schema': catalog.SCHEMA, 'repository': catalog.REPOSITORY, 'sequence': sequence,
+           'releases': [releases[name] for name in sorted(releases)]}
+    raw = (json.dumps(doc, sort_keys=True, separators=(',', ':')) + '\n').encode()
+    catalog.validate_catalog(raw, previous=previous)
+    for name, data in packages.items():
+        catalog.verify_package(raw, name, data)
+    return raw
+
+
+def _catalog_cli(args, parser):
+    from ascent_core import widget_release_catalog as catalog
+
+    if (args.package or args.pin or args.source or args.receiver_bundle or args.output_directory
+            or not args.sequence or len(args.catalog) > len(PACKAGES)):
+        parser.error('use --catalog ZIP ... --sequence N [--previous FILE] separately from build options')
+
+    def read(path, limit):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('Expected a regular local file')
+        with path.open('rb') as handle:
+            return handle.read(limit + 1)
+
+    try:
+        packages = {}
+        for path in args.catalog:
+            if path.name in packages or path.name not in PACKAGES:
+                raise ValueError('Duplicate or unreviewed widget package')
+            packages[path.name] = read(path, catalog.MAX_PACKAGE_BYTES)
+        prior = read(args.previous, catalog.MAX_CATALOG_BYTES) if args.previous else None
+        raw = build_catalog(packages, args.sequence, previous=prior)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    included = {tracker_bench.UNIFIED_WIDGET_SPECS[name][0] for name in packages}
+    for widget in sorted(set(catalog.WIDGETS) - included):
+        print(f'Skipped {widget}: no reviewed unified ZIP supplied for this run.', file=sys.stderr)
+    sys.stdout.buffer.write(raw)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('package', choices=PACKAGES)
+    parser.add_argument('package', choices=PACKAGES, nargs='?')
+    parser.add_argument('--catalog', nargs='+', type=Path, help='Emit data-only JSON from reviewed local ZIPs')
+    parser.add_argument('--sequence', type=int)
+    parser.add_argument('--previous', type=Path)
     parser.add_argument('--source', type=Path)
     parser.add_argument('--receiver-bundle', type=Path)
     parser.add_argument('--output-directory', type=Path)
     parser.add_argument('--pin', action='store_true')
     args = parser.parse_args()
+    if args.catalog:
+        return _catalog_cli(args, parser)
+    if not args.package or args.previous is not None or args.sequence is not None:
+        parser.error('specify a package or use --catalog with --sequence')
     if args.pin:
         print(tracker_bench.UNIFIED_WIDGET_SPECS[args.package][2].revision)
     elif args.source and args.receiver_bundle:

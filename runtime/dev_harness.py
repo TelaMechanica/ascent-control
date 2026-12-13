@@ -391,6 +391,18 @@ def _build_activation_orchestrator(body=None):
     return orchestrator, state
 
 
+def panel_setup_after_activation(result, target):
+    if result.get('ok') is not True or str(target.get('device_name')).lower() not in (
+            'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+        return
+    result['panel_setup_available'] = True
+    try:
+        local_settings.remember_panel_setup()
+    except (OSError, local_settings.LocalSettingsError):
+        # A preference write failure must never cause another key installation.
+        result['panel_setup_saved'] = False
+
+
 def _service_mode_ui_result(res, captured=None):
     """Add the backward-compatible fields the (hash-pinned) UI reads to the
     orchestrator's rich result, without losing the state-machine fields.
@@ -487,6 +499,7 @@ def local_service_activate(body=None):
         try:
             result = _service_mode_ui_result(raw, captured)
             if result['ok'] and captured.get('dependency_selection'):
+                panel_setup_after_activation(result, captured['dependency_selection'][1])
                 # A pack failure cannot invalidate a verified key or trigger a reinstall.
                 try:
                     result['widget_dependencies'] = _receiver_service().prepare_widget_dependencies(
@@ -779,6 +792,16 @@ def _netrunner_ap_start_refusal(error):
     return {'ok': False, 'message': messages.get(str(error), 'Access point start was not confirmed. Refresh Network before retrying.')}
 
 
+def panel_helpers_present():
+    """The public desktop omits the private panel preview and its images."""
+    from importlib.util import find_spec
+    for name in ('front_panel_firmware', 'tracker_pairing'):
+        spec = find_spec(name)
+        if not spec or not spec.origin or Path(spec.origin).resolve().parent != ROOT.resolve():
+            return False
+    return True
+
+
 def netrunner_widget_status():
     from ascent_core.picker_unload import picker_max_load_available
     from ascent_core.service_access import AccessDenied
@@ -811,6 +834,28 @@ def netrunner_widget_status():
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 pass
         report = {**report, 'picker_inventory': picker}
+        if APP_EDITION == EDITION_ACPLUS and target.get('device_name', '').lower() in (
+                'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            try:
+                report['tracker_boot'] = service.tracker_boot_inventory(reviewed_target=target)
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                report['tracker_boot'] = None
+            try:
+                report['panel_updater'] = service.panel_updater_inventory(reviewed_target=target)
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                report['panel_updater'] = None
+            if ((report['tracker_boot'] or {}).get('installed') and
+                    (report['panel_updater'] or {}).get('state') != 'tracker_legacy'):
+                try:
+                    report['tracker_pairing'] = service.tracker_pairing_inventory(reviewed_target=target)
+                except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                    report['tracker_pairing'] = None
+            report['panel_recovery'] = None
+            if (report['panel_updater'] or {}).get('state') == 'tracker':
+                try:
+                    report['panel_recovery'] = service.panel_recovery_inventory(reviewed_target=target)
+                except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                    pass
         if family == 'max':
             try:
                 from ascent_core import tracker_station
@@ -848,6 +893,8 @@ def netrunner_widget_status():
             raise AccessDenied('WIDGET_BOOT_CHANGED')
         report['selection_epoch'] = binding.selection_epoch
         report['receiver_session'] = session
+        if APP_EDITION == EDITION_ACPLUS and 'tracker_boot' in report:
+            report['panel_selection_epoch'] = getattr(binding, 'selection_epoch', None)
         return {'ok': True, **report, 'lifecycle': tracker_bench.receiver_lifecycle(report, packages)}
     except (AccessDenied, CredentialError) as error:
         return {'ok': False, 'error': str(error)}
@@ -6731,7 +6778,7 @@ class Handler(SimpleHTTPRequestHandler):
             return {'ok': True, 'packages': packages, 'incompatible': rejected,
                     'tracker': tracker_bench.view.status(),
                     'monitors': self.server.reviewed_widget_views.status(),
-                    'declarative': self.server.declarative_widget_views.status()}
+                    'declarative': self.server.declarative_widget_views.status(selection=SESSION.generation)}
         target = urlparse(self.path)
         lengths = self.headers.get_all('Content-Length', [])
         if (target.params or target.query or target.fragment or len(lengths) != 1
@@ -7032,6 +7079,43 @@ class Handler(SimpleHTTPRequestHandler):
             return {'ok': True, 'tracker': tracker_bench.view.status()}
         raise ValueError('Invalid widget package request')
 
+    def _local_widget_profile(self):
+        from ascent_core.service_access import AccessDenied
+        from ascent_core.widget_sdk import _json
+
+        if not self._require_service_mode() or not self._require_host_session():
+            return
+        target = urlparse(self.path)
+        lengths = self.headers.get_all('Content-Length', [])
+        try:
+            if (target.params or target.query or target.fragment or len(lengths) != 1
+                    or self.headers.get_all('Transfer-Encoding', []) or not 0 < int(lengths[0]) <= 1024):
+                raise ValueError('Invalid profile request framing')
+            body = _json(self.rfile.read(int(lengths[0])))
+            if not isinstance(body, dict):
+                raise ValueError('Invalid profile request')
+
+            def observe(selection, prior, check):
+                if HOST_STATE.get('shutting_down') or DEVICE_OPERATION_STATE.get('active'):
+                    raise AccessDenied('RECEIVER_UNAVAILABLE')
+                return _receiver_service().local_widget_profile(selection, prior, check)
+
+            # Keep device selection stable across both file checks. A revoke
+            # must reach the active grant even during a bounded receiver read.
+            locked = body.get('action') != 'revoke'
+            if locked and not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                raise AccessDenied('DEVICE_BUSY')
+            try:
+                result = self.server.declarative_widget_views.profile_action(
+                    local_settings.widget_library_root().absolute(), body, observe, lambda: SESSION.generation)
+            finally:
+                if locked:
+                    DEVICE_MUTATION_LOCK.release()
+        except (AccessDenied, CredentialError, OSError, ValueError, subprocess.TimeoutExpired):
+            self.json_response({'ok': False, 'error': 'WIDGET_PROFILE_UNAVAILABLE'}, 409)
+            return
+        self.json_response({'ok': True, **result})
+
     def _local_widget_package_reply(self, action):
         if not self._require_host_session():
             return
@@ -7161,6 +7245,12 @@ class Handler(SimpleHTTPRequestHandler):
                 self.json_response({'ok': False, 'error': str(error)}, 409)
             return
         if p == "/api/app":
+            # Local layout preferences exist in both editions. File presence
+            # only informs the UI. Image verification still happens at build.
+            templates = []
+            if APP_EDITION == EDITION_ACPLUS and panel_helpers_present():
+                templates = [name for name in (*local_settings.PANEL_COSTUMES, 'default', 'tracker')
+                             if (ROOT / 'panel-templates' / (name + '.bin')).is_file()]
             self.json_response({
                 "name": "Ascent Control",
                 "version": APP_VERSION,
@@ -7172,6 +7262,14 @@ class Handler(SimpleHTTPRequestHandler):
                 "mode": "operation-qualified",
                 "ground": HOST_CFG["ground"],
                 "night_default": True,
+                "shared_panel_profile": local_settings.shared_panel_profile(),
+                "panel_fields": local_settings.panel_fields(),
+                "panel_costumes": list(local_settings.PANEL_COSTUMES),
+                "panel_costume": local_settings.panel_costume(),
+                "front_panel_profiles": local_settings.front_panel_profiles() if APP_EDITION == EDITION_ACPLUS else {},
+                "nightwitch_enabled": local_settings.nightwitch_enabled(),
+                "panel_setup_available": local_settings.load().get("panel_setup_available") is True,
+                "panel_templates": templates,
             })
             return
         if p == "/api/rf-diagnostics":
@@ -7410,6 +7508,9 @@ class Handler(SimpleHTTPRequestHandler):
             result, status = _fcc_request('set', body)
             self.json_response(result, status)
             return
+        if p == '/api/widgets/packages/profile':
+            self._local_widget_profile()
+            return
         if p in ('/api/widgets/packages/import', '/api/widgets/packages/load', '/api/widgets/packages/unload'):
             self._local_widget_package_reply(p.rsplit('/', 1)[1])
             return
@@ -7498,6 +7599,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.json_response({'ok': False, 'error': 'INVALID_SERVICE_REQUEST'}, 400)
                 return
             result = set_desktop_service_mode(body, self.server.reviewed_widget_views)
+            if result.get('enabled') is False:
+                self.server.declarative_widget_views.revoke_profiles()
             self.json_response(result, 200 if result.get('ok') else 409)
             return
         if p == '/api/service-mode/local/activate':
@@ -7602,6 +7705,331 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self.json_response({"ok": False, "error": "CGC_SEND_FAILED",
                                     "message": sanitize_error(f"{type(e).__name__}: {e}")}, 502)
+            return
+        if p == "/api/tracker/aat-read":
+            if APP_EDITION != EDITION_ACPLUS:
+                self.json_response({"ok": False, "error": "ACPLUS_REQUIRED"}, 403)
+                return
+            if not self._require_host_session():
+                return
+            if not panel_helpers_present():
+                self.json_response({"ok": False, "error": "PANEL_PREVIEW_UNAVAILABLE"}, 409)
+                return
+            import tracker_pairing
+            try:
+                body = self._read_json_body()
+                if body == {"action": "list"}:
+                    self.json_response({"ok": True, "ports": tracker_pairing.usb_ports()})
+                elif body.get("action") == "read":
+                    self.json_response({"ok": True, "aat": tracker_pairing.read_selected(body.get("id"), body.get("port"))})
+                else:
+                    raise ValueError("Select an AAT setup action.")
+            except (OSError, RuntimeError, ValueError, ImportError) as error:
+                self.json_response({"ok": False, "message": sanitize_error(str(error))}, 409)
+            return
+        if p == "/api/front-panel/stage-fields":
+            from ascent_core.service_access import AccessDenied
+            if APP_EDITION != EDITION_ACPLUS or not local_settings.nightwitch_enabled():
+                self.json_response({'ok': False, 'error': 'FRONT_PANEL_DISABLED'}, 403)
+                return
+            if not self._require_host_session():
+                return
+            if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                self.json_response({'ok': False, 'error': 'DEVICE_BUSY'}, 409)
+                return
+            try:
+                body = self._read_json_body()
+                if (set(body) != {'receiver', 'boot_id', 'selection_epoch', 'fields', 'confirmed'}
+                        or body['confirmed'] is not True or type(body['selection_epoch']) is not int
+                        or not isinstance(body['receiver'], dict) or not body['receiver']
+                        or not isinstance(body['fields'], list)):
+                    raise ValueError()
+                target = body['receiver']
+                service = _receiver_service()
+                binding, session = service.widget_manager_session(reviewed_target=target)
+                if (binding.selection_epoch != body['selection_epoch'] or not session['boot_id']
+                        or session['boot_id'] != body['boot_id'] or session['receiver_id'] != target['device_id']):
+                    raise AccessDenied('RECEIVER_BINDING_CHANGED')
+                unit = hashlib.sha256(target['device_id'].encode()).hexdigest()
+                if DEVICE_OPERATION_STATE.get('active') or (local_settings.config_root() /
+                        ('panel-pending-' + unit + '.json')).exists():
+                    raise AccessDenied('DEVICE_BUSY')
+                startup = service.tracker_boot_inventory(reviewed_target=target) or {}
+                owner = service.panel_updater_inventory(reviewed_target=target) or {}
+                if (startup.get('installed') is not True or startup.get('paused')
+                        or owner.get('state') != 'tracker'):
+                    raise AccessDenied('TRACKER_UNAVAILABLE')
+                fields = local_settings.panel_fields()
+                if fields != body['fields'] or not local_settings.nightwitch_enabled():
+                    raise AccessDenied('PANEL_FIELDS_CHANGED')
+                service.stage_panel_fields(reviewed_target=target, binding=binding,
+                                           boot_id=session['boot_id'], fields=fields)
+                current, after = service.widget_manager_session(reviewed_target=target)
+                if (current != binding or after['boot_id'] != session['boot_id']
+                        or fields != local_settings.panel_fields() or not local_settings.nightwitch_enabled()):
+                    raise AccessDenied('PANEL_FIELDS_UNVERIFIED')
+                self.json_response({'ok': True, 'persistent': True, 'fields': fields})
+            except (KeyError, ValueError, TypeError):
+                self.json_response({'ok': False, 'error': 'PANEL_FIELDS_INVALID'}, 400)
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                self.json_response({'ok': False, 'error': 'PANEL_FIELDS_UNVERIFIED'}, 409)
+            finally:
+                DEVICE_MUTATION_LOCK.release()
+            return
+        if p == "/api/tracker/panel-control":
+            from ascent_core.service_access import AccessDenied
+            if APP_EDITION != EDITION_ACPLUS:
+                self.json_response({'ok': False, 'error': 'TRACKER_UNAVAILABLE'}, 403)
+                return
+            if not self._require_host_session():
+                return
+            if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                self.json_response({'ok': False, 'error': 'DEVICE_BUSY'}, 409)
+                return
+            try:
+                body = self._read_json_body()
+                if (not isinstance(body, dict) or set(body) != {'receiver','boot_id','action','confirmed'}
+                        or body['confirmed'] is not True or not isinstance(body['receiver'], dict)
+                        or body['action'] not in ('pause','resume')):
+                    raise ValueError()
+                service = _receiver_service()
+                target = body['receiver']
+                _, session = service.widget_manager_session(reviewed_target=target)
+                if not session['boot_id'] or session['boot_id'] != body['boot_id']:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+                unit = hashlib.sha256(target['device_id'].encode()).hexdigest()
+                if DEVICE_OPERATION_STATE.get('active') or (local_settings.config_root() /
+                        ('panel-pending-' + unit + '.json')).exists():
+                    raise AccessDenied('DEVICE_BUSY')
+                pause = body['action'] == 'pause'
+                startup = service.tracker_boot_inventory(reviewed_target=target) or {}
+                owner = (service.panel_updater_inventory(reviewed_target=target) or {}).get('state')
+                if (startup.get('installed') is not True or startup.get('startup') is not pause or
+                        (pause and owner not in ('tracker','tracker_legacy')) or
+                        (not pause and (not local_settings.nightwitch_enabled() or
+                            startup.get('paused') is not True or owner != 'present'))):
+                    raise AccessDenied('TRACKER_STATE_CHANGED')
+                result = service.tracker_panel_control(reviewed_target=target, boot_id=session['boot_id'],
+                                                       action=body['action'])
+                current = service.tracker_boot_inventory(reviewed_target=target) or {}
+                _, after = service.widget_manager_session(reviewed_target=target)
+                if (after['boot_id'] != session['boot_id'] or current.get('startup') is not (not pause)
+                        or bool(current.get('paused')) != pause or current.get('installed') is not True):
+                    raise AccessDenied('TRACKER_CONTROL_UNVERIFIED')
+                self.json_response(result)
+            except (KeyError, ValueError, TypeError):
+                self.json_response({'ok': False, 'error': 'TRACKER_REQUEST_INVALID'}, 400)
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired) as error:
+                code = str(error) if str(error) in ('TRACKER_SOURCES_ACTIVE','TRACKER_ROLLED_BACK',
+                    'DEVICE_BUSY','WIDGET_BOOT_CHANGED','TRACKER_STATE_CHANGED') else 'TRACKER_CONTROL_UNVERIFIED'
+                self.json_response({'ok': False, 'error': code}, 409)
+            finally:
+                DEVICE_MUTATION_LOCK.release()
+            return
+        if p in ("/api/front-panel/push", "/api/front-panel/status"):
+            from ascent_core.service_access import AccessDenied
+            push = p.endswith('/push')
+            if APP_EDITION != EDITION_ACPLUS or (push and not local_settings.nightwitch_enabled()):
+                self.json_response({"ok": False, "error": "FRONT_PANEL_DISABLED"}, 403)
+                return
+            if not self._require_host_session():
+                return
+            if not panel_helpers_present():
+                self.json_response({"ok": False, "error": "PANEL_PREVIEW_UNAVAILABLE"}, 409)
+                return
+            if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                self.json_response({"ok": False, "error": "DEVICE_BUSY"}, 409)
+                return
+            try:
+                import front_panel_firmware
+                body = self._read_json_body()
+                keys = {'receiver', 'boot_id'}
+                shared = push and isinstance(body, dict) and body.get('mode') in local_settings.PANEL_COSTUMES
+                if shared:
+                    keys.add('selection_epoch')
+                if push:
+                    keys.update(('mode', 'sha256', 'partner', 'factory_version', 'confirmed'))
+                if not isinstance(body, dict) or set(body) != keys or not isinstance(body['receiver'], dict):
+                    raise ValueError()
+                if DEVICE_OPERATION_STATE.get('active'):
+                    raise AccessDenied('DEVICE_BUSY')
+                service = _receiver_service()
+                target = body['receiver']
+                binding, session = service.widget_manager_session(reviewed_target=target)
+                if not session['boot_id'] or session['boot_id'] != body['boot_id']:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+                if shared and (type(body['selection_epoch']) is not int
+                               or binding.selection_epoch != body['selection_epoch']
+                               or session.get('receiver_id') != target['device_id']):
+                    raise AccessDenied('RECEIVER_BINDING_CHANGED')
+                unit = hashlib.sha256(target['device_id'].encode()).hexdigest()
+                marker = local_settings.config_root() / ('panel-pending-' + unit + '.json')
+                if push:
+                    version = body['factory_version']
+                    if body['confirmed'] is not True or version not in ('1.18.4','1.18.5'):
+                        raise ValueError()
+                    if marker.exists():
+                        raise AccessDenied('PANEL_CHECK_RECEIPT')
+                    if (service.panel_updater_inventory(reviewed_target=target) or {}).get('state') != 'present':
+                        raise AccessDenied('PANEL_UART_UNAVAILABLE')
+                    if (service.tracker_boot_inventory(reviewed_target=target) or {}).get('startup') is not False:
+                        raise AccessDenied('PANEL_TRACKER_STARTUP')
+                    if shared:
+                        if body['partner'] is not None:
+                            raise ValueError()
+                        image = front_panel_firmware.shared_transfer_image(body['mode'], body['sha256'])
+                    else:
+                        image = front_panel_firmware.transfer_image(body['mode'], body['sha256'], partner=body['partner'])
+                    def reserve(tx):
+                        if not local_settings.nightwitch_enabled():
+                            raise AccessDenied('FRONT_PANEL_DISABLED')
+                        if shared and front_panel_firmware.shared_transfer_image(body['mode'], body['sha256']) != image:
+                            raise ValueError()
+                        marker.parent.mkdir(parents=True, exist_ok=True)
+                        with marker.open('x', encoding='utf8') as stream:
+                            json.dump(dict(transaction=tx, boot_id=session['boot_id'], mode=body['mode'],
+                                           sha256=body['sha256'], patch=version[-1]), stream)
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                    service.push_panel(reviewed_target=target, boot_id=session['boot_id'], mode=body['mode'],
+                                       patch=version[-1], image=image, reserve=reserve,
+                                       **({'selection_epoch': binding.selection_epoch} if shared else {}))
+                    self.json_response({'ok': True, 'state': 'pending'})
+                elif not marker.exists():
+                    self.json_response({'ok': True, 'state': 'none'})
+                else:
+                    record = json.loads(marker.read_text(encoding='utf8'))
+                    if record['boot_id'] != session['boot_id']:
+                        raise AccessDenied('PANEL_TRANSFER_UNVERIFIED')
+                    result = service.panel_transfer_status(reviewed_target=target,
+                        transaction=record['transaction'], patch=record['patch'])
+                    if result in ('verified', 'refused'):
+                        os.replace(marker, marker.with_name('panel-last-' + unit + '.json'))
+                    self.json_response({'ok': True, 'state': result, 'mode': record['mode'], 'sha256': record['sha256']})
+            except (ValueError, TypeError, KeyError):
+                self.json_response({'ok': False, 'error': 'PANEL_BUILD_UNVERIFIED'}, 400)
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired) as error:
+                code = str(error) if str(error) in ('PANEL_CHECK_RECEIPT','PANEL_UART_UNAVAILABLE',
+                    'PANEL_TRACKER_STARTUP','PANEL_TARGET_UNVERIFIED','DEVICE_BUSY','WIDGET_BOOT_CHANGED') else 'PANEL_TRANSFER_UNVERIFIED'
+                self.json_response({'ok': False, 'error': code}, 409)
+            finally:
+                DEVICE_MUTATION_LOCK.release()
+            return
+        if p in ("/api/front-panel/factory", "/api/front-panel/probe"):
+            probe = p == "/api/front-panel/probe"
+            from ascent_core.service_access import AccessDenied
+            if APP_EDITION != EDITION_ACPLUS or local_settings.nightwitch_enabled() != probe:
+                self.json_response({"ok": False, "error": "FRONT_PANEL_DISABLED" if probe else "NIGHTWITCH_MUST_BE_OFF"}, 403)
+                return
+            if not self._require_host_session():
+                return
+            if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                self.json_response({"ok": False, "error": "DEVICE_BUSY"}, 409)
+                return
+            try:
+                body = self._read_json_body()
+                if (set(body) != {'receiver', 'boot_id', 'confirmed'} or body.get('confirmed') is not True
+                        or not isinstance(body.get('receiver'), dict)):
+                    raise ValueError()
+                if DEVICE_OPERATION_STATE.get('active') or local_settings.nightwitch_enabled() != probe:
+                    raise AccessDenied('DEVICE_BUSY')
+                service = _receiver_service()
+                target = body['receiver']
+                _, session = service.widget_manager_session(reviewed_target=target)
+                if not session['boot_id'] or session['boot_id'] != body['boot_id']:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+                updater = service.panel_updater_inventory(reviewed_target=target)
+                if (updater or {}).get('state') != 'present':
+                    raise AccessDenied('PANEL_UART_UNAVAILABLE')
+                if (service.tracker_boot_inventory(reviewed_target=target) or {}).get('startup') is not False:
+                    raise AccessDenied('PANEL_TRACKER_STARTUP')
+                operation = service.probe_factory_panel if probe else service.restore_factory_panel
+                result = operation(reviewed_target=target, boot_id=session['boot_id'])
+                _, after = service.widget_manager_session(reviewed_target=target)
+                if session['boot_id'] != after['boot_id']:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+                response, status = result, 200
+            except ValueError:
+                response, status = {"ok": False, "error": "PANEL_CONFIRMATION_REQUIRED"}, 400
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired) as error:
+                code = str(error) if str(error) in ('PANEL_FACTORY_NOT_FOUND', 'PANEL_UART_UNAVAILABLE',
+                        'PANEL_TRACKER_STARTUP', 'DEVICE_BUSY', 'WIDGET_BOOT_CHANGED') else 'PANEL_FACTORY_UNVERIFIED'
+                response, status = {"ok": False, "error": code}, 409
+            finally:
+                DEVICE_MUTATION_LOCK.release()
+            self.json_response(response, status)
+            return
+        if p == "/api/front-panel/build":
+            if APP_EDITION != EDITION_ACPLUS or not local_settings.nightwitch_enabled():
+                self.json_response({"ok": False, "error": "FRONT_PANEL_DISABLED"}, 403)
+                return
+            if not self._require_host_session():
+                return
+            if not panel_helpers_present():
+                self.json_response({"ok": False, "error": "PANEL_PREVIEW_UNAVAILABLE"}, 409)
+                return
+            import front_panel_firmware
+            try:
+                request = self._read_json_body()
+                mode = request.get("mode")
+                if mode == "preview":
+                    if set(request) != {"mode", "costume", "bindings"}:
+                        raise ValueError("Expected sprite and 5D assignments only.")
+                    self.json_response(front_panel_firmware.preview_shared(request["costume"], request["bindings"]))
+                    return
+                if mode == "automatic":
+                    report = netrunner_widget_status()
+                    startup = (report.get("tracker_boot") or {}).get("startup")
+                    if (report.get("ok") is not True or type(startup) is not bool
+                            or not report.get("receiver_session", {}).get("boot_id")
+                            or request.get("receiver") != report.get("receiver")
+                            or request.get("session") != report.get("receiver_session")):
+                        self.json_response({"ok": False, "message": "Refresh the selected receiver’s startup mode."}, 409)
+                        return
+                    mode = "tracker" if startup else "default"
+                    if "expected_mode" in request and request["expected_mode"] != mode:
+                        self.json_response({"ok": False, "message": "Receiver startup changed. Refresh the receiver before building."}, 409)
+                        return
+                partner = request.get('partner')
+                self.json_response(front_panel_firmware.build(mode, partner=partner) if partner is not None
+                                   else front_panel_firmware.build(mode))
+            except (OSError, ValueError) as e:
+                self.json_response({"ok": False, "message": str(e)}, 400)
+            return
+        if p in ("/api/settings/panel-costume", "/api/settings/panel-field", "/api/settings/panel-button"):
+            if not local_settings.nightwitch_enabled():
+                self.json_response({"ok": False, "error": "FRONT_PANEL_DISABLED"}, 403)
+                return
+            if not self._require_host_session():
+                return
+            try:
+                body = self._read_json_body()
+                if p == "/api/settings/panel-button":
+                    self.json_response(local_settings.set_shared_panel_button(body.get("button"), body.get("action")))
+                elif p == "/api/settings/panel-field":
+                    self.json_response(local_settings.set_panel_field(body.get("line"), body.get("field")))
+                else:
+                    self.json_response(local_settings.set_panel_costume(body.get("costume")))
+            except (local_settings.LocalSettingsError, ValueError) as e:
+                self.json_response({"ok": False, "message": str(e)}, 400)
+            return
+        if p == "/api/settings/panel-assignment":
+            if APP_EDITION != EDITION_ACPLUS or not local_settings.nightwitch_enabled():
+                self.json_response({"ok": False, "error": "FRONT_PANEL_DISABLED"}, 403)
+                return
+            try:
+                body = self._read_json_body()
+                self.json_response(local_settings.set_panel_assignment(
+                    body.get("mode"), body.get("button"), body.get("action")))
+            except ValueError as e:
+                self.json_response({"ok": False, "message": str(e)}, 400)
+            return
+        if p == "/api/settings/nightwitch":
+            try:
+                body = self._read_json_body()
+                self.json_response(local_settings.set_nightwitch_enabled(body.get("enabled")))
+            except (local_settings.LocalSettingsError, ValueError) as e:
+                self.json_response({"ok": False, "message": str(e)}, 400)
             return
         if p == "/api/settings/auto-connect":
             body = self._read_json_body()

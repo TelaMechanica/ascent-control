@@ -20,6 +20,38 @@
     <FileVersion>$(AscentFileVersion)</FileVersion>
     <AssemblyVersion>$(AscentFileVersion)</AssemblyVersion>
   </PropertyGroup>
+  <ItemGroup Condition="'$(AscentPrivateACPlus)' == 'true'">
+    <Content Include="..\..\runtime\front_panel_firmware.py">
+      <Link>runtime\front_panel_firmware.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\runtime\panel_mapster.py">
+      <Link>runtime\panel_mapster.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\runtime\panel-templates\C01.bin">
+      <Link>runtime\panel-templates\C01.bin</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\runtime\tracker_pairing.py">
+      <Link>runtime\tracker_pairing.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\runtime\panel-templates\default.bin">
+      <Link>runtime\panel-templates\default.bin</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\runtime\panel-templates\tracker.bin">
+      <Link>runtime\panel-templates\tracker.bin</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
   </ItemGroup>
@@ -1098,6 +1130,11 @@
     </Content>
     <Content Include="..\..\ascent_core\widget_release.py">
       <Link>ascent_core\widget_release.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\ascent_core\widget_release_catalog.py">
+      <Link>ascent_core\widget_release_catalog.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>

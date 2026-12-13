@@ -72,7 +72,7 @@ function humanError(v){
 const I18N_STATIC = [
   ['[data-view="device"]','DEVICE INFO'], ['[data-view="fleet"]','MANAGE FLEET'],
   ['[data-view="firmware"]','MANAGE FIRMWARE'], ['[data-view="rf"]','MANAGE RF'],
-  ['[data-view="hub"]','MANAGE HUB'], ['[data-view="rc"]','MANAGE RC'],
+  ['[data-view="frontpanel"]','MANAGE FRONT PANEL'], ['[data-view="hub"]','MANAGE HUB'], ['[data-view="rc"]','MANAGE RC'],
   ['[data-view="maps"]','MAPSTER'], ['[data-view="recovery"]','VTX RECOVERY'],
   ['[data-view="settings"]','APPLICATION SETTINGS'], ['[data-view="diagnostics"]','DIAGNOSTICS'],
   ['#modeConfiguration','CONFIG'], ['#modeLive','LIVE'],
@@ -262,8 +262,10 @@ function loadingValues(){
 }
 
 function setNav(view){
- const allowed=['device','firmware','rf','hub','rc','fleet','repeater','widgetmanager','settings','diagnostics','widgetlayout','recovery'];
- if(!allowed.includes(view)&&!loadedWidgetPages.has(view))return;state.view=view;
+ const allowed=['device','firmware','rf','frontpanel','hub','rc','fleet','repeater','widgetmanager','settings','diagnostics','widgetlayout','recovery'];
+ if(!allowed.includes(view)&&!loadedWidgetPages.has(view))return;
+ trackerMaintenanceOpen=false;
+ state.view=view;
  $$('.nav').forEach(n=>n.classList.toggle('active',n.dataset.view===view));
  for(const key of (VIEW_RELOADS[view]||[]))state[key]=null;
  if(view==='recovery'&&!state.recoveryBusy)state.recovery=null;
@@ -273,6 +275,7 @@ function setNav(view){
    const n=netState();n.doc=null;n.error=null;n.busy=false;n.request=(n.request||0)+1;
  }
  state.fwLoading=false;if(view==='fleet')reloadFleetPage();render();
+ if((view==='frontpanel'&&pageVisible(view)&&!panelReceiverReason())||(view==='loaded-widget:tracker'&&state.app?.edition==='acplus'))void refreshWidgetReceiverReport();
 }
 
 const CONN={NO_DEVICE:'no_device',SCANNING:'scanning',DETECTED:'detected',
@@ -293,6 +296,7 @@ function connectionState(){
 }
 
 const loadedWidgetPages=new Map();
+let trackerMaintenanceOpen=false;
 let widgetPackageSnapshot={}, widgetReceiverReport=null, widgetReceiverGeneration=0;
 let pickerPreviewSelection=null, pickerPreviewRequest=0;
 function selectedWidgetTarget(){
@@ -309,12 +313,15 @@ function widgetSelectionKey(active){
 }
 function acceptWidgetReceiverReport(report){
   const key=widgetReceiverKey(selectedWidgetTarget());
-  const wasOpen=['loaded-widget:netrunner','loaded-widget:picker','loaded-widget:mapster'].includes(state.view);
+  const wasOpen=['loaded-widget:netrunner','loaded-widget:picker','loaded-widget:mapster'].includes(state.view)||
+    (state.app?.edition==='acplus'&&state.view==='loaded-widget:tracker');
   widgetReceiverGeneration++;
   widgetReceiverReport=key&&widgetReceiverKey(report?.receiver)===key&&
     globalThis.AscentWidgetCatalog?.boundWidgets?.(report)?report:null;
   syncLoadedWidgetMenu();
   if(wasOpen)render();
+  if(state.view==='frontpanel')updateFrontPanelStartup();
+  if(state.view==='settings')updateRecoveryStatus();
 }
 async function refreshWidgetReceiverReport(){
   const key=widgetReceiverKey(selectedWidgetTarget());
@@ -341,12 +348,15 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const trackerPackage=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='tracker'&&item.kind==='host'&&item.source==='library'&&typeof item.name==='string')
     .sort(compareTrackerVersions)[0];
+  const key=widgetReceiverKey(selectedWidgetTarget());
+  const receiverTracker=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&widgetReceiverReport?.tracker_boot?.installed===true;
   if(trackerUrl&&(!trackerPackage||tracker?.name===trackerPackage.name))loadedWidgetPages.set('loaded-widget:tracker',{id:'tracker',name:'Tracker',url:trackerUrl,embedded:true});
   else if(trackerPackage)loadedWidgetPages.set('loaded-widget:tracker',{
     id:'tracker',name:'Tracker',packageName:trackerPackage.name
   });
+  else if(state.app?.edition==='acplus'&&receiverTracker)
+    loadedWidgetPages.set('loaded-widget:tracker',{id:'tracker',name:'Tracker'});
   const monitorNames={picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
-  const key=widgetReceiverKey(selectedWidgetTarget());
   const receiverReport=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key?widgetReceiverReport:null;
   const widgets=receiverReport?.lifecycle.widgets;
   const netrunnerInstalled=widgets?.netrunner?.receiver_state==='present';
@@ -447,6 +457,13 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       candidate.previousDigest=view.sha256;
       continue;
     }
+    if(view.form){
+      // The loaded view must still match the current library selection.
+      if(candidate?.sha256&&candidate.sha256===view.sha256&&candidate.packageName===view.name)
+        loadedWidgetPages.set(key,{id:view.id,name:view.display_name,text:view.text,
+          version:view.version,digest:view.sha256,form:view.form,access:view.access});
+      continue;
+    }
     if(!candidate||(candidate.sha256&&candidate.sha256===view.sha256&&candidate.packageName===view.name))
       loadedWidgetPages.set(key,{name:view.display_name,text:view.text});
   }
@@ -497,9 +514,292 @@ async function handleTrackerHomeRequest(event){
 }
 window.addEventListener?.('message',handleTrackerHomeRequest);
 
-function renderLoadedWidget(view){
+// Host-owned permission controls. A form cannot supply endpoints, labels or request arguments.
+let profileWindowGeneration=0;
+function resetLocalProfilePanel(){
+  profileWindowGeneration++;
+  const view=loadedWidgetPages.get(state.view);
+  if(!view?.access)return;
+  const generation=profileWindowGeneration;
+  view.access.granted=false;
+  renderLoadedWidget(view);
+  // Refresh only host-local view metadata. No automatic grant or receiver read.
+  void fetchJson('/api/widgets/packages/discover',true,15000).then(found=>{
+    if(!found?.ok||generation!==profileWindowGeneration||loadedWidgetPages.get(state.view)?.digest!==view.digest)return;
+    syncLoadedWidgetMenu(found);
+    render();
+  });
+}
+function profilePanel(view){
+  const panel=document.createElement('div');
+  panel.className='panel panel-body';
+  const add=(tag,text)=>{
+    const node=document.createElement(tag);
+    node.textContent=text;
+    panel.appendChild(node);
+    return node;
+  };
+  add('h3','AC+ · RECEIVER PROFILE PERMISSION');
+  add('p',view.id+' '+view.version+' · SHA-256 '+view.digest).style.overflowWrap='anywhere';
+  add('p','Read model and hardware definitions for the selected receiver in this session. No writes or device identifiers.');
+  const result=add('p','');
+  result.setAttribute('role','status');
+  const button=add('button','');
+  const revoke=add('button','Revoke access');
+  button.type=revoke.type='button';
+  button.className='action';
+  revoke.className='secondary';
+  const access=view.access;
+  const generation=profileWindowGeneration;
+  let latest=0;
+  function show(){
+    button.textContent=access.granted?'Read profile again':'Allow and read profile';
+    button.disabled=state.app?.service_mode_available!==true||state.app.service_mode_enabled!==true;
+    revoke.hidden=!access.granted;
+    result.textContent=button.disabled?'AC+ Service Mode is required.':access.granted?'Access granted for this session.':'Access has not been granted.';
+  }
+  async function request(action){
+    const turn=++latest;
+    const current=()=>turn===latest&&generation===profileWindowGeneration&&panel.isConnected&&
+      state.view==='loaded-widget:'+view.id&&loadedWidgetPages.get(state.view)?.digest===view.digest;
+    button.disabled=true;
+    revoke.disabled=action==='revoke';
+    result.textContent=action==='revoke'?'Revoking…':'Verifying receiver…';
+    const reply=await fetchJson('/api/widgets/packages/profile',true,15000,'Profile unavailable.',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        action,id:view.id,sha256:view.digest,operation:'receiver.profile.read',revision:access.revision})});
+    if(!current())return;
+    revoke.disabled=false;
+    if(!reply?.ok){
+      const found=await fetchJson('/api/widgets/packages/discover',true,15000);
+      if(!current())return;
+      const fresh=found?.declarative?.find(row=>row.id===view.id&&row.sha256===view.digest);
+      if(fresh?.access){Object.assign(access,fresh.access);show();}
+      result.textContent=action==='revoke'?'Revocation unconfirmed. Refresh the widget.':
+        'Profile unavailable. Check the selected receiver and Service Mode.';
+      return;
+    }
+    Object.assign(access,reply.access);
+    const form=$('#content').querySelector('[data-local-widget]');
+    if(form)form.dataset.localWidget=[view.digest,generation,access.revision].join(':');
+    show();
+    if(action==='revoke'){
+      result.textContent='Access revoked.';
+      return;
+    }
+    const profile=reply.profile;
+    const family={classic:'Ascent VRX',pro:'Ascent VRX Pro',max:'Ascent VRX Max'}[profile.family];
+    const model=family+(profile.variant?' '+profile.variant.toUpperCase():'');
+    const facts=profile.facts.map(f=>f.value+(f.role?' ('+f.role.replaceAll('_',' ')+')':''));
+    result.textContent=[model,'Definition '+profile.definition_revision,
+      ...(profile.status==='matched'?facts:['Firmware unqualified'])].join(' · ');
+  }
+  button.onclick=()=>request(access.granted?'read':'grant');
+  revoke.onclick=()=>request('revoke');
+  show();
+  return panel;
+}
+
+// Values never go back to the package or server. Keep only this window's
+// recent saves. A different ZIP with the same widget ID gets independent state.
+const localWidgetSaves=new Map();
+function renderLocalWidgetForm(view,body){
+  const controls=[];
+  const add=(parent,tag,text,style)=>{
+    const child=document.createElement(tag);
+    if(text!==undefined)child.textContent=text;
+    if(style)child.className=style;
+    parent.appendChild(child);
+    return child;
+  };
+  add(body,'p','Local widget · '+view.id+' · '+view.version,'muted');
+  add(body,'p','Saved in this window only. Do not enter passwords or keys.','muted');
+  const saved=localWidgetSaves.get(view.digest);
+  for(const [index,field] of view.form.fields.entries()){
+    const row=add(body,'p');
+    const label=add(row,'label');
+    const checkbox=field.type==='checkbox';
+    if(!checkbox)add(label,'span',field.label+' ');
+    const input=add(label,'input');
+    input.type=checkbox?'checkbox':'text';
+    input.autocomplete='off';
+    if(checkbox){
+      input.checked=saved?.[index]===true;
+      add(label,'span',' '+field.label);
+    }else{
+      input.maxLength=120;
+      input.spellcheck=false;
+      input.value=saved?.[index]??'';
+    }
+    controls.push(input);
+  }
+  const actions=add(body,'div',undefined,'actions');
+  const status=add(body,'p',undefined,'muted');
+  status.setAttribute('role','status');
+  function update(message){
+    const complete=controls.filter(input=>input.type==='checkbox'?input.checked:input.value.trim()).length;
+    status.textContent=message+' · '+complete+' of '+controls.length+' complete';
+  }
+  for(const input of controls)input.oninput=()=>update('Unsaved changes');
+  for(const item of view.form.buttons){
+    const button=add(actions,'button',item.label,'action');
+    button.type='button';
+    if(item.action==='save')button.onclick=()=>{
+      localWidgetSaves.delete(view.digest);
+      if(localWidgetSaves.size>=16)localWidgetSaves.delete(localWidgetSaves.keys().next().value);
+      localWidgetSaves.set(view.digest,controls.map(input=>
+        input.type==='checkbox'?input.checked:input.value.slice(0,120)));
+      update('Saved in this window');
+    };
+    if(item.action==='reset')button.onclick=()=>{
+      localWidgetSaves.delete(view.digest);
+      for(const input of controls){
+        if(input.type==='checkbox')input.checked=false;
+        else input.value='';
+      }
+      update('Cleared');
+    };
+  }
+  update(saved?'Saved in this window':'Ready');
+}
+
+function describeTrackerPair(max,aat){
+  if(!aat.saved||aat.saved==='unavailable')return 'Elecrow saved partner unavailable';
+  if(!max?.local)return 'MAX panel identity unavailable';
+  if(max.status_only){
+    if(aat.saved==='none')return 'Elecrow has no saved partner';
+    return aat.saved===max.local?'Elecrow points to this MAX. MAX partner unverified.':'Elecrow points to a different MAX';
+  }
+  if(aat.saved==='none'||!max.effective)return 'Incomplete pairing';
+  if(max.effective!==aat.local||aat.saved!==max.local)return 'Partner addresses differ';
+  return 'Reciprocal addresses match';
+}
+
+async function changeTrackerPanel(button,report,pause){
+  const key=widgetReceiverKey(selectedWidgetTarget());
+  if(button.disabled||!key||widgetReceiverKey(report?.receiver)!==key||!report?.receiver_session?.boot_id)return;
+  const unit=report.receiver.device_name+' '+report.receiver.serial_number;
+  const question=pause?'Stop idle Tracker and disable its startup on '+unit+'? This releases the panel for maintenance. Tracker stays paused across reboots until you resume it.':
+    'Start Tracker now and at boot on '+unit+'? Confirm the Tracker panel image is running before continuing.';
+  if(!window.confirm(question))return;
+  button.disabled=true;
+  const status=$('#trackerPanelResult');
+  status.textContent=pause?'Checking for active sources and releasing the panel…':'Starting Tracker and checking panel ownership…';
+  let message;
+  try{
+    const {ok,data}=await rfPost('/api/tracker/panel-control',{receiver:report.receiver,boot_id:report.receiver_session.boot_id,
+      action:pause?'pause':'resume',confirmed:true});
+    const errors={TRACKER_SOURCES_ACTIVE:'Recent sources detected. Tracker is still running.',
+      TRACKER_ROLLED_BACK:'Change failed. The previous state was restored.',
+      DEVICE_BUSY:'Finish the current receiver operation and check transfer status.',
+      TRACKER_STATE_CHANGED:'Tracker state changed. Check receiver status.'};
+    message=ok&&data?.ok&&data.startup===!pause?(pause?
+      'Tracker paused. The receiver UI reclaimed the panel.':'Tracker resumed and startup enabled.'):
+      errors[data?.error]||'Tracker state unverified. Read receiver status before continuing.';
+  }catch{message='Tracker state unverified. Read receiver status before continuing.';}
+  if(key!==widgetReceiverKey(selectedWidgetTarget()))return;
+  await refreshWidgetReceiverReport();
+  const result=$('#trackerPanelResult');
+  if(result&&key===widgetReceiverKey(selectedWidgetTarget()))result.textContent=message;
+}
+
+function renderTrackerPage(view){
+  const content=$('#content');
+  if(!trackerMaintenanceOpen&&(view.url||view.packageName)){
+    if(!content.querySelector('#trackerToolsPane')){
+      content.innerHTML='<div class="toolbar"><button class="secondary" id="trackerOverview">Panel maintenance and pairing</button></div><div id="trackerToolsPane"></div>';
+      $('#trackerOverview').onclick=()=>{trackerMaintenanceOpen=true;render();};
+    }
+    renderLoadedWidget(view,$('#trackerToolsPane'));
+    return;
+  }
+  const target=selectedWidgetTarget(), key=widgetReceiverKey(target);
+  const observation=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key?widgetReceiverReport.tracker_boot:null;
+  const installed=observation?.installed;
+  const startup=observation?.startup;
+  const owner=widgetReceiverReport?.panel_updater?.state;
+  const pause=startup===true&&['tracker','tracker_legacy'].includes(owner);
+  const resume=observation?.paused===true&&owner==='present'&&state.app.nightwitch_enabled===true;
+  const manage=installed===true&&widgetReceiverReport?.receiver_session?.boot_id&&(pause||resume);
+  const controls='<div class="toolbar">'+
+    (target?'<button class="action" id="trackerRefresh">Read receiver status</button>':'')+
+    (manage?'<button class="secondary" id="trackerPanelControl">'+(pause?'Pause Tracker for panel maintenance':'Resume Tracker at boot and now')+'</button>':'')+
+    (pageVisible('frontpanel')?'<button class="secondary" id="trackerFrontPanel">Manage front panel</button>':'')+
+    '<button class="secondary" id="trackerManager">Widget manager</button></div>';
+  const receiver=state.activeConnection?.connected?ident():null;
+  const status=kv('Selected receiver',receiver?.device_name||'None selected',false)+
+    kv('Tracker on receiver',installed===true?'Installed':installed===false?'Absent':'Unverified',false)+
+    kv('Start Tracker at boot',startup===true?'Enabled':startup===false?'Disabled':'Unverified',false);
+  const pairing=installed===true?widgetReceiverReport.tracker_pairing:null;
+  const pairingStatus=pairing?kv('MAX panel station MAC',pairing.local||'Unavailable',false)+
+    (pairing.status_only?
+      kv('Panel radio',pairing.ready?'Ready':'Unavailable',false)+
+      kv('Forwarding',pairing.forwarding?'Enabled':'Disabled',false)+
+      kv('Sources at last read',String(pairing.sources),false)+
+      kv('AAT partner','This firmware does not report partner addresses.',false):
+    kv('Configured AAT partner',pairing.effective||'None configured',false)+
+    kv('Saved forwarding peer',pairing.saved||(pairing.saved_state==='absent'?'None saved':'Unavailable'),false))+
+    kv('AAT acknowledgment at last read',pairing.linked?'Received':'No recent acknowledgment',false):
+    kv('MAX panel pairing readback',widgetReceiverReport?.panel_updater?.state==='tracker_legacy'?
+      'The installed Tracker bridge needs an update to read pairing.':'Unavailable',false);
+  const guide='<ol><li>Power both panels. AAT LINKED confirms a recent acknowledgment. Shared firmware automatically forwards fresh tracks while linked. Older firmware may require a separate forwarding setting.</li>'+
+    '<li>Otherwise refresh the receiver, connect the Elecrow display by USB and choose Find USB adapters. Select its adapter and choose Check existing pair. This reads the addresses without changing them.</li>'+
+    '<li>If both addresses match, check power and radio channel 6 before changing settings. If either address is unavailable, verify it before replacing a partner. Older MAX firmware may report only radio status.</li>'+
+    '<li>Only if the Elecrow needs a new peer, enter <code>peer &lt;MAX panel station MAC&gt;</code> on its 57600-baud console and reset the display.</li>'+
+    '<li>Only if the MAX needs a new partner, set Nightwitch appearance to Tracker in Manage Front Panel and enter the Elecrow station MAC before building. A blank field uses the saved MAX peer. Building alone does not update the panel.</li>'+
+    '<li>Confirm AAT LINKED on the MAX after setup. Matching addresses alone do not confirm a live link.</li></ol>';
+  const guideOpen=Boolean(content.querySelector('details[data-pairing-guide]')?.open);
+  content.innerHTML=pageHead('TRACKER')+panel('Receiver',status+controls+'<div role="status" id="trackerPanelResult"></div>')+(installed===true?panel('AAT pairing',pairingStatus+
+      '<div class="toolbar"><button class="secondary" id="findAat">Find USB adapters</button></div>'+
+      '<div id="aatConsole"></div><div id="aatResult" role="status"></div>'):'')+
+    '<details class="panel" data-pairing-guide'+(guideOpen?' open':'')+'><summary class="panel-title">Pair the MAX panel and AAT display</summary><div class="panel-body">'+guide+'</div></details>'+
+    (view.url||view.packageName?panel('Desktop widget','<button class="secondary" id="trackerTools">Back to Tracker</button>'):'');
+  if(installed===true)$('#findAat').onclick=async event=>{
+    const find=event.currentTarget,consoleArea=$('#aatConsole'),result=$('#aatResult');
+    find.disabled=true;
+    consoleArea.textContent='';
+    result.textContent='Checking USB adapters…';
+    try{
+      const {ok,data}=await rfPost('/api/tracker/aat-read',{action:'list'});
+      if(!ok||!data?.ok)throw new Error(data?.message||'USB inventory unavailable.');
+      if(!data.ports.length){result.textContent='Connect the Elecrow USB adapter and check again.';return;}
+      consoleArea.innerHTML='<label for="aatPort">Elecrow USB adapter</label> <select id="aatPort"><option value="">Select adapter</option>'+
+        data.ports.map((port,index)=>'<option value="'+index+'">'+esc(port.name)+'</option>').join('')+
+        '</select> <button class="secondary" id="readAat" disabled>Check existing pair</button>';
+      result.textContent='';
+      const select=consoleArea.querySelector('select'),read=consoleArea.querySelector('button');
+      select.onchange=()=>{read.disabled=!select.value;result.textContent='';};
+      read.onclick=async ()=>{
+        const port=data.ports[Number(select.value)];
+        read.disabled=select.disabled=find.disabled=true;
+        result.textContent='Reading Elecrow…';
+        try{
+          const response=await rfPost('/api/tracker/aat-read',{action:'read',id:port.id,port:port.port});
+          if(!response.ok||!response.data?.ok)throw new Error(response.data?.message||'Elecrow read failed.');
+          const aat=response.data.aat;
+          result.innerHTML=kv('Elecrow station MAC',aat.local)+kv('MAX peer on Elecrow',aat.saved||'Unavailable')+
+            kv('Pair at last read',describeTrackerPair(pairing,aat));
+        }catch(error){result.textContent=error.message;}
+        finally{read.disabled=select.disabled=find.disabled=false;}
+      };
+    }catch(error){result.textContent=error.message;}
+    finally{find.disabled=false;}
+  };
+  if(manage){
+    const reviewed=widgetReceiverReport;
+    $('#trackerPanelControl').onclick=event=>changeTrackerPanel(event.currentTarget,reviewed,pause);
+  }
+  $('#trackerManager').onclick=()=>setNav('widgetmanager');
+  if(pageVisible('frontpanel'))$('#trackerFrontPanel').onclick=()=>setNav('frontpanel');
+  if(view.url||view.packageName)$('#trackerTools').onclick=()=>{trackerMaintenanceOpen=false;render();};
+  if(target)$('#trackerRefresh').onclick=async event=>{
+    event.currentTarget.disabled=true;
+    event.currentTarget.textContent='Reading receiver…';
+    await refreshWidgetReceiverReport();
+  };
+}
+function renderLoadedWidget(view,content=$('#content')){
   if(view.embedded&&view.url){
-    const content=$('#content');
     const existing=content.querySelector('iframe[data-widget-frame]');
     if(existing?.getAttribute('src')===view.url){syncEmbeddedWidgetPresentation(existing,view);return;}
     const frame=document.createElement('iframe');
@@ -514,9 +814,8 @@ function renderLoadedWidget(view){
     return;
   }
   if(view.packageName){
-    const content=$('#content');
     const opening=content.querySelector('[data-opening-widget]');
-    const openingKey=JSON.stringify([view.packageName,view.scope,view.boot,view.epoch,view.releaseDigest]);
+    const openingKey=JSON.stringify([view.packageName,view.scope,view.boot,view.epoch,view.releaseDigest,view.sha256]);
     if(opening?.dataset.openingWidget===openingKey)return;
     const status=document.createElement('div');
     status.dataset.openingWidget=openingKey;
@@ -564,11 +863,17 @@ function renderLoadedWidget(view){
     })();
     return;
   }
+  const formKey=view.access?[view.digest,profileWindowGeneration,view.access.revision].join(':'):view.digest;
+  if(view.form&&content.querySelector('[data-local-widget]')?.dataset.localWidget===formKey)return;
   const heading=document.createElement('h2');
   heading.className='page-head';heading.textContent=view.name.toUpperCase();
   const body=document.createElement('div');
   body.className='panel panel-body';body.textContent=view.text;
-  $('#content').replaceChildren(heading,body);
+  if(view.form){
+    body.dataset.localWidget=formKey;
+    renderLocalWidgetForm(view,body);
+  }
+  content.replaceChildren(heading,...(view.access?[profilePanel(view)]:[]),body);
 }
 function applyWidgetMenu(){
   const menu=$('#widgetsMenu');
@@ -586,7 +891,27 @@ function applyWidgetMenu(){
     if(menu&&menu.classList)menu.classList.add('hidden');
   }
 }
+function supportedFrontPanel(){
+    const c=state.activeConnection;
+    const caps=state.capabilities;
+    const name=c?.serial_identity?.device_name;
+    return state.app?.edition==='acplus' && c?.connected===true && !c.network_target && caps?.live_device===true
+      && caps.connection_state===CONN.CONNECTED_RECOGNIZED && caps.role==='receiver'
+      && typeof name==='string' && caps.raw_device_name===name
+      && ['ascent_vrx_max_hf','ascent_vrx_max_wf'].includes(caps.normalized);
+}
+function panelReceiverReason(){
+  if(state.app?.edition!=='acplus')return 'Receiver controls require AC+ and Service Mode.';
+  if(!supportedFrontPanel())return 'Connect an Ascent VRX Max WF or HF over USB to use receiver controls.';
+  if(!state.app.service_mode_available||!state.app.service_mode_enabled)return 'Enable Service Mode to use receiver controls.';
+  return '';
+}
+function hasPanelTemplate(mode){
+  return state.app?.edition==='acplus'&&state.app.panel_templates?.includes(mode)===true;
+}
 function pageVisible(view){
+  if(view==='frontpanel')return state.app?.nightwitch_enabled===true &&
+    (state.app.edition==='ac'||state.app.panel_setup_available===true);
   if(view==='widgetmanager')return true;
   if(view==='recovery')return advancedOn();
   if(view==='widgetlayout'){
@@ -777,6 +1102,449 @@ function bindFleetEditors(){
  $$('.text-input[data-bb]').forEach(el=>el.addEventListener('change',()=>saveNickname(el.dataset.bb,el.value,el.dataset.identity)));
  $$('[data-clear-bb]').forEach(el=>el.addEventListener('click',()=>saveNickname(el.dataset.clearBb,'')));
  $$('[data-rename-bb]').forEach(el=>el.addEventListener('click',()=>{const bb=el.dataset.renameBb;const input=$('.text-input[data-bb="'+CSS.escape(bb)+'"]');saveNickname(bb,input?input.value:'',el.dataset.identity);}));
+}
+
+function recoveryStatus(report){
+  if(report?.panel_updater?.state==='tracker_legacy')
+    return 'Tracker owns the panel connection. Its installed bridge cannot report factory recovery.';
+  const scan=report?.panel_recovery;
+  if(!scan||!['default','tracker'].includes(scan.mode))return 'Panel firmware and factory recovery unverified.';
+  const mode=scan.mode==='tracker'?'Tracker':'Default';
+  if(scan.stock===null)return mode+' running. No supported factory image found at panel startup.';
+  if(!['1.18.4','1.18.5'].includes(scan.stock))return 'Factory recovery unverified.';
+  return mode+' running. Factory '+scan.stock+' recognized at panel startup.';
+}
+
+function updateRecoveryStatus(){
+  const label=$('#nightwitchRecovery');
+  if(!label)return;
+  const key=widgetReceiverKey(selectedWidgetTarget());
+  const report=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key?widgetReceiverReport:null;
+  label.textContent=panelReceiverReason()||recoveryStatus(report);
+  const restore=$('#nightwitchFactory');
+  if(restore){
+    restore.hidden=!!panelReceiverReason()||state.app?.nightwitch_enabled!==false||!key||!!state.activeConnection?.network_target||
+      !['ascent_vrx_max_hf','ascent_vrx_max_wf'].includes(state.capabilities?.normalized);
+    restore.disabled=restore.dataset.pending==='true'||!report?.receiver_session?.boot_id||
+      report?.panel_updater?.state!=='present'||report?.tracker_boot?.startup!==false;
+    if(!restore.hidden&&(report?.panel_updater?.state==='tracker'||report?.tracker_boot?.startup))
+      label.textContent+=' In Tracker, choose Pause Tracker for panel maintenance. Then return here to restore factory firmware.';
+  }
+  if(state.app?.nightwitch_enabled===false&&['1.18.4','1.18.5'].includes(report?.panel_recovery?.stock))
+    label.textContent+=' To switch to factory firmware, hold the joystick left for three seconds at power-on.';
+}
+
+function panelFieldValues(report){
+  const values={none:'Blank','receiver.mode':'—','receiver.frequency':'—','receiver.power':'—','receiver.mcs':'—'};
+  const peer=report?.tracker_pairing;
+  if(report?.ok!==true||!report.receiver_session?.boot_id||
+     !report.receiver?.device_id||report.receiver_session.receiver_id!==report.receiver.device_id||
+     report.tracker_boot?.installed!==true||report.tracker_boot.paused===true||
+     report.panel_updater?.state!=='tracker'||!peer)return values;
+  if(peer.status_only===true&&peer.ready!==true)return values;
+  values['tracker.msl']='—';
+  if(typeof peer.linked==='boolean')values['tracker.link']=peer.linked?'Linked':'No link';
+  if(peer.status_only===true){
+    if(Number.isInteger(peer.sources)&&peer.sources>=0&&peer.sources<=255)values['tracker.sources']=String(peer.sources);
+    if(typeof peer.forwarding==='boolean')values['tracker.forwarding']=peer.forwarding?'On':'Off';
+  }
+  return values;
+}
+
+function updatePanelFields(report){
+  const localOnly=!!panelReceiverReason();
+  if(localOnly)report=null;
+  const values=panelFieldValues(report);
+  const stage=$('#stagePanelFields');
+  if(stage){
+    const identity=JSON.stringify([report?.receiver?.device_id,report?.receiver_session?.boot_id,
+      report?.panel_selection_epoch,report?.panel_updater?.state]);
+    if(stage.dataset.identity!==identity){
+      stage.dataset.identity=identity;
+      $('#panelPreviewStatus').textContent='';
+    }
+    stage.disabled=localOnly||!!stage.dataset.pending||!Number.isInteger(report?.panel_selection_epoch)||
+      !('tracker.link' in values)||!state.app.panel_fields?.every(field=>field in values);
+  }
+  const profile=state.app.shared_panel_profile;
+  for(const [button,saved] of Object.entries(profile?.bindings||{})){
+    const select=$('#panelButton-'+button);
+    if(!select||select.dataset.pending)continue;
+    const groups={MAX:[],'Wi-Fi':[]};
+    let unassigned='';
+    for(const [key,label] of Object.entries(profile.actions)){
+      const tracker=key.startsWith('tracker.');
+      const netrunner=key==='wifi'||key==='netrunner.ip';
+      // Assignment depends on installed providers. Telemetry still requires live readback.
+      const available=tracker?report?.tracker_boot?.installed===true:
+        netrunner?report?.lifecycle?.widgets?.netrunner?.receiver_state==='present':true;
+      if(!available&&!localOnly&&key!==saved)continue;
+      const option='<option value="'+esc(key)+'"'+(available||localOnly?'':' disabled')+'>'+esc(label)+
+        (available?'':localOnly?' (offline)':' (unavailable)')+'</option>';
+      if(key==='none')unassigned=option;
+      else groups[tracker||netrunner?'Wi-Fi':'MAX'].push(option);
+    }
+    select.innerHTML=unassigned+Object.entries(groups).filter(([,options])=>options.length)
+      .map(([name,options])=>'<optgroup label="'+name+'">'+options.join('')+'</optgroup>').join('');
+    select.value=saved;
+  }
+  const names={none:'Blank','receiver.mode':'MODE','receiver.frequency':'FREQ','receiver.power':'POWER',
+    'receiver.mcs':'MCS','tracker.msl':'Tracker · MSL','tracker.link':'Tracker · AAT link','tracker.sources':'Tracker · Sources',
+    'tracker.forwarding':'Tracker · Forwarding'};
+  (state.app.panel_fields||[]).forEach((saved,line)=>{
+    const input=$('#panelLine'+line);
+    if(!input||input.dataset.pending)return;
+    input.innerHTML=Object.entries(names).filter(([key])=>localOnly||key===saved||key in values)
+      .map(([key,name])=>'<option value="'+key+'"'+(key===saved?' selected':'')+
+        (key in values||localOnly?'':' disabled')+'>'+name+(key in values?'':localOnly?' (offline)':' (unavailable)')+'</option>').join('');
+    input.value=saved;
+    $('#panelValue'+line).textContent=saved==='none'?'':values[saved]??'Unavailable';
+  });
+}
+
+function sharedPanelPreview(){
+  if(!state.app.panel_costume)return '';
+  const buttons=Object.keys(state.app.shared_panel_profile?.bindings||{}).map(key=>
+    '<div class="setting-row"><label for="panelButton-'+esc(key)+'">'+esc(key[0].toUpperCase()+key.slice(1))+
+    '</label><select id="panelButton-'+esc(key)+'"></select></div>').join('');
+  const rows=state.app.panel_fields.map((_,i)=>'<div class="setting-row"><label for="panelLine'+i+
+    '">Line '+(i+1)+'</label><select id="panelLine'+i+'"></select><span id="panelValue'+i+'"></span></div>').join('');
+  return panel('SHARED PANEL PREVIEW','<p class="muted">Choose a Nightwitch sprite, 5D controls and four display lines. Changes are saved on this computer.</p>'+
+    '<div class="setting-row"><label for="panelCostume">Nightwitch Sprite</label><select id="panelCostume"><option value="C01">Mild</option>'+(state.app.panel_costumes?.includes('C02')?'<option value="C02">Wild</option>':'')+'</select></div>'+
+    '<div class="toolbar"><button class="secondary" id="checkSharedBuild">Check firmware build</button></div>'+
+    '<div role="status" id="sharedBuildResult"></div>')+
+    panel('5D ASSIGNMENTS','<p class="muted">Choose an action for each direction and the center press. A direction opens its field. Browse with the perpendicular directions and return with the opposite direction. For MSL, Up or Right increases the value, Down or Left decreases it. Press center to save. Center has its own home action. Fields opened with center use Up and Down to browse and Right to return. NETRUNNER IP lists Wi-Fi addresses. NETRUNNER WiFi opens on the SSID. Browse to view a stored hotspot password when available. Status-only providers show Unavailable. Tracker automatically forwards fresh data while the paired AAT acknowledges the link. Switching sprites preserves these assignments.</p>'+buttons)+
+    panel('DISPLAY LINES',rows+'<div class="toolbar"><button id="stagePanelFields" class="secondary" disabled>Save lines on receiver</button></div>'+
+    '<p class="muted">Requires a compatible Tracker bridge. The receiver keeps the layout across restarts. This leaves firmware and costume unchanged.</p>'+
+    '<div id="panelPreviewStatus" role="status"></div>');
+}
+
+function bindPanelPreview(setShared){
+  if(!state.app.panel_costume)return;
+  const costume=$('#panelCostume'), status=$('#panelPreviewStatus');
+  costume.value=state.app.panel_costume;
+  const buttons=Object.keys(state.app.shared_panel_profile?.bindings||{});
+  const inputs=[costume,...state.app.panel_fields.map((_,i)=>$('#panelLine'+i)),
+    ...buttons.map(key=>$('#panelButton-'+key))];
+  const check=$('#checkSharedBuild'), result=$('#sharedBuildResult');
+  function templateState(){
+    check.disabled=!hasPanelTemplate(state.app.panel_costume);
+    if(check.disabled)result.textContent='This build does not include the selected firmware template. Local preferences are available.';
+  }
+  templateState();
+  let revision=0;
+  check.onclick=async()=>{
+    if(check.disabled||inputs.some(el=>el.dataset.pending))return;
+    setShared(null);
+    const identity=$('#probeResult')?.dataset.identity;
+    const snapshot=revision, sprite=state.app.panel_costume;
+    const bindings={...state.app.shared_panel_profile.bindings};
+    check.disabled=true;
+    result.textContent='Checking firmware locally…';
+    try{
+      const {ok,data}=await rfPost('/api/front-panel/build',{mode:'preview',costume:sprite,bindings});
+      if(snapshot!==revision)return;
+      if(!ok||!data?.ok)throw new Error(data?.message||'Build check failed.');
+      if(data.mode!=='preview'||data.costume!==sprite||buttons.some(k=>bindings[k]!==data.bindings?.[k])||
+          !/^[a-f0-9]{64}$/.test(data.sha256))throw new Error('Unexpected build response.');
+      result.textContent=(sprite==='C01'?'Mild':'Wild')+' verified locally · '+data.size_bytes+' bytes · SHA-256 '+data.sha256.slice(0,16)+'… No device changes.';
+      if(data.deployable===true&&identity&&identity===$('#probeResult')?.dataset.identity)
+        setShared(data,identity);
+      else if(data.deployable!==true)result.textContent+=' Preview only.';
+    }catch(error){if(snapshot===revision)result.textContent=error.message;}
+    finally{templateState();}
+  };
+  const stage=$('#stagePanelFields');
+  stage.onclick=async()=>{
+    if(stage.disabled||stage.dataset.pending)return;
+    const report=widgetReceiverReport;
+    const identity=stage.dataset.identity;
+    if(!report||widgetReceiverKey(report.receiver)!==widgetReceiverKey(selectedWidgetTarget()))return;
+    const fields=[...state.app.panel_fields];
+    if(!window.confirm('Save these four display lines on the selected receiver across restarts?'))return;
+    stage.disabled=true;
+    stage.dataset.pending='true';
+    inputs.forEach(el=>el.disabled=true);
+    status.textContent='Sending display lines…';
+    try{
+      const {ok,data}=await rfPost('/api/front-panel/stage-fields',{receiver:report.receiver,
+        boot_id:report.receiver_session.boot_id,selection_epoch:report.panel_selection_epoch,fields,confirmed:true});
+      if(!ok||data?.persistent!==true||JSON.stringify(data.fields)!==JSON.stringify(fields))throw new Error();
+      if(identity===stage.dataset.identity)status.textContent='Receiver saved the layout. Panel display remains unverified.';
+    }catch{
+      if(identity===stage.dataset.identity)status.textContent='Layout unverified. Refresh the receiver and check Tracker bridge support.';
+    }finally{
+      delete stage.dataset.pending;
+      inputs.forEach(el=>el.disabled=false);
+      if(state.view==='frontpanel')updateFrontPanelStartup();
+    }
+  };
+  inputs.forEach((input,index)=>input.onchange=async()=>{
+    const line=index-1;
+    const button=buttons[line-state.app.panel_fields.length];
+    const kind=button?'button':index?'field':'costume';
+    if(kind!=='field'){revision++;setShared(null);result.textContent='';}
+    const body=button?{button,action:input.value}:index?{line,field:input.value}:{costume:input.value};
+    inputs.forEach(el=>el.disabled=true);
+    input.dataset.pending='true';
+    stage.dataset.pending='true';
+    stage.disabled=true;
+    try{
+      const {ok,data}=await rfPost('/api/settings/panel-'+kind,body);
+      if(!ok||!data?.ok)throw new Error(data?.message||'Could not save the preview.');
+      if(button)state.app.shared_panel_profile.bindings[button]=data.action;
+      else if(index)state.app.panel_fields=data.panel_fields;
+      else state.app.panel_costume=data.panel_costume;
+      status.textContent='Preview saved on this computer.';
+    }catch(error){status.textContent=error.message;}
+    finally{
+      delete input.dataset.pending;
+      delete stage.dataset.pending;
+      inputs.forEach(el=>el.disabled=false);
+      costume.value=state.app.panel_costume;
+      templateState();
+      if(state.view==='frontpanel')updateFrontPanelStartup();
+    }
+  });
+}
+
+function updateFrontPanelStartup(){
+  const label=$('#frontPanelStartup');
+  if(!label)return;
+  const key=widgetReceiverKey(selectedWidgetTarget());
+  const report=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key?widgetReceiverReport:null;
+  updatePanelFields(report);
+  updateRecoveryStatus();
+  const intent=report?.tracker_boot?.startup;
+  const paused=intent===false&&report?.tracker_boot?.paused===true;
+  const probe=$('#probeFactory');
+  if(probe){
+    const available=!panelReceiverReason()&&report?.panel_updater?.state==='present'&&intent===false&&
+      !!report?.receiver_session?.boot_id&&!state.activeConnection?.network_target;
+    probe.disabled=!available||probe.dataset.pending==='true';
+    const note=$('#probeResult');
+    if(note){
+      const identity=JSON.stringify([key,report?.receiver_session?.boot_id,report?.panel_selection_epoch,available,paused]);
+      if(note.dataset.identity!==identity){
+        note.dataset.identity=identity;
+        delete note.dataset.version;
+        const progress=$('#panelProgress');
+        if(progress)progress.textContent='';
+        note.textContent=panelReceiverReason()?panelReceiverReason():available?'':intent===true||['tracker','tracker_legacy'].includes(report?.panel_updater?.state)?
+          'In Tracker, choose Pause Tracker for panel maintenance before checking factory firmware.':'Connect a MAX over USB with the updater available.';
+      }
+    }
+  }
+  const updater=$('#frontPanelUpdater');
+  const descriptions={tracker_legacy:'Older Tracker bridge active',tracker:'Tracker owns the panel connection',busy:'Updater busy',staged:'Firmware already staged',present:'Updater files present'};
+  if(updater)updater.textContent=descriptions[report?.panel_updater?.state]||'Unverified';
+  label.textContent=paused?'Default (Tracker paused)':intent===true?'Tracker':intent===false?'Default':'Unverified';
+  const receipt=$('#panelReceipt'), push=$('#pushPanel');
+  if(receipt)receipt.disabled=!!panelReceiverReason()||!state.app.panel_templates?.length||receipt.dataset.pending==='true'||!report?.receiver_session?.boot_id;
+  if(push)push.disabled=!!probe?.disabled||!!receipt?.disabled||!$('#probeResult')?.dataset.version||
+    push.dataset.buildIdentity!==$('#probeResult')?.dataset.identity;
+  const shared=$('#pushShared');
+  if(shared)shared.disabled=!Number.isInteger(report?.panel_selection_epoch)||!!probe?.disabled||
+    !!receipt?.disabled||!$('#probeResult')?.dataset.version||!shared.dataset.buildIdentity||
+    shared.dataset.buildIdentity!==$('#probeResult')?.dataset.identity;
+  const choice=$('#frontPanelMode')?.value||'automatic';
+  const mode=choice==='automatic'?(typeof intent==='boolean'?(intent?'tracker':'default'):null):choice;
+  const maintenance=$('#trackerMaintenance');
+  if(maintenance){
+    maintenance.hidden=!paused;
+    maintenance.textContent=!paused?'':choice==='automatic'?
+      'Tracker is paused. Automatic will build Default. Choose Tracker to update the Tracker panel.':
+      mode==='tracker'?'Tracker is paused. Resume it in Tracker after the panel answers.':
+      'Tracker is paused. Leave it paused to keep Default at startup.';
+  }
+  $$('[data-panel-profile]').forEach(group=>group.hidden=group.dataset.panelProfile!==mode);
+  const build=$('#buildFromReceiver');
+  if(build)build.disabled=build.dataset.pending==='true'||!mode||!hasPanelTemplate(mode)||
+    (choice==='automatic'&&!report?.receiver_session?.boot_id)||
+    $$('[data-joystick-saving="true"]').length>0;
+}
+
+let frontPanelChoice={target:null,mode:'automatic'};
+
+function renderFrontPanel(){
+  const target=widgetReceiverKey(selectedWidgetTarget());
+  if(target!==frontPanelChoice.target)frontPanelChoice={target,mode:'automatic'};
+  const profiles=state.app.front_panel_profiles||{};
+  const body=Object.entries(profiles).map(([mode,profile])=>{
+    const controls=mode==='tracker'?'<p class="muted">Legacy Tracker builds retain their original controls. Shared 5D assignments require shared firmware.</p>':Object.entries(profile.bindings).map(([button,selected])=>{
+      const id='joystick-'+mode+'-'+button;
+      const options=Object.entries(profile.actions).map(([action,label])=>
+        '<option value="'+esc(action)+'"'+(action===selected?' selected':'')+'>'+esc(label)+'</option>').join('');
+      return '<div class="setting-row"><label for="'+esc(id)+'">'+esc(button[0].toUpperCase()+button.slice(1))
+        +'</label><select id="'+esc(id)+'" data-joystick-mode="'+esc(mode)+'" data-button="'+esc(button)+'">'+options+'</select></div>';
+    }).join('');
+    const partner=mode==='tracker'?'<div class="setting-row"><label for="trackerPartner">Elecrow station MAC</label>'+
+      '<input class="text-input" id="trackerPartner" type="text" maxlength="17" autocomplete="off" spellcheck="false" placeholder="Use saved panel peer"></div>'+
+      '<p class="muted">Optional. Enter the address from the Elecrow mac command to bind this image. Leave blank to rely on a saved peer. Keep paired images private.</p>':'';
+    return '<section data-panel-profile="'+esc(mode)+'" hidden>'+panel(state.app.panel_costume?'Legacy 5D assignments':mode.toUpperCase()+' 5D JOYSTICK',controls+partner)+'</section>';
+  }).join('');
+  $('#content').innerHTML=pageHead('MANAGE FRONT PANEL')+'<div class="settings-group">'+
+    sharedPanelPreview()+
+    panel('RECEIVER STARTUP','<div class="setting-row"><span>Configured mode</span><strong id="frontPanelStartup">Unverified</strong></div><div class="setting-row"><span>Firmware updater</span><strong id="frontPanelUpdater">Unverified</strong></div><div id="nightwitchRecovery" role="status"></div>'+
+      '<div class="toolbar"><button class="secondary" id="probeFactory" disabled>Check factory version</button></div><div id="probeResult" role="status"></div>'+
+      '<div class="toolbar"><button class="action" id="pushShared" hidden disabled>Review and flash front panel</button><button class="secondary" id="panelReceipt" disabled>Check transfer status</button></div><div role="status" id="panelProgress"></div>')+
+    (state.app.panel_costume?'<details class="panel"'+(state.app.edition==='acplus'?'':' hidden')+'><summary class="panel-title">Legacy firmware and recovery</summary><div class="panel-body">':'')+
+    panel('LEGACY FIRMWARE','<div class="setting-row"><label for="frontPanelMode">Legacy firmware profile</label><select id="frontPanelMode" aria-describedby="appearanceHelp trackerMaintenance"><option value="automatic">Automatic</option><option value="default">Default</option><option value="tracker">Tracker</option></select></div>'+
+      '<p class="muted" id="appearanceHelp">Automatic follows receiver startup at build time. Each image includes one appearance and its 5D joystick profile. Build and push firmware to change the panel.</p>'+
+      '<div id="trackerMaintenance" role="status" hidden></div>')+
+    body+'<div id="panelAssignmentStatus" role="status"></div><div class="toolbar"><button id="buildFromReceiver" class="action" disabled>Build firmware</button></div><div role="status" id="panelBuildResult"></div>'+
+    (!hasPanelTemplate('default')||!hasPanelTemplate('tracker')?'<p class="muted">Legacy firmware requires the matching panel template.</p>':'')+
+    '<div class="toolbar"><button class="action" id="pushPanel" disabled>Push legacy firmware</button></div>'+
+    (state.app.panel_costume?'</div></details>':'')+'</div>';
+  const shared=$('#pushShared');
+  let sharedBuild=null;
+  const names={C01:'Mild',C02:'Wild',tracker:'Tracker',default:'Default'};
+  bindPanelPreview((data,identity)=>{
+    sharedBuild=null;
+    shared.hidden=true;
+    shared.disabled=true;
+    delete shared.dataset.buildIdentity;
+    if(!data||!Number.isInteger(widgetReceiverReport?.panel_selection_epoch))return;
+    sharedBuild={key:target,boot:widgetReceiverReport.receiver_session?.boot_id,mode:data.costume,
+      digest:data.sha256,partner:null,epoch:widgetReceiverReport.panel_selection_epoch};
+    shared.dataset.buildIdentity=identity;
+    shared.textContent='Review and flash front panel — '+names[data.costume];
+    shared.hidden=false;
+    updateFrontPanelStartup();
+  });
+  const send=$('#pushPanel'), receipt=$('#panelReceipt'), progress=$('#panelProgress');
+  let built=null;
+  const forgetBuild=()=>{
+    built=null;
+    if(send){send.disabled=true;delete send.dataset.buildIdentity;}
+    $('#panelBuildResult').textContent='';
+  };
+  const transfer=async (push,useShared=false)=>{
+    const report=widgetReceiverReport, key=widgetReceiverKey(selectedWidgetTarget());
+    if(!key||key!==widgetReceiverKey(report?.receiver)||!report?.receiver_session?.boot_id)return;
+    const body={receiver:report.receiver,boot_id:report.receiver_session.boot_id};
+    if(push){
+      const version=$('#probeResult').dataset.version;
+      const selected=useShared?sharedBuild:built;
+      if((useShared?shared:send).disabled||!selected||selected.key!==key||selected.boot!==body.boot_id||!version)return;
+      if(useShared){
+        if(selected.epoch!==report.panel_selection_epoch||selected.mode!==state.app.panel_costume)return;
+        body.selection_epoch=selected.epoch;
+      }
+      if(!window.confirm('Flash Nightwitch — '+names[selected.mode]+' to '+body.receiver.device_name+' '+body.receiver.serial_number+
+        ' running factory '+version+'?\nSHA-256 '+selected.digest+'\nKeep power connected. This replaces the active panel image.'))return;
+      Object.assign(body,{confirmed:true,mode:selected.mode,sha256:selected.digest,partner:selected.partner,factory_version:version});
+      delete $('#probeResult').dataset.version;
+      $('#probeResult').textContent='Check the running firmware again before another transfer.';
+    }
+    if(shared)shared.disabled=true;
+    send.disabled=receipt.disabled=true;
+    receipt.dataset.pending='true';
+    progress.textContent=push?'Uploading firmware. Keep power connected…':'Checking transfer…';
+    try{
+      const {ok,data}=await rfPost('/api/front-panel/'+(push?'push':'status'),body);
+      if(key!==widgetReceiverKey(selectedWidgetTarget())||body.boot_id!==widgetReceiverReport?.receiver_session?.boot_id)return;
+      if(!ok||!data?.ok){
+        const errors={PANEL_BUILD_UNVERIFIED:'Build changed. Rebuild and check the factory version.',
+          PANEL_TARGET_UNVERIFIED:'This updater requires MAX firmware 19.2.17.',
+          PANEL_CHECK_RECEIPT:'A previous transfer is unresolved. Check transfer status.'};
+        throw new Error(errors[data?.error]||'');
+      }
+      const messages={none:'No pending transfer.',pending:'Transfer pending. Keep power connected and check transfer status.',
+        refused:'Preflight failed before flashing. Check factory firmware again.',
+        verified:names[data.mode]+' answered after transfer. Receiver connection restored. SHA-256 '+data.sha256};
+      if(!messages[data.state])throw new Error();
+      progress.textContent=messages[data.state];
+      if(data.state==='verified'&&['tracker','C01','C02'].includes(data.mode)&&widgetReceiverReport?.tracker_boot?.paused===true)
+        progress.textContent+=' Open Tracker and choose “Resume Tracker at boot and now” to restart the receiver service.';
+    }catch(error){
+      progress.textContent=error.message||'Transfer unverified. Keep power connected. Check transfer status before proceeding.';
+    }finally{delete receipt.dataset.pending;updateFrontPanelStartup();}
+  };
+  shared?.addEventListener('click',()=>transfer(true,true));
+  send?.addEventListener('click',()=>transfer(true));
+  receipt?.addEventListener('click',()=>transfer(false));
+  const probe=$('#probeFactory');
+  probe?.addEventListener('click',async ()=>{
+    const report=widgetReceiverReport, note=$('#probeResult');
+    if(probe.disabled||!report?.receiver_session?.boot_id||
+        widgetReceiverKey(report.receiver)!==widgetReceiverKey(selectedWidgetTarget()))return;
+    const identity=note.dataset.identity;
+    delete note.dataset.version;
+    if(send)send.disabled=true;
+    probe.disabled=true;
+    probe.dataset.pending='true';
+    note.textContent='Checking the running factory version…';
+    try{
+      const {ok,data}=await rfPost('/api/front-panel/probe',{receiver:report.receiver,
+        boot_id:report.receiver_session.boot_id,confirmed:true});
+      if(!ok||!data?.ok||!['1.18.4','1.18.5'].includes(data.factory_version))throw new Error();
+      if(note.dataset.identity===identity)note.dataset.version=data.factory_version;
+      if(note.dataset.identity===identity)note.textContent='Factory '+data.factory_version+' answered at last check. No firmware was written.';
+    }catch(error){
+      if(note.dataset.identity===identity)note.textContent='Factory version unverified. Check that the panel is running factory firmware.';
+    }finally{delete probe.dataset.pending;updateFrontPanelStartup();}
+  });
+  const picker=$('#frontPanelMode');
+  const partnerInput=$('#trackerPartner');
+  partnerInput?.addEventListener('input',forgetBuild);
+  picker.value=frontPanelChoice.mode;
+  picker.addEventListener('change',()=>{
+    frontPanelChoice.mode=picker.value;
+    forgetBuild();
+    updateFrontPanelStartup();
+  });
+  updateFrontPanelStartup();
+  const button=$('#buildFromReceiver');
+  button.addEventListener('click',async ()=>{
+    if(button.disabled)return;
+    const mode=$('#frontPanelMode').value, status=$('#panelBuildResult');
+    forgetBuild();
+    const identity=$('#probeResult')?.dataset.identity;
+    picker.disabled=true;
+    button.dataset.pending='true';
+    button.disabled=true;
+    try{
+      const request=mode==='automatic'
+        ? {mode,expected_mode:widgetReceiverReport?.tracker_boot?.startup?'tracker':'default',receiver:widgetReceiverReport?.receiver,session:widgetReceiverReport?.receiver_session}
+        : {mode};
+      if(partnerInput){
+        partnerInput.disabled=true;
+        if((request.expected_mode||mode)==='tracker'&&partnerInput.value.trim())
+          request.partner=partnerInput.value.trim().toUpperCase();
+      }
+      const {ok,data}=await rfPost('/api/front-panel/build',request);
+      if(!ok||!data?.ok)throw new Error(data?.message||'Firmware build failed.');
+      if(send&&identity&&identity===$('#probeResult')?.dataset.identity&&/^[a-f0-9]{64}$/.test(data.sha256)){
+        built={key:target,boot:widgetReceiverReport?.receiver_session?.boot_id,mode:data.mode,digest:data.sha256,partner:data.partner||null};
+        send.dataset.buildIdentity=identity;
+      }
+      status.innerHTML=kv('Panel firmware',data.mode==='tracker'?'Nightwitch — Tracker':'Nightwitch — Default')+
+        (data.mode==='tracker'?kv('AAT partner',data.partner||'Use saved panel peer'):'')+
+        kv('Image size',data.size_bytes.toLocaleString()+' bytes')+kv('SHA-256',data.sha256)+kv('Saved file',data.path)+Object.entries(data.mode==='tracker'?{}:data.bindings||{}).map(([key,action])=>
+          kv(key[0].toUpperCase()+key.slice(1),profiles[data.mode]?.actions?.[action]||action)).join('');
+    }catch(error){status.textContent=error.message;}
+    finally{picker.disabled=false;if(partnerInput)partnerInput.disabled=false;delete button.dataset.pending;updateFrontPanelStartup();}
+  });
+  $$('[data-joystick-mode]').forEach(input=>input.addEventListener('change',async ()=>{
+    const mode=input.dataset.joystickMode, button=input.dataset.button;
+    const bindings=profiles[mode].bindings, status=$('#panelAssignmentStatus');
+    const group=input.closest('.panel')||input.parentElement.parentElement;
+    const fields=Array.from(group.querySelectorAll('select,button'));
+    forgetBuild();
+    input.dataset.joystickSaving='true';
+    fields.forEach(field=>field.disabled=true);
+    updateFrontPanelStartup();
+    try {
+      const {ok,data}=await rfPost('/api/settings/panel-assignment',{mode,button,action:input.value});
+      if(!ok||!data?.ok)throw new Error(data?.message||'Could not save the assignment.');
+      bindings[button]=data.action;
+      status.textContent='Assignment saved on this computer.';
+    }catch(error){
+      input.value=bindings[button];
+      status.textContent=error.message;
+    }finally{delete input.dataset.joystickSaving;fields.forEach(field=>field.disabled=false);updateFrontPanelStartup();}
+  }));
 }
 
 function renderRf(){
@@ -3078,6 +3846,7 @@ function setActiveConnection(connection){
   state.activeConnection=connection;
   manualServiceState();
   if(changed){
+    resetLocalProfilePanel();
     const tracker=loadedWidgetPages.get('loaded-widget:tracker');
     const frame=document.querySelector('#content iframe[data-widget-frame]');
     if(tracker?.url&&frame?.getAttribute('src')===tracker.url)
@@ -3141,6 +3910,7 @@ async function setDesktopServiceMode(enabled){
     if(result.enabled!==enabled||(!result.ok&&result.error!=='WIDGET_STOP_UNCONFIRMED'))
       throw new Error(humanError(result.error||'Service Mode change unconfirmed.'));
     state.app.service_mode_enabled=enabled;
+    resetLocalProfilePanel();
     state.localService=result.ok?null:{busy:false,error:humanError(result.error)};
     state.manualService=null;
     state.serviceEnrollment=null;
@@ -3204,6 +3974,9 @@ function localServicePanel(){
   if(receiverSelected&&w.activation){
     const a=w.activation,v=a.verification||{};
     body+=kv('Service Mode setup',a.ok?val(a.already_verified?'Already set up (verified)':'Set up and verified','good'):val('Did not complete','bad'));
+    if(a.ok && supportedFrontPanel() && pageVisible('frontpanel') && w.panelTarget===widgetSelectionKey(state.activeConnection))
+      body+='<div class="actions"><button id="servicePanelSetup" class="secondary">Set up front panel</button></div>'+
+        '<p class="muted">Optional. Review the sprite and controls before installing panel firmware.</p>';
     if(a.first_access&&a.first_access.detail)body+=kv('First access',a.first_access.detail);
     if(v.receiver_name)body+=kv(a.ok?'Verified receiver':'Selected receiver',v.receiver_name);
     if(!a.ok&&a.stage)body+=kv('Stopped at',a.stage);
@@ -3243,6 +4016,7 @@ function localServicePanel(){
       if(observed){
         body+=kv('Observed receiver',observed.receiver_name)+kv('Observed firmware',observed.firmware||'Not reported');
         body+=kv('Observed SSH host fingerprint',observed.host_fingerprint);
+        if(observed.trust_recovery)body+='<div class="notice warn">This fingerprint differs from the saved record. The existing record will be kept. Compare this fingerprint with an independently trusted reference for this receiver before continuing.</div>';
         body+='<p>SSH authentication has not been established by this observation.</p>';
       }
       body+=`<div class="actions"><button id="serviceReceiverInspect" ${w.busy?'disabled':''}>Read selected receiver fingerprint</button>`;
@@ -3254,7 +4028,7 @@ function localServicePanel(){
       if(checked!==true)body+='<p>Check or create the local credential before attempting SSH authentication.</p>';
       if(manual.receiverResult){
         body+=kv('Last completed SSH check',manual.receiverResult.receiver_name);
-        body+='<p>Pinned SSH authentication and the fixed no-op completed for that receiver. Its trust record was saved on this PC. This result is not a live session or authorization for receiver changes.</p>';
+        body+='<p>Pinned SSH authentication completed for that receiver. Its trust record was saved on this PC. This result is not a live session or authorization for receiver changes.</p>';
       }
     }
   }
@@ -3320,6 +4094,8 @@ async function localServiceActivate(acknowledge){
     ? 'This hardware and firmware combination is untested for automatic Service Mode and activation may fail. Attempt first access anyway? This performs first access over the physical USB/serial connection to the selected receiver and installs this computer’s managed key.'
     : 'Set up Service Mode on the selected receiver? This performs first access over the physical USB/serial connection, installs this computer’s managed key, then authenticates it. It needs a physical connection to the receiver you selected.';
   if(!window.confirm(prompt))return;
+  const panelTarget=widgetSelectionKey(state.activeConnection);
+  w.panelTarget=null;
   w.busy=true;w.phase=SERVICE_ACTIVATION_PROGRESS;w.error=null;w.activation=null;w.untested=null;w.blocker=null;render();
   try{
     const response=await fetch('/api/service-mode/local/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:acknowledge?'{"acknowledge_unproven":true}':'{}'});
@@ -3343,6 +4119,11 @@ async function localServiceActivate(acknowledge){
       }
     }else{
       w.activation=doc;
+      w.panelTarget=panelTarget;
+      if(doc.panel_setup_available===true){
+        state.app.panel_setup_available=true;
+        applyNavVisibility();
+      }
     }
   }catch(error){w.error=humanError(error.message||error);}
   finally{w.busy=false;w.phase=null;render();}
@@ -3365,8 +4146,14 @@ function bindLocalServicePanel(){
   $('#serviceReceiverInspect')?.addEventListener('click',onCurrentSelection(()=>receiverServiceRequest('inspect')));
   $('#serviceReceiverTofu')?.addEventListener('click',onCurrentSelection(()=>receiverServiceRequest('verify-tofu')));
   $('#serviceReceiverVerify')?.addEventListener('click',onCurrentSelection(()=>receiverServiceRequest('verify')));
+  $('#serviceReceiverTofu')?.addEventListener('click',onCurrentSelection(()=>receiverServiceRequest('verify-tofu')));
   $('#serviceEnable')?.addEventListener('click',()=>setDesktopServiceMode(true));
   $('#serviceDisable')?.addEventListener('click',()=>setDesktopServiceMode(false));
+  $('#servicePanelSetup')?.addEventListener('click',onCurrentSelection(()=>{
+    const w=localServiceState();
+    if(w.activation?.ok && w.panelTarget===widgetSelectionKey(state.activeConnection) &&
+       supportedFrontPanel() && pageVisible('frontpanel'))setNav('frontpanel');
+  }));
   $('#serviceActivate')?.addEventListener('click',()=>localServiceActivate());
   $('#serviceProceed')?.addEventListener('click',()=>localServiceActivate(true));
   $('#serviceLocalCheck')?.addEventListener('click',onCurrentSelection(()=>localServiceRequest()));
@@ -3495,6 +4282,14 @@ function renderSettings(){
       + Object.entries(i18n.locales()).map(([code,m])=>
           `<option value="${code}"${i18n.locale()===code?' selected':''}>${esc(m.native)}</option>`).join('')
       + `</select></div></div>`)}${panel('LOCAL SAVE DIRECTORY',saveDirBody())}${''}${panel('BATTERY WARNINGS',batteryWarningsBody())}${panel('NETWORK DEVICES',networkDevicesBody())}${''}${panel('CONNECTION',kv('Ground address',state.app?.ground||'192.168.3.102')+`<div class="notice">Ground address is supplied by the launcher in this alpha. Editable connection profiles come after device discovery is qualified.</div>`)}</div>`;
+  if(typeof state.app?.nightwitch_enabled==='boolean'){
+    out+=panel('FRONT PANEL', '<label class="switch-row"><span>Use Default Front Panel</span>'
+      +'<input id="nightwitchBoot" type="checkbox" role="switch" '+(state.app.nightwitch_enabled?'':'checked')+'><i aria-hidden="true"></i></label>'
+      +'<p class="muted">Check to hide Manage Front Panel. To return to normal ESP32-S3 boot, choose Restore factory panel separately. Uncheck to show your saved Nightwitch settings after Service Mode setup. This preference does not change installed firmware.</p>'
+      +'<div id="nightwitchRecovery" role="status"></div>'
+      +'<div class="toolbar"><button id="nightwitchFactory" class="action" hidden disabled>Restore factory panel</button></div>'
+      +'<div id="nightwitchStatus" role="status"></div>');
+  }
   out+=serviceKeyModePanel();
   out+=backgroundImagePanel();
   if(!deviceOwnsServiceMode())out+=localServicePanel();
@@ -3505,6 +4300,52 @@ function renderSettings(){
   $('#backgroundStage')?.addEventListener('click',stageBackgroundImage);
   $('#backgroundSave')?.addEventListener('click',saveBackgroundImage);
   if(!deviceOwnsServiceMode())bindLocalServicePanel();
+  if(state.app?.edition==='acplus')updateRecoveryStatus();
+  async function restoreFactoryPanel(button){
+    const status=$('#nightwitchStatus'), toggle=$('#nightwitchBoot');
+    const report=widgetReceiverReport, key=widgetSelectionKey(state.activeConnection);
+    if(button.disabled||button.hidden||!report?.receiver_session?.boot_id||
+       widgetReceiverKey(report.receiver)!==widgetReceiverKey(selectedWidgetTarget()))return;
+    if(!window.confirm('Check the factory image on '+report.receiver.device_name+' '+report.receiver.serial_number+
+      ' and restart its front panel into factory firmware? This ends the Nightwitch panel session.'))return;
+    button.dataset.pending='true';
+    button.disabled=toggle.disabled=true;
+    status.textContent='Checking the factory partition and waiting for the panel to restart…';
+    try{
+      const {ok,data}=await rfPost('/api/front-panel/factory',{receiver:report.receiver,
+          boot_id:report.receiver_session.boot_id,confirmed:true});
+      if(key!==widgetSelectionKey(state.activeConnection))return;
+      if(ok&&data?.ok&&['1.18.4','1.18.5'].includes(data.factory_version)){
+        status.textContent='Factory panel '+data.factory_version+' answered after restart.';
+        $('#nightwitchRecovery').textContent='';
+        button.hidden=true;
+      }else{
+        status.textContent=data?.error==='PANEL_FACTORY_NOT_FOUND'?'No matching factory partition reported. No switch requested.':
+          'Factory startup unverified. Check the receiver and front panel before retrying.';
+      }
+    }catch(error){status.textContent='Factory startup unverified. Check the panel before retrying.';}
+    finally{delete button.dataset.pending;toggle.disabled=false;if(!button.hidden)updateRecoveryStatus();}
+  }
+  $('#nightwitchFactory')?.addEventListener('click',event=>restoreFactoryPanel(event.currentTarget));
+  $('#nightwitchBoot')?.addEventListener('change',async event=>{
+    const input=event.currentTarget;
+    const status=$('#nightwitchStatus');
+    input.disabled=true;
+    try{
+      const {ok,data}=await rfPost('/api/settings/nightwitch',{enabled:!input.checked});
+      if(!ok || !data?.ok || data.nightwitch_enabled!==!input.checked) throw new Error(data?.message || 'Could not save the boot preference.');
+      state.app.nightwitch_enabled=data.nightwitch_enabled;
+      applyNavVisibility();
+      status.textContent='Boot preference saved on this computer. Panel firmware is unchanged.';
+      updateRecoveryStatus();
+      if(!data.nightwitch_enabled&&!panelReceiverReason())await refreshWidgetReceiverReport();
+    }catch(error){
+      input.checked=!state.app.nightwitch_enabled;
+      status.textContent=error.message;
+    }finally{
+      input.disabled=false;
+    }
+  });
   loadServiceKeyMode();
   $('#keyModePortable')?.addEventListener('click',()=>setServiceKeyMode('portable'));
   $('#keyModeProtected')?.addEventListener('click',()=>setServiceKeyMode('windows_protected'));
@@ -5731,9 +6572,10 @@ function pickerResultContext(){
 function render(){
  if(state.mode==='live'){closeWidgetCatalogPage();renderLive();return;}
  if(state.view!=='widgetmanager')closeWidgetCatalogPage();
- const views={device:renderDevice,firmware:renderFirmware,rf:renderRf,hub:renderHub,rc:renderRc,fleet:renderFleet,repeater:renderRepeater,widgetmanager:renderWidgetManager,widgetlayout:renderWidgetLayout,settings:renderSettings,recovery:renderRecovery,diagnostics:renderDiagnostics};
+ const views={device:renderDevice,firmware:renderFirmware,rf:renderRf,frontpanel:renderFrontPanel,hub:renderHub,rc:renderRc,fleet:renderFleet,repeater:renderRepeater,widgetmanager:renderWidgetManager,widgetlayout:renderWidgetLayout,settings:renderSettings,recovery:renderRecovery,diagnostics:renderDiagnostics};
  applyNavVisibility();
  const widget=loadedWidgetPages.get(state.view);
+ if(widget?.id==='tracker'&&state.app?.edition==='acplus'){renderTrackerPage(widget);return;}
  if(widget&&(!widget.url||widget.embedded)){renderLoadedWidget(widget);return;}
  (views[state.view]||renderDevice)();
 }

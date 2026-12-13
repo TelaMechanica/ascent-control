@@ -28,6 +28,400 @@ from .service_records import host_key_fingerprint
 from .service_key_policy import CLIENT_KEY_TYPES, compatible_key_types, require_compatible_key_type
 
 
+# Fixed receiver paths from Tracker's MAX installer. Inspect startup intent
+# independently of whether the Tracker bridge has produced its first report.
+_TRACKER_PAIRING_READ = """set -eu
+root=/usrdata/ascent/widgets/tracker
+test -S /tmp/ascent-tracker/panel-reply.sock
+cd "$root/station-settings/current/host"
+export PYTHONHOME="$root/python" LD_LIBRARY_PATH="$root/python/lib"
+exec "$root/python/bin/python3.11" -Bs -c 'import json, panel_station; print(json.dumps(panel_station.read_pairing()))'
+"""
+
+_PANEL_RECOVERY_READ = _TRACKER_PAIRING_READ.replace('panel_station.read_pairing()', 'panel_station.read_recovery()')
+
+def _factory_transition_command(boot_id, *, probe_only=False):
+    """One exclusive MAX maintenance session. No image transfer or widget changes."""
+    if not isinstance(boot_id, str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id):
+        raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+
+    def frame(op, data):
+        return bytes((254, 239, op, 0, len(data))) + data + sum(data).to_bytes(2, 'big') + b'\r\n'
+
+    def packet(op, data):
+        return ''.join('\\%03o' % byte for byte in frame(op, data))
+
+    nonce = secrets.token_bytes(4)
+    cases = []
+    for mode in (1, 2):
+        for patch in (4, 5):
+            scan = frame(0x74, bytes((1, mode, patch)) + nonce).hex()
+            request = packet(0xf5, nonce + bytes((mode, patch)) + b'FACT')
+            cases.append(f"  *{scan}*) patch={patch}; request='{request}' ;;")
+    # Vendor version request and lock handshake from the MAX stock-panel bench probe.
+    script = (r"""set -eu
+umask 077
+lock=/tmp/esp/lock
+uart=/dev/ttyS0
+stage=/ar8030soc/fw
+test -d /tmp/esp && test ! -L /tmp/esp || exit 2
+test -c "$uart" && test ! -L "$lock" && test ! -e "$lock" || exit 2
+for tool in pidof awk od tr stty dd mktemp ls grep; do command -v "$tool" >/dev/null || exit 2; done
+clear_path() {
+  test "$(cat /proc/sys/kernel/random/boot_id)" = '@BOOT@' || exit 2
+  test ! -e /etc/init.d/S99ztracker && test ! -L /etc/init.d/S99ztracker || exit 2
+  test -z "$(pidof esp_upgrade tracker-ingress || true)" || exit 2
+  test -d "$stage" && test -r "$stage" && test -x "$stage" || exit 2
+  for image in "$stage"/esp_fw_*_*_*.bin; do
+    if [ -e "$image" ] || [ -L "$image" ]; then exit 2; fi
+  done
+}
+clear_path
+gui=$(pidof GlassesUI)
+case "$gui" in ''|*[!0-9]*) exit 2 ;; esac
+gui_owns_uart() {
+  ls -l "/proc/$gui/fd" 2>/dev/null | grep -F " -> $uart" >/dev/null
+}
+gui_owns_uart || exit 2
+work=''; reader=''; owned=0; old=''; restored=1
+stop_read() {
+  if [ -n "$reader" ]; then
+    kill "$reader" 2>/dev/null || true
+    wait "$reader" 2>/dev/null || true
+    reader=''
+  fi
+}
+finish() {
+  stop_read
+  if [ -n "$old" ]; then stty -F "$uart" "$old" || restored=0; fi
+  if [ -n "$work" ]; then rm -f "$work/raw"; rmdir "$work" || restored=0; fi
+  if [ "$owned" = 1 ]; then
+    if [ "$(cat "$lock")" = "panel-return:$$" ]; then rm -f "$lock" || restored=0
+    else restored=0; fi
+  fi
+  if [ "$owned" = 1 ] && [ "$restored" = 1 ]; then
+    tries=0
+    until gui_owns_uart; do
+      tries=$((tries+1))
+      if [ "$tries" -ge 30 ]; then restored=0; break; fi
+      sleep 0.2
+    done
+  fi
+  if [ "$restored" = 1 ]; then echo RELEASED; else echo RELEASE_UNKNOWN; fi
+}
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+( set -C; echo "panel-return:$$" > "$lock" )
+owned=1
+work=$(mktemp -d /tmp/panel-return-XXXXXX)
+free_uart() {
+  ! ls -l /proc/[0-9]*/fd/ 2>/dev/null | grep -F " -> $uart" >/dev/null
+}
+i=0
+until free_uart; do
+  i=$((i+1)); [ "$i" -lt 40 ] || exit 2
+  sleep 0.1
+done
+clear_path
+old=$(stty -F "$uart" -g)
+stty -F "$uart" 115200 raw -echo
+capture() {
+  dd if="$uart" of="$work/raw" bs=256 count=128 2>/dev/null &
+  reader=$!
+  sleep 0.1
+  printf '%b' "$1" > "$uart"
+  sleep 0.6
+  stop_read
+  hex=$(od -An -v -tx1 "$work/raw" | tr -d ' \n')
+}
+""" + ("" if probe_only else r"""capture '@PROBE@'
+case "$hex" in
+@CASES@
+  *) echo NO_MATCH; exit 3 ;;
+esac
+clear_path
+test "$(cat "$lock")" = "panel-return:$$"
+free_uart || exit 2
+printf '%b' "$request" > "$uart"
+echo "REQUESTED $patch"
+sleep 1
+""") + r"""i=0
+while [ "$i" -lt 4 ]; do
+  capture '@VERSION@'
+  # Validate complete byte-aligned vendor frames, including contradictory versions.
+  version=$(od -An -v -tu1 "$work/raw" | awk '
+    { for(i=1;i<=NF;i++) b[++n]=$i }
+    END {
+      for(i=1;i+12<=n;i++) {
+        if(b[i]!=254 || b[i+1]!=239 || b[i+2]!=97 || b[i+3]!=0 || b[i+4]!=4) continue
+        if(b[i+11]!=13 || b[i+12]!=10 || b[i+9]*256+b[i+10]!=b[i+5]+b[i+6]+b[i+7]+b[i+8]) continue
+        if(b[i+5]!=0 || b[i+6]!=1 || b[i+7]!=18 || (b[i+8]!=4 && b[i+8]!=5) || (v && v!=b[i+8])) bad=1
+        v=b[i+8]
+      }
+      if(bad) print "conflict"; else if(v) print v
+    }')
+  case "$version" in
+    conflict) exit 4 ;;
+    4|5) echo "VERSION $version"; break ;;
+  esac
+  i=$((i+1))
+done
+[ "$i" -lt 4 ] || exit 4
+""")
+    return script.replace('@BOOT@', boot_id).replace('@PROBE@', packet(0xf4, nonce)).replace(
+        '@CASES@', '\n'.join(cases)).replace('@VERSION@', packet(0xe1, b''))
+
+
+def _panel_transfer_job(boot_id, mode, patch, digest, *, app_digest=None):
+    """Detached MAX job. The only image path is inside the private transaction directory."""
+    shared = mode in ('C01', 'C02')
+    if shared and (not isinstance(app_digest, bytes) or len(app_digest) != 32):
+        raise AccessDenied('PANEL_TRANSFER_INVALID')
+    if not (shared or mode in ('default', 'tracker')) or patch not in ('4', '5') or not re.fullmatch('[a-f0-9]{64}', digest):
+        raise AccessDenied('PANEL_TRANSFER_INVALID')
+    script = _factory_transition_command(boot_id, probe_only=True)
+    nonce = secrets.token_bytes(4)
+    payload = bytes((1, 1 if mode in ('default', 'C01') else 2, int(patch))) + nonce
+    if shared:
+        payload += app_digest
+    def frame(op, data):
+        return bytes((254, 239, op, 0, len(data))) + data + sum(data).to_bytes(2, 'big') + b'\r\n'
+    query = ''.join('\\%03o' % byte for byte in frame(0xf6 if shared else 0xf4, nonce))
+    # Run inside a subshell so the UART cleanup trap runs before the receipt is published.
+    return (r"""umask 077
+(
+""" + script + r"""
+test "$version" = '@PATCH@'
+image=esp_fw_1_19_0.bin
+updater=/usr/bin/esp_upgrade
+test "$(uname -m)" = aarch64
+test -x "$updater" && test ! -L "$updater" || exit 2
+test "$(sha256sum "$updater" | cut -d' ' -f1)" = c44dd5f5f81142d323c5d3c76ac7986a5e704e2606c10732ebd3fbe8a9f5088c
+test -f "$image" && test ! -L "$image" || exit 2
+test "$(sha256sum "$image" | cut -d' ' -f1)" = '@DIGEST@'
+clear_path
+test "$(cat "$lock")" = "panel-return:$$"
+free_uart || exit 2
+(set -C; echo started > attempted)
+"$updater" "$image" > updater.log 2>&1
+grep -qi 'upgrade success' updater.log
+echo ACCEPTED
+sleep 8
+stty -F "$uart" 115200 raw -echo
+capture '@QUERY@'
+# Match a complete receipt on a byte boundary, including its fresh request ID.
+while [ -n "$hex" ]; do
+  case "$hex" in @REPLY@*) break ;; esac
+  hex=${hex#??}
+done
+test -n "$hex" || exit 5
+echo VERIFIED
+) > report
+rc=$?
+rm -f esp_fw_1_19_0.bin
+if test -e attempted; then echo ATTEMPTED; else echo REFUSED; fi >> report
+echo "RC $rc" >> report
+mv report result
+""").replace('@PATCH@', patch).replace('@DIGEST@', digest).replace(
+        '@QUERY@', query).replace('@REPLY@', frame(0x76 if shared else 0x74, payload).hex())
+
+
+_PANEL_UPDATER_INVENTORY = r"""set -eu
+stage=/ar8030soc/fw
+wrapper=/ar8030soc/esp_upgrade.sh
+if [ -e /tmp/esp/lock ] || [ -L /tmp/esp/lock ] || pidof esp_upgrade >/dev/null 2>&1; then
+    if [ ! -L /tmp/esp/lock ] && [ -f /tmp/esp/lock ] &&
+       [ -S /tmp/ascent-tracker/panel-reply.sock ] && ! pidof esp_upgrade >/dev/null 2>&1 &&
+       grep -Eq '^tracker:[0-9]+$' /tmp/esp/lock; then
+        root=/usrdata/ascent/widgets/tracker
+        # Pre-readback release d81a3e7, reproduced from its receiver sources.
+        bridge=$(sha256sum "$root/tracker-ingress" 2>/dev/null || true)
+        station=$(sha256sum "$root/station-settings/current/host/panel_station.py" 2>/dev/null || true)
+        if [ "${bridge%% *}" = fc18f8f5958379d7f3bd3641b4fa101afa068d80d7040088749775325e6a3d13 ] &&
+           [ "${station%% *}" = 2702f1cacad9c5c100ebcc33cbebf8081b172e797643c6218c7d41a818bb86ab ]; then
+            echo tracker_legacy
+        else
+            echo tracker
+        fi
+    else
+        echo busy
+    fi
+    exit 0
+fi
+test -d "$stage" && test -r "$stage" && test -x "$stage" || exit 1
+for image in "$stage"/esp_fw_*_*_*.bin; do
+    if [ -e "$image" ] || [ -L "$image" ]; then
+        echo staged
+        exit 0
+    fi
+done
+command -v pidof >/dev/null || exit 1
+tool=$(command -v esp_upgrade) || exit 1
+test -f "$tool" && test -x "$tool" && test -f "$wrapper" && test -r "$wrapper" || exit 1
+test -c /dev/ttyS0 && test -x /ar8030soc/GlassesUI || exit 1
+digest=$(sha256sum "$wrapper") || exit 1
+printf 'present %s\n' "${digest%% *}"
+"""
+
+_TRACKER_PANEL_COMMAND = r"""set -eu
+root=/usrdata/ascent/widgets/tracker
+test "$(readlink -f "$root")" = "$root"
+test "$(sha256sum "$root/S99ztracker" | cut -d' ' -f1)" = cc203d6197b61b40046f6b2b686b831ccb641ed47d9a401a5c409f02213d5e4c
+cd "$root/station-settings/current/host"
+test "$(sha256sum station_msl.py | cut -d' ' -f1)" = 913842abb1a0f9d91cac34161bb3708b489a24f8060a25c19016d16cb68caca4
+export PYTHONHOME="$root/python" LD_LIBRARY_PATH="$root/python/lib"
+exec "$root/python/bin/python3.11" -Bs - """
+
+# Run under the same receiver-side directory lock as station changes. No upload
+# to persistent storage. Preserve the original startup link across maintenance.
+_TRACKER_PANEL_PROGRAM = rb"""
+import fcntl, json, os, signal, subprocess, sys, time
+from pathlib import Path
+import station_msl as station
+from station_msl import ROOT, RUNTIME, HOOK, PROC
+
+action, boot = sys.argv[1:]
+saved = HOOK.with_name('.acplus-tracker-paused')
+lock = Path('/tmp/esp/lock')
+stage = Path('/ar8030soc/fw')
+def check(condition):
+    if not condition:
+        raise RuntimeError()
+def current():
+    check((PROC/'sys/kernel/random/boot_id').read_text().strip() == boot)
+    check(not RUNTIME.is_symlink() and not lock.is_symlink())
+    check(stage.is_dir() and not any(stage.glob('esp_fw_*_*_*.bin')))
+    check(subprocess.run(['pidof','esp_upgrade'], stdout=subprocess.DEVNULL).returncode == 1)
+def owns(exe):
+    owners = []
+    for process in PROC.glob('[0-9]*'):
+        try:
+            for fd in (process/'fd').iterdir():
+                if os.readlink(fd) == '/dev/ttyS0':
+                    owners.append((process/'exe').resolve(strict=True))
+                    break
+        except (FileNotFoundError,ProcessLookupError):
+            continue
+    return owners == [exe]
+def ready(running):
+    if running:
+        return (lock.is_file() and lock.read_text().startswith('tracker:') and
+                owns(ROOT/'tracker-ingress'))
+    return not lock.exists() and owns(Path('/ar8030soc/GlassesUI'))
+def wait(running):
+    for _ in range(40):
+        if ready(running):
+            return
+        time.sleep(.2)
+    raise RuntimeError()
+def link(source, dest):
+    check(source.is_symlink() and source.resolve(strict=True) == ROOT/'S99ztracker')
+    check(not os.path.lexists(dest))
+def idle():
+    path = RUNTIME/'status.json'
+    check(path.is_file() and not path.is_symlink() and path.stat().st_size <= 262144)
+    data = json.loads(path.read_bytes())
+    check(data['schema'] == 'ascent.tracker.sources.v1' and abs(time.time()-data['observed_at']) < 3)
+    if data['sources'] != []:
+        print('ACTIVE')
+        sys.exit(3)
+def apply():
+    current()
+    pause = action == 'pause'
+    check(action in ('pause','resume'))
+    src, dst = (HOOK,saved) if pause else (saved,HOOK)
+    link(src,dst)
+    raw = station.read_config()
+    before = station.runtime_state()
+    expected = station.parse_config(raw)[0]
+    check(before == ((True,expected) if pause else (False,None)))
+    check(ready(pause))
+    if pause:
+        idle()
+    moved = False
+    try:
+        if pause:
+            station.stop()
+            wait(False)
+        current()
+        check(ready(False))
+        link(src,dst)
+        src.rename(dst)
+        moved = True
+        if not pause:
+            station.start(expected)
+            wait(True)
+        link(dst,src)
+        check(station.read_config() == raw)
+        check(station.runtime_state() == ((False,None) if pause else (True,expected)))
+        check(ready(not pause))
+    except Exception:
+        try:
+            if moved:
+                link(dst,src)
+                if not pause:
+                    station.stop()
+                    wait(False)
+                dst.rename(src)
+            if pause and not station.runtime_state()[0]:
+                station.start(expected)
+            wait(pause)
+            link(src,dst)
+            check(station.runtime_state() == before and station.read_config() == raw)
+            print('ROLLED_BACK')
+        except Exception:
+            print('UNKNOWN')
+        sys.exit(4)
+    print('PAUSED' if pause else 'RESUMED')
+
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+guard = os.open(ROOT,os.O_DIRECTORY)
+try:
+    fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    apply()
+except Exception:
+    print('UNVERIFIED')
+    sys.exit(2)
+finally:
+    os.close(guard)
+"""
+
+
+_TRACKER_BOOT_INVENTORY = r"""set -eu
+root=/usrdata/ascent/widgets/tracker
+hook=/etc/init.d/S99ztracker
+test -r /etc/init.d && test -x /etc/init.d || exit 1
+if [ ! -e "$root" ] && [ ! -L "$root" ]; then
+    test -d /usrdata && test -x /usrdata || exit 1
+    for parent in /usrdata/ascent /usrdata/ascent/widgets; do
+        if [ -e "$parent" ] || [ -L "$parent" ]; then
+            test -d "$parent" && test -x "$parent" && test ! -L "$parent" || exit 1
+        fi
+    done
+    test ! -e "$hook" && test ! -L "$hook" || exit 1
+    echo absent
+else
+    test "$(readlink -f "$root")" = "$root" || exit 1
+    for name in S99ztracker tracker-ingress python/bin/python3.11 uart-session; do
+        test -f "$root/$name" && test -x "$root/$name" || exit 1
+    done
+    test -f "$root/host/receiver_ingress.py" || exit 1
+    if [ ! -e "$hook" ] && [ ! -L "$hook" ]; then
+        saved=/etc/init.d/.acplus-tracker-paused
+        if [ -L "$saved" ]; then
+            test "$(readlink -f "$saved")" = "$root/S99ztracker" || exit 1
+            echo paused
+        else
+            test ! -e "$saved" || exit 1
+            echo installed
+        fi
+    else
+        test -L "$hook" && test "$(readlink -f "$hook")" = "$root/S99ztracker" || exit 1
+        echo startup
+    fi
+fi"""
+
+
 _PICKER_MAX_INVENTORY = r"""set -e
     if [ -f /tmp/fpvdata/bin/GlassesUI ] ||
        [ -f /usrdata/ascent/native-widgets-v1/native-start.sh ]; then
@@ -779,6 +1173,268 @@ class ReceiverService:
         """Read NetRunner's interface inputs through the selected trust binding."""
         with self.enrolled(target, key_type=key_type) as enrollment:
             return self._transport.read_network_inventory(enrollment)
+
+    def stage_panel_fields(self, *, reviewed_target, binding, boot_id, fields):
+        """Save a persistent layout with the existing UART owner, without flashing."""
+        self._require()
+        target = self._selector.capture()
+        if (target.binding != binding or reviewed_target != self._widget_target_document(target)
+                or not target.serial_number or target.device_name.lower() not in
+                ('ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        allowed = ("none", "tracker.link", "tracker.sources", "tracker.forwarding",
+                "receiver.mode", "receiver.mcs", "tracker.msl", "receiver.frequency", "receiver.power")
+        if (not isinstance(fields, list) or len(fields) != 4 or any(f not in allowed for f in fields)
+                or not isinstance(boot_id, str)
+                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)):
+            raise AccessDenied('PANEL_FIELDS_INVALID')
+        # Pass only validated identifiers and recheck the boot on the receiver.
+        command = _TRACKER_PAIRING_READ.replace(
+            'panel_station.read_pairing()', 'panel_station.save_field_layout(' + json.dumps(fields) + ')')
+        command = 'test "$(cat /proc/sys/kernel/random/boot_id)" = "' + boot_id + '" || exit 2\n' + command
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 7)
+            enrollment.check()
+        raw = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(raw, str) or len(raw) > 256:
+            raise AccessDenied('PANEL_FIELDS_UNVERIFIED')
+        try:
+            result = json.loads(raw)
+        except ValueError:
+            raise AccessDenied('PANEL_FIELDS_UNVERIFIED')
+        if (not isinstance(result, dict) or result.get('persistent') is not True
+                or result.get('fields') != fields):
+            raise AccessDenied('PANEL_FIELDS_UNVERIFIED')
+
+    def tracker_panel_control(self, *, reviewed_target, boot_id, action):
+        self._require()
+        target = self._selector.capture()
+        if (reviewed_target != self._widget_target_document(target) or not target.serial_number or
+                target.device_name.lower() not in ('ascent_vrx_max_hf','ascent_vrx_max_wf')):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if (action not in ('pause','resume') or not isinstance(boot_id,str) or
+                not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)):
+            raise AccessDenied('TRACKER_REQUEST_INVALID')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment,
+                _TRACKER_PANEL_COMMAND + action + ' ' + boot_id, 65, source_data=_TRACKER_PANEL_PROGRAM)
+            enrollment.check()
+        result = reply.get('stdout','').strip()
+        if result == 'ACTIVE':
+            raise AccessDenied('TRACKER_SOURCES_ACTIVE')
+        if result == 'ROLLED_BACK':
+            raise AccessDenied('TRACKER_ROLLED_BACK')
+        if reply.get('rc') != 0 or result != ('PAUSED' if action == 'pause' else 'RESUMED'):
+            raise AccessDenied('TRACKER_CONTROL_UNVERIFIED')
+        return {'ok': True, 'startup': action == 'resume'}
+
+    def tracker_boot_inventory(self, *, reviewed_target):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() not in ('ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            return None
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = self._transport._run_reviewed_widget_command(enrollment, _TRACKER_BOOT_INVENTORY, 5)
+            enrollment.check()
+        if reply.get('rc') != 0:
+            return None
+        return {'absent': {'installed': False, 'startup': False},
+                'installed': {'installed': True, 'startup': False},
+                'paused': {'installed': True, 'startup': False, 'paused': True},
+                'startup': {'installed': True, 'startup': True}}.get(str(reply.get('stdout')).rstrip('\r\n'))
+
+    def tracker_pairing_inventory(self, *, reviewed_target):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() not in ('ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            return None
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = self._transport._run_reviewed_widget_command(enrollment, _TRACKER_PAIRING_READ, 7)
+            enrollment.check()
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 512:
+            return None
+        try:
+            result = json.loads(output)
+        except ValueError:
+            return None
+        if isinstance(result, dict) and set(result) == {'status_only'}:
+            status = result['status_only']
+            if (not isinstance(status, dict) or set(status) != {'local', 'ready', 'linked', 'forwarding', 'sources'}
+                    or any(type(status[k]) is not bool for k in ('ready', 'linked', 'forwarding'))
+                    or type(status['sources']) is not int or not 0 <= status['sources'] <= 255
+                    or (not status['ready'] and (status['local'] is not None or status['linked']))):
+                return None
+            mac = status['local']
+            if mac is not None and (not isinstance(mac, str) or
+                    not re.fullmatch(r'[0-9A-F][02468ACE](?::[0-9A-F]{2}){5}', mac) or mac == ':'.join(['00'] * 6)):
+                return None
+            return {**status, 'status_only': True}
+        if not isinstance(result, dict) or set(result) != {'local', 'effective', 'saved', 'saved_state', 'linked'}:
+            return None
+        for key in ('local', 'effective', 'saved'):
+            mac = result[key]
+            if mac is not None and (not isinstance(mac, str) or
+                                    not re.fullmatch(r'[0-9A-F][02468ACE](?::[0-9A-F]{2}){5}', mac) or
+                                    mac == ':'.join(['00'] * 6)):
+                return None
+        if (result['saved_state'] not in ('absent', 'valid', 'unavailable') or
+                (result['saved_state'] == 'valid') != (result['saved'] is not None) or
+                type(result['linked']) is not bool or (result['linked'] and not result['effective'])):
+            return None
+        return result
+
+    def panel_recovery_inventory(self, *, reviewed_target):
+        """Read the panel's boot scan through the existing UART owner."""
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() not in ('ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            return None
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = self._transport._run_reviewed_widget_command(enrollment, _PANEL_RECOVERY_READ, 5)
+            enrollment.check()
+        output = reply.get('stdout')
+        if reply.get('rc') != 0 or not isinstance(output, str) or len(output) > 128:
+            return None
+        try:
+            result = json.loads(output)
+        except ValueError:
+            return None
+        if (not isinstance(result, dict) or set(result) != {'mode', 'stock'} or
+                result['mode'] not in ('default', 'tracker') or result['stock'] not in (None, '1.18.4', '1.18.5')):
+            return None
+        return result
+
+    def restore_factory_panel(self, *, reviewed_target, boot_id):
+        return self._factory_session(reviewed_target, boot_id, probe_only=False)
+
+    def probe_factory_panel(self, *, reviewed_target, boot_id):
+        return self._factory_session(reviewed_target, boot_id, probe_only=True)
+
+    def _factory_session(self, reviewed_target, boot_id, *, probe_only):
+        self._require()
+        target = self._selector.capture()
+        if (reviewed_target != self._widget_target_document(target) or not target.serial_number or
+                target.device_name.lower() not in ('ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        command = _factory_transition_command(boot_id, probe_only=probe_only)
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._run_reviewed_widget_command(enrollment, command, 25)
+            enrollment.check()
+        output = reply.get('stdout') or ''
+        if probe_only:
+            version = re.fullmatch(r'VERSION ([45])\nRELEASED\n?', output)
+            if reply.get('rc') == 0 and version:
+                return {'ok': True, 'factory_version': '1.18.' + version[1]}
+            raise AccessDenied('PANEL_FACTORY_UNVERIFIED')
+        matched = re.fullmatch(r'REQUESTED ([45])\nVERSION \1\nRELEASED\n?', output)
+        if reply.get('rc') == 0 and matched:
+            return {'ok': True, 'factory_version': '1.18.' + matched[1]}
+        if output == 'NO_MATCH\nRELEASED\n':
+            raise AccessDenied('PANEL_FACTORY_NOT_FOUND')
+        raise AccessDenied('PANEL_FACTORY_UNVERIFIED')
+
+    def push_panel(self, *, reviewed_target, boot_id, mode, patch, image, reserve, selection_epoch=None):
+        """Stage through selected USB enrollment, then launch once, independent of SSH lifetime."""
+        from tempfile import TemporaryFile
+        self._require()
+        target = self._selector.capture()
+        if (reviewed_target != self._widget_target_document(target) or not target.serial_number
+                or not target.hardware or target.firmware != 'Ascent_VRX_Max_19_2_17'
+                or target.device_name.lower() not in ('ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
+            raise AccessDenied('PANEL_TARGET_UNVERIFIED')
+        digest = hashlib.sha256(image).hexdigest()
+        app_digest = None
+        if mode in ('C01', 'C02'):
+            if type(selection_epoch) is not int or target.binding.selection_epoch != selection_epoch:
+                raise AccessDenied('RECEIVER_BINDING_CHANGED')
+            app_digest = bytes(image[-32:])
+            if len(image) < 80 or hashlib.sha256(image[:-32]).digest() != app_digest:
+                raise AccessDenied('PANEL_TRANSFER_INVALID')
+        job = _panel_transfer_job(boot_id, mode, patch, digest, app_digest=app_digest).encode()
+        tx = secrets.token_hex(16)
+        path = '/tmp/ac-nightwitch-' + tx
+        with self.enrolled(target, key_type=None) as enrollment:
+            def run(command, source=None):
+                enrollment.check()
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, 12, source_data=source)
+                enrollment.check()
+                if reply.get('rc') != 0:
+                    raise AccessDenied('PANEL_TRANSFER_UNVERIFIED')
+                return reply['stdout'].strip()
+            run(f'set -eu; umask 077; command -v nohup; mkdir {path}; cd {path}; cat > job.sh', job)
+            reserved = False
+            try:
+                command = (f'set -eu; umask 077; cd {path}; set -C; cat > esp_fw_1_19_0.bin; '
+                           'sha256sum esp_fw_1_19_0.bin')
+                enrollment.check()
+                with self._transport._authenticated_args(
+                        target, enrollment.host_public_key, enrollment.credential, enrollment.check,
+                        stdin=True, channel_timeout=45) as (args, env), TemporaryFile() as source:
+                    source.write(image)
+                    source.seek(0)
+                    code, output = self._transport._capture([*args, command], env, source=source, timeout=40)
+                enrollment.check()
+                if code or output.strip() != (digest + '  esp_fw_1_19_0.bin').encode():
+                    raise AccessDenied('PANEL_UPLOAD_UNVERIFIED')
+                reserve(tx)
+                reserved = True
+                run(f'set -eu; cd {path}; test "$(sha256sum job.sh | cut -d\' \' -f1)" = {hashlib.sha256(job).hexdigest()}; '
+                    'nohup sh ./job.sh </dev/null >job.log 2>&1 &')
+            finally:
+                if not reserved:
+                    run(f'cd {path} && rm -f esp_fw_1_19_0.bin job.sh && rmdir {path}')
+        return tx
+
+    def panel_transfer_status(self, *, reviewed_target, transaction, patch):
+        self._require()
+        if not re.fullmatch('[a-f0-9]{32}', transaction) or patch not in ('4', '5'):
+            raise AccessDenied('PANEL_TRANSFER_INVALID')
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = self._transport._run_reviewed_widget_command(enrollment,
+                f'set -eu; cd /tmp/ac-nightwitch-{transaction}; if test -f result; then cat result; else echo pending; fi', 8)
+            enrollment.check()
+        if reply.get('rc') != 0:
+            raise AccessDenied('PANEL_TRANSFER_UNVERIFIED')
+        report = reply['stdout'].strip()
+        if report == 'pending':
+            return 'pending'
+        if report == f'VERSION {patch}\nACCEPTED\nVERIFIED\nRELEASED\nATTEMPTED\nRC 0':
+            return 'verified'
+        if re.fullmatch(r'(?:VERSION [45]\n)?(?:RELEASED\n)?REFUSED\nRC [1-9][0-9]*', report):
+            return 'refused'
+        return 'unverified'
+
+    def panel_updater_inventory(self, *, reviewed_target):
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != self._widget_target_document(target):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() not in ('ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            return None
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = self._transport._run_reviewed_widget_command(enrollment, _PANEL_UPDATER_INVENTORY, 5)
+            enrollment.check()
+        if reply.get('rc') != 0:
+            return None
+        value = str(reply.get('stdout')).rstrip('\r\n')
+        if value in ('busy', 'staged', 'tracker', 'tracker_legacy'):
+            return {'state': value}
+        if re.fullmatch(r'present [0-9a-f]{64}', value):
+            return {'state': 'present', 'wrapper_sha256': value.split()[1]}
+        return None
 
     def prepare_widget_dependencies(self, generation, identity):
         from .receiver_profiles import widget_dependency_plan
@@ -2720,6 +3376,34 @@ echo NETRUNNER_STARTUP_SAVED
                 raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED') from exc
             return run_max_lifecycle(receiver, 'load' if action == 'install' else action,
                                      desktop, package, execute, boot_id=boot_id)
+
+    def local_widget_profile(self, selection, prior, check):
+        """Read public model facts only. The binding and boot stay in host memory."""
+        self._require()
+        target = self._selector.capture()
+        binding = target.binding
+        if (binding.selection_epoch != selection or
+                (prior is not None and (prior[0] is not self or prior[1] != binding))):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        check()
+        actual, session = self.widget_manager_session(reviewed_target=self._widget_target_document(target))
+        scope = (self, binding, session['boot_id'])
+        check()
+        self._require()
+        if (binding != actual or self._selector.capture() != target or
+                (prior is not None and scope != prior)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        fields = self._widget_profile(target, session)
+        profile = fields.get('receiver_profile', {})
+        if profile.get('status') not in ('matched', 'unqualified_firmware'):
+            raise AccessDenied('RECEIVER_PROFILE_UNAVAILABLE')
+        result = {key: profile[key] for key in ('status', 'family', 'variant', 'definition_revision')}
+        facts = fields.get('receiver_hardware', {}).get('facts', [])
+        public = {'soc', 'soc_family', 'baseband', 'baseband_family', 'baseband_module',
+                  'baseband_stack', 'uart', 'wifi_chipset', 'wifi_module', 'wifi_module_family'}
+        result['facts'] = [{key: fact[key] for key in ('kind', 'value', 'role') if key in fact}
+                           for fact in facts if fact['kind'] in public]
+        return scope, result
 
     def widget_manager_session(self, *, reviewed_target=None):
         """Read the selected receiver's boot identity through its existing enrollment."""

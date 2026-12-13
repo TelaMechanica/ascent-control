@@ -105,6 +105,7 @@ def _isolate_service_mode_audit(monkeypatch, tmp_path):
     resolves under the runtime data dir. Redirect it to a per-test temp file so no
     test in this module writes into runtime/ (the runtime-inventory check scans it)
     and so the audit test reads back exactly its own run."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     import operation_audit
     monkeypatch.setattr(operation_audit, 'audit_path',
                         lambda: tmp_path / 'service_mode_audit.jsonl')

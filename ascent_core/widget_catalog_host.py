@@ -1,11 +1,14 @@
 """Single-worker trusted-host catalog observations; no activation or installation."""
+from copy import deepcopy
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+from secrets import token_hex
 from threading import RLock, Thread
 from time import monotonic
 
+from .widget_sdk import PROFILE_READ
 from .widget_catalog import read_declarative_view, scan_folder
 
 MAX_RESULT_BYTES = 256 * 1024
@@ -162,16 +165,78 @@ def open_catalog_folder(folder, *, opener=None, platform=os.name):
 
 
 class DeclarativeViews:
-    """Session-local, text-only SDK views loaded from an exact library snapshot."""
+    """Session-local declarative SDK views loaded from an exact library snapshot."""
 
     def __init__(self):
         self._lock = RLock()
         self._views = {}
+        self._profile_grants = {}
+        self._selection = None
         self._closed = False
 
-    def status(self):
+    def _reset_access(self, view):
+        self._profile_grants.pop(view['id'], None)
+        view['access'] = {'operation': PROFILE_READ, 'revision': token_hex(16), 'granted': False}
+
+    def revoke_profiles(self):
         with self._lock:
-            return [dict(view) for view in self._views.values()]
+            for view in self._views.values():
+                if 'access' in view:
+                    self._reset_access(view)
+
+    def status(self, *, selection=None):
+        with self._lock:
+            if selection is not None and self._selection != selection:
+                self.revoke_profiles()
+                self._selection = selection
+            return deepcopy(list(self._views.values()))
+
+    def profile_action(self, library, request, observe, current_selection):
+        """A fixed host adapter owns the operation. Never call an author-supplied handler."""
+        if (set(request) != {'id', 'sha256', 'operation', 'revision', 'action'}
+                or not all(type(v) is str for v in request.values())
+                or request['operation'] != PROFILE_READ
+                or request['action'] not in ('grant', 'read', 'revoke')):
+            raise ValueError('Invalid profile request')
+        identity, action = request['id'], request['action']
+        with self._lock:
+            view = self._views.get(identity)
+            if (not view or self._closed or view['sha256'] != request['sha256']
+                    or view.get('access', {}).get('revision') != request['revision']):
+                raise ValueError('Inactive widget or stale permission request')
+            if action == 'revoke':
+                self._reset_access(view)
+                return {'access': dict(view['access'])}
+            prior = self._profile_grants.get(identity)
+            if (prior is None) != (action == 'grant') or self._selection is None:
+                raise ValueError('Explicit grant required')
+            selection = self._selection
+
+        def check():
+            with self._lock:
+                if (self._closed or self._views.get(identity) is not view
+                        or view['access']['revision'] != request['revision']
+                        or selection != self._selection or selection != current_selection()):
+                    raise ValueError('Grant invalidated')
+
+        # Do not hold the view lock during I/O. Revocation can cancel a pending result.
+        try:
+            check()
+            read_declarative_view(library, view['name'], view['sha256'])
+            check()
+            scope, profile = observe(selection, prior, check)
+            read_declarative_view(library, view['name'], view['sha256'])
+            with self._lock:
+                check()
+                self._profile_grants[identity] = scope
+                if action == 'grant':
+                    view['access'] = {'operation': PROFILE_READ, 'revision': token_hex(16), 'granted': True}
+                return {'access': dict(view['access']), 'profile': profile}
+        except Exception:
+            with self._lock:
+                if self._views.get(identity) is view and view['access']['revision'] == request['revision']:
+                    self._reset_access(view)
+            raise
 
     def load(self, library, name, expected, *, previous=None):
         package = read_declarative_view(library, name, expected)
@@ -193,7 +258,11 @@ class DeclarativeViews:
                 'id': identity, 'name': name, 'sha256': expected,
                 'version': package['version'], 'display_name': package['display_name'],
                 'text': package['text'],
+                **({'form': package['form']} if 'form' in package else {}),
             }
+            self._profile_grants.pop(identity, None)
+            if package.get('operation') == PROFILE_READ:
+                self._reset_access(self._views[identity])
 
     def unload(self, identity, expected):
         if not isinstance(identity, str) or not isinstance(expected, str):
@@ -202,9 +271,11 @@ class DeclarativeViews:
             view = self._views.get(identity)
             if self._closed or view is None or view['sha256'] != expected:
                 raise ValueError('Widget view changed since discovery')
+            self._profile_grants.pop(identity, None)
             del self._views[identity]
 
     def close(self):
         with self._lock:
             self._closed = True
+            self._profile_grants.clear()
             self._views.clear()

@@ -14,9 +14,10 @@ from tempfile import TemporaryDirectory
 import zipfile
 import zlib
 
-SDK_VERSION = '0.1.0-dev'
+SDK_VERSION = '0.3.0-dev'
+PROFILE_READ = 'receiver.profile.read'
 MANIFEST_SCHEMA = 'ascent.widget.v0'
-MANIFEST_SDK = '0.1'
+MANIFEST_SDK = '0.2'
 VIEW_TYPE = 'text'
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024
 MAX_EXPANDED_BYTES = 4 * 1024 * 1024
@@ -32,7 +33,10 @@ def package_contract():
         'manifest_schema': MANIFEST_SCHEMA,
         'manifest_sdk': MANIFEST_SDK,
         'allowed_capabilities': sorted(ALLOWED_CAPABILITIES),
-        'view_types': [VIEW_TYPE],
+        'view_types': [VIEW_TYPE, 'form'],
+        'legacy_text_sdk': '0.1',
+        'form_capabilities': [],
+        'profile_form': {'sdk': '0.3', 'capabilities': [PROFILE_READ]},
         'executable': False,
     }
 
@@ -163,6 +167,30 @@ def valid_release_version(value):
             and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', value) is not None)
 
 
+def _form_definition(view, manifest):
+    """Bounded data only. There are no bindings, expressions or external actions."""
+    if (manifest['sdk'] not in ('0.2', '0.3') or (manifest['sdk'] == '0.2' and manifest['capabilities']) or
+            set(view) != {'type', 'text', 'fields', 'buttons'}):
+        raise PackageInvalid('Invalid local form contract')
+
+    def label(value):
+        return isinstance(value, str) and 0 < len(value) <= 64 and value.strip() and value.isprintable()
+
+    fields, buttons = view['fields'], view['buttons']
+    if (not label(manifest['display_name']) or not isinstance(fields, list)
+            or not 1 <= len(fields) <= 12 or not isinstance(buttons, list) or len(buttons) != 2):
+        raise PackageInvalid('Invalid local form layout')
+    for field in fields:
+        if (not isinstance(field, dict) or set(field) != {'type', 'label'} or
+                field['type'] not in ('text', 'checkbox') or not label(field['label'])):
+            raise PackageInvalid('Invalid local field')
+    for item, action in zip(buttons, ('save', 'reset')):
+        if (not isinstance(item, dict) or set(item) != {'action', 'label'} or
+                item['action'] != action or not label(item['label'])):
+            raise PackageInvalid('Invalid local button')
+    return {'fields': fields, 'buttons': buttons}
+
+
 def _inspect_archive(source, *, include_view=False):
     try:
         with zipfile.ZipFile(source) as archive:
@@ -175,16 +203,22 @@ def _inspect_archive(source, *, include_view=False):
             fields = {'schema', 'id', 'version', 'sdk', 'display_name', 'capabilities', 'files', 'view'}
             if not isinstance(manifest, dict) or set(manifest) != fields:
                 raise PackageInvalid('Manifest fields differ from SDK contract')
-            if manifest['schema'] != MANIFEST_SCHEMA or manifest['sdk'] != MANIFEST_SDK:
+            if manifest['schema'] != MANIFEST_SCHEMA or manifest['sdk'] not in ('0.1', MANIFEST_SDK, '0.3'):
                 raise PackageInvalid('Unsupported SDK/schema')
             if not isinstance(manifest['id'], str) or not re.fullmatch(r'[a-z][a-z0-9-]{2,63}', manifest['id']):
                 raise PackageInvalid('Invalid widget identity')
+            if manifest['id'] in {'tracker', 'mapster', 'picker', 'netrunner'}:
+                raise PackageInvalid('Reserved built-in widget identity')
             if not valid_release_version(manifest['version']):
                 raise PackageInvalid('Expected a numeric major.minor.patch release')
             if not isinstance(manifest['display_name'], str) or not 1 <= len(manifest['display_name']) <= 80:
                 raise PackageInvalid('Invalid display name')
             caps = manifest['capabilities']
-            if not isinstance(caps, list) or any(not isinstance(c, str) for c in caps) or len(set(caps)) != len(caps) or not set(caps) <= ALLOWED_CAPABILITIES:
+            profile_form = manifest['sdk'] == '0.3'
+            if profile_form:
+                if caps != [PROFILE_READ]:
+                    raise PackageInvalid('Expected the profile form declaration')
+            elif not isinstance(caps, list) or any(not isinstance(c, str) for c in caps) or len(set(caps)) != len(caps) or not set(caps) <= ALLOWED_CAPABILITIES:
                 raise PackageInvalid('Unsupported capabilities')
             pins = manifest['files']
             if not isinstance(pins, dict) or set(pins) != set(names) - {'widget.json'}:
@@ -199,7 +233,13 @@ def _inspect_archive(source, *, include_view=False):
             if not isinstance(view, str) or view not in pins or not view.endswith('.json'):
                 raise PackageInvalid('Declarative view missing')
             definition = _json(archive.read(view))
-            if not isinstance(definition, dict) or set(definition) != {'type', 'text'} or definition['type'] != VIEW_TYPE or not isinstance(definition['text'], str) or len(definition['text']) > 200:
+            if (not isinstance(definition, dict) or not isinstance(definition.get('text'), str)
+                    or len(definition['text']) > 200):
+                raise PackageInvalid('Unsupported declarative view')
+            form = None
+            if definition.get('type') == 'form':
+                form = _form_definition(definition, manifest)
+            elif profile_form or set(definition) != {'type', 'text'} or definition['type'] != VIEW_TYPE:
                 raise PackageInvalid('Unsupported declarative view')
             if set(pins) != {view}:
                 raise PackageInvalid('This prototype accepts only a declarative view')
@@ -207,6 +247,10 @@ def _inspect_archive(source, *, include_view=False):
                       'validated': True, 'publisher_verified': False, 'executable': False}
             if include_view:
                 result.update(display_name=manifest['display_name'], text=definition['text'])
+                if form is not None:
+                    result['form'] = form
+                    if profile_form:
+                        result['operation'] = PROFILE_READ
             return result
     except PackageInvalid:
         raise

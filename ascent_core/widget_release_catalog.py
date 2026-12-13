@@ -1,0 +1,173 @@
+"""Data-only validation of release metadata and immutable ZIP snapshots.
+
+The caller authenticates the catalog separately and retains the last accepted
+bytes for rollback checks. These checks grant no permission to run a provider,
+change the receiver, replace a review, or trust a publisher.
+"""
+
+from hashlib import sha256
+from io import BytesIO
+import json
+import re
+import zlib
+from zipfile import BadZipFile, ZipFile
+
+from .widget_sdk import PackageInvalid, _archive_names, _json, valid_release_version
+
+
+SCHEMA = 'ascent.widget.release-catalog.v1'
+REPOSITORY = 'TelaMechanica/ascent-control'
+WIDGETS = ('mapster', 'netrunner', 'picker', 'tracker')
+PACKAGE_SCHEMA = 'ascent.widget.package.v1'
+# This is the reviewed provider bridge. SDK 0.1 describes declarative text previews.
+RUNTIME_SCHEMA = 'ascent.widget.runtime-capabilities.v1'
+MAX_CATALOG_BYTES = 1024 * 1024
+MAX_PACKAGE_BYTES = 10 * 1024 * 1024
+MAX_RELEASES = 1024
+
+
+def _check(condition, reason):
+    if not condition:
+        raise PackageInvalid(reason)
+
+
+def _fields(obj, names):
+    _check(isinstance(obj, dict) and obj.keys() == set(names.split()), 'Unexpected catalog fields')
+
+
+def _version(value):
+    _check(valid_release_version(value) and all(str(int(x)) == x for x in value.split('.')),
+           'Invalid release version')
+    return tuple(map(int, value.split('.')))
+
+
+def _artifact(record, expected, fields=''):
+    _fields(record, 'name sha256 ' + fields)
+    _check(record['name'] == expected, 'Artifact name does not match its identity')
+    digest = record['sha256']
+    _check(isinstance(digest, str) and re.fullmatch('[a-f0-9]{64}', digest), 'Invalid artifact digest')
+
+
+def _release(entry):
+    _fields(entry, 'widget repository version package provider bundle sdk package_schema additional_permissions')
+    widget = entry['widget']
+    _check(widget in WIDGETS and entry['repository'] == 'TelaMechanica/ascent-' + widget,
+           'Unknown official widget repository')
+    _check(widget != 'tracker', 'Tracker has no reviewed unified package adapter')
+    _check(entry['sdk'] == RUNTIME_SCHEMA and entry['package_schema'] == PACKAGE_SCHEMA,
+           'Incompatible widget contract')
+    _check(entry['additional_permissions'] == [], 'Catalog cannot extend permissions')
+    version = _version(entry['version'])
+    prefix = 'ascent-' + widget + '-'
+    _artifact(entry['package'], prefix + entry['version'] + '.zip')
+    provider = entry['provider']
+    _fields(provider, 'name sha256 revision')
+    revision = provider['revision']
+    _check(isinstance(revision, str) and re.fullmatch('[a-f0-9]{40}', revision),
+           'Invalid provider revision')
+    _artifact(provider, prefix + 'bench-' + revision[:7] + '.zip', 'revision')
+    bundle = entry['bundle']
+    _fields(bundle, 'name sha256 version')
+    _version(bundle['version'])
+    suffix = ('max-' + bundle['version'] + '.zip' if widget == 'mapster'
+              else bundle['version'] + '-bundle.zip')
+    _artifact(bundle, prefix + suffix, 'version')
+    return widget, version
+
+
+def _parse(data):
+    _check(isinstance(data, bytes) and 0 < len(data) <= MAX_CATALOG_BYTES, 'Invalid catalog size')
+    try:
+        doc = _json(data.decode('utf-8'))
+    except UnicodeError:
+        raise PackageInvalid('Invalid catalog encoding') from None
+    _fields(doc, 'schema repository sequence releases')
+    _check(doc['schema'] == SCHEMA and doc['repository'] == REPOSITORY, 'Unknown catalog source')
+    _check(type(doc['sequence']) is int and 0 < doc['sequence'] < 2**53, 'Invalid catalog sequence')
+    entries = doc['releases']
+    _check(isinstance(entries, list) and 0 < len(entries) <= MAX_RELEASES, 'Invalid release count')
+    identities, artifacts = {}, {}
+    for entry in entries:
+        key = _release(entry)
+        _check(key not in identities, 'Duplicate widget release')
+        identities[key] = entry
+        for field in ('package', 'provider', 'bundle'):
+            item = entry[field]
+            _check(artifacts.setdefault(item['name'], item) == item, 'Conflicting artifact identity')
+    return doc, identities
+
+
+def validate_catalog(data, *, previous=None):
+    """Return parsed data. Previous must be the caller's authenticated high-water mark."""
+    doc, entries = _parse(data)
+    if previous is not None:
+        prior, old = _parse(previous)
+        _check(doc['sequence'] > prior['sequence'] or data == previous, 'Catalog rollback or sequence reuse')
+        latest = {}
+        for key, entry in old.items():
+            widget, version = key
+            _check(entries.get(key) == entry, 'Prior release removed or changed')
+            latest[widget] = max(version, latest.get(widget, ()))
+        for widget, version in entries.keys() - old.keys():
+            _check(version > latest.get(widget, ()), 'Widget release rollback')
+    return doc
+
+
+def _component(entry, kind, data):
+    """Bind the full commit and supplied bundle version to their internal records."""
+    widget = entry['widget']
+    provider = kind == 'provider'
+    if provider:
+        name = widget + '-bundle.json'
+    else:
+        name = 'receiver-package.json' if widget == 'mapster' else 'bundle.json'
+    with ZipFile(BytesIO(data)) as archive:
+        records = archive.infolist()
+        matches = [info for info in records if info.filename.casefold() == name]
+        _check(len(records) <= 128 and len(matches) == 1 and matches[0].orig_filename == name
+               and matches[0].file_size <= 64 * 1024, 'Invalid component manifest')
+        manifest = _json(archive.read(matches[0]))
+        if provider:
+            source = 'source' if widget == 'picker' else 'source_commit'
+            _fields(manifest, 'id schema files ' + source)
+            _check(manifest['schema'] == f'ascent.{widget}.bench-bundle.v1'
+                   and manifest[source] == entry['provider']['revision'], 'Provider source differs')
+        elif widget == 'mapster':
+            _fields(manifest, 'id schema receiver_profile engine_version files')
+            _check(manifest['schema'] == 'ascent.mapster.receiver-qualification.v1'
+                   and manifest['receiver_profile'] == 'max'
+                   and manifest['engine_version'] == entry['bundle']['version'], 'Mapster bundle differs')
+        else:
+            _fields(manifest, 'id schema profiles version')
+            _check(manifest['schema'] == 'ascent.receiver_widget_bundle.v1'
+                   and manifest['version'] == entry['bundle']['version'], 'Bundle version differs')
+        _check(manifest['id'] == widget, 'Component widget differs')
+
+
+def verify_package(catalog, filename, package, *, previous=None):
+    """Check one exact unified ZIP and its three members without extracting or executing code."""
+    doc = validate_catalog(catalog, previous=previous)
+    entry = next((r for r in doc['releases'] if r['package']['name'] == filename), None)
+    _check(entry is not None, 'Unlisted package')
+    _check(isinstance(package, bytes) and 0 < len(package) <= MAX_PACKAGE_BYTES and
+           sha256(package).hexdigest() == entry['package']['sha256'], 'Package digest or size differs')
+    manifest = {'id': entry['widget'], 'schema': PACKAGE_SCHEMA, 'version': entry['version']}
+    expected = {entry[key]['name']: entry[key]['sha256'] for key in ('provider', 'bundle')}
+    expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+    try:
+        with ZipFile(BytesIO(package)) as archive:
+            names = _archive_names(archive, max_expanded_bytes=MAX_PACKAGE_BYTES)
+            _check(set(names) == expected.keys(), 'Package inventory differs')
+            for info in archive.infolist():
+                content = archive.read(info)
+                _check(info.orig_filename == info.filename and info.file_size > 0 and
+                       sha256(content).hexdigest() == expected[info.filename],
+                       'Package member differs')
+                for kind in ('provider', 'bundle'):
+                    if info.filename == entry[kind]['name']:
+                        _component(entry, kind, content)
+    except PackageInvalid:
+        raise
+    except (BadZipFile, zlib.error, EOFError, OSError, ValueError, OverflowError, RuntimeError) as exc:
+        raise PackageInvalid('Malformed unified widget archive') from exc
+    return entry

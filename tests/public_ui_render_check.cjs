@@ -283,7 +283,7 @@ ok(selectedPicker()?.text===preview.text,'AC keeps its host-only preview with a 
 ui.syncLoadedWidgetMenu({});
 
 const code=['runtime/www/app.js','runtime/www/domains/widget_catalog.js'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
-const reviewedLocalPaths=new Set(['/api/widgets/tracker/home','/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/service-mode/local/enabled','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/load','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
+const reviewedLocalPaths=new Set(['/api/widgets/tracker/home','/api/service-mode/local/status','/api/service-mode/local/prepare','/api/service-mode/local/credential','/api/service-mode/local/receiver/inspect','/api/service-mode/local/receiver/verify','/api/service-mode/local/activate','/api/service-mode/local/enabled','/api/widgets/local/catalog','/api/widgets/local/rescan','/api/widgets/local/open-folder','/api/widgets/manager','/api/widgets/manager/action','/api/widgets/packages/discover','/api/widgets/packages/load','/api/widgets/packages/profile','/api/widgets/packages/','/api/widgets/layout','/api/widgets/profiles','/api/widgets/capabilities','/api/widgets/layout/map-status','/api/vrx-runtime']);
 const restrictedRequests=code.match(/\/api\/(?:service-mode|widgets|picker|netrunner|cot|relay\/press)[A-Za-z0-9_/-]*/g)||[];
 ok(restrictedRequests.every(path=>reviewedLocalPaths.has(path)),'Only reviewed desktop host preparation and Widget Manager requests');
 const hdpro={target:'hdpro',plan:{target:'hdpro',buildable:true,stage1:{mode:'bundled_support',complete:true}},job:null};
@@ -361,6 +361,72 @@ mapster.__ui.syncLoadedWidgetMenu({packages:[
  {...mapsterPackage,name:'fixture-older.zip',source:'library',preferred:false},mapsterPackage]});
 ok(mapsterItems.length===1&&mapsterItems[0].textContent==='MAPSTER'&&mapsterRequests.length===0,'Application-folder Mapster is offered without launching it');
 mapsterItems[0].onclick();
+const receiverUi=boot({fetch:async()=>new Promise(()=>{})});
+const rui=receiverUi.__ui, rnode=selector=>receiverUi.document.querySelector(selector);
+rui.state.app={edition:'acplus',service_mode_available:true,panel_setup_available:true,nightwitch_enabled:true};
+rui.state.activeConnection={connected:true,serial_identity:widgetTarget};
+rui.state.capabilities={role:'receiver',live_device:true,connection_state:'connected_recognized',
+ raw_device_name:widgetTarget.device_name,normalized:'ascent_vrx_max_wf'};
+const ritems=[];
+rnode('#widgetsMenu').querySelectorAll=()=>ritems.slice();
+rnode('#widgetsMenu').appendChild=item=>{ritems.push(item);item.remove=()=>ritems.splice(ritems.indexOf(item),1);};
+receiverUi.reportFor=reportFor;
+receiverUi.target=widgetTarget;
+vm.runInContext('acceptWidgetReceiverReport({...reportFor(target),tracker_boot:{installed:true,startup:false}})',receiverUi);
+ritems.find(item=>item.dataset.view==='loaded-widget:tracker').onclick();
+let trackerOverview=rnode('#content').innerHTML;
+ok(trackerOverview.includes('>TRACKER<')&&trackerOverview.includes('Installed')&&trackerOverview.includes('Disabled')&&trackerOverview.includes('automatically forwards fresh tracks')&&!trackerOverview.includes('STOPPED - AAT LINKED')&&
+  trackerOverview.includes('trackerRefresh')&&!trackerOverview.includes('id="trackerTools"'),
+  'AC+ opens installed receiver Tracker without a desktop package and distinguishes startup from installation');
+ok(trackerOverview.includes('AAT LINKED')&&trackerOverview.includes('Check existing pair')&&
+  trackerOverview.indexOf('Check existing pair')<trackerOverview.indexOf('Only if the MAX needs a new partner')&&
+  trackerOverview.includes('Building alone does not update the panel'),
+  'Tracker checks the existing link before suggesting a firmware build');
+ok(trackerOverview.includes('MAX panel pairing readback')&&trackerOverview.includes('Unavailable'),
+  'Older Tracker firmware has unavailable pairing readback');
+vm.runInContext("acceptWidgetReceiverReport({...reportFor(target),tracker_boot:{installed:true,startup:false},tracker_pairing:{local:[2, 3, 4, 5, 6, 7].map(n=>n.toString(16).padStart(2,'0')).join(':').toUpperCase(),effective:null,saved:null,saved_state:'absent',linked:false}})",receiverUi);
+trackerOverview=rnode('#content').innerHTML;
+ok(trackerOverview.includes([2, 3, 4, 5, 6, 7].map(n=>n.toString(16).padStart(2,'0')).join(':').toUpperCase())&&trackerOverview.includes('None configured')&&
+  trackerOverview.includes('None saved')&&trackerOverview.includes('No recent acknowledgment'),
+  'An unpaired MAX shows its reported station identity without an active wireless link');
+const pairResult=(max,aat)=>vm.runInContext('describeTrackerPair('+JSON.stringify(max)+','+JSON.stringify(aat)+')',receiverUi);
+const maxRead={local:[2, 0, 0, 0, 0, 1].map(n=>n.toString(16).padStart(2,'0')).join(':').toUpperCase(),effective:[2, 0, 0, 0, 0, 2].map(n=>n.toString(16).padStart(2,'0')).join(':').toUpperCase()};
+const aatRead={local:maxRead.effective,saved:maxRead.local};
+ok(pairResult(maxRead,aatRead)==='Reciprocal addresses match'&&pairResult(maxRead,{...aatRead,saved:'none'})==='Incomplete pairing'&&
+  pairResult(maxRead,{...aatRead,saved:null})==='Elecrow saved partner unavailable'&&
+  pairResult(maxRead,{...aatRead,local:maxRead.local})==='Partner addresses differ','Tracker checks both directions before reporting a reciprocal pair');
+vm.runInContext("acceptWidgetReceiverReport({...reportFor(target),tracker_boot:{installed:true,startup:true},tracker_pairing:{status_only:true,local:[2, 0, 0, 0, 0, 1].map(n=>n.toString(16).padStart(2,'0')).join(':').toUpperCase(),ready:true,forwarding:true,sources:0,linked:false}})",receiverUi);
+trackerOverview=rnode('#content').innerHTML;
+ok(trackerOverview.includes('Panel radio')&&trackerOverview.includes('does not report partner addresses')&&
+  !trackerOverview.includes('None configured')&&pairResult({...maxRead,status_only:true},aatRead).includes('unverified'),
+  'Status-only Tracker cannot prove saved or reciprocal pairing');
+vm.runInContext("acceptWidgetReceiverReport({...reportFor(target),tracker_boot:{installed:true,startup:true},panel_updater:{state:'tracker_legacy'}})",receiverUi);
+ok(rnode('#content').innerHTML.includes('Pause Tracker for panel maintenance'),'Tracker offers pause for a running legacy bridge');
+vm.runInContext("acceptWidgetReceiverReport({...reportFor(target),tracker_boot:{installed:true,startup:false,paused:true},panel_updater:{state:'present'}})",receiverUi);
+ok(rnode('#content').innerHTML.includes('Resume Tracker at boot and now'),'Tracker offers resume after a verified pause');
+rnode('#trackerFrontPanel').onclick();
+ok(rui.state.view==='frontpanel','Tracker opens the qualifying front-panel editor');
+rui.state.app.nightwitch_enabled=false;
+rui.setNav('loaded-widget:tracker');
+ok(!rnode('#content').innerHTML.includes('id="trackerFrontPanel"'),'Tracker respects factory front-panel preference');
+receiverUi.target={...widgetTarget,serial_number:'another'};
+vm.runInContext('acceptWidgetReceiverReport({...reportFor(target),tracker_boot:{installed:true,startup:true}})',receiverUi);
+ok(!ritems.some(item=>item.dataset.view==='loaded-widget:tracker'),'AC+ ignores Tracker readback for a different receiver');
+
+rui.syncLoadedWidgetMenu({tracker:{loaded:true,url:'http://127.0.0.1:43218/'}});
+rnode('#content').querySelector=()=>null;
+const pane=rnode('#trackerToolsPane');
+pane.querySelector=()=>null;
+pane.replaceChildren=(...children)=>{pane.children=children;};
+rui.setNav('loaded-widget:tracker');
+ok(rnode('#content').innerHTML.includes('Panel maintenance and pairing'),'AC+ keeps panel tools accessible from Tracker');
+ok(pane.children[0]?.src==='http://127.0.0.1:43218/'&&pane.children[0]?.sandbox.includes('allow-scripts'),
+  'Tracker opens directly inside the existing sandbox');
+rnode('#trackerOverview').onclick();
+ok(rnode('#content').innerHTML.includes('id="trackerManager"'),'Panel maintenance opens the receiver overview');
+rnode('#trackerTools').onclick();
+ok(rnode('#content').innerHTML.includes('id="trackerToolsPane"'),'Back to Tracker returns to the embedded widget');
+
 const trackerName='ascent-tracker-home-view-d6d41a0.zip';
 const trackerPackage={id:'tracker',name:trackerName,source:'library',kind:'host',version:'0.1.5-bench.d6d41a0'};
 const trackerPackages=[{...trackerPackage,name:'ascent-tracker-widget-bench-f2310b8.zip',version:'f2310b8'},

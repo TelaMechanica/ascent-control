@@ -132,7 +132,7 @@
     }
     const receiverRows=node('tbody');
     const receiverNotice=node('p');
-    const importedVersions=new Map(), observations=new Map(), incoming=new Map();
+    const importedVersions=new Map(), desktopOnly=new Set(), observations=new Map(), incoming=new Map();
     let verifiedReport=null;
     function pendingUpgrade(id,observed){
       const pkg=incoming.get(id), report=verifiedReport;
@@ -167,7 +167,7 @@
       for(const id of [...ids].sort()){
         const observed=observations.get(id);
         if(observed?.importedOnly&&!importedVersions.has(id))continue;
-        const fallback=selectedTarget||connected?'Unknown':'Offline';
+        const fallback=desktopOnly.has(id)?'Desktop only':selectedTarget||connected?'Unknown':'Offline';
         const upgrade=pendingUpgrade(id,observed);
         const entries=upgrade?[upgrade,...observed.entries]:observed?.entries??[];
         const status=entries.some(entry=>entry.action==='update')?(observed?.status??fallback)+' · Upgrade available':observed?.status??fallback;
@@ -177,6 +177,7 @@
     }
     function syncImports(items){
       importedVersions.clear();
+      desktopOnly.clear();
       const releases=new Map();
       for(const item of items){
         if(item.source!=='library'||!['unified','host','preview','monitor'].includes(item.kind)||
@@ -187,6 +188,7 @@
            current.kind===item.kind&&compareVersions(item,current)<0)releases.set(item.id,item);
       }
       for(const [id,item] of releases){
+        if(item.kind==='preview')desktopOnly.add(id);
         importedVersions.set(id,item.kind==='monitor'?'Build '+item.version:item.version);
       }
       renderStatus();

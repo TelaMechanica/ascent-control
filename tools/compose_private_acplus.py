@@ -60,8 +60,8 @@ def inventory(root):
     return result
 
 
-def read_overlay(root, source):
-    overlay = json.loads((root / OVERLAY).read_text(encoding='utf-8'))
+def read_overlay(root, source, *, panel=False):
+    overlay = json.loads((root / ('release/nightwitch-preview.json' if panel else OVERLAY)).read_text(encoding='utf-8'))
     if overlay['schema'] != 'ascent.acplus.private_overlay.v1':
         raise ValueError('Unknown private AC+ overlay')
     fixed_source = {'src/Ascent.Desktop/Ascent.Desktop.csproj',
@@ -69,6 +69,14 @@ def read_overlay(root, source):
     fixed_payload = {'runtime/dev_harness.py', 'runtime/www/app.js',
                      'runtime/acplus_fcc.py', 'runtime/caddx_fcc_unlock.py',
                      'runtime/acplus_wallpaper.py'}
+    if panel:
+        fixed_payload = {
+            'ascent_core/service_receiver.py', 'runtime/dev_harness.py', 'runtime/local_settings.py',
+            'runtime/front_panel_firmware.py', 'runtime/tracker_pairing.py', 'runtime/panel_mapster.py',
+            'runtime/www/app.css', 'runtime/www/app.js', 'runtime/www/index.html',
+            'runtime/panel-templates/default.bin', 'runtime/panel-templates/tracker.bin',
+            'runtime/panel-templates/C01.bin',
+        }
     # The overlay is a reviewed file inventory, never a caller-selected module loader.
     if set(overlay['files']) != fixed_source | fixed_payload:
         raise ValueError('Private AC+ inputs differ from the approved inventory')
@@ -86,10 +94,10 @@ def read_overlay(root, source):
     return overlay
 
 
-def stage(root, baseline, output):
+def stage(root, baseline, output, *, panel=False):
     source = baseline / 'source'
     published = baseline / 'publish'
-    overlay = read_overlay(root, source)
+    overlay = read_overlay(root, source, panel=panel)
     before = inventory(published)
     if (published / 'ascent_edition.txt').read_bytes() != b'acplus':
         raise ValueError('Private features require an AC+ public base')
@@ -126,8 +134,8 @@ def stage(root, baseline, output):
     (output / 'base-publish.json').write_text(json.dumps(before), encoding='utf-8')
 
 
-def check(root, baseline, output, publish=None):
-    overlay = read_overlay(root, baseline / 'source')
+def check(root, baseline, output, publish=None, *, panel=False):
+    overlay = read_overlay(root, baseline / 'source', panel=panel)
     published = publish or output / 'publish'
     if (published / 'ascent_edition.txt').read_bytes() != b'acplus':
         raise ValueError('Private publish lost the AC+ edition stamp')
@@ -147,6 +155,7 @@ def check(root, baseline, output, publish=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--nightwitch-preview', action='store_true')
     parser.add_argument('phase', choices=('stage', 'verify'))
     parser.add_argument('--baseline', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
@@ -154,10 +163,10 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     if args.phase == 'stage':
-        stage(root, args.baseline.resolve(), args.output.resolve())
+        stage(root, args.baseline.resolve(), args.output.resolve(), panel=args.nightwitch_preview)
     else:
         check(root, args.baseline.resolve(), args.output.resolve(),
-              args.publish.resolve() if args.publish else None)
+              args.publish.resolve() if args.publish else None, panel=args.nightwitch_preview)
 
 
 if __name__ == '__main__':

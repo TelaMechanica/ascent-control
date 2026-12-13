@@ -276,8 +276,9 @@ def test_semicolon_parameters_cannot_reach_catalog_or_folder_adapters(server, mo
     assert calls == []
 
 
+@pytest.mark.parametrize('identity', ['netrunner', 'independent-demo'])
 def test_catalog_preview_at_pinned_release_path_cannot_authorize_deployment(
-        server, monkeypatch, tmp_path):
+        server, monkeypatch, tmp_path, identity):
     from types import SimpleNamespace
 
     from ascent_core.service_receiver import ReceiverService
@@ -287,7 +288,7 @@ def test_catalog_preview_at_pinned_release_path_cannot_authorize_deployment(
     library = tmp_path / 'Widgets'
     library.mkdir()
     archive = library / (release_id + '.zip')
-    package(archive, identity='netrunner')
+    package(archive, identity=identity)
     before = archive.read_bytes()
 
     target = SimpleNamespace(
@@ -311,10 +312,14 @@ def test_catalog_preview_at_pinned_release_path_cannot_authorize_deployment(
     catalog = complete(server)
     assert len(catalog['result']['entries']) == 1
     entry = catalog['result']['entries'][0]
-    assert entry['status'] == 'VALIDATED_PREVIEW'
-    assert entry['package']['id'] == 'netrunner'
-    assert entry['package']['executable'] is False
-    assert entry['package']['publisher_verified'] is False
+    if identity == 'netrunner':
+        assert entry['status'] == 'PACKAGE_REJECTED'
+        assert not entry.get('package')
+    else:
+        assert entry['status'] == 'VALIDATED_PREVIEW'
+        assert entry['package']['id'] == identity
+        assert entry['package']['executable'] is False
+        assert entry['package']['publisher_verified'] is False
 
     boot_id = '12345678-1234-1234-1234-123456789abc'
     monkeypatch.setattr(service, 'widget_manager_session', lambda **_: (target.binding, {'boot_id': boot_id}))

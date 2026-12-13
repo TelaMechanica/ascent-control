@@ -1,10 +1,60 @@
-# Widget SDK 0.1 development preview
+# Widget SDK 0.3 development preview
 
-The provisional SDK 0.1 describes declarative widget previews. Its package
-inspection tool runs offline using Python's standard library. The example
-contains only a text view.
+Anyone can build a local widget for AC or AC+ using Python's standard library.
+No registration, publisher account, signing key or receiver is needed. SDK 0.2
+adds interactive forms. Existing SDK 0.1 text packages still work.
 
-## Build your first widget
+## Build an interactive checklist
+
+Copy [build_checklist.py](build_checklist.py) into an empty directory and run
+`python build_checklist.py`. It creates `desk-checklist-1.0.0.zip` without any app
+imports or network access. Place the ZIP in Downloads. Choose **Scan for widgets**
+and **Import** in Widget Manager, then select **Desk checklist** in the sidebar.
+Enter a task, tick the relevant boxes and choose **Keep checklist**. The status
+counts completed fields. Return through the sidebar to see your saved values.
+**Clear checklist** clears only this copy's values.
+
+A form has type `form`, a literal `text` introduction of up to 200 characters,
+a `fields` list of 1–12 entries and a `buttons` list. Each field has a `label`
+and a `type` of `text` or `checkbox`. Text input is limited to 120 characters.
+Provide exactly two buttons, each with a `label` and an `action`, in the order
+`save`, `reset`. Labels and the form's display name must be printable, nonblank
+and at most 64 characters. The host owns the controls and status. Local forms use
+`sdk` set to `0.2` and an empty `capabilities` array. Choose an ID distinct from
+the built-in widget IDs. Use a new version and ZIP filename for each update.
+
+This window keeps the 16 most recent saves in memory, isolated by the exact ZIP
+digest. Unsaved edits can be lost when switching pages. Closing or refreshing
+the window clears saved values. A changed package starts with empty fields.
+Never enter credentials. No field value is sent to a server, a receiver or the
+widget author. Packages contain only the manifest and declarative view.
+
+
+## Request read-only receiver model information
+
+For an optional AC+ profile panel, change the last line of the example to
+`print(build(Path.cwd(), '1.1.0', request_profile=True).name)`. This sets the
+manifest SDK to `0.3` and declares exactly `["receiver.profile.read"]`. The same
+local fields and buttons remain available without a receiver. Import the new ZIP
+and open its sidebar page.
+
+The host displays the package ID, version, full ZIP digest and scope above the
+form. With a selected receiver and an existing AC+ Service Mode enrollment,
+choose **Allow and read profile**. This permits only the selected session's
+model and hardware definition lookup. **Read profile again** repeats the check.
+**Revoke access** clears the grant and the displayed result. The grant is
+temporary. Changing package bytes, closing the view, disabling Service Mode,
+changing receiver selection or detecting a reboot invalidates it. Refresh a
+stale view before granting again.
+
+The host verifies the current receiver boot and resolves the model against its
+hardware definitions. Displayed facts come from that catalog. They do not
+establish live component presence. Unqualified firmware yields a warning
+without hardware facts. The host renders the result directly. Form data,
+receiver identifiers, credentials, raw transport and write access stay outside
+this operation. No package code runs.
+
+## Build a text widget
 
 1. Clone the public Ascent Control repository and choose the host revision your
    widget targets. Run the commands from that checkout with Python 3.12.
@@ -16,14 +66,13 @@ contains only a text view.
    `build_widget.py` in your own project. The script writes both package
    files and derives the SHA-256 digest from the exact bytes in the ZIP.
 4. Place your ZIP in Downloads and choose **Scan for widgets** in Widget
-   Manager. Click the down arrow labeled **Import to Widgets** next to the ZIP.
-   In the library row, open the gear menu and choose **Load preview**. Open the
-   widget from the sidebar. **Unload preview** closes it.
+   Manager. Choose **Import** next to the ZIP and select the widget in the sidebar.
+   Navigation manages its desktop view automatically.
 5. To try receiver-aware controls with simulated data, [run the offline
    reference](#run-the-offline-reference). It opens in a browser and needs
    no private source or receiver.
 
-The public third-party preview accepts declarative text views. If the requested
+The public third-party preview accepts declarative text and forms. If the requested
 widget needs executable code, live receiver data, or receiver writes, prototype
 its presentation with the offline reference and describe the exact host
 operation it needs. Reviewed executable widgets use separate host admission.
@@ -83,7 +132,7 @@ python tools/widget_sdk.py catalog ./Widgets
 
 The CLI catalog lists supported declarative ZIP packages in a folder without
 extracting or loading them. Use it to check discovery when the desktop app is
-unavailable. Widget Manager handles import and preview loading separately.
+unavailable. Widget Manager imports packages. Selecting a sidebar entry loads its view.
 
 The example command creates a new file and refuses to overwrite one. It produces
 identical bytes on repeat builds with the same source. Keep generated archives
@@ -112,16 +161,17 @@ The provisional manifest has exactly these fields:
 | schema | `ascent.widget.v0` |
 | id | Stable lowercase package identity |
 | version | Widget release in numeric major.minor.patch form, independent of the SDK revision. Use at most 64 ASCII characters. |
-| sdk | `0.1`, provisional compatibility contract |
+| sdk | `0.1` for legacy text, `0.2` for local views, `0.3` for profile forms |
 | display_name | Human-readable package name |
 | capabilities | Declared subset of documented host operations |
 | files | Exact payload inventory with SHA-256 digests |
-| view | JSON file containing a text view |
+| view | JSON file containing a literal text view or local form |
 
 The prototype recognizes `host.version.read` as a reserved API declaration, but
-has no execution dispatcher. The example requests no capabilities. Only a JSON
-text view is admitted; there is no Python, JavaScript, native or WASM execution.
-Future renderers must render text as text, never as HTML. Package inspection does
+has no execution dispatcher. The local examples request no capabilities. The
+optional 0.3 profile example requests a single host-rendered read. The host
+renders the JSON view using literal text and fixed controls. It does not execute
+Python, JavaScript, native code or WASM supplied by a declarative package. Package inspection does
 not extract files, install, replace, migrate or remove packages.
 
 Validation rejects unsafe Windows/ZIP paths, case collisions, links, extra files,

@@ -205,6 +205,158 @@ def set_auto_connect(enabled: object) -> dict:
     return {"ok": True, "auto_connect": bool(enabled)}
 
 
+def remember_panel_setup() -> None:
+    """Navigation only. This flag grants no receiver access."""
+    with _LOCK:
+        doc = load()
+        if doc.get("panel_setup_available") is not True:
+            doc["panel_setup_available"] = True
+            _write(doc)
+
+
+def nightwitch_enabled() -> bool:
+    """Shared AC and AC+ preference. Never flashes or restarts a panel."""
+    return load().get("nightwitch_enabled", True) is True
+
+
+def set_nightwitch_enabled(enabled: object) -> dict:
+    if type(enabled) is not bool:
+        raise LocalSettingsError("NIGHTWITCH_BOOLEAN_REQUIRED", "Choose Nightwitch on or off.")
+    with _LOCK:
+        doc = load()
+        doc["nightwitch_enabled"] = enabled
+        doc["updated_at"] = _utc_now()
+        _write(doc)
+    return {"ok": True, "nightwitch_enabled": enabled}
+
+
+PANEL_COSTUMES = ("C01", "C02") if (_ROOT / "panel-templates" / "C02.bin").is_file() else ("C01",)
+
+
+def panel_costume() -> str:
+    value = load().get("panel_costume", "C01")
+    return value if value in PANEL_COSTUMES else "C01"
+
+
+def set_panel_costume(costume: object) -> dict:
+    if costume not in PANEL_COSTUMES:
+        raise LocalSettingsError("PANEL_COSTUME_INVALID", "Choose an installed costume.")
+    with _LOCK:
+        doc = load()
+        doc.update(panel_costume=costume, updated_at=_utc_now())
+        _write(doc)
+    return {"ok": True, "panel_costume": costume}
+
+
+PANEL_FIELDS = ("none", "tracker.link", "tracker.sources", "tracker.forwarding",
+                "receiver.mode", "receiver.mcs", "tracker.msl", "receiver.frequency", "receiver.power")
+PANEL_DEFAULT_LINES = ("receiver.mode", "receiver.frequency", "receiver.power", "receiver.mcs")
+PANEL_LINES = len(PANEL_DEFAULT_LINES)
+
+
+def panel_fields() -> list:
+    fields = load().get("panel_fields")
+    if isinstance(fields, list) and len(fields) == 3:
+        fields = ["receiver.mode", *fields]
+    if not isinstance(fields, list) or len(fields) != PANEL_LINES:
+        return list(PANEL_DEFAULT_LINES)
+    return [field if field in PANEL_FIELDS else "none" for field in fields]
+
+
+def set_panel_field(line, field) -> dict:
+    if type(line) is not int or not 0 <= line < PANEL_LINES or field not in PANEL_FIELDS:
+        raise LocalSettingsError("PANEL_FIELD_INVALID", "Choose a valid line and field.")
+    with _LOCK:
+        doc = load()
+        fields = panel_fields()
+        fields[line] = field
+        doc.update(panel_fields=fields, updated_at=_utc_now())
+        _write(doc)
+    return {"ok": True, "panel_fields": fields}
+
+
+# Home-screen press actions in physical Up, Down, Left, Right, Center order.
+PANEL_BUTTONS = ("up", "down", "left", "right", "center")
+_PANEL_DEFAULTS = {
+    "default": ("none", "wifi", "mode", "network", "none"),
+    "tracker": ("none", "none", "none", "none", "elevation"),
+}
+_PANEL_LABELS = {
+    "none": "Unassigned", "wifi": "Wi-Fi", "mode": "Receiver mode",
+    "network": "Network interfaces",
+    "elevation": "Station elevation menu",
+}
+
+
+def shared_panel_profile():
+    # Until a shared button is assigned, inherit the existing MAX preference.
+    profile = front_panel_profiles()["default"]
+    profile["actions"].update({
+        "wifi": "NETRUNNER WiFi",
+        "netrunner.ip": "NETRUNNER IP",
+        "tracker.source": "TRACKER SOURCES",
+        "tracker.elevation": "TRACKER MSL",
+    })
+    saved = load().get("shared_panel_buttons")
+    if isinstance(saved, dict):
+        # Fold a legacy pair into one field, preserving the first physical slot.
+        have_source = "tracker.source" in saved.values()
+        for key in PANEL_BUTTONS:
+            action = saved.get(key)
+            if action in ("tracker.previous", "tracker.next"):
+                action = "none" if have_source else "tracker.source"
+                have_source = True
+            elif action in ("tracker.start", "tracker.stop"):
+                action = "none"
+            if isinstance(action, str) and action in profile["actions"]:
+                profile["bindings"][key] = action
+    return profile
+
+
+def set_shared_panel_button(button, action):
+    with _LOCK:
+        profile = shared_panel_profile()
+        if button not in PANEL_BUTTONS or not isinstance(action, str) or action not in profile["actions"]:
+            raise LocalSettingsError("PANEL_ASSIGNMENT_INVALID", "Choose an available panel action.")
+        profile["bindings"][button] = action
+        doc = load()
+        doc.update(shared_panel_buttons=profile["bindings"], updated_at=_utc_now())
+        _write(doc)
+    return {"ok": True, "button": button, "action": action}
+
+
+def front_panel_profiles() -> dict:
+    saved = load().get("panel_assignments")
+    profiles = {}
+    for mode, defaults in _PANEL_DEFAULTS.items():
+        actions = {k: _PANEL_LABELS[k] for k in dict.fromkeys(("none", *defaults))}
+        stored = saved.get(mode) if isinstance(saved, dict) else None
+        bindings = {}
+        for key, default in zip(PANEL_BUTTONS, defaults):
+            value = stored.get(key) if isinstance(stored, dict) else None
+            bindings[key] = value if isinstance(value, str) and value in actions else default
+        profiles[mode] = {"actions": actions, "bindings": bindings}
+    return profiles
+
+
+def set_panel_assignment(mode: str, button: str, action: str) -> dict:
+    with _LOCK:
+        profiles = front_panel_profiles()
+        if (not isinstance(mode, str) or mode != "default" or button not in PANEL_BUTTONS
+                or not isinstance(action, str) or action not in profiles[mode]["actions"]):
+            raise LocalSettingsError("PANEL_ASSIGNMENT_INVALID", "Choose an available action for this button.")
+        doc = load()
+        # Preserve the recovery profile verbatim, including keys hidden from the UI.
+        bindings = doc.get("panel_assignments")
+        if not isinstance(bindings, dict):
+            bindings = {}
+        bindings[mode] = profiles[mode]["bindings"]
+        bindings[mode][button] = action
+        doc.update(panel_assignments=bindings, updated_at=_utc_now())
+        _write(doc)
+    return {"ok": True, "mode": mode, "button": button, "action": action}
+
+
 REGIONAL_RF_POLICY_KEY = "regional_rf_mode_policy"
 
 

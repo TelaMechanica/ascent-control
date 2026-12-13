@@ -12,11 +12,11 @@ From the source root, point the tool at an existing local folder:
 python tools/widget_sdk.py catalog ./Widgets
 ```
 
-Only top-level `.zip` files using the existing declarative SDK 0.1 contract are
+Only top-level `.zip` files using the declarative SDK 0.1, 0.2 or 0.3 contracts are
 inspected. Directories are not traversed and unknown extensions are ignored.
 Scanning does not create a missing folder. Only the explicit folder-opening
 action may create the final Widgets leaf. This does not define a native Picker/
-Netrunner installer format or admit arbitrary package code. Mapster remains deferred.
+NetRunner installer format or admit arbitrary package code. Mapster remains deferred.
 
 ## Discovery results
 

@@ -192,6 +192,8 @@ function mount(request, options={}){
  assert.equal(walk(catalog.root).filter(n=>n.tagName==='table').length,2);
  assert.deepEqual(walk(catalog.root).filter(n=>n.tagName==='h3').map(n=>n.textContent),['WIDGET PACKAGES','WIDGET STATUS']);
  assert(catalog.root.textContent.includes('VRX DISCONNECTED'));
+ assert(walk(catalog.root).some(node=>node.tagName==='tr'&&node.textContent.includes('fixture')&&
+  node.textContent.includes('Desktop only')));
  assert.equal(walk(catalog.root).filter(n=>n.tagName==='td'&&n.textContent==='IMPORTED').length,3);
  assert(!/PC widget tools|Open Tracker|Close Tracker|desktop view|preview|127\.0\.0\.1/i.test(catalog.root.textContent));
  assert(!catalog.root.textContent.includes(text));

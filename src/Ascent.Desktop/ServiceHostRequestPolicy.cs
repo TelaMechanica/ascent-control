@@ -17,6 +17,17 @@ internal static class ServiceHostRequestPolicy
             page.AbsolutePath is not ("/" or "/index.html")) return false;
         return (method, request.AbsolutePath) switch
         {
+            ("POST", "/api/tracker/panel-control") => true,
+            ("POST", "/api/front-panel/probe") => true,
+            ("POST", "/api/front-panel/push") => true,
+            ("POST", "/api/front-panel/status") => true,
+            ("POST", "/api/tracker/aat-read") => true,
+            ("POST", "/api/front-panel/factory") => true,
+            ("POST", "/api/settings/panel-costume") => true,
+            ("POST", "/api/settings/panel-field") => true,
+            ("POST", "/api/front-panel/build") => true,
+            ("POST", "/api/settings/panel-button") => true,
+            ("POST", "/api/front-panel/stage-fields") => true,
             ("GET", "/api/acplus/fcc/status") => true,
             ("POST", "/api/acplus/fcc/apply") => true,
             ("GET", "/api/acplus/background/review") => true,
@@ -29,6 +40,7 @@ internal static class ServiceHostRequestPolicy
             ("POST", "/api/widgets/tracker/home") => true,
             ("POST", "/api/widgets/packages/load") => true,
             ("POST", "/api/widgets/packages/unload") => true,
+            ("POST", "/api/widgets/packages/profile") => true,
             ("GET", "/api/widgets/local/catalog") => true,
             ("GET", "/api/widgets/manager") => true,
             ("POST", "/api/widgets/manager/action") => true,

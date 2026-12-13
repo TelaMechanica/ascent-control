@@ -1,0 +1,73 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nightwitch • MAX panel review</title>
+<style>
+*{box-sizing:border-box}body{background:#111014;color:#f5eee8;font:16px/1.45 system-ui;margin:0 auto;padding:26px;max-width:1120px}
+header,nav,footer,.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,footer{justify-content:space-between}small,footer,p{color:#bdb7bf}h1{font-size:30px;margin:4px 0 18px}b{color:#edb693;font:600 12px monospace;letter-spacing:2px}
+button,select{font:inherit;cursor:pointer;border:1px solid #474149;border-radius:7px;background:#242128;color:inherit;padding:7px 13px}
+button:hover,button.on{background:#efb792;color:#191517;border-color:#efb792}
+main{display:grid;grid-template-columns:1fr 210px;gap:20px;margin:18px 0}
+canvas{image-rendering:pixelated;background:black;display:block}#big{width:100%;aspect-ratio:2}aside{background:#1d1b20;padding:18px;border-radius:9px}
+#small{margin:12px 0}#clips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}input{width:100%;accent-color:#efb792;margin:18px 0}
+output{font:14px monospace;margin-left:auto}footer{border-top:1px solid #403b42;padding-top:16px;font-size:13px}
+@media(max-width:780px){main{grid-template-columns:1fr}aside{display:flex;gap:12px;flex-wrap:wrap;align-items:center}}
+</style>
+<header><b>ASCENT CONTROL &nbsp; / &nbsp; MAX</b><small>HISTORICAL MOTION &nbsp; • &nbsp; INTERNAL REVIEW</small></header>
+<h1>Nightwitch panel playback</h1>
+<nav><button id="c1">Mild</button><button id="c2">Wild</button></nav>
+<main><section><canvas id="big" width="160" height="80"></canvas>
+<input id="scrub" aria-label="Frame" type="range" min="0" value="0">
+<div class="controls"><button id="play">Play</button><button id="prev" aria-label="Previous frame">−1</button><button id="next" aria-label="Next frame">+1</button>
+<select id="speed" aria-label="Speed"><option value="1">1×</option><option value=".5">½×</option><option value=".25">¼×</option></select><output id="time"></output></div></section>
+<aside><b>NATIVE · 160 × 80</b><canvas id="small" width="160" height="80"></canvas>
+<small id="info"></small><p id="now"></p></aside></main>
+<div class="controls"><button id="peak">Largest change</button><button id="boundary">Loop boundary</button><small id="stats"></small></div>
+<b>LOOP A SEQUENCE</b><div id="clips"></div>
+<p>Use <b>Largest change</b> to pause just before the biggest frame change in the current action. Step forward to compare. Full playback includes one simulated receiver wait. Idle uses sample NORMAL status and three signal bars. Use the single-frame buttons to inspect a loop seam.</p>
+<footer><span>25 fps · RGB565 channel precision</span><span id="digest"></span></footer>
+<script>
+const banks=__BANKS__;
+const $=id=>document.getElementById(id);
+let bank, parts, pos=0,start=0,end=1,running=false,then=0,rem=0,image;
+function draw(){
+ for(const id of ['big','small']) $(id).getContext('2d').drawImage(image,pos%32*160,Math.floor(pos/32)*80,160,80,0,0,160,80);
+ $('scrub').value=pos;
+ $('now').textContent=parts.find(p=>p.a<=pos&&p.b>pos).label;
+ $('time').textContent=((pos-start)/25).toFixed(2)+' / '+((end-start)/25).toFixed(2)+' s';
+}
+function run(v){running=v;then=performance.now();rem=0;$('play').textContent=v?'Pause':'Play'}
+function choose(p,button){
+ start=p.a;end=p.b;pos=start;$('scrub').min=start;$('scrub').max=end-1;
+ for(const el of $('clips').children) el.classList.toggle('on',el===button);
+ draw();run(true);
+}
+function load(i){
+ run(false);bank=banks[i];const img=new Image();image=img;
+ $('c1').classList.toggle('on',i===0);$('c2').classList.toggle('on',i===1);
+ $('clips').replaceChildren();
+ const {actions,idleFrames,transitions}=bank.audit;
+ $('info').textContent=actions.length+' distinct idle '+(actions.length===1?'clip':'clips')+' · '+(idleFrames/25).toFixed(2)+' s';
+ $('stats').textContent='Largest idle boundary change · '+Math.max(...transitions.map(t=>t.changedPixels))+' of 12,800 pixels';
+ $('digest').textContent='Firmware SHA-256 · '+bank.hash.slice(0,16);
+ img.onload=()=>{if(img!==image)return;
+ parts=bank.parts;let total=parts.at(-1).b;
+ for(const p of [{label:'Idle sequence',a:parts[3].a,b:total},{label:'Full playback',a:0,b:total},...parts]){
+ const btn=document.createElement('button');btn.textContent=p.label;btn.onclick=()=>choose(p,btn);$('clips').append(btn)}
+ $('clips').firstChild.click()};
+ img.src=bank.src;
+}
+$('peak').onclick=()=>{
+ if(!image.naturalWidth)return;
+ const index=Math.max(0,parts.findIndex(p=>p.a<=pos&&p.b>pos)-3);
+ $('clips').children[5+index].click();
+ run(false);pos=start+Math.max(0,bank.audit.actions[index].peak-1);draw();
+};
+$('boundary').onclick=()=>{if(image.naturalWidth){run(false);pos=end-1;draw()}};
+function step(n){if(!image.naturalWidth)return;run(false);pos=start+(pos-start+n+end-start)%(end-start);draw()}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('play').onclick=()=>{if(image.naturalWidth)run(!running)};
+$('scrub').oninput=()=>{if(image.naturalWidth){run(false);pos=+$('scrub').value;draw()}};
+$('c1').onclick=()=>load(0);$('c2').onclick=()=>load(1);
+function tick(t){if(running){rem+=Math.max(0,t-then)*Number($('speed').value);then=t;
+if(rem>=40){pos=start+(pos-start+Math.floor(rem/40))%(end-start);rem%=40;draw()}}requestAnimationFrame(tick)}
+load(0);requestAnimationFrame(tick);
+</script></html>
