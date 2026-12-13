@@ -535,7 +535,9 @@ def _tracker_home_request(body):
             return {'ok': False, 'error': 'DEVICE_BUSY'}, 409
         view = tracker_bench.view.status()
         target = SESSION.device
-        if view.get('loaded') is not True or view.get('name') != tracker_bench.HOME_DESKTOP_BUNDLE:
+        allowed = (tracker_bench.STATUS_DESKTOP_BUNDLE,) if body == {'action': 'status'} else (
+            tracker_bench.HOME_DESKTOP_BUNDLE, tracker_bench.STATUS_DESKTOP_BUNDLE)
+        if view.get('loaded') is not True or view.get('name') not in allowed:
             return {'ok': False, 'error': 'TRACKER_VIEW_REQUIRED'}, 409
         if target is None or getattr(target, 'network_target', None) is not None:
             return {'ok': False, 'error': 'TRACKER_SELECTED_USB_REQUIRED'}, 409
@@ -794,6 +796,11 @@ def netrunner_widget_status():
                 pass
         report = {**report, 'picker_inventory': picker}
         if family == 'max':
+            try:
+                report['tracker_inventory'] = service.tracker_inventory(
+                    reviewed_target=(binding, target), boot_id=initial_session['boot_id'])
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                report['tracker_inventory'] = {'state': 'unknown'}
             try:
                 report['mapster_inventory'] = service.mapster_inventory(
                     reviewed_target=(binding, target), boot_id=initial_session['boot_id'])

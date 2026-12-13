@@ -54,6 +54,10 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
         return dict(ok=True, files_present=True, runtime_verified=True, installed_version='1.2.3',
                     unload_available=False)
     monkeypatch.setattr(service, 'mapster_inventory', mapster_inventory)
+    def tracker_inventory(*, reviewed_target, boot_id):
+        assert reviewed_target == (first.binding, receiver) and boot_id == boot
+        return dict(state='running', legacy=True, startup=True)
+    monkeypatch.setattr(service, 'tracker_inventory', tracker_inventory)
     observed = []
     def inventory(family, target):
         assert target == receiver
@@ -78,6 +82,10 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
         assert report['selection_epoch'] == first.binding.selection_epoch
         assert report['receiver_session']['receiver_id'] == receiver['device_id']
         if provider == 'max':
+            tracker = report['lifecycle']['widgets']['tracker']
+            assert tracker['receiver_state'] == 'running' and tracker['startup']
+            assert tracker['receiver_payload_version'] is None
+            assert not any(op['available'] for op in tracker['operations'].values())
             row = report['lifecycle']['widgets']['mapster']
             assert row['receiver_state'] == ('running' if model.endswith('_WF') and firmware == '19.2.17' else 'unknown')
             assert not any(operation['available'] for operation in row['operations'].values())

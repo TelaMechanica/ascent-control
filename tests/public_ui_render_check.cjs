@@ -86,6 +86,14 @@ for(const edition of ['ac','acplus']){
  const device=boot(),screen=device.__ui;
  screen.state.app={edition};
  screen.state.status={link:'LINKED'};
+ screen.state.fw={};
+ for(const advanced of [false,true,false]){
+  device.document.querySelector('#advanced').checked=advanced;
+  screen.renderFirmware();
+  const firmware=device.document.querySelector('#content').innerHTML;
+  ok(firmware.includes('MANAGE FIRMWARE')&&firmware.includes('BUILD A PRODUCT VARIANT')===advanced&&
+     firmware.includes('Building a product variant below')===advanced,edition+' variant visibility '+advanced);
+ }
  for(const role of ['receiver','air']){
   screen.state.capabilities={connection_state:'connected_recognized',role};
   for(const advanced of [false,true,false]){

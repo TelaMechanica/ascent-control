@@ -35,4 +35,6 @@ vm.runInContext(source.slice(start,end),context);
   assert.equal(replies[1][1],origin);
   await send(child,origin,{...request,action:'set',home_msl_m:Infinity,revision});
   assert.equal(calls.length,2);
+  await send(child,origin,{...request,action:'status',path:'ignored'});
+  assert.deepEqual(calls[2],['/api/widgets/tracker/home',{action:'status'}]);
 })().catch(e=>{console.error(e);process.exitCode=1;});

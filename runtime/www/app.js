@@ -341,7 +341,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const trackerPackage=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='tracker'&&item.kind==='host'&&item.source==='library'&&typeof item.name==='string')
     .sort(compareTrackerVersions)[0];
-  if(trackerUrl&&(!trackerPackage||tracker?.name===trackerPackage.name))loadedWidgetPages.set('loaded-widget:tracker',{name:'Tracker',url:trackerUrl,embedded:true});
+  if(trackerUrl&&(!trackerPackage||tracker?.name===trackerPackage.name))loadedWidgetPages.set('loaded-widget:tracker',{id:'tracker',name:'Tracker',url:trackerUrl,embedded:true});
   else if(trackerPackage)loadedWidgetPages.set('loaded-widget:tracker',{
     id:'tracker',name:'Tracker',packageName:trackerPackage.name
   });
@@ -456,8 +456,8 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   }
   applyNavVisibility();
 }
-function syncEmbeddedPickerPresentation(frame,view){
-  if(view.id!=='picker'||!/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))return;
+function syncEmbeddedWidgetPresentation(frame,view){
+  if(!['picker','tracker','netrunner','mapster'].includes(view.id)||!/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))return;
   frame.contentWindow?.postMessage({
     type:'ascent:widget:presentation',
     theme:document.body.classList.contains('day')?'day':'night',
@@ -474,7 +474,7 @@ async function handleTrackerHomeRequest(event){
       !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(msg.requestId))return;
   const request={action:msg.action};
   let result={ok:false,error:'TRACKER_HOME_INVALID'};
-  if(msg.action==='read'||(msg.action==='set'&&Number.isFinite(msg.home_msl_m)&&
+  if(msg.action==='read'||msg.action==='status'||(msg.action==='set'&&Number.isFinite(msg.home_msl_m)&&
       typeof msg.revision==='string'&&/^[0-9a-f]{64}$/.test(msg.revision))){
     if(msg.action==='set')Object.assign(request,{home_msl_m:msg.home_msl_m,revision:msg.revision});
     result=await fetchJson('/api/widgets/tracker/home',true,60000,'Tracker settings readback unavailable.',{
@@ -491,12 +491,12 @@ function renderLoadedWidget(view){
   if(view.embedded&&view.url){
     const content=$('#content');
     const existing=content.querySelector('iframe[data-widget-frame]');
-    if(existing?.getAttribute('src')===view.url){syncEmbeddedPickerPresentation(existing,view);return;}
+    if(existing?.getAttribute('src')===view.url){syncEmbeddedWidgetPresentation(existing,view);return;}
     const frame=document.createElement('iframe');
     frame.dataset.widgetFrame='';
     frame.title=view.name;
     frame.referrerPolicy='origin';
-    if(view.id==='picker')frame.addEventListener('load',()=>syncEmbeddedPickerPresentation(frame,view));
+    frame.addEventListener('load',()=>syncEmbeddedWidgetPresentation(frame,view));
     frame.src=view.url;
     frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads allow-modals');
     frame.className='widget-frame';
@@ -2626,7 +2626,7 @@ function bindFwVariant(){
 
 function renderFirmware(){
   const fw=state.fw;
-  let out=pageHead('MANAGE FIRMWARE','UPDATE A UNIT, OR BUILD A PRODUCT VARIANT');
+  let out=pageHead('MANAGE FIRMWARE',advancedOn()?'UPDATE A UNIT, OR BUILD A PRODUCT VARIANT':'UPDATE A UNIT');
   if(!fw){
     /* THE PAGE HAS TO ASK FOR ITS OWN STATE. Nothing else does on arrival.
        ARRIVING ON A PAGE IS THE REFRESH (VIEW_RELOADS) clears state.fw to null
@@ -2673,14 +2673,14 @@ function renderFirmware(){
     return;
   }
   if(!(fw.device||{}).firmware){
-    out+=notice('Connect a unit to update its firmware. The page is built from the unit it is talking to, so the checks below cannot run until one answers — this is the normal state before a device is plugged in, not a fault. Building a product variant below needs no device.','warn');
+    out+=notice('Connect a unit to update its firmware. The page is built from the unit it is talking to, so the checks below cannot run until one answers — this is the normal state before a device is plugged in, not a fault.'+(advancedOn()?' Building a product variant below needs no device.':''),'warn');
   }
   // The action first, above the fold. Everything that explains it is evidence and
   // sits behind ADVANCED -- the previous order put roughly forty rows and a check
   // table between the file picker and the button.
   out+=fwActionPanel();
-  out+=fwVariantPanel();
   if(advancedOn()){
+    out+=fwVariantPanel();
     out+=fwDevicePanel();
     out+=fwSelectionPanel();
     if(fw.selection) out+=fwPlanPanel();
@@ -2694,7 +2694,7 @@ function renderFirmware(){
   $('#fwClear')?.addEventListener('click',()=>fwSelect(null,true));
   $('#fwStart')?.addEventListener('click',()=>{state.fwStage='confirm';state.fwAck=[];state.fwError=null;render()});
   $('#fwDone')?.addEventListener('click',()=>{state.fwError=null;render()});
-  bindFwVariant();
+  if(advancedOn())bindFwVariant();
 }
 
 async function reloadFirmwarePage(){
@@ -3063,6 +3063,10 @@ function setActiveConnection(connection){
   state.activeConnection=connection;
   manualServiceState();
   if(changed){
+    const tracker=loadedWidgetPages.get('loaded-widget:tracker');
+    const frame=document.querySelector('#content iframe[data-widget-frame]');
+    if(tracker?.url&&frame?.getAttribute('src')===tracker.url)
+      frame.contentWindow?.postMessage({type:'ascent:tracker:reset'},new URL(tracker.url).origin);
     pickerPreviewRequest++;
     pickerPreviewSelection=null;
     closeWidgetCatalogPage();

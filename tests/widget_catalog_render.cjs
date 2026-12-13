@@ -447,6 +447,13 @@ function mount(request, options={}){
   assert(!button(view.root,'Unload'));
   view.page.close();
  }
+ const legacy=mount(async()=>({...verified,lifecycle:{...bound,widgets:{tracker:{
+   receiver_state:'running',legacy:true,startup:false,receiver_payload_version:null,operations:{}}}}}),
+   {advanced:false,selectedTarget:receiver});
+ await flush();
+ assert.deepEqual(statusRows(legacy.root),[['Tracker','—','Legacy','Loaded · Startup off']]);
+ assert(!button(legacy.root,'Unload'));
+ legacy.page.close();
  const inventory=[
   ...['2.10.9','2.10.10','2.10.11'].map((version,i)=>({id:'netrunner',name:version+'.zip',
    source:i===2?'downloads':'library',version,kind:'unified'})),

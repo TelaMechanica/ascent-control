@@ -417,7 +417,7 @@ class ReceiverService:
         from .tracker_home_worker import elevation
         self._require()
         if not isinstance(request, dict) or not (
-            request == {'action': 'read'} or
+            request in ({'action': 'read'}, {'action': 'status'}) or
             (request.get('action') == 'set' and set(request) == {'action', 'revision', 'home_msl_m'}
              and isinstance(request['revision'], str) and re.fullmatch('[a-f0-9]{64}', request['revision'])
              and elevation(request['home_msl_m']))):
@@ -439,9 +439,10 @@ class ReceiverService:
                    'exec "$r/python/bin/python3.11" -P -s -S -B - ' + seed)
             if request['action'] == 'set':
                 run += ' ' + request['revision'] + ' ' + repr(float(request['home_msl_m']))
-            worker = Path(__file__).with_name('tracker_home_worker.py').read_bytes()
+            status = request['action'] == 'status'
+            worker = Path(__file__).with_name('tracker_status_worker.py' if status else 'tracker_home_worker.py').read_bytes()
             enrollment.check()
-            reply = self._transport._run_reviewed_widget_command(enrollment, run, 50, source_data=worker)
+            reply = self._transport._run_reviewed_widget_command(enrollment, run, 8 if status else 50, source_data=worker)
             enrollment.check()
             selection_check()
             if reply.get('rc') == 0 and reply.get('stdout', '').strip() == 'TRACKER_ABSENT':
@@ -449,6 +450,11 @@ class ReceiverService:
             if reply.get('rc') != 0:
                 raise AccessDenied('TRACKER_HOME_STATE_UNVERIFIED')
             try:
+                if status:
+                    from .tracker_status_worker import validate
+                    if len(reply['stdout']) > 256 * 1024 or self._selector.capture().binding != target.binding:
+                        raise AccessDenied('RECEIVER_BINDING_CHANGED')
+                    return validate(json.loads(reply['stdout']))
                 result = json.loads(reply['stdout'])
                 if result.get('ok') is False and result.get('error') in {
                         'TRACKER_HOME_BUSY', 'TRACKER_HOME_CHANGED', 'TRACKER_HOME_CONFIG_INVALID',
@@ -2195,6 +2201,27 @@ echo NETRUNNER_STARTUP_SAVED
         return {'device_id': target.binding.receiver_identity, 'device_name': target.device_name,
                 'serial_number': target.serial_number, 'hardware': target.hardware,
                 'firmware': target.firmware, 'host': target.host, 'source_ip': target.source_ip}
+
+    def tracker_inventory(self, *, reviewed_target, boot_id):
+        """Bind a release observation to the selected generation and receiver boot."""
+        from .tracker_inventory import READ_STATUS, classify
+
+        self._require()
+        target = self._selector.capture()
+        receiver = self._widget_target_document(target)
+        if reviewed_target != (target.binding, receiver):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if not target.serial_number or resolve_receiver_profile(target.device_name, target.firmware).get('family') != 'max':
+            raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply, session = self._read_widget_session(enrollment, target, READ_STATUS, 10)
+            enrollment.check()
+        if not boot_id or session['boot_id'] != boot_id:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if target.binding != self._selector.capture().binding:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return classify(reply)
 
     def mapster_inventory(self, *, reviewed_target, boot_id):
         """Bind a release observation to the selected generation and receiver boot."""

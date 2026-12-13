@@ -279,6 +279,12 @@
             observe('picker','—','Unknown',[]);
           }
         }
+        const tracker=widgets?.tracker;
+        if(tracker?.legacy===true&&typeof tracker.startup==='boolean'&&
+           ['running','runtime_unavailable'].includes(tracker.receiver_state)){
+          const runtime=tracker.receiver_state==='running'?'Loaded':'Runtime unavailable';
+          observe('tracker','Legacy',runtime+' · Startup '+(tracker.startup?'on':'off'),[]);
+        }else if(tracker?.receiver_state==='absent')observe('tracker','—','Unloaded',[],true);
         const mapster=widgets?.mapster;
         if(['running','runtime_unavailable'].includes(mapster?.receiver_state)){
           const version=mapster.receiver_payload_version;
