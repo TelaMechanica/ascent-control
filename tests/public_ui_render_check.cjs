@@ -286,6 +286,33 @@ ok(screenHtml().includes('band-grid')&&!screenHtml().includes('GROUND CONFIGURAT
 screen.document.querySelector('#advanced').checked=true;
 vm.runInContext('renderRf()',screen);
 ok(screenHtml().includes('band-grid')&&screenHtml().includes('GROUND CONFIGURATION UDP'),'Advanced RF includes raw traffic alongside the band columns');
+const modernMapster={id:'mapster',kind:'monitor',source:'application_widgets',name:'fixture-receiver.zip',receiver_page:true};
+const legacyMapster={...modernMapster,name:'fixture-pc.zip',source:'library',preferred:true,receiver_page:false};
+const liveView={...modernMapster,receiver:widgetTarget,receiver_boot_id:bootId,selection_epoch:3,url:'http://127.0.0.1:43219/'};
+const panel=()=>vm.runInContext("loadedWidgetPages.get('loaded-widget:mapster')",ctx);
+const menuFor=monitors=>ui.syncLoadedWidgetMenu({packages:[legacyMapster,modernMapster],monitors});
+const liveReport=reportFor(widgetTarget);
+liveReport.selection_epoch=3;
+liveReport.lifecycle.widgets.mapster={receiver_state:'running',receiver_payload_version:'1.2.3'};
+connect({connected:true,serial_identity:widgetTarget});
+ui.state.app={service_mode_available:true};
+ui.state.capabilities={role:'receiver'};
+accept(liveReport);
+menuFor([{...legacyMapster,url:'http://127.0.0.1:43218/'}]);
+ok(panel()?.packageName===modernMapster.name&&panel()?.boot===bootId,'Receiver-capable Mapster wins over a running legacy library view');
+menuFor([{...liveView,receiver:undefined}]);
+ok(!panel()?.url,'An offline Mapster view is reopened when the receiver becomes available');
+menuFor([liveView]);
+ok(panel()?.url===liveView.url,'Receiver Mapster reuses its current verified session');
+for(const invalid of [{selection_epoch:1},{receiver_boot_id:'another-boot'},{receiver:classicTarget}]){
+ menuFor([{...liveView,...invalid}]);
+ ok(!panel()?.url,'Stale Mapster view rejected for '+Object.keys(invalid)[0]);
+}
+connect(null);
+menuFor([liveView]);
+ok(panel()?.packageName===modernMapster.name&&!panel()?.url&&!panel()?.scope&&panel()?.offline===true,'Disconnect keeps offline Mapster available without its old receiver view');
+ui.syncLoadedWidgetMenu({packages:[legacyMapster,{...modernMapster,source:'downloads'}]});
+ok(panel()?.packageName===legacyMapster.name,'A downloaded package cannot replace the imported sidebar entry');
 const mapsterName='fixture-mapster.zip';
 const mapsterPackage={id:'mapster',kind:'monitor',name:mapsterName,source:'application_widgets',preferred:true};
 const mapsterRequests=[];
@@ -327,7 +354,8 @@ trackerMenu.appendChild=item=>trackerItems.push(item);
 const trackerContent=trackerHost.document.querySelector('#content');
 trackerContent.querySelector=()=>null;
 trackerContent.replaceChildren=(...children)=>{trackerContent.children=children;};
-trackerHost.__ui.syncLoadedWidgetMenu({packages:trackerPackages});
+trackerHost.__ui.syncLoadedWidgetMenu({packages:trackerPackages,tracker:{
+ loaded:true,name:trackerPackages[0].name,url:'http://127.0.0.1:43216/'}});
 ok(trackerItems.length===1&&trackerRequests.length===0,'Imported Tracker is available in the sidebar');
 trackerItems[0].onclick();
 async function checkDesktopPreviewPolicy(){

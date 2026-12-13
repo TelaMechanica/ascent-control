@@ -187,6 +187,8 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
     if monitor:
         reviewed_views.verify_view(data, monitor)
         item = {'id': monitor.widget, 'version': monitor.build, 'kind': 'monitor'}
+        if monitor.receiver_page:
+            item['receiver_page'] = True
         if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
                        reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER):
             item['preferred'] = True

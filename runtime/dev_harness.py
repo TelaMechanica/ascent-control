@@ -806,6 +806,7 @@ def netrunner_widget_status():
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if session['boot_id'] != initial_session['boot_id']:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
+        report['selection_epoch'] = binding.selection_epoch
         report['receiver_session'] = session
         return {'ok': True, **report, 'lifecycle': tracker_bench.receiver_lifecycle(report, packages)}
     except (AccessDenied, CredentialError) as error:
@@ -6518,6 +6519,12 @@ class Handler(SimpleHTTPRequestHandler):
                                                      expected_sha256=body.get('sha256'))
             self.server.widget_catalog_status(rescan=True)
             return {'ok': True, 'copied': copied}
+        offline = False
+        if action == 'load' and set(body) == {'name', 'source', 'offline'}:
+            review = reviewed_views.REVIEWS.get(body['name']) if isinstance(body['name'], str) else None
+            if not review or not review.receiver_page or body['offline'] is not True:
+                raise ValueError('Invalid offline view request')
+            offline = body.pop('offline')
         if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):
             source = body.get('source', 'library')
             if body['name'] == 'ascent-mapster.zip' and source in ('application', 'application_widgets'):

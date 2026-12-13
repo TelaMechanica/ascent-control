@@ -298,6 +298,7 @@
       }
     }
     // Presentation only. Keep the complete discovery result for the sidebar and receiver.
+    function conflictingBuild(versions,key){return versions.get(key)?.size>1;}
     function displayPackages(items){
       const copies=new Map(), versions=new Map(), prefixes=new Map();
       for(const item of items){
@@ -322,9 +323,10 @@
       const widgets=new Map();
       for(const group of groups){
         const {item,digest,versionKey}=group;
-        if(unifiedIds.has(item.id)&&item.source==='library'&&['receiver','monitor'].includes(item.kind))continue;
+        if(unifiedIds.has(item.id)&&item.source==='library'&&['receiver','monitor'].includes(item.kind)&&
+           !item.receiver_page&&!conflictingBuild(versions,versionKey))continue;
         if(digest){
-          group.conflict=versions.get(versionKey).size>1;
+          group.conflict=conflictingBuild(versions,versionKey);
           const matches=[...prefixes.get(digest.slice(0,10))].filter(other=>other!==digest);
           let length=10;
           while(matches.some(other=>other.startsWith(digest.slice(0,length))))length++;

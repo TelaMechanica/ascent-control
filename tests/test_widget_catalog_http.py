@@ -75,6 +75,7 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
         assert code == 200 and report['ok'] is True
         assert report['receiver_session'] == report['lifecycle']['receiver_session']
         assert report['receiver_session']['boot_id'] == boot
+        assert report['selection_epoch'] == first.binding.selection_epoch
         assert report['receiver_session']['receiver_id'] == receiver['device_id']
         if provider == 'max':
             row = report['lifecycle']['widgets']['mapster']

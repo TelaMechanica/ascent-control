@@ -306,3 +306,26 @@ def test_each_reload_preserves_settings_and_live_siblings(desktop):
             assert desktop.page(peer) == expected[peer]
             if peer != family:
                 assert process(peer) is prior[peer]
+
+
+def test_receiver_page_discovery_and_boot_are_owned_by_the_host(desktop, monkeypatch):
+    from dataclasses import replace
+    from ascent_core.service_access import ReceiverBinding
+
+    desktop.isolate('mapster')
+    name = desktop._keys['mapster']
+    [legacy] = tracker_bench.discover({'library': desktop.library}, {})
+    assert 'receiver_page' not in legacy
+    monkeypatch.setitem(rv.REVIEWS, name, replace(rv.REVIEWS[name], receiver_page=True))
+    [current] = tracker_bench.discover({'library': desktop.library}, {})
+    assert current['receiver_page'] is True
+    boot = '12345678-1234-1234-1234-123456789abc'
+    receiver = {'device_id': 'fixture'}
+    desktop.load_reviewed('mapster', binding=(ReceiverBinding(3, 'fixture', 'attached'), receiver, boot))
+    [view] = desktop.views.status()
+    assert (view['receiver'], view['receiver_boot_id'], view['selection_epoch']) == (receiver, boot, 3)
+    desktop.load_reviewed('mapster')
+    [offline] = desktop.views.status()
+    assert not {'receiver', 'receiver_boot_id', 'selection_epoch'}.intersection(offline)
+    (desktop.library / name).write_bytes(b'changed')
+    assert tracker_bench.discover({'library': desktop.library}, {}) == []

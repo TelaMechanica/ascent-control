@@ -28,6 +28,7 @@ class Review:
     revision: str
     digest: str
     files: tuple[str, ...]
+    receiver_page: bool = False
 
     @property
     def build(self):
@@ -943,7 +944,10 @@ class ReviewedViews:
     def status(self):
         with self._lock:
             return [{'id': REVIEWS[name].widget, 'name': name, 'build': REVIEWS[name].build,
-                     'url': view.url, **({'receiver': view.binding[1]} if view.binding else {})}
+                     'url': view.url, **({'receiver': view.binding[1]} if view.binding else {}),
+                     **({'receiver_boot_id': view.binding[2],
+                         'selection_epoch': view.binding[0].selection_epoch}
+                        if REVIEWS[name].receiver_page and view.binding and len(view.binding) == 3 else {})}
                     for name, view in self._running.items()
                     if view.process.poll() is None]
 

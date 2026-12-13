@@ -309,7 +309,7 @@ function widgetSelectionKey(active){
 }
 function acceptWidgetReceiverReport(report){
   const key=widgetReceiverKey(selectedWidgetTarget());
-  const wasOpen=['loaded-widget:netrunner','loaded-widget:picker'].includes(state.view);
+  const wasOpen=['loaded-widget:netrunner','loaded-widget:picker','loaded-widget:mapster'].includes(state.view);
   widgetReceiverGeneration++;
   widgetReceiverReport=key&&widgetReceiverKey(report?.receiver)===key&&
     globalThis.AscentWidgetCatalog?.boundWidgets?.(report)?report:null;
@@ -323,7 +323,7 @@ async function refreshWidgetReceiverReport(){
   if(state.view==='widgetmanager'&&widgetCatalogPage)return;
   const generation=++widgetReceiverGeneration;
   let report;
-  try{report=await fetchJson('/api/widgets/manager',true,15000,'Receiver widget status timed out.');}catch{}
+  try{report=await fetchJson('/api/widgets/manager',true,45000,'Receiver widget status timed out.');}catch{}
   if(generation===widgetReceiverGeneration&&key===widgetReceiverKey(selectedWidgetTarget()))
     acceptWidgetReceiverReport(report);
 }
@@ -341,7 +341,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const trackerPackage=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='tracker'&&item.kind==='host'&&item.source==='library'&&typeof item.name==='string')
     .sort(compareTrackerVersions)[0];
-  if(trackerUrl)loadedWidgetPages.set('loaded-widget:tracker',{name:'Tracker',url:trackerUrl,embedded:true});
+  if(trackerUrl&&(!trackerPackage||tracker?.name===trackerPackage.name))loadedWidgetPages.set('loaded-widget:tracker',{name:'Tracker',url:trackerUrl,embedded:true});
   else if(trackerPackage)loadedWidgetPages.set('loaded-widget:tracker',{
     id:'tracker',name:'Tracker',packageName:trackerPackage.name
   });
@@ -370,11 +370,28 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     item.preferred===true&&typeof item.name==='string');
   const pickerPackage=pickerPackages.find(item=>item.runtime_capabilities===true)||
     pickerPackages.find(item=>item.live_picker===true)||pickerPackages[0];
+  const sources=['library','application_widgets','application'];
+  const candidates=(Array.isArray(packages)?packages:[]).filter(item=>
+    item?.id==='mapster'&&typeof item.name==='string'&&sources.includes(item.source)&&
+    (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
+  // Only digest-reviewed monitors receive the host's receiver_page marker.
+  const choose=rows=>sources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
+  const mapsterPackage=choose(candidates.filter(item=>item.kind==='monitor'&&item.receiver_page===true))||
+    choose(candidates.filter(item=>item.preferred===true))||choose(candidates);
+  const mapsterBoot=mapsterPackage?.receiver_page&&widgets?.mapster?.receiver_state==='running'
+    ?receiverReport.receiver_session.boot_id:null;
+  const mapsterEpoch=mapsterBoot?receiverReport.selection_epoch:null;
   for(const view of Array.isArray(monitors)?monitors:[]){
     if(!view||!Object.hasOwn(monitorNames,view.id)||typeof view.url!=='string'||
       !/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(view.url))continue;
     if(view.id==='netrunner'&&(!netrunnerInstalled||!boundMonitor(view.receiver)||
       (netrunnerPackage&&view.name!==netrunnerPackage.name)))continue;
+    if(view.id==='mapster'){
+      if(mapsterPackage&&view.name!==(mapsterPackage.desktop_name||mapsterPackage.name))continue;
+      if(view.receiver&&(!boundMonitor(view.receiver)||!mapsterBoot||view.receiver_boot_id!==mapsterBoot||
+        !Number.isSafeInteger(mapsterEpoch)||view.selection_epoch!==mapsterEpoch))continue;
+      if(mapsterBoot&&!view.receiver)continue;
+    }
     if(view.id==='picker'){
       if(view.receiver){
         if(!pickerLoaded||!boundMonitor(view.receiver)||(pickerPackage&&view.name!==pickerPackage.name))continue;
@@ -396,15 +413,11 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
       packageName:pickerPackage?.name,packageSource:pickerPackage?.source,
       text:pickerPackage?'':'Import the current Picker ZIP to open its page.'});
   }
-  if(!loadedWidgetPages.has('loaded-widget:mapster')){
-    const sources=['library','application_widgets','application'];
-    const candidates=(Array.isArray(packages)?packages:[]).filter(item=>
-      item?.id==='mapster'&&typeof item.name==='string'&&sources.includes(item.source)&&
-      (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
-    const choose=rows=>sources.map(source=>rows.find(item=>item.source===source)).find(Boolean);
-    const pkg=choose(candidates.filter(item=>item.preferred===true))||choose(candidates);
-    if(pkg)loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',packageName:pkg.name,
-      packageSource:pkg.source,desktopName:pkg.desktop_name});
+  if(mapsterPackage&&!loadedWidgetPages.has('loaded-widget:mapster')){
+    loadedWidgetPages.set('loaded-widget:mapster',{id:'mapster',name:'Mapster',packageName:mapsterPackage.name,
+      packageSource:mapsterPackage.source,desktopName:mapsterPackage.desktop_name,
+      scope:mapsterBoot?key:null,boot:mapsterBoot,epoch:mapsterEpoch,
+      offline:mapsterPackage.receiver_page&&!mapsterBoot?true:undefined});
   }
   const previews=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.source==='library'&&item.kind==='preview'&&typeof item.name==='string'&&
@@ -493,21 +506,26 @@ function renderLoadedWidget(view){
   if(view.packageName){
     const content=$('#content');
     const opening=content.querySelector('[data-opening-widget]');
-    if(opening?.dataset.openingWidget===view.packageName)return;
+    const openingKey=JSON.stringify([view.packageName,view.scope,view.boot,view.epoch]);
+    if(opening?.dataset.openingWidget===openingKey)return;
     const status=document.createElement('div');
-    status.dataset.openingWidget=view.packageName;
+    status.dataset.openingWidget=openingKey;
     status.className='panel panel-body';
     status.setAttribute('role','status');
     status.textContent='Opening '+view.name+'…';
     content.replaceChildren(status);
     void (async()=>{
       try{
-        const result=await fetchJson('/api/widgets/packages/load',true,15000,'Widget view timed out.',{
+        const result=await fetchJson('/api/widgets/packages/load',true,view.boot?45000:15000,'Widget view timed out.',{
           method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({name:view.packageName,source:view.packageSource,sha256:view.sha256,previous_sha256:view.previousDigest})});
+          body:JSON.stringify({name:view.packageName,source:view.packageSource,offline:view.offline,sha256:view.sha256,previous_sha256:view.previousDigest})});
         if(result?.ok!==true)throw Error('Widget view could not start.');
         const found=await fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.');
         if(view.scope&&view.scope!==widgetReceiverKey(selectedWidgetTarget()))return;
+        if(view.id==='mapster'){
+          const pending=loadedWidgetPages.get('loaded-widget:mapster');
+          if(view.boot!==pending?.boot||view.epoch!==pending?.epoch||view.packageName!==pending?.packageName)return;
+        }
         if(view.sha256){
           if(!found?.declarative?.some(item=>item.id===view.id&&item.name===view.packageName&&item.sha256===view.sha256))
             throw Error('Widget package changed.');
@@ -518,8 +536,12 @@ function renderLoadedWidget(view){
         const opened=view.id==='tracker'?(found?.tracker?.loaded===true?[{...found.tracker,id:'tracker'}]:[]):found?.monitors;
         if(!opened?.some(item=>item.id===view.id&&item.name===(view.desktopName||view.packageName)&&
           (!view.scope||widgetReceiverKey(item.receiver)===view.scope)&&
+          (!view.boot||item.receiver_boot_id===view.boot&&item.receiver?.device_id===widgetReceiverReport?.receiver?.device_id&&
+            Number.isSafeInteger(view.epoch)&&item.selection_epoch===view.epoch)&&
           /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(item.url)))throw Error('Widget view did not provide a local address.');
         syncLoadedWidgetMenu(found);
+        if(view.id==='mapster'&&!loadedWidgetPages.get('loaded-widget:mapster')?.url)
+          throw Error('Receiver state changed.');
         if(state.view==='loaded-widget:'+view.id)render();
       }catch{
         status.textContent='Could not open '+view.name+'.';
@@ -4856,7 +4878,7 @@ function renderWidgetManager(){
     selectedTarget:target,connected,
     onReceiverReport:acceptWidgetReceiverReport,
     onLoadedWidgets:syncLoadedWidgetMenu,
-    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?(body?.widget_id==='picker'&&body.action==='install'?250000:120000):15000,
+    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?(body?.widget_id==='picker'&&body.action==='install'?250000:120000):path==='/api/widgets/manager'?45000:15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
 }
