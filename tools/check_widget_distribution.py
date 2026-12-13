@@ -17,6 +17,24 @@ from ascent_core import tracker_bench
 PACKAGES = ('ascent-picker-1.2.7.zip', 'ascent-netrunner-2.10.11.zip')
 
 
+def check_picker_provider(library, desktop):
+    """Require the imported release alone to support both receiver actions."""
+    from ascent_core import picker_unload as picker
+    from ascent_core.reviewed_receiver_program import read_receiver_provider
+    from ascent_core.widget_catalog_io import open_folder
+
+    if not picker.picker_max_load_available(library):
+        raise ValueError('Clean Picker import cannot load the receiver payload')
+    with open_folder(library) as folder:
+        provider = read_receiver_provider(folder, picker.PICKER_MAX_PROVIDERS)
+    if provider != desktop:
+        raise ValueError('Picker actions selected a different desktop release')
+    for loading, expected in ((True, 'managed_load'), (False, 'unload')):
+        program = picker.picker_max_program(provider, loading=loading)
+        if program.function != expected or program.archive_digest != sha256(desktop).hexdigest():
+            raise ValueError('Picker receiver action does not match the imported release')
+
+
 def check_picker_view(data, review, root):
     """Exercise the packaged child with a synthetic read-only MAX session."""
     from ascent_core import reviewed_views
@@ -88,6 +106,7 @@ def check(package, source, receiver_bundle, *, output_directory=None):
             if (library / name).read_bytes() != components[name]:
                 raise ValueError(f'Imported component differs from {name}')
         if widget == 'picker':
+            check_picker_provider(library, components[desktop])
             check_picker_view(components[desktop], review, root)
         if widget == 'netrunner':
             release = pins[tracker_bench.NETRUNNER_VARIANTS['max']]

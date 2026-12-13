@@ -1402,3 +1402,18 @@ def test_netrunner_ap_releases_only_its_idle_scan_process(tmp_path, mode, has_ne
     assert reply.returncode == (0 if released else 17)
     assert proc.exists() is not released
     assert preview.exists() is not released
+
+
+def test_unified_picker_uses_reviewed_provider_without_legacy_archives(tmp_path):
+    from ascent_core import picker_unload as picker, tracker_bench
+
+    specs = [spec for spec in tracker_bench.UNIFIED_WIDGET_SPECS.values() if spec[0] == 'picker']
+    assert specs
+    for _, _, review, desktop, bundle in specs:
+        assert desktop in picker.PICKER_MAX_PROVIDERS
+        assert picker._PICKER_MAX_PRESENTATIONS.get(desktop, picker.PICKER_MAX_LOAD.archive_digest) == review.digest
+        assert bundle == picker.PICKER_MAX_BUNDLE
+        (tmp_path / desktop).write_bytes(b'corrupted provider')
+        for loading in (True, False):
+            with pytest.raises(AccessDenied, match='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED'):
+                picker.picker_max_program((tmp_path / desktop).read_bytes(), loading=loading)
