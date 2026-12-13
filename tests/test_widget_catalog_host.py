@@ -376,7 +376,10 @@ def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
     blocked = receiver_lifecycle(report, [])['widgets']['picker']['operations']
     assert blocked['unload'] == {'available': False, 'reason': 'picker_libraries_in_use', 'offers': []}
     assert blocked['hide']['available']
-    report['picker_inventory']['libraries_mapped'] = False
+    report['picker_inventory'].update(libraries_mapped=False, load_available=False)
+    unavailable = receiver_lifecycle(report, [])['widgets']['picker']['operations']['unload']
+    assert not unavailable['available'] and unavailable['reason'] == 'picker_package_required'
+    report['picker_inventory']['load_available'] = True
     assert receiver_lifecycle(report, [])['widgets']['picker']['operations']['unload']['available']
     assert widgets['picker']['operations']['update']['reason'] == 'no_reviewed_update'
     assert widgets['mapster']['receiver_payload_version'] is None

@@ -6,7 +6,7 @@ from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
 from .service_access import AccessDenied
-from .reviewed_receiver_program import ReceiverProgram, read_receiver_provider, receiver_program_for_archive
+from .reviewed_receiver_program import ReceiverProgram, read_receiver_provider
 
 
 PICKER_MAX_FILES = {
@@ -18,13 +18,13 @@ PICKER_MAX_FILES = {
 }
 
 _STATUS_STEPS = {
-    '1c72132296b680bd09e337dc3e8465b64f93e66e068945e71c4be55279e45077': 20,
+    '228b2e559811d747346ecc0d042c9c62a5c1146b0f85973891c0725eb8039a66': 20,
     '00ebdc4ecb6b6c86cd018ce3d246f4962b219f78d69f625e860b0a594d24f813': 5,
 }
 
 PICKER_MAX_UNLOAD = ReceiverProgram(
-    # Picker 94ba4e3. A new desktop package needs a separate command review.
-    'a57a57d6cf6ae718ef6722bfcf66cf1fce3cb1367ac6cdc591ded1a654ba4b69',
+    # Picker cc430a4. A new desktop package needs a separate command review.
+    'abf8508f12cd4a49458e9d641fa83aa466dcd1982c90e992e0440b03b5912f9d',
     ('host/picker_deploy.py', 'host/caddx_picker_runtime.py'),
     'picker_deploy',
     'unload',
@@ -32,8 +32,8 @@ PICKER_MAX_UNLOAD = ReceiverProgram(
         **_STATUS_STEPS,
         '5852e5f672978d8b975287fbcdffc36e2cf62bd18d9a89766d47bd140e09a860': 20,
         'b24046cc09af1c6c352532de122765f3f37c6bdd3b5a511d149c0b7f4ddc8443': 12,
-        'ff439a2a3f4e1f490da9af3bed98d8b08f14cf52df9558a8162bd3d702c4c7ee': 20,
-        'b4465680eea7906f1572627bb6eb86f91f94835e64b1fcd393181c3353fad048': 35,
+        'bf1d5cebdb7706570b6fc7a89f57e3654f18d4cd95e9037f0452c384cd8f1942': 20,
+        'b0b406d9c7c51fef267e7fad23dcf2fca513da9ce3e06b25bc0e2b899c5342ae': 35,
         '2fadf6d7073074bf50ef26c7a75771b5e9bbddc8d33f86d94aea55357dade474': 12,
     },
 )
@@ -60,18 +60,22 @@ PICKER_MAX_LOAD = replace(
     },
 )
 PICKER_MAX_BUNDLE = 'ascent-picker-1.2.1-bundle.zip'
-# The presentation revision leaves both reviewed command-provider files unchanged.
+# Keep old views identifiable, but never give a legacy unload provider write access.
 _PICKER_MAX_PRESENTATIONS = {
+    'ascent-picker-bench-cc430a4.zip': 'abf8508f12cd4a49458e9d641fa83aa466dcd1982c90e992e0440b03b5912f9d',
     'ascent-picker-bench-66b9850.zip': '80fb0e80c856dd683f2511d443070a5cc882ac2721575980628fda860b993246',
     'ascent-picker-bench-2f9a278.zip': '075f3e5ee752c479580da9fa8354cbbf52008e81e13eab56b9c7caa9efab3587',
     'ascent-picker-bench-3f2ca29.zip': '8724a6f30e570682cb663ad8378f49986555f5d67f0badfa81afedbc2fd050e0',
+    'ascent-picker-bench-94ba4e3.zip': 'a57a57d6cf6ae718ef6722bfcf66cf1fce3cb1367ac6cdc591ded1a654ba4b69',
 }
-PICKER_MAX_PROVIDERS = (*_PICKER_MAX_PRESENTATIONS, 'ascent-picker-bench-94ba4e3.zip')
+PICKER_MAX_PROVIDERS = tuple(_PICKER_MAX_PRESENTATIONS)
 
 
 def picker_max_program(archive, *, loading):
     program = PICKER_MAX_LOAD if loading else PICKER_MAX_UNLOAD
-    return receiver_program_for_archive(archive, program, _PICKER_MAX_PRESENTATIONS.values())
+    if not isinstance(archive, bytes) or sha256(archive).hexdigest() != program.archive_digest:
+        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    return program
 
 
 def picker_max_load_assets(bundle):

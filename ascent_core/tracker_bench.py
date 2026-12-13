@@ -94,6 +94,10 @@ UNIFIED_WIDGET_SPECS = {
         'picker', '1.2.1', reviewed_views.CURRENT_PICKER,
         'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip',
     ),
+    'ascent-picker-1.2.8.zip': (
+        'picker', '1.2.8', reviewed_views.SHARED_PICKER,
+        'ascent-picker-bench-cc430a4.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
     'ascent-picker-1.2.7.zip': (
         'picker', '1.2.7', reviewed_views.PROFILE_PICKER,
         'ascent-picker-bench-66b9850.zip', 'ascent-picker-1.2.1-bundle.zip',
@@ -141,7 +145,7 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
         return None
     widget, version, review, desktop, receiver = identity
     expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
-    if review in (reviewed_views.SETUP_NETRUNNER, reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER):
+    if review in (reviewed_views.SETUP_NETRUNNER, reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER):
         manifest = {'id': widget, 'schema': 'ascent.widget.package.v1', 'version': version}
         expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     if widget == 'mapster':
@@ -192,7 +196,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
         if monitor.receiver_page:
             item['receiver_page'] = True
         if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
-                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER):
+                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, reviewed_views.PROFILE_NETRUNNER, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER):
             item['preferred'] = True
         if monitor is reviewed_views.SETUP_NETRUNNER:
             item['setup_workflow'] = True
@@ -202,7 +206,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
             item['runtime_capabilities'] = True
         if monitor is reviewed_views.AP_DEFAULTS_NETRUNNER:
             item['ap_defaults'] = True
-        if monitor in (reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER):
+        if monitor in (reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER):
             item['runtime_capabilities'] = True
         if monitor is reviewed_views.LIVE_PICKER:
             item['live_picker'] = True
@@ -309,7 +313,7 @@ def receiver_lifecycle(report, packages):
     if family == 'max' and picker_state == 'absent' and picker.get('load_available') is True:
         picker_offers.append({'action': 'install', 'id': 'picker-max-1.2.1', 'version': '1.2.1'})
     elif family == 'max' and picker_version == '1.2.1' and picker_state in ('running', 'runtime_unavailable'):
-        if picker.get('libraries_mapped') is False:
+        if picker.get('libraries_mapped') is False and picker.get('load_available') is True:
             picker_offers.append({'action': 'unload', 'id': 'picker-max-1.2.1', 'version': picker_version})
         visible = picker.get('visible')
         if picker_state == 'running' and isinstance(visible, bool):
@@ -317,6 +321,8 @@ def receiver_lifecycle(report, packages):
     widget('picker', picker_state, picker_version, picker_offers, extra_actions=('show', 'hide'))
     if family == 'max' and picker_state in ('running', 'runtime_unavailable') and picker.get('libraries_mapped') is True:
         widgets['picker']['operations']['unload']['reason'] = 'picker_libraries_in_use'
+    elif family == 'max' and picker_version == '1.2.1' and picker.get('load_available') is not True:
+        widgets['picker']['operations']['unload']['reason'] = 'picker_package_required'
     if source:
         widgets['picker']['page_source'] = source
 

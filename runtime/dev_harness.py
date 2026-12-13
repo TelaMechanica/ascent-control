@@ -211,9 +211,16 @@ def _build_activation_orchestrator(body=None):
              'first_access': None, 'verification': None}
 
     def identify():
+        generation = SESSION.generation
+        device = SESSION.device
         t = _service_mode_identify()
         if t:
             state['key_type'] = _service_mode_key_type(t)
+            if device is not None and device is SESSION.device and generation == SESSION.generation:
+                identity = dict(device.identity)
+                state.setdefault('dependency_selection', (generation, {
+                    'device_id': identity.get('serial_number'), 'hardware': identity.get('hardware'),
+                    'device_name': t.get('device_name'), 'firmware': t.get('firmware')}))
         return t
 
     def transport_ready():
@@ -478,7 +485,15 @@ def local_service_activate(body=None):
         orchestrator, captured = _build_activation_orchestrator(body)
         raw = orchestrator.activate()
         try:
-            return _service_mode_ui_result(raw, captured)
+            result = _service_mode_ui_result(raw, captured)
+            if result['ok'] and captured.get('dependency_selection'):
+                # A pack failure cannot invalidate a verified key or trigger a reinstall.
+                try:
+                    result['widget_dependencies'] = _receiver_service().prepare_widget_dependencies(
+                        *captured['dependency_selection'])
+                except Exception:
+                    result['widget_dependencies'] = {'status': 'unconfirmed'}
+            return result
         except Exception:
             # Shaping must never discard a known activation outcome (e.g. a VERIFIED).
             # Fall back to the raw orchestrator result with a minimal derived `ok`.
@@ -787,9 +802,10 @@ def netrunner_widget_status():
                 picker = service.picker_max_inventory(reviewed_target=target)
         except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
             picker = None
-        if family == 'max' and picker and picker.get('state') == 'Absent':
+        if family == 'max' and picker and picker.get('state') in ('Absent', 'Loaded', 'Runtime unavailable'):
+            # Require a verified path back to a working installation before removal.
             picker['load_available'] = picker_max_load_available(local_settings.widget_library_root())
-        elif family == 'max' and picker and picker.get('state') == 'Loaded' and picker.get('version') == '1.2.1':
+        if family == 'max' and picker and picker.get('state') == 'Loaded' and picker.get('version') == '1.2.1':
             try:
                 picker.update(service.picker_max_visibility(reviewed_target=target))
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):

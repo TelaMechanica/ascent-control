@@ -266,7 +266,12 @@
         const archives=Array.isArray(report.release_archives)?report.release_archives:[];
         const imported=archives.find(item=>item?.state==='verified'&&typeof item.version==='string');
         const showNetRunner=loaded||lastUnload||imported||report.files_present;
-        if(netrunner?.receiver_state==='interrupted'){
+        const storage=netrunner&&report.receiver?.device_name==='Ascent_VRX'?report.widget_storage:null;
+        const wifiProblem=({insert_sd:'Insert a microSD card for Wi-Fi',check_mount:'Check the microSD mount',
+          check_wifi_assets:'Check Wi-Fi files on the microSD card'})[storage?.netrunner_wifi];
+        if(!loaded&&wifiProblem){
+          observe('netrunner','—',wifiProblem,[]);
+        }else if(netrunner?.receiver_state==='interrupted'){
           const actions=lifecycleActions('netrunner');
           observe('netrunner','—',actions.length?'Interrupted':'Recovery required',actions);
           if(!actions.length&&!actionProblem)actionProblem='NetRunner could not verify its files. Keep the backup and refresh receiver status.';
@@ -278,8 +283,10 @@
           const actions=lifecycleActions('picker');
           if(pickerState==='running'||pickerState==='runtime_unavailable'){
             const status=pickerState==='running'?'Loaded':'Runtime unavailable';
-            const inUse=picker.operations?.unload?.reason==='picker_libraries_in_use';
-            observe('picker',pickerVersion??'—',inUse?status+' · Unload blocked while VRX libraries are in use':status,actions);
+            const reason=picker.operations?.unload?.reason;
+            const hint=reason==='picker_libraries_in_use'?' · Unload blocked while VRX libraries are in use':
+              reason==='picker_package_required'?' · Import Picker 1.2.8 before unloading':'';
+            observe('picker',pickerVersion??'—',status+hint,actions);
           }else if(pickerState==='absent'){
             const load=actions.find(entry=>entry.action==='install');
             observe('picker','—','Unloaded',actions,!lastPickerUnload&&!load);

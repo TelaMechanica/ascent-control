@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ascent_core import tracker_bench
 
-PACKAGES = ('ascent-picker-1.2.7.zip', 'ascent-netrunner-2.10.11.zip')
+PACKAGES = ('ascent-picker-1.2.8.zip', 'ascent-netrunner-2.10.11.zip')
 
 
 def check_picker_provider(library, desktop):
@@ -33,6 +33,43 @@ def check_picker_provider(library, desktop):
         program = picker.picker_max_program(provider, loading=loading)
         if program.function != expected or program.archive_digest != sha256(desktop).hexdigest():
             raise ValueError('Picker receiver action does not match the imported release')
+
+    # Replay the packaged provider through the real host command fingerprint
+    # gate. Only the transport is synthetic. No receiver access in CI.
+    from ascent_core.reviewed_receiver_program import run_receiver_program
+    removed = False
+    quiesced = False
+
+    def execute(command, timeout):
+        nonlocal removed, quiesced
+        if 'PICKER_INVENTORY_COMPLETE' in command:
+            files = ''.join(f'{name} {"absent" if removed else value}\n'
+                            for name, value in picker.PICKER_MAX_FILES.items())
+            flag = 'no' if removed else 'yes'
+            output = files + f'running {flag}\nmapped no\nstartup {flag}\nPICKER_INVENTORY_COMPLETE'
+        elif command.endswith('echo PICKER_UNLOAD_LOCKED'):
+            output = 'PICKER_UNLOAD_LOCKED'
+        elif command.endswith('echo PICKER_UNLOAD_READY'):
+            output = 'PICKER_UNLOAD_READY'
+        elif 'PICKER_FILES_REMOVED' in command:
+            if not quiesced:
+                raise ValueError('Picker attempted removal without the runtime barrier')
+            removed = True
+            output = 'PICKER_FILES_REMOVED'
+        elif command.startswith('rmdir '):
+            output = ''
+        elif 'QUIESCE' in command or 'STATUS' in command:
+            quiesced = 'QUIESCE' in command
+            output = ('STATUS result=' + ('quiesced' if quiesced else 'status')
+                      + f' lifecycle=1 loaded={int(not quiesced)} enabled=1 active=0 cur=-1 '
+                      'busy=0 faulted=0 outcome=0 phase=0 reason=0 target=- commanded=-')
+        else:
+            raise ValueError('Unexpected Picker receiver step')
+        return {'exit': 0, 'stdout': output + '\n'}
+
+    outcome = run_receiver_program(provider, picker.picker_max_program(provider, loading=False), execute)
+    if not removed or outcome.get('effects') != 'REMOVED' or not outcome.get('ok'):
+        raise ValueError('Packaged Picker removal did not complete the reviewed sequence')
 
 
 def check_picker_view(data, review, root):

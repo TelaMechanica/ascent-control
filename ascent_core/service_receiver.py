@@ -67,8 +67,29 @@ _PICKER_MAX_INVENTORY = r"""set -e
             if [ ! -d "/proc/$pid" ]; then continue; fi
             exit 7
         fi
-        if grep -Fq -e /usrdata/ascent/widgets/picker/libascent_uart_mirror_tap.so \
-                    -e /usrdata/ascent/widgets/picker/libascent_frame_overlay.so "/proc/$pid/maps"; then mapped=yes
+
+        maps=/proc/$pid/maps
+        shared=/usrdata/ascent/widget-deps-v1/libascent_uart_mirror_tap.so
+        if grep -Fq /usrdata/ascent/widgets/picker/libascent_frame_overlay.so "$maps"; then mapped=yes
+        else test "$?" -eq 1
+        fi
+        if grep -Fq /usrdata/ascent/widgets/picker/libascent_uart_mirror_tap.so "$maps"; then
+            if [ "$(readlink -f "$shared")" = "$shared" ] && [ -f "$shared" ] &&
+               [ "$(sha256sum "$shared" | cut -d' ' -f1)" = 35b27ea25dc1189bedacfcf15b4193103092bec0cb66421b2e0b3c62e9b5b4b7 ] &&
+               grep -Fq "LD_PRELOAD=$shared nice -n -6 /ar8030soc/ar_ldy_gnd" /etc/init.d/S99ar8030 &&
+               meta=$(stat -c '%d %i' "$shared") &&
+               awk -v meta="$meta" -v old="/usrdata/ascent/widgets/picker/libascent_uart_mirror_tap.so" '
+                 BEGIN {
+                   split(meta,m," ")
+                   dev=sprintf("%02x:%02x",int(m[1]/256)%4096,m[1]%256+int(m[1]/1048576)*256)
+                 }
+                 index($0,old) {
+                   seen++
+                   if ($4!=dev || "i"$5!="i"m[2] || $6!=old) bad=1
+                 }
+                 END {exit (!seen || bad)}' "$maps"; then :
+            else mapped=yes
+            fi
         else test "$?" -eq 1
         fi
     done
@@ -483,6 +504,38 @@ class ReceiverService:
         """Read NetRunner's interface inputs through the selected trust binding."""
         with self.enrolled(target, key_type=key_type) as enrollment:
             return self._transport.read_network_inventory(enrollment)
+
+    def prepare_widget_dependencies(self, generation, identity):
+        from .receiver_profiles import widget_dependency_plan
+        from .service_dependencies import MAX_UART2, storage_checks
+
+        self._require()
+        target = self._selector.capture()
+        if (not target.serial_number or target.binding.selection_epoch != generation
+                or target.serial_number != identity.get('device_id')
+                or target.hardware != identity.get('hardware')
+                or target.device_name != identity.get('device_name')
+                or target.firmware != identity.get('firmware')):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        plan = widget_dependency_plan(target.device_name, target.hardware, target.firmware)
+        if not plan:
+            return {'status': 'unqualified'}
+        if plan['definition_id'] == 'vrx.classic':
+            with self.enrolled(target, key_type=None) as enrollment:
+                handoff = self._read_netrunner_classic_handoff(enrollment)
+                return {**plan, 'status': 'observed', 'storage': storage_checks(handoff)}
+        if plan['pack'] != 'max-uart2-v1':
+            return {**plan, 'status': 'no_reviewed_pack'}
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply, session = self._read_widget_session(enrollment, target, MAX_UART2, 20)
+            enrollment.check()
+            outcomes = {'PACK_VERIFIED': 'verified', 'PACK_ADOPTED': 'adopted',
+                        'PACK_INPUT_REQUIRED': 'input_required'}
+            status = 'unconfirmed'
+            if session['boot_id'] and reply.get('rc') == 0:
+                status = outcomes.get(reply.get('stdout', '').strip(), status)
+            return {**plan, 'status': status}
 
     def picker_max_inventory(self, *, reviewed_target):
         self._require()
@@ -2287,7 +2340,9 @@ echo NETRUNNER_STARTUP_SAVED
         if reported_receiver_family(target.device_name) == 'classic' and target.serial_number:
             with self.enrolled(target, key_type=None) as enrollment:
                 handoff = self._read_netrunner_classic_handoff(enrollment)
+            from .service_dependencies import storage_checks
             return {'receiver': self._widget_target_document(target), 'installed_version': None,
+                    'widget_storage': storage_checks(handoff),
                     'classic_handoff_verified': handoff.get('wifi_assets') == 'verified',
                     'available_releases': [], 'release_archives': []}
         _, supported = self._netrunner_releases(target, release_pins)

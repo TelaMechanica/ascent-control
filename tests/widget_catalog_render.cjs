@@ -446,6 +446,16 @@ function mount(request, options={}){
  failed.page.close();
 
  const classic={...receiver,device_name:'Ascent_VRX'};
+ for(const [condition,expected] of [['insert_sd','Insert a microSD'],['check_mount','Check the microSD'],
+                                  ['check_wifi_assets','Check Wi-Fi files']]){
+  const client=mount(async()=>({ok:true,receiver_session,receiver:classic,widget_storage:{netrunner_wifi:condition},
+   lifecycle:{...bound,receiver:classic,widgets:{netrunner:{receiver_state:'unknown',operations:{}}}}}),
+   {advanced:false,selectedTarget:classic});
+  await flush();
+  assert(client.root.textContent.includes(expected));
+  assert(!button(client.root,'Load'));
+  client.page.close();
+ }
  for(const [state,rawHandoff] of [['present',false],['unknown',true]]){
   const classicWidgets=mount(async()=>({ok:true,receiver_session,receiver:classic,
    installed_version:null,classic_handoff_verified:rawHandoff,available_releases:[],

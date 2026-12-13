@@ -1137,7 +1137,9 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
     provider_name = picker_unload.PICKER_MAX_PROVIDERS[0]
     provider = b'new desktop provider fixture'
     (tmp_path / provider_name).write_bytes(provider)
-    monkeypatch.setattr(picker_unload, '_PICKER_MAX_PRESENTATIONS', {provider_name: sha256(provider).hexdigest()})
+    from dataclasses import replace
+    monkeypatch.setattr(picker_unload, 'PICKER_MAX_LOAD', replace(
+        picker_unload.PICKER_MAX_LOAD, archive_digest=sha256(provider).hexdigest()))
     (tmp_path / picker_unload.PICKER_MAX_BUNDLE).write_bytes(b'bundle fixture')
     monkeypatch.setattr(picker_unload, 'picker_max_load_assets', lambda _: {'picker-ascent_picker_rt': b'fixture'})
     calls = []

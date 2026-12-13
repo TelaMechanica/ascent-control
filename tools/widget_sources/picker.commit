@@ -1,6 +1,6 @@
-tree 7152fa60264984ecddd23cb319badd5aa5d8084f
-parent c9ba2c63f3a66257520a63181d6adc0890f7c02f
-author TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797170850 -0500
-committer TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797170850 -0500
+tree 82ed015e2bb5f272c0bede4e08760eb0489bcf89
+parent 595282b5c1e71949c07201abb66486a18cd1d6fc
+author TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797188839 -0500
+committer TelaMechanica <147453948+TelaMechanica@users.noreply.github.com> 1797188839 -0500
 
-Remove the Picker first-use gate and ignore legacy acknowledgment settings
+Preserve the Service Mode UART mirror when removing Picker from a Max

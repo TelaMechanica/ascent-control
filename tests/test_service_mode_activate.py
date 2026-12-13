@@ -452,3 +452,22 @@ def test_enrollment_authenticated_is_false_on_mismatched_enrollment(tmp_path):
     env.store.save_new(record)
     assert env.controller.enrollment_authenticated() is False
     assert env.calls['authenticate'] == 0                  # mismatch rejected before auth
+
+
+@pytest.mark.parametrize('failure', [False, True])
+def test_dependency_setup_follows_verified_service_without_reenrollment(monkeypatch, failure):
+    from types import SimpleNamespace
+    svc, log = _wire(monkeypatch, trusted=True)
+    calls = []
+    def prepare(generation, identity):
+        calls.append((generation, identity['device_id']))
+        if failure:
+            raise OSError('unavailable')
+        return {'status': 'verified'}
+    monkeypatch.setattr(svc, 'prepare_widget_dependencies', prepare, raising=False)
+    monkeypatch.setattr(app, 'SESSION', SimpleNamespace(generation=7, device=SimpleNamespace(
+        identity={'serial_number': 'fixture'})))
+    result = app.local_service_activate({})
+    assert calls == [(7, 'fixture')]
+    assert result['ok'] and result['already_verified']
+    assert result['widget_dependencies']['status'] == ('unconfirmed' if failure else 'verified')

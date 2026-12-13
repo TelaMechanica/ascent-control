@@ -315,3 +315,21 @@ def receiver_profile_fields(profile, firmware):
     records = _HARDWARE[profile["definition_id"]]
     fields["receiver_hardware"] = _inventory(profile, (row for row in records if row.firmware == version))
     return fields
+
+
+def widget_dependency_plan(name, hardware, firmware):
+    """Resolve only exact receiver reports. A display alias cannot select payloads."""
+    model = _REPORTED_MODELS.get(name) if isinstance(name, str) else None
+    if not model or not model.regional_read_board or hardware != model.regional_read_board:
+        return None
+    family, version = _firmware_identity(firmware)
+    if family not in (None, model.family) or version not in model.catalog_versions:
+        return None
+    definition = model.descriptor()['definition_id']
+    plan = {'definition_id': definition, 'pack': None,
+            'mapster_maps': 'check_dataset_capacity'}
+    if definition == 'vrx.classic':
+        plan['netrunner_wifi'] = 'mounted_sd_with_verified_assets'
+    elif definition in ('vrx.max.wf', 'vrx.max.hf') and version in _PAIRED_TARGETS:
+        plan['pack'] = 'max-uart2-v1'
+    return plan
