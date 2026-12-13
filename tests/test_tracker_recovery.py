@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 import os
+import socket
 import subprocess
 from types import SimpleNamespace
 
@@ -45,6 +46,7 @@ def rig(tmp_path, monkeypatch):
         hook.write_text(f'''#!/bin/sh
 test ! -f "{tmp_path}/{name}-fail-$1" || exit 2
 echo "{name} $1" >> "{tmp_path}/log"
+echo hook-output
 case "$1" in
 start) touch "{runtime}/{name}";;
 stop) rm -f "{runtime}/{name}";;
@@ -84,7 +86,7 @@ check_data() { test "$(cat "$1/position.conf")" = "never transfer"; }
         text = text[:text.index('healthy()')] + '''
 healthy() { test -f "$run/bridge" && test -f "$run/settings"; }
 idle() { test ! -f "$run/bridge" && test ! -f "$run/settings" && test ! -e "$run/foreign"; }
-''' + text[text.index('start()'):]
+''' + text[text.index('unbound_socket()'):]
         return (text.replace('/usrdata/ascent/widgets',str(base)).replace('/etc/init.d',str(init))
                 .replace('/tmp/ascent-tracker',str(runtime)).replace(' -eq 6\n',' -eq 1\n')
                 .replace(' -eq 701\n',f' -eq {len(manifest)}\n')
@@ -140,7 +142,8 @@ def test_altered_live_symlink_rejected(rig):
 
 def test_failed_stop_restarts_both_without_deleting(rig):
     (rig.tmp_path/'bridge-fail-stop').touch()
-    assert rig.execute('unload').returncode
+    result = rig.execute('unload')
+    assert result.returncode == 75 and result.stdout == b'TRACKER_ROLLED_BACK:bridge\n'
     assert rig.bridge.exists() and (rig.runtime/'bridge').exists() and (rig.runtime/'settings').exists()
     assert (rig.init/rig.settings.name).exists()
 
@@ -398,3 +401,26 @@ def test_uart_owner_is_checked_even_without_lockfile(tmp_path):
     assert exclusive(owner) and not exclusive('')
     (owner.parent/'5').symlink_to(uart)
     assert not exclusive(owner)
+
+
+def test_only_closed_panel_sockets_can_be_cleaned(tmp_path):
+    path = tmp_path/'panel-reply.sock'
+    code = tr._COMMON[tr._COMMON.index('unbound_socket()'):tr._COMMON.index('start()')]
+
+    def allowed():
+        return subprocess.run(['sh', '-c', code + 'run=$1; unbound_socket "$2"',
+                               'sh', str(tmp_path), str(path)]).returncode == 0
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as server:
+        server.bind(str(path))
+        assert not allowed()
+    assert allowed()
+    code = code.replace('/proc/net/unix', '/dev/null')
+    assert not allowed()
+    code = code.replace('/dev/null', '/proc/net/unix')
+    path.rename(tmp_path/'other')
+    path.symlink_to(tmp_path/'other')
+    assert not allowed()
+    path.unlink()
+    path.touch()
+    assert not allowed()

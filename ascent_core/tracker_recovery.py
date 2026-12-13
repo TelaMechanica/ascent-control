@@ -210,16 +210,28 @@ exclusive_uart() {
 }
 idle() {
     exclusive_uart "" || return 1
-    for f in "$run/bridge.pid" "$run/settings.pid" "$run/panel-reply.sock" "$run/panel-station.sock" "$port"; do
+    for f in "$run/bridge.pid" "$run/settings.pid" "$port"; do
         absent "$f" || return 1
     done
     for exe in /proc/[0-9]*/exe; do
         case "$(readlink "$exe" || :)" in "$root"/*|"$held"/*|"$retired"/*) return 1;; esac
     done
+    for f in "$run/panel-reply.sock" "$run/panel-station.sock"; do
+        absent "$f" && continue
+        test "${1:-}" = stopping && unbound_socket "$f" || return 1
+    done
+}
+unbound_socket() {
+    test "$(readlink -f "$run")" = "$run" && test ! -L "$1" && test -S "$1" || return 1
+    awk -v path="$1" '
+        NR==1 && $1=="Num" && $8=="Path" { header=1 }
+        $8==path { busy=1 }
+        END { exit (!header || busy) }
+    ' /proc/net/unix
 }
 start() {
-    "$main" start 6>&- 7>&- 8>&- 9>&- || return 1
-    "$settings" start 6>&- 7>&- 8>&- 9>&- || return 1
+    "$main" start 6>&- 7>&- 8>&- 9>&- >&2 || return 1
+    "$settings" start 6>&- 7>&- 8>&- 9>&- >&2 || return 1
     i=0
     until healthy; do test "$i" -lt 15 || return 1; sleep 1; i=$((i+1)); done
 }
@@ -251,38 +263,54 @@ tar czf - $files
 _DETACH = r"""
 # Retain the original directory and all non-package content on-device.
 config=$(digest "$root/position.conf")
+phase=settings
 restore() {
     trap - EXIT HUP INT TERM
+    exec 5<&- 6<&-
     if absent "$root"; then mv -T "$held" "$root" || die; fi
     verify "$root"
     if absent "$main"; then ln -s "$root/S99ztracker" "$main" || die; fi
     if absent "$settings"; then ln -s "$target" "$settings" || die; fi
     links || die
     start || die
+    echo "TRACKER_ROLLED_BACK:$phase"
     exit 75
 }
 trap restore EXIT HUP INT TERM
-"$settings" stop
-"$main" stop
-(
-    set -eu
-    ordinary "$run/lifecycle.lock"
-    ordinary "$run/station-lifecycle.lock"
-    exec 5<"$run/lifecycle.lock"
-    exec 6<"$run/station-lifecycle.lock"
-    flock -nx 5
-    flock -nx 6
-    idle
-    links
-    check_system
-    verify "$root"
-    test "$(digest "$root/position.conf")" = "$config"
-    absent "$held"
-    rm "$settings"
-    rm "$main"
-    mv -T "$root" "$held"
-    sync
-)
+"$settings" stop >&2
+phase=bridge
+"$main" stop >&2
+phase=locks
+ordinary "$run/lifecycle.lock"
+ordinary "$run/station-lifecycle.lock"
+exec 5<"$run/lifecycle.lock"
+exec 6<"$run/station-lifecycle.lock"
+flock -nx 5
+flock -nx 6
+phase=drain
+i=0
+until idle stopping; do test "$i" -lt 5 || die; sleep 1; i=$((i+1)); done
+# SIGTERM can leave an unbound socket inode. Only remove these two
+# runtime names under both lifecycle locks, after the owners have exited.
+phase=sockets
+for f in "$run/panel-reply.sock" "$run/panel-station.sock"; do
+    absent "$f" && continue
+    unbound_socket "$f" || die
+    rm "$f"
+done
+idle
+phase=verify
+links
+check_system
+verify "$root"
+test "$(digest "$root/position.conf")" = "$config"
+absent "$held"
+phase=park
+rm "$settings"
+rm "$main"
+mv -T "$root" "$held"
+sync
+exec 5<&- 6<&-
 trap - EXIT HUP INT TERM
 idle
 check_data "$held"
@@ -505,8 +533,8 @@ ln -s "$target" "$settings"
 sync
 links
 if ! start; then
-    "$settings" stop
-    "$main" stop
+    "$settings" stop >&2
+    "$main" stop >&2
     idle
     links
     rm "$settings"
@@ -575,6 +603,11 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
             marker = b'TRACKER_UNLOADED\n' if action == 'unload' else b'TRACKER_RESTORED\n'
             if action == 'rehearse':
                 marker = b'TRACKER_REHEARSED\n'
+            if action == 'unload' and code == 75:
+                reason = re.fullmatch(
+                    rb'TRACKER_ROLLED_BACK:(settings|bridge|locks|drain|sockets|verify|park)\n', output)
+                if reason:
+                    raise AccessDenied('TRACKER_ROLLED_BACK_' + reason[1].decode('ascii').upper())
             _require(code == 0 and output == marker)
 
         if operation == 'restore':
