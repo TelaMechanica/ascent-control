@@ -693,7 +693,7 @@ def receiver_readiness_request(action, body):
     try:
         if DEVICE_OPERATION_STATE.get('active'): return {'ok': False, 'error': 'DEVICE_BUSY'}
         service = _receiver_service()
-        if action == 'inspect': result = service.inspect()
+        if action == 'inspect': result = service.inspect(allow_recovery=True)
         else:
             result = service.verify(body['observation_id'], body['host_fingerprint'],
                                     confirmed=body['confirmed'], key_type=body['key_type'])

@@ -3153,6 +3153,10 @@ function localServicePanel(){
       }
       body+=`<div class="actions"><button id="serviceReceiverInspect" ${w.busy?'disabled':''}>Read selected receiver fingerprint</button>`;
       body+=`<button id="serviceReceiverVerify" ${w.busy||!observed||checked!==true||incompatible?'disabled':''}>Confirm fingerprint and check SSH</button></div>`;
+      if(observed?.trust_recovery===true){
+        body+='<p>The SSH host key differs from the saved USB record. Check the receiver identity before continuing. The original record will be preserved.</p>';
+        body+=`<button id="serviceReceiverTofu" ${w.busy||checked!==true||incompatible?'disabled':''}>Recover without a trusted fingerprint</button>`;
+      }
       if(checked!==true)body+='<p>Check or create the local credential before attempting SSH authentication.</p>';
       if(manual.receiverResult){
         body+=kv('Last completed SSH check',manual.receiverResult.receiver_name);
@@ -3190,6 +3194,16 @@ async function localServiceRequest(action='status'){
 async function receiverServiceRequest(action){
   const w=localServiceState(),manual=manualServiceState();if(w.busy)return;
   const observed=manual.observation;
+  if(action!=='inspect'){
+    if(!observed||manual.doc?.local_credential?.credential_present!==true)return;
+    if(observed.compatible_client_key_types&&!observed.compatible_client_key_types.includes(manual.keyType))return;
+    if(action==='verify-tofu'){
+      if(observed.trust_recovery!==true)return;
+      if(!window.confirm('USB selection and observing this fingerprint do not prove receiver identity. An impostor could be trusted. Continue?'))return;
+      if(!window.confirm('Trust '+observed.host_fingerprint+' for '+observed.receiver_name+' without an independent reference? This checks SSH authentication and boot identity, preserving the existing record.'))return;
+    }else if(action!=='verify')return;
+    if(manual!==manualServiceState())return;
+  }
   if(action==='verify'&&(!observed||!window.confirm('Confirm that this SSH fingerprint matches your trusted reference for '+observed.receiver_name+': '+observed.host_fingerprint+'? This attempts a fixed SSH no-op; it does not install keys.')))return;
   const body=action==='inspect'?{}:{observation_id:observed.observation_id,host_fingerprint:observed.host_fingerprint,confirmed:true,key_type:manual.keyType};
   w.busy=true;w.phase=action==='inspect'?'Reading selected receiver SSH fingerprint':'Checking pinned SSH authentication';w.error=null;manual.error=null;manual.receiverResult=null;
@@ -3200,6 +3214,7 @@ async function receiverServiceRequest(action){
     const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const doc=await response.json();
     if(!response.ok||!doc.ok)throw new Error(humanError(doc));
+    if(manual!==manualServiceState())return;
     if(action==='inspect')manual.observation=doc;else{manual.receiverResult=doc;manual.observation=null;}
   }catch(error){manual.observation=null;manual.error=humanError(error.message||error);}
   finally{w.busy=false;w.phase=null;render();}
@@ -3254,6 +3269,7 @@ function bindLocalServicePanel(){
     selectManualServiceKey(manual,event.target.value,true);render();
   });
   $('#serviceReceiverInspect')?.addEventListener('click',onCurrentSelection(()=>receiverServiceRequest('inspect')));
+  $('#serviceReceiverTofu')?.addEventListener('click',onCurrentSelection(()=>receiverServiceRequest('verify-tofu')));
   $('#serviceReceiverVerify')?.addEventListener('click',onCurrentSelection(()=>receiverServiceRequest('verify')));
   $('#serviceEnable')?.addEventListener('click',()=>setDesktopServiceMode(true));
   $('#serviceDisable')?.addEventListener('click',()=>setDesktopServiceMode(false));
