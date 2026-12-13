@@ -1,5 +1,13 @@
 # Current status
 
+## Picker operation recovery
+
+Picker configuration, dependency adoption and managed installation share an expiring receiver lock.
+After a stopped operation, allow six minutes before retrying. A legacy empty lock has no known owner.
+AC records it on the first attempt and can recover it after a receiver restart if the same directory
+remains empty and unchanged. Do not restart during an active operation. Unknown contents remain protected.
+Recheck widget status after recovery. Releasing the lock does not establish that an interrupted installation completed.
+
 ## Receiver hardware inventory
 
 The shared catalog includes board- and firmware-scoped observations for Ascent VRX,

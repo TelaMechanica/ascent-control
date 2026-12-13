@@ -1054,7 +1054,8 @@ def test_picker_upload_requires_a_pinned_asset_and_exact_receiver_receipt(monkey
     def capture(args, _env, *, source, timeout):
         assert source.read() == payload
         assert timeout == 25
-        assert '(set -C; cat > /tmp/picker-ascent_picker_rt)' in args[-1]
+        assert 'ln -T "$stage" /tmp/picker-ascent_picker_rt' in args[-1]
+        assert args[-1].count('/proc/uptime') == 2
         assert digest in args[-1]
         calls.append(args)
         return receipts.pop(0)
@@ -1062,15 +1063,16 @@ def test_picker_upload_requires_a_pinned_asset_and_exact_receiver_receipt(monkey
     transport = ReadinessSsh(channel=None, capture=capture)
     monkeypatch.setattr(transport, '_authenticated_args', authenticated)
     enrolled = SimpleNamespace(target=None, host_public_key=None, credential=None, check=None)
+    lease = dict(token='a' * 32, owner='ac1_12345678-1234-1234-1234-123456789abc_360_' + 'a' * 32)
     for name, data in (('../ascent_picker_rt', payload), ('picker-ascent_picker_rt', b'changed')):
         with pytest.raises(AccessDenied, match='PICKER_PAYLOAD_UNVERIFIED'):
-            transport._upload_reviewed_picker_asset(enrolled, name, data)
+            transport._upload_reviewed_picker_asset(enrolled, name, data, **lease)
     assert not calls
-    assert transport._upload_reviewed_picker_asset(enrolled, 'picker-ascent_picker_rt', payload) == {
+    assert transport._upload_reviewed_picker_asset(enrolled, 'picker-ascent_picker_rt', payload, **lease) == {
         'remote_path': '/tmp/picker-ascent_picker_rt',
     }
     with pytest.raises(AccessDenied, match='PICKER_TRANSFER_UNCONFIRMED'):
-        transport._upload_reviewed_picker_asset(enrolled, 'picker-ascent_picker_rt', payload)
+        transport._upload_reviewed_picker_asset(enrolled, 'picker-ascent_picker_rt', payload, **lease)
     assert len(calls) == 2
 
 
@@ -1144,7 +1146,7 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
     (tmp_path / picker_unload.PICKER_MAX_BUNDLE).write_bytes(b'bundle fixture')
     monkeypatch.setattr(picker_unload, 'picker_max_load_assets', lambda _: {'picker-ascent_picker_rt': b'fixture'})
     calls = []
-    install_lock = 'fixture echo PICKER_INSTALL_LOCKED'
+    install_lock = picker_unload.provider_claim(True)
     release_lock = picker_unload.RELEASE_LOCK
     token = 'a' * 32
     monkeypatch.setattr('ascent_core.service_receiver.secrets.token_hex', lambda _: token)

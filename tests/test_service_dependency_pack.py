@@ -160,3 +160,126 @@ def test_picker_lock_recovers_only_expired_known_owner(tmp_path, loading):
     lock.mkdir()
     assert run(picker.acquire_lock(second, loading)).returncode == 8
     assert lock.is_dir()
+
+
+@pytest.mark.parametrize('loading', [True, False])
+def test_provider_lock_protocol_matches_pinned_commands(loading):
+    from ascent_core import picker_unload as picker
+    program = picker.PICKER_MAX_LOAD if loading else picker.PICKER_MAX_UNLOAD
+    for command in (picker.provider_claim(loading), picker.RELEASE_LOCK):
+        assert program.command_timeouts[sha256(command.encode()).hexdigest()] == 12
+
+
+def test_legacy_lock_requires_observation_and_reboot(tmp_path):
+    import os
+    from ascent_core import picker_unload as picker
+    root = tmp_path / 'picker'
+    lock = root / '.install-lock'
+    lock.mkdir(parents=True)
+    os.utime(lock, (1, 1))
+    boot = tmp_path / 'boot'
+    boot.write_text('12345678-1234-1234-1234-123456789abc\n')
+    script = (picker.acquire_lock('a' * 32, True).replace(picker._LOCK_ROOT, str(root))
+              .replace('/proc/sys/kernel/random/boot_id', str(boot)))
+
+    def run():
+        return subprocess.run(['sh', '-c', script], capture_output=True, text=True, timeout=5)
+
+    assert run().returncode == 8
+    assert run().returncode == 8
+    assert lock.is_dir() and not list(lock.iterdir())
+    boot.write_text('22345678-1234-1234-1234-123456789abc\n')
+    claim = run()
+    assert claim.returncode == 0, claim.stderr
+    assert (lock / claim.stdout.strip()).is_dir()
+    assert not list(tmp_path.glob('picker.legacy-lock-*'))
+
+
+@pytest.mark.parametrize('change', ['content', 'symlink', 'modified'])
+def test_legacy_observation_never_owns_changed_lock(tmp_path, change):
+    import os
+    from ascent_core import picker_unload as picker
+    root = tmp_path / 'picker'
+    lock = root / '.install-lock'
+    lock.mkdir(parents=True)
+    os.utime(lock, (1, 1))
+    boot = tmp_path / 'boot'
+    boot.write_text('12345678-1234-1234-1234-123456789abc\n')
+    script = (picker.acquire_lock('a' * 32, True).replace(picker._LOCK_ROOT, str(root))
+              .replace('/proc/sys/kernel/random/boot_id', str(boot)))
+    assert subprocess.run(['sh', '-c', script], timeout=5).returncode == 8
+    boot.write_text('22345678-1234-1234-1234-123456789abc\n')
+    if change == 'content':
+        (lock / '.foreign').touch()
+    elif change == 'symlink':
+        lock.rename(root / 'other')
+        lock.symlink_to(root / 'other')
+    else:
+        os.utime(lock, (2000000000, 2000000000))
+    assert subprocess.run(['sh', '-c', script], timeout=5).returncode != 0
+    assert lock.is_dir()
+    assert not list(lock.glob('ac1_*'))
+
+
+def test_terminated_inline_writer_can_be_replaced_after_expiry(tmp_path):
+    from ascent_core import picker_unload as picker
+    root = tmp_path / 'picker'
+    root.mkdir()
+    uptime = tmp_path / 'uptime'
+    uptime.write_text('10.0 0.0\n')
+
+    def run(command):
+        script = command.replace(picker._LOCK_ROOT, str(root)).replace('/proc/uptime', str(uptime))
+        return subprocess.run(['sh', '-c', script], text=True, capture_output=True, timeout=5)
+
+    assert run(picker.inline_claim() + 'trap - EXIT; exit 1').returncode == 1
+    assert run(picker.acquire_lock('b' * 32, False)).returncode == 8
+    uptime.write_text('371.0 0.0\n')
+    assert run(picker.inline_claim() + 'echo done').stdout == 'done\n'
+    assert not (root / '.install-lock').exists()
+
+
+@pytest.mark.parametrize('takeover', [False, True])
+def test_upload_checks_ownership_after_stdin(tmp_path, monkeypatch, takeover):
+    from contextlib import contextmanager
+    from ascent_core import picker_unload as picker
+    from ascent_core.receiver_ssh import ReadinessSsh
+
+    root = tmp_path / 'picker'
+    root.mkdir()
+    token = 'a' * 32
+    claim = picker.acquire_lock(token, False).replace(picker._LOCK_ROOT, str(root))
+    owner = subprocess.check_output(['sh', '-c', claim], text=True, timeout=5).strip()
+    payload = b'fixture engine'
+    monkeypatch.setitem(picker.PICKER_MAX_FILES, 'ascent_picker_rt', sha256(payload).hexdigest())
+    filename = 'picker-ascent_picker_rt'
+
+    @contextmanager
+    def authenticated(*args, **kwargs):
+        yield ['test-ssh'], {}
+
+    def capture(args, env, *, source, timeout):
+        command = args[-1].replace('/tmp/picker-', str(tmp_path / 'picker-')).replace(picker._LOCK_ROOT, str(root))
+        if takeover:
+            # Transfer finishes after the previous owner has been replaced.
+            path = root / '.install-lock' / owner
+            command = command.replace('cat > "$stage"', f'cat > "$stage"; mv {path} {path.parent}/successor')
+        result = subprocess.run(['sh', '-c', command], stdin=source, capture_output=True, timeout=5)
+        return result.returncode, result.stdout
+
+    transport = ReadinessSsh(channel=None, capture=capture)
+    monkeypatch.setattr(transport, '_authenticated_args', authenticated)
+    enrolled = SimpleNamespace(target=None, host_public_key=None, credential=None, check=None)
+
+    def upload():
+        return transport._upload_reviewed_picker_asset(enrolled, filename, payload, owner=owner, token=token)
+
+    if takeover:
+        with pytest.raises(AccessDenied, match='PICKER_RECEIVER_LOCK_HELD'):
+            upload()
+        assert (root / '.install-lock/successor').is_dir()
+        assert not (tmp_path / filename).exists()
+    else:
+        assert upload() == {'remote_path': '/tmp/' + filename}
+        assert (tmp_path / filename).read_bytes() == payload
+    assert not list(tmp_path.glob(filename + '.*'))

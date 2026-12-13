@@ -118,10 +118,33 @@ RELEASE_LOCK = 'rmdir ' + _LOCK
 
 
 def acquire_lock(token, loading):
-    """Reclaim only an expired, identified AC operation. Never guess from age alone."""
+    """Recover expired AC leases or an unchanged empty legacy lock across boots."""
     import re
     if not re.fullmatch('[0-9a-f]{32}', token):
         raise ValueError('Invalid operation identifier')
+    return _claim(token, loading) + 'printf "%s\\n" "$owner"\n'
+
+
+def inline_claim():
+    """Use the same receipt format for one-command writers without a provider."""
+    return _claim('$(cat /proc/sys/kernel/random/uuid | tr -d "-")', False) + """
+unlock_picker() {
+    rmdir "$lock/$owner" && rmdir "$lock"
+}
+trap unlock_picker EXIT
+"""
+
+
+def provider_claim(loading):
+    prefix = f'set -e; test ! -L {_LOCK_ROOT}; '
+    if loading:
+        prefix += f'mkdir -p {_LOCK_ROOT}; '
+    marker = 'PICKER_INSTALL_LOCKED' if loading else 'PICKER_UNLOAD_LOCKED'
+    return (prefix + f'test "$(readlink -f {_LOCK_ROOT})" = {_LOCK_ROOT}; '
+            f'mkdir {_LOCK}; echo {marker}')
+
+
+def _claim(token, loading):
     create = 'mkdir -p "$root"' if loading else 'test -d "$root"'
     return rf"""set -eu
 root={_LOCK_ROOT}
@@ -135,22 +158,48 @@ printf '%s\n' "$boot" | grep -Eq '^[0-9a-f]{{8}}(-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{
 case "$now" in ''|*[!0-9]*) exit 7;; esac
 if [ -e "$lock" ] || [ -L "$lock" ]; then
     test ! -L "$lock" && test -d "$lock" || exit 7
-    set -- "$lock"/ac1_*
-    test "$#" = 1 && test -d "$1" && test ! -L "$1" || exit 8
-    owner=${{1##*/}}
-    printf '%s\n' "$owner" | grep -Eq '^ac1_[0-9a-f]{{8}}(-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}}_[0-9]{{1,9}}_[0-9a-f]{{32}}$' || exit 8
-    stamp=${{owner#ac1_}}
-    prior=${{stamp%%_*}}
-    stamp=${{stamp#*_}}
-    until_s=${{stamp%%_*}}
-    if [ "$prior" = "$boot" ] && [ "$now" -lt "$until_s" ]; then exit 8; fi
-    rmdir "$1"
-    rmdir "$lock"
+    # Older single-command writers left no receipt. A running legacy
+    # installer is indistinguishable from an abandoned one on this boot.
+    # Record an empty directory outside the widget, then require a new boot,
+    # the original inode and no modification since the observation.
+    entries=$(ls -A "$lock") || exit 7
+    if [ -z "$entries" ]; then
+        info=$(ls -di "$lock") || exit 7
+        set -- $info
+        case "$1" in ''|*[!0-9]*) exit 7;; esac
+        witness="$root.legacy-lock-$1"
+        prior=
+        if [ -f "$witness" ] && [ ! -L "$witness" ] && [ "$lock" -ot "$witness" ]; then
+            prior=$(head -c 37 "$witness")
+        fi
+        if [ "$prior" = "$boot" ] || ! printf '%s\n' "$prior" | grep -Eq '^[0-9a-f]{{8}}(-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}}$'; then
+            if [ ! -e "$witness" ] && [ ! -L "$witness" ]; then
+                (umask 077; set -C; printf '%s\n' "$boot" > "$witness") || :
+            fi
+            exit 8
+        fi
+        test "$(ls -di "$lock")" = "$info" || exit 8
+        rmdir "$lock" || exit 8
+        rm -f "$witness"
+    else
+        set -- "$lock"/ac1_*
+        test "$#" = 1 && test -d "$1" && test ! -L "$1" && test "$entries" = "${{1##*/}}" || exit 8
+        owner=${{1##*/}}
+        printf '%s\n' "$owner" | grep -Eq '^ac1_[0-9a-f]{{8}}(-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}}_[0-9]{{1,9}}_[0-9a-f]{{32}}$' || exit 8
+        stamp=${{owner#ac1_}}
+        prior=${{stamp%%_*}}
+        stamp=${{stamp#*_}}
+        until_s=${{stamp%%_*}}
+        if [ "$prior" = "$boot" ] && [ "$now" -lt "$until_s" ]; then exit 8; fi
+        rmdir "$1"
+        rmdir "$lock"
+    fi
 fi
+claim_token={token}
+printf '%s\n' "$claim_token" | grep -Eq '^[0-9a-f]{{32}}$' || exit 7
+owner=ac1_${{boot}}_$((now+360))_${{claim_token}}
 mkdir "$lock" || exit 8
-owner=ac1_${{boot}}_$((now+360))_{token}
 mkdir "$lock/$owner" || exit 7
-printf '%s\n' "$owner"
 """
 
 
@@ -162,5 +211,12 @@ def lock_commands(owner, token):
     if owner.split('_')[-1] != token:
         raise AccessDenied('PICKER_LOCK_UNCONFIRMED')
     path = _LOCK + '/' + owner
-    guard = f'test "$(readlink -f {path})" = {path} && test -d {path} || exit 8\n'
-    return guard, guard + f'rmdir {path} && {RELEASE_LOCK} && echo PICKER_RELEASED'
+    present = f'test "$(readlink -f {path})" = {path} && test -d {path} || exit 8\n'
+    boot, expires = owner.split('_')[1:3]
+    # Reserve the maximum command duration so a new step cannot start
+    # immediately before takeover. Expired holders may only release themselves.
+    guard = present + (
+        f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot} || exit 8\n'
+        f'test "$(cut -d. -f1 /proc/uptime)" -lt {int(expires) - 60} || exit 8\n'
+    )
+    return guard, present + f'rmdir {path} && {RELEASE_LOCK} && echo PICKER_RELEASED'

@@ -205,6 +205,7 @@ def picker_configuration_candidates(text):
 
 
 def picker_config_command(text, expected_digest):
+    from .picker_unload import inline_claim
     if expected_digest is not None and (
         not isinstance(expected_digest, str) or not re.fullmatch(r'[a-f0-9]{64}', expected_digest)
     ):
@@ -215,9 +216,9 @@ def picker_config_command(text, expected_digest):
 set -e
 root=/usrdata/ascent/widgets/picker
 test "$(readlink -f "$root")" = "$root"
-lock="$root/.install-lock"
-mkdir "$lock" || exit 9
-trap 'rm -f "$lock/config.new"; rmdir "$lock"' EXIT
+{inline_claim()}
+stage=
+trap 'if [ -n "$stage" ]; then rm -f "$stage"; fi; unlock_picker' EXIT
 {_OWNED_CONFIG_ROOT}
 file="$root/config.txt"
 test ! -L "$file"
@@ -230,8 +231,11 @@ elif [ -e "$file" ]; then
 fi
 [ "$old" = {expected} ] || {{ echo PICKER_CONFIG_CONFLICT; exit 8; }}
 if [ "$old" != {digest} ]; then
-    printf '%s' {shlex.quote(text)} > "$lock/config.new"
-    mv -f "$lock/config.new" "$file"
+    stage=$(mktemp "$root.config.XXXXXX")
+    printf '%s' {shlex.quote(text)} > "$stage"
+    chmod 644 "$stage"
+    mv -f "$stage" "$file"
+    stage=
     sync
 fi
 sum=$(sha256sum "$file")
@@ -649,10 +653,10 @@ class ReceiverService:
         program = picker_max_program(archive, loading=loading)
         assets = picker_max_load_assets(bundle) if loading else {}
 
-        from .picker_unload import RELEASE_LOCK, acquire_lock, lock_commands
+        from .picker_unload import RELEASE_LOCK, acquire_lock, lock_commands, provider_claim
         token = secrets.token_hex(16)
         marker = 'PICKER_INSTALL_LOCKED' if loading else 'PICKER_UNLOAD_LOCKED'
-        guard = release = None
+        guard = release = owner = None
         absence_confirmed = False
         with self.enrolled(target, key_type=None) as enrollment:
             def run(command, timeout):
@@ -662,29 +666,32 @@ class ReceiverService:
                 return reply
 
             def unlock():
-                nonlocal guard, release
+                nonlocal guard, release, owner
                 if release is None:
                     return
                 reply = run(release, 12)
                 if reply.get('rc') != 0 or reply.get('stdout', '').strip() != 'PICKER_RELEASED':
                     raise AccessDenied('PICKER_LOCK_RELEASE_UNCONFIRMED')
-                guard = release = None
+                guard = release = owner = None
 
             def execute(command, timeout):
-                nonlocal guard, release, absence_confirmed
+                nonlocal guard, release, owner, absence_confirmed
                 # The provider command and timeout have already passed the
                 # fingerprint gate. AC owns lock lifetime across worker exits.
-                if command.endswith('echo ' + marker):
+                if command == provider_claim(loading) and timeout == 12 and guard is None:
                     reply = run(acquire_lock(token, loading), 12)
                     if reply.get('rc') == 8:
                         raise AccessDenied('PICKER_RECEIVER_LOCK_HELD')
                     if reply.get('rc') != 0:
                         raise AccessDenied('PICKER_LOCK_UNCONFIRMED')
-                    guard, release = lock_commands(reply.get('stdout', '').strip(), token)
+                    owner = reply.get('stdout', '').strip()
+                    guard, release = lock_commands(owner, token)
                     return {'exit': 0, 'stdout': marker}
                 if command == RELEASE_LOCK:
                     unlock()
                     return {'exit': 0, 'stdout': ''}
+                if '.install-lock' in command and ('mkdir ' in command or 'rmdir ' in command):
+                    raise AccessDenied('PICKER_LOCK_UNCONFIRMED')
                 if loading and guard and not absence_confirmed:
                     observed = run(_PICKER_MAX_INVENTORY, 8)
                     expected = [*(f'{name} absent' for name in _PICKER_MAX_FILES),
@@ -701,7 +708,7 @@ class ReceiverService:
                 if not guard or not absence_confirmed or filename not in assets:
                     raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
                 enrollment.check()
-                result = self._transport._upload_reviewed_picker_asset(enrollment, filename, assets[filename])
+                result = self._transport._upload_reviewed_picker_asset(enrollment, filename, assets[filename], owner=owner, token=token)
                 enrollment.check()
                 return result
 
@@ -845,6 +852,8 @@ class ReceiverService:
         receipt = reply.get('stdout', '').strip()
         if reply.get('rc') == 8 and receipt == 'PICKER_CONFIG_CONFLICT':
             raise AccessDenied('PICKER_CONFIG_CONFLICT')
+        if reply.get('rc') == 8:
+            raise AccessDenied('PICKER_RECEIVER_LOCK_HELD')
         if reply.get('rc') != 0 or receipt != 'PICKER_CONFIG_OK':
             raise AccessDenied('PICKER_CONFIG_UNCONFIRMED')
         return {'ok': True, 'sha256': hashlib.sha256(text.encode('ascii')).hexdigest()}

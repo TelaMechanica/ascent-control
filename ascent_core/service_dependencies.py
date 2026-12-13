@@ -3,7 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 
-from .picker_unload import PICKER_MAX_FILES
+from .picker_unload import PICKER_MAX_FILES, inline_claim
 
 _TAP = 'libascent_uart_mirror_tap.so'
 _TAP_HASH = PICKER_MAX_FILES[_TAP]
@@ -79,11 +79,11 @@ render() {{
     sed "s|nice -n -6 /ar8030soc/ar_ldy_gnd|LD_PRELOAD=$1 nice -n -6 /ar8030soc/ar_ldy_gnd|" "$orig"
 }}
 render "$old" | cmp -s - "$init"
-mkdir "$picker/.install-lock"
+{inline_claim()}
 tmp=
 cleanup() {{
     if [ -n "$tmp" ]; then rm -f "$tmp"; fi
-    rmdir "$picker/.install-lock"
+    unlock_picker
 }}
 trap cleanup EXIT
 if [ ! -d "$pack" ]; then mkdir "$pack"; fi

@@ -955,7 +955,7 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
                 code, reply = self._capture([*args, command], env, source=source, timeout=20)
         return {'rc': code, 'stdout': reply.decode('utf-8', errors='replace')}
 
-    def _upload_reviewed_picker_asset(self, enrollment, filename, payload):
+    def _upload_reviewed_picker_asset(self, enrollment, filename, payload, *, owner, token):
         from .picker_unload import PICKER_MAX_FILES
 
         name = filename.removeprefix('picker-') if isinstance(filename, str) else ''
@@ -964,14 +964,24 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
                 or not 0 < len(payload) <= 1024 * 1024
                 or hashlib.sha256(payload).hexdigest() != digest):
             raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+        from .picker_unload import lock_commands
+        guard, _ = lock_commands(owner, token)
         path = f'/tmp/{filename}'
-        command = (
-            f'set -e; umask 077; test ! -L {path}; '
-            f'if [ ! -e {path} ]; then (set -C; cat > {path}); fi; '
-            f'test -f {path}; test ! -L {path}; '
-            f"""test "$(sha256sum {path} | cut -d ' ' -f1)" = {digest}; """
-            'echo PICKER_TRANSFER_VERIFIED'
-        )
+        # Never expose a partial upload at the worker's shared staging path.
+        # A resumed SSH stream must prove ownership again after receiving bytes.
+        command = guard + f"""set -eu
+umask 077
+stage=$(mktemp {path}.XXXXXX)
+trap 'rm -f "$stage"' EXIT
+cat > "$stage"
+test "$(sha256sum "$stage" | cut -d ' ' -f1)" = {digest}
+{guard}
+test ! -L {path}
+if [ ! -e {path} ]; then ln -T "$stage" {path}; fi
+test -f {path} && test ! -L {path} || exit 7
+test "$(sha256sum {path} | cut -d ' ' -f1)" = {digest}
+echo PICKER_TRANSFER_VERIFIED
+"""
         with self._authenticated_args(
             enrollment.target, enrollment.host_public_key, enrollment.credential,
             enrollment.check, stdin=True, channel_timeout=30,
@@ -979,6 +989,8 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
             source.write(payload)
             source.seek(0)
             code, reply = self._capture([*args, command], env, source=source, timeout=25)
+        if code == 8:
+            raise AccessDenied('PICKER_RECEIVER_LOCK_HELD')
         if code != 0 or reply.strip() != b'PICKER_TRANSFER_VERIFIED':
             raise AccessDenied('PICKER_TRANSFER_UNCONFIRMED')
         return {'remote_path': path}
