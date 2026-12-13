@@ -195,7 +195,8 @@ def test_unload_is_bound_to_one_boot_through_readback(tmp_path, monkeypatch, res
     calls = []
 
     def capture(args, env, **options):
-        script = args[-1].replace('/proc/sys/kernel/random/boot_id', str(boot))
+        raw = options['source'].read().decode() if 'program=$(cat)' in args[-1] else args[-1]
+        script = raw.replace('/proc/sys/kernel/random/boot_id', str(boot))
         script = script.replace('/tmp/ascent-netrunner-ap-v1', str(ap))
         prefix = 'pidof() { return 1; }; ip() { return 0; }; sync() { :; }; '
         result = subprocess.run(['sh', '-c', prefix + script], capture_output=True, timeout=5)
@@ -474,7 +475,13 @@ ip() {{
 hostapd_cli() {{ echo state=ENABLED; echo 'num_sta[0]=0'; }}
 """
     def capture(args, env, **options):
-        command = args[-1].replace('/proc/sys/kernel/random/boot_id', str(boot)).replace('/proc/', str(proc) + '/')
+        raw = args[-1]
+        if 'program=$(cat)' in raw:
+            assert len(raw) < 512
+            received = subprocess.run(['sh', '-c', raw.replace('exec sh -c "$program"', 'printf "%s" "$program"')],
+                                      stdin=options['source'], capture_output=True, check=True)
+            raw = received.stdout.decode()
+        command = raw.replace('/proc/sys/kernel/random/boot_id', str(boot)).replace('/proc/', str(proc) + '/')
         result = subprocess.run(['sh', '-c', prefix + command], capture_output=True, timeout=5,
                                 stdin=options.get('source'))
         assert b'Fixture' not in result.stdout

@@ -1136,8 +1136,8 @@
       "target": "ascent_core/service_channel.py"
     },
     {
-      "bytes": 50236,
-      "sha256": "993eccf50d165c8727f9492f754a8edd9de63e3d3e071dd2c0e8a7117a44359e",
+      "bytes": 50830,
+      "sha256": "1536a12cb0a25001cb1ab38713e5f9b3a5628d8592cbc1208df0b0f21cddff74",
       "source": "ascent_core/receiver_ssh.py",
       "target": "ascent_core/receiver_ssh.py"
     },
@@ -1359,7 +1359,7 @@
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
     "ascent_core/picker_unload.py": "8665c4b4104b98fb4ee8d01db84fa234e95dadd87add77e2101a6382cfdf8e72",
     "ascent_core/receiver_profiles.py": "24582305ee95f0ce3ac52b2ed89fc80622061454c2dd64b72e6c92399e0ad840",
-    "ascent_core/receiver_ssh.py": "993eccf50d165c8727f9492f754a8edd9de63e3d3e071dd2c0e8a7117a44359e",
+    "ascent_core/receiver_ssh.py": "1536a12cb0a25001cb1ab38713e5f9b3a5628d8592cbc1208df0b0f21cddff74",
     "ascent_core/reviewed_receiver_program.py": "94351f2e66007753d1d3f75cda1a42e4105e2637c20eede4639467124137eaae",
     "ascent_core/reviewed_views.py": "c4219fcc1ffb91aeedce738a2285227b96fcdd12864a4e9e9bf3bbd6c7be646d",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
@@ -1639,7 +1639,7 @@
     "tests/test_desktop_receiver_profile.py": "9b6426cb3872de9e7c75a55d6042b30283c25031ab5070e518bd4a2b93e79f14",
     "tests/test_device_config.py": "31d1c9e3d35f1bc3242566792cd9dc074e7a7d27cd1f691a07785199e6d950ea",
     "tests/test_device_session_integration.py": "10419db5e4acb5c221f56993234e818a08401bd96e7621d0badd3b5d94c5d9fc",
-    "tests/test_enrolled_receiver.py": "f056a04c146a2f4d8de7b93c897f5721317278bccb28c5de6f3d05f51fff0cfc",
+    "tests/test_enrolled_receiver.py": "e99571e2d1e2a5f2fff0b7e61bb0f1da13f6ee8ec6c7e75b69af8d03812fa404",
     "tests/test_firmware_upgrade.py": "7eff5391756ee169c89d7465dd6464fb5d6376dd769ab42fc9cf24c879c943af",
     "tests/test_framework_review_followup.py": "32ca385a2f3573f4fd8ebf60a603fb5ffdd2d9ea859da36d29f86301e96b1c39",
     "tests/test_framework_scaffold.py": "e0470cc35a5abcbcb2de221f26687b1424681ea5d2371cd293153f1dd2bc6e34",
@@ -1655,7 +1655,7 @@
     "tests/test_mode_a_plt_entries.py": "065f4f95b281c4cf4b91fb25242f87842ad778b9b81a79b6edcf476c10877b83",
     "tests/test_mode_a_scalar_tables.py": "1ff716ac0b466ac4ff3bccf63abb88ddfac32476ae6e4205cb2a242dcb364a27",
     "tests/test_netrunner_ap_refusals.py": "e630c75d62629a1ab32942cfc253be493a2e07224524d2f22028a847c27d3646",
-    "tests/test_netrunner_unified_update.py": "7b9055750fc25aee8151f4ea463bf4cbe1488dfd6301d528d999bf7fce800cb5",
+    "tests/test_netrunner_unified_update.py": "4ce66e48b69befa63f358ed18e4bbea58bfd7b6180a34cf2df70d7b08377afce",
     "tests/test_network_connection_presets.py": "847497d0c355c48a490742bf9bea777260d934f29990afcb9061500a0a1acc9e",
     "tests/test_offline_cli.py": "2fc23336054364358a2bb7ba237ebe56b72c6fe14f52b08e38af741cc643db99",
     "tests/test_packages.py": "125a4886498f5b832f32963b3444ce66b379e90e3d498995543ad87311de33f4",

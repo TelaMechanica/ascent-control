@@ -394,13 +394,18 @@ def test_remove_netrunner_verifies_ownership(tmp_path, monkeypatch, condition):
 
     @contextmanager
     def authenticated(*_, **options):
-        assert options == {'channel_timeout': 30}
+        assert options == {'stdin': True, 'channel_timeout': 30}
         yield ['local test shell'], {}
 
-    def capture(args, env, *, timeout):
+    def capture(args, env, *, timeout, source):
         assert timeout == 25
+        program = source.read()
+        assert len(args[-1]) < 512 and hashlib.sha256(program).hexdigest() in args[-1]
+        # A truncated transfer must not even create the receiver lock.
+        truncated = subprocess.run(['sh', '-c', args[-1]], input=program[:-10], capture_output=True)
+        assert truncated.returncode != 0 and not truncated.stdout
         prefix = 'pidof() { return '+('0' if condition == 'network' else '1')+'; }; '
-        command = args[-1]
+        command = program.decode()
         if condition in ('vendor-process', 'owned-process', 'owned-ap', 'owned-process-stuck', 'legacy-dhcp'):
             fake = tmp_path / 'proc' / '321'
             fake.mkdir(parents=True)

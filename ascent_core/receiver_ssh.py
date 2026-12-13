@@ -851,12 +851,22 @@ exit 7
         sync
         echo NETRUNNER_TOOLS_REMOVED
         """
-        command = netrunner_boot_guard(expected_boot_id) + command
-        with self._authenticated_args(enrollment.target, enrollment.host_public_key,
-                                      enrollment.credential, enrollment.check,
-                                      channel_timeout=30) as (args, env):
+        # The Max SSH server rejects long exec requests. Buffer and authenticate
+        # this fixed program in full before allowing even its first side effect.
+        program = (netrunner_boot_guard(expected_boot_id) + command).rstrip().encode('utf-8')
+        digest = hashlib.sha256(program).hexdigest()
+        launcher = ('set -e; program=$(cat); '
+                    f'test "${{#program}}" -eq {len(program)}; '
+                    'sum=$(printf "%s" "$program" | sha256sum); '
+                    f'test "${{sum%% *}}" = {digest}; '
+                    'exec sh -c "$program"')
+        with TemporaryFile() as source, self._authenticated_args(
+                enrollment.target, enrollment.host_public_key, enrollment.credential,
+                enrollment.check, stdin=True, channel_timeout=30) as (args, env):
+            source.write(program)
+            source.seek(0)
             try:
-                code, output = self._capture([*args, command], env, timeout=25)
+                code, output = self._capture([*args, launcher], env, source=source, timeout=25)
             except AccessDenied as error:
                 if str(error) == 'SSH_OBSERVATION_TIMEOUT':
                     raise AccessDenied('NETRUNNER_REMOVAL_TIMEOUT') from None
