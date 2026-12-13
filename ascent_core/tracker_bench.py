@@ -178,6 +178,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
     if name in UNIFIED_WIDGETS:
         data = folder.read(name, folder.stat(name), min(MAX_CONSOLIDATED_BYTES, budget))
         item, components = _unified_widget(data, name, pins, prepare_netrunner=prepare_netrunner)
+        item['sha256'] = sha256(data).hexdigest()
         return data, item, components
     receiver = RECEIVER_BUNDLES.get(name)
     if release or receiver:
@@ -215,10 +216,13 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
         item = {'id': 'tracker' if pin else release['widget_id'],
                 'version': pin[0] if pin else release['version'],
                 'kind': 'host' if pin else 'receiver'}
+        if not pin:
+            # A reviewed per-target payload is distinct from a multi-target bundle.
+            item['variant'] = name[:-4].removesuffix('-' + item['version'])
     else:
         package = _inspect(data)
-        item = {'id': package['id'], 'version': package['version'], 'kind': 'preview',
-                'sha256': sha256(data).hexdigest()}
+        item = {'id': package['id'], 'version': package['version'], 'kind': 'preview'}
+    item['sha256'] = sha256(data).hexdigest()
     return data, item, None
 
 
@@ -491,11 +495,13 @@ def prepare_netrunner_unified_release(library, release_id, pins):
         raise FileNotFoundError('Reviewed NetRunner receiver release unavailable')
     return _store(Path(library), release_id + '.zip', archive)
 
-def import_candidate(roots, library, source, name, pins):
+def import_candidate(roots, library, source, name, pins, *, expected_sha256=None):
     if source not in ('downloads', 'application', 'application_widgets'):
         raise ValueError('Unknown widget source')
     with open_folder(roots[source]) as folder:
         data, _, derived = _package(folder, name, pins, MAX_CONSOLIDATED_BYTES)
+    if expected_sha256 is not None and sha256(data).hexdigest() != expected_sha256:
+        raise ValueError('Package changed after discovery. Scan for widgets again.')
     if derived is None and name == NETRUNNER_BUNDLE:
         derived = _netrunner_flat_archives(data, pins)
     if not derived:

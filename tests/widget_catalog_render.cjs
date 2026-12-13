@@ -501,6 +501,44 @@ function mount(request, options={}){
   pending.page.close();
  }
 
+ // Only byte-identical packages collapse. Ranking is numeric and per widget.
+ const makePackage=(version,digest,source='downloads',name=version+'.zip')=>({
+  id:'tracker',version,source,name,kind:'host',sha256:digest
+ });
+ const firstHash='a'.repeat(64),secondHash='a'.repeat(10)+'b'.repeat(54);
+ const copies=[makePackage('1.0.10',firstHash),makePackage('1.0.10',firstHash,'library','renamed.zip'),
+   makePackage('1.0.10',firstHash,'application'),makePackage('1.0.9',secondHash),
+   makePackage('1.0.11','c'.repeat(64)),makePackage('1.0.8','d'.repeat(64)),
+   makePackage('1.0.7','e'.repeat(64)),makePackage('1.0.6','1'.repeat(64)),
+   makePackage('1.0.6','2'.repeat(64)),{...makePackage('0.1.1','3'.repeat(64)),id:'example',kind:'preview'}];
+ let copied;
+ const crowded=mount(async(path,method,body)=>{
+  if(method==='POST'){copied=body;return {ok:true};}
+  return {ok:true,packages:copies};
+ },{advanced:false,observePackages:true});
+ await flush();
+ const packageTable=walk(crowded.root).find(n=>n.tagName==='table');
+ const entries=walk(packageTable).filter(n=>n.tagName==='tr'&&n.children[0]?.tagName==='td'&&n.children.length===5);
+ assert.equal(entries.length,8);
+ assert.equal(entries.filter(n=>n.hidden).length,2);
+ const merged=entries.find(row=>row.textContent.includes('1.0.10'));
+ assert(merged.textContent.includes('3 copies'));
+ assert(merged.textContent.includes('renamed.zip')&&merged.textContent.includes('Downloads'));
+ assert(merged.textContent.includes('IMPORTED')&&!button(merged,'IMPORT'));
+ assert(merged.textContent.includes('aaaaaaaaaaa')&&!merged.textContent.includes(firstHash));
+ assert(entries.find(row=>row.textContent.includes('1.0.11')).textContent.includes('cccccccccc'));
+ const conflicting=entries.filter(row=>row.textContent.includes('VERSION CONFLICT'));
+ assert.equal(conflicting.length,2);
+ assert(conflicting.every(row=>!row.hidden&&!button(row,'IMPORT')));
+ assert.deepEqual(entries.filter(row=>row.hidden).map(row=>row.children[1]._text),['1.0.8','1.0.7']);
+ button(packageTable,'Show older Tracker packages (2)').onclick();
+ assert(entries.every(row=>!row.hidden));
+ button(packageTable,'Hide older Tracker packages').onclick();
+ assert.equal(entries.filter(row=>row.hidden).length,2);
+ await button(entries.find(row=>row.textContent.includes('1.0.9')),'IMPORT').onclick();
+ assert.deepEqual({...copied},{source:'downloads',name:'1.0.9.zip',sha256:secondHash});
+ crowded.page.close();
+
  const {boot}=require('./public_ui_render_check.cjs');const ui=boot().__ui;
  ui.state.connections={candidates:[]};ui.state.capabilities={pages:{widgetmanager:{visible:false}}};
  assert.equal(ui.pageVisible('widgetmanager'),true);

@@ -312,6 +312,32 @@ def test_catalog_preview_at_pinned_release_path_cannot_authorize_deployment(
     assert archive.read_bytes() == before
 
 
+def test_import_rechecks_discovered_archive_before_copying(server, monkeypatch, tmp_path):
+    from test_widget_catalog import package
+    from hashlib import sha256
+
+    library = tmp_path / 'Widgets'
+    downloads = tmp_path / 'Downloads'
+    downloads.mkdir()
+    archive = downloads / 'fixture.zip'
+    package(archive, version='0.1.0')
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: library)
+    monkeypatch.setattr(app, 'ROOT', tmp_path)
+    (tmp_path / 'netrunner-download-pins.json').write_text('{}', encoding='utf-8')
+    monkeypatch.setattr(app.Path, 'home', lambda: tmp_path)
+    paths = '/api/widgets/packages/'
+    code, result = request(server, 'GET', paths + 'discover', token=TOKEN)
+    assert code == 200
+    [item] = result['packages']
+    body = {key: item[key] for key in ('name', 'source', 'sha256')}
+    package(archive, version='0.2.0')
+    assert request(server, 'POST', paths + 'import', token=TOKEN, body=body)[0] == 409
+    assert not (library / archive.name).exists()
+    body['sha256'] = sha256(archive.read_bytes()).hexdigest()
+    assert request(server, 'POST', paths + 'import', token=TOKEN, body=body)[0] == 200
+    assert (library / archive.name).read_bytes() == archive.read_bytes()
+
+
 def test_declarative_view_load_checks_exact_library_snapshot(server, monkeypatch, tmp_path):
     from test_widget_catalog import package, tree
 

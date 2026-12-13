@@ -43,8 +43,11 @@ def test_verified_packages_are_discovered_imported_loaded_and_unloaded(tmp_path,
     roots = {'application': application, 'downloads': downloads, 'library': library}
     [found] = tracker_bench.discover(roots, {})
     assert found == {'source': 'downloads', 'name': name, 'id': 'tracker',
-                     'version': 'test', 'kind': 'host'}
-    assert tracker_bench.import_candidate(roots, library, 'downloads', name, {})
+                     'version': 'test', 'kind': 'host', 'sha256': sha256(package.read_bytes()).hexdigest()}
+    with pytest.raises(ValueError, match='changed after discovery'):
+        tracker_bench.import_candidate(roots, library, 'downloads', name, {}, expected_sha256='0' * 64)
+    assert not (library / name).exists()
+    assert tracker_bench.import_candidate(roots, library, 'downloads', name, {}, expected_sha256=found['sha256'])
     assert package.exists() and package.read_bytes() == (library / name).read_bytes()
     assert not tracker_bench.import_candidate(roots, library, 'downloads', name, {})
     view = tracker_bench.TrackerView()
@@ -118,7 +121,8 @@ def test_reviewed_tracker_discovery_does_not_depend_on_directory_listing_order(t
 
     monkeypatch.setattr(tracker_bench, 'open_folder', folder_with_truncated_listing)
     assert tracker_bench.discover({'downloads': tmp_path}, {}) == [
-        {'source': 'downloads', 'name': name, 'id': 'tracker', 'version': '0.1.3', 'kind': 'host'},
+        {'source': 'downloads', 'name': name, 'id': 'tracker', 'version': '0.1.3', 'kind': 'host',
+         'sha256': sha256(data).hexdigest()},
     ]
 
 

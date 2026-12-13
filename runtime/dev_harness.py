@@ -6505,8 +6505,11 @@ class Handler(SimpleHTTPRequestHandler):
                 or not 0 < int(lengths[0]) <= 1024):
             raise ValueError('Invalid widget package request')
         body = self._read_json_body()
-        if action == 'import' and set(body) == {'source', 'name'}:
-            copied = tracker_bench.import_candidate(roots, library, body['source'], body['name'], pins)
+        if action == 'import' and set(body) in ({'source', 'name'}, {'source', 'name', 'sha256'}):
+            if 'sha256' in body and not isinstance(body['sha256'], str):
+                raise ValueError('Invalid package digest')
+            copied = tracker_bench.import_candidate(roots, library, body['source'], body['name'], pins,
+                                                     expected_sha256=body.get('sha256'))
             self.server.widget_catalog_status(rescan=True)
             return {'ok': True, 'copied': copied}
         if action == 'load' and set(body) in ({'name'}, {'name', 'source'}) and isinstance(body['name'], str):

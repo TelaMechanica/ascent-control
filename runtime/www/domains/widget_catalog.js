@@ -128,6 +128,7 @@
         actions.appendChild(gear);actions.appendChild(menu);
       }
       destination.appendChild(row);
+      return row;
     }
     const receiverRows=node('tbody');
     const receiverNotice=node('p');
@@ -290,6 +291,92 @@
         if(refreshAfterImport){refreshAfterImport=false;void refreshReceiver();}
       }
     }
+    // Presentation only. Keep the complete discovery result for the sidebar and receiver.
+    function displayPackages(items){
+      const copies=new Map(), versions=new Map(), prefixes=new Map();
+      for(const item of items){
+        if(!item||typeof item.name!=='string'||typeof item.id!=='string'||!Object.hasOwn(sources,item.source))continue;
+        const digest=/^[a-f0-9]{64}$/.test(item.sha256)?item.sha256:null;
+        const versionKey=JSON.stringify([item.id,item.kind,item.version,item.variant]);
+        const key=JSON.stringify([versionKey,digest||item.name]);
+        if(!copies.has(key))copies.set(key,{item,digest,versionKey,locations:[]});
+        const group=copies.get(key);
+        group.locations.push(sources[item.source]+' · '+item.name);
+        if(item.source==='library')group.item=item;
+        if(!digest)continue;
+        if(!versions.has(versionKey))versions.set(versionKey,new Set());
+        versions.get(versionKey).add(digest);
+        const prefix=digest.slice(0,10);
+        if(!prefixes.has(prefix))prefixes.set(prefix,new Set());
+        prefixes.get(prefix).add(digest);
+      }
+      const groups=[...copies.values()];
+      syncImports(groups.map(group=>group.item));
+      const unifiedIds=new Set(groups.filter(({item})=>item.kind==='unified'&&item.source==='library').map(({item})=>item.id));
+      const widgets=new Map();
+      for(const group of groups){
+        const {item,digest,versionKey}=group;
+        if(unifiedIds.has(item.id)&&item.source==='library'&&['receiver','monitor'].includes(item.kind))continue;
+        if(digest){
+          group.conflict=versions.get(versionKey).size>1;
+          const matches=[...prefixes.get(digest.slice(0,10))].filter(other=>other!==digest);
+          let length=10;
+          while(matches.some(other=>other.startsWith(digest.slice(0,length))))length++;
+          group.prefix=digest.slice(0,length);
+        }
+        if(!widgets.has(item.id))widgets.set(item.id,[]);
+        widgets.get(item.id).push(group);
+      }
+      for(const id of [...widgets.keys()].sort()){
+        const name=Object.hasOwn(titles,id)?titles[id]:id;
+        const releases=new Set(),older=[];
+        for(const group of widgets.get(id).sort((a,b)=>compareVersions(a.item,b.item))){
+          const {item,digest,conflict,locations,prefix}=group;
+          releases.add(item.version);
+          const inLibrary=item.source==='library';
+          const body={source:item.source,name:item.name};
+          if(digest)body.sha256=digest;
+          const fileActions=inLibrary||conflict?[]:[{label:'Import '+name,action:'import',body}];
+          const state=inLibrary?'IMPORTED':'ON DISK ONLY';
+          const row=packageRow(name,item.version,state,fileActions,item.name,packageRows,sources[item.source]);
+          if(item.variant){
+            const variant=node('small',item.variant,'muted');
+            variant.style.display='block';variant.style.overflowWrap='anywhere';
+            row.children[0].appendChild(variant);
+          }
+          if(prefix){
+            const hash=node('small',prefix,'muted');
+            hash.style.display='block';hash.style.overflowWrap='anywhere';
+            hash.title='SHA-256';hash.setAttribute('aria-label','SHA-256 prefix '+prefix);
+            row.children[1].appendChild(hash);
+          }
+          if(conflict){
+            const warning=node('div','VERSION CONFLICT');
+            warning.title='Different files share this version. Review the copies before importing.';
+            row.children[3].appendChild(warning);
+          }
+          if(locations.length>1){
+            const details=node('details');
+            details.appendChild(node('summary',locations.length+' copies'));
+            for(const location of locations){
+              const copy=node('div',location);copy.style.overflowWrap='anywhere';details.appendChild(copy);
+            }
+            row.children[2].replaceChildren(details);
+          }
+          if(releases.size>3&&!conflict){row.hidden=true;older.push(row);}
+        }
+        if(!older.length)continue;
+        const row=node('tr'),cell=node('td'),toggle=node('button',undefined,'secondary');
+        toggle.type='button';cell.colSpan=5;
+        function expand(show){
+          for(const previous of older)previous.hidden=!show;
+          toggle.setAttribute('aria-expanded',String(show));
+          toggle.textContent=show?'Hide older '+name+' packages':'Show older '+name+' packages ('+older.length+')';
+        }
+        toggle.onclick=()=>expand(older[0].hidden);
+        expand(false);cell.appendChild(toggle);row.appendChild(cell);packageRows.appendChild(row);
+      }
+    }
     let packageBusy=false;
     async function refreshPackages(action, body){
       if(closed||packageBusy)return;
@@ -313,21 +400,7 @@
         onLoadedWidgets?.({tracker:result.tracker,declarative,monitors,packages:result.packages});
         packageStatus.textContent=action==='import'?'Package imported. The VRX has not changed.':
           result.packages.length?'':'No supported widget ZIPs found.';
-        const packages=new Map();
-        for(const item of result.packages){
-          if(!item||typeof item.name!=='string'||typeof item.id!=='string'||!Object.hasOwn(sources,item.source))continue;
-          const key=JSON.stringify([item.name,item.sha256||null]);
-          if(!packages.has(key)||item.source==='library')packages.set(key,item);
-        }
-        syncImports(packages.values());
-        const unifiedIds=new Set([...packages.values()].filter(item=>item.kind==='unified'&&item.source==='library').map(item=>item.id));
-        for(const item of packages.values()){
-          if(unifiedIds.has(item.id)&&item.source==='library'&&['receiver','monitor'].includes(item.kind))continue;
-          const inLibrary=item.source==='library';
-          const name=Object.hasOwn(titles,item.id)?titles[item.id]:item.id;
-          const fileActions=inLibrary?[]:[{label:'Import '+name,action:'import',body:{source:item.source,name:item.name}}];
-          packageRow(name,item.version,inLibrary?'IMPORTED':'ON DISK ONLY',fileActions,item.name,packageRows,sources[item.source]);
-        }
+        displayPackages(result.packages);
         return result;
       }catch(problem){
         if(!closed){
