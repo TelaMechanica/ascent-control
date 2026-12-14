@@ -184,7 +184,7 @@
            typeof item.version!=='string'||!item.version)continue;
         if(item.kind==='preview'&&Object.hasOwn(titles,item.id))continue;
         const current=releases.get(item.id);
-        if(!current||current.kind==='monitor'&&item.kind!=='monitor'||
+        if(!current||item.kind==='unified'&&current.kind==='host'||current.kind==='monitor'&&item.kind!=='monitor'||
            current.kind===item.kind&&compareVersions(item,current)<0)releases.set(item.id,item);
       }
       for(const [id,item] of releases){
@@ -296,6 +296,7 @@
              row.receiver_state===original.receiver_state&&row.receiver_payload_version===original.receiver_payload_version){
             receiverBusy=false;
             return await refreshReceiver({widget_id:id,action:'update',version,confirm:true,...receiverActionTarget,
+              ...(id==='tracker'?{expected_selection_epoch:report.selection_epoch}:{}),
               release_id:offers[0].release_id});
           }
           actionProblem='Imported. VRX unchanged. Review the receiver and package compatibility before upgrading.';
@@ -315,7 +316,8 @@
             if(operation.action==='unload'){
               if(state?.receiver_state!=='absent'||report.tracker_inventory?.station_action!=='install')
                 actionProblem='Tracker removal or the saved copy could not be verified.';
-            }else if(state?.receiver_state!=='running'||!state.legacy||!state.startup)
+            }else if(state?.receiver_state!=='running'||!state.startup||
+                     (operation.version==='Legacy'?state.legacy!==true:state.receiver_payload_version!==operation.version))
               actionProblem='Tracker startup could not be verified.';
           }else if(operation.widget_id==='mapster'){
             const state=widgets?.mapster;
@@ -347,7 +349,7 @@
         const labels={recover:'Resume',install:'Load',update:'Upgrade',rollback:'Roll back',unload:'Unload',show:'Show overlay',hide:'Hide overlay'};
         function lifecycleActions(widgetId){
           const operations=widgets?.[widgetId]?.operations;
-          const actions=widgets?.[widgetId]?.receiver_state==='interrupted'?[['recover','recover']]:[['load','install'],['update','update'],['rollback','rollback'],['unload','unload']];
+          const actions=widgets?.[widgetId]?.receiver_state==='interrupted'?[['recover','recover'],['rollback','rollback']]:[['load','install'],['update','update'],['rollback','rollback'],['unload','unload']];
           if(widgetId==='picker'&&pickerState==='running'){
             actions.unshift(['show','show'],['hide','hide']);
           }
@@ -398,18 +400,18 @@
           }
         }
         const tracker=widgets?.tracker;
-        if(tracker?.legacy===true&&typeof tracker.startup==='boolean'&&
+        if((tracker?.legacy===true||typeof tracker?.receiver_payload_version==='string')&&typeof tracker.startup==='boolean'&&
            ['running','runtime_unavailable'].includes(tracker.receiver_state)){
           const runtime=tracker.receiver_state==='running'?'Loaded':'Runtime unavailable';
           const entries=Number.isInteger(report.selection_epoch)?lifecycleActions('tracker'):[];
           const hint=tracker.operations?.unload?.reason==='tracker_package_required'?' · Import Tracker to unload':'';
-          observe('tracker','Legacy',runtime+' · Startup '+(tracker.startup?'on':'off')+hint,entries);
+          observe('tracker',tracker.legacy?'Legacy':tracker.receiver_payload_version,runtime+' · Startup '+(tracker.startup?'on':'off')+hint,entries);
         }else if(tracker?.receiver_state==='interrupted'){
           const entries=Number.isInteger(report.selection_epoch)?lifecycleActions('tracker'):[];
-          observe('tracker','Legacy','Interrupted · Resume to restore Tracker',entries,!entries.length);
+          observe('tracker',report.tracker_inventory?.package_action?'—':'Legacy','Interrupted · Resume to restore Tracker',entries,!entries.length);
         }else if(tracker?.receiver_state==='absent'){
           const entries=Number.isInteger(report.selection_epoch)?lifecycleActions('tracker'):[];
-          observe('tracker','—',entries.length?'Unloaded · Recovery saved':'Unloaded',entries,!entries.length);
+          observe('tracker','—',entries.length&&!report.tracker_inventory?.package_action?'Unloaded · Recovery saved':'Unloaded',entries,!entries.length);
         }
         const mapster=widgets?.mapster;
         if(['running','runtime_unavailable'].includes(mapster?.receiver_state)){

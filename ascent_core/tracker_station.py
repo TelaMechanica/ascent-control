@@ -1,4 +1,4 @@
-"""Widget Manager admission for the unversioned two-way Max WF station."""
+"""Widget Manager admission for the legacy and packaged two-way Max WF station."""
 from hashlib import sha256
 from pathlib import Path
 import re
@@ -56,34 +56,41 @@ def _retained(directory):
 
 
 def _desktop(library):
-    name = tracker_bench.STATUS_DESKTOP_BUNDLE
-    try:
-        data = tracker_bench._read(library, name)
-    except (OSError, ValueError):
-        return False
-    return sha256(data).hexdigest() == tracker_bench.BUNDLES[name][1]
+    for name in (tracker_bench.STATION_PACKAGE, tracker_bench.STATUS_DESKTOP_BUNDLE):
+        try:
+            data = tracker_bench._read(library, name)
+            if name == tracker_bench.STATION_PACKAGE:
+                tracker_bench._station_home(data)
+            if sha256(data).hexdigest() == tracker_bench.BUNDLES[name][1]:
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
 
 
-def _inspect(service, reviewed_target, boot_id, action):
+def _probe(service, reviewed_target, boot_id, script):
     service._require()
     target = service._selector.capture()
     if (not boot_id or reviewed_target != (target.binding, service._widget_target_document(target))
             or not _supported(reviewed_target[1])):
         raise AccessDenied('RECEIVER_BINDING_CHANGED')
-    # Read-only checks specific to the candidate action. Action execution
-    # repeats every guard including the complete receiver file fingerprint.
+    with service.enrolled(target, key_type=None) as enrollment:
+        enrollment.check()
+        reply, session = service._read_widget_session(enrollment, target,
+            '(\n' + script + '\n) 2>/dev/null', 30)
+        enrollment.check()
+    if target.binding != service._selector.capture().binding or session.get('boot_id') != boot_id:
+        raise AccessDenied('RECEIVER_BINDING_CHANGED')
+    return reply
+
+
+def _inspect(service, reviewed_target, boot_id, action):
     script = recovery._command(boot_id, 'backup').removesuffix(recovery._CAPTURE)
     if action != 'unload':
         script = script.removesuffix(recovery._LIVE) + recovery._RESUMABLE + """
 if [ "$resume" = yes ]; then echo TRACKER_RESUME; exit 0; fi
 """
-    with service.enrolled(target, key_type=None) as enrollment:
-        enrollment.check()
-        reply, session = service._read_widget_session(enrollment, target,
-            '(\n' + script + '\necho TRACKER_READY\n) 2>/dev/null', 30)
-        enrollment.check()
-    if target.binding != service._selector.capture().binding or session.get('boot_id') != boot_id:
-        raise AccessDenied('RECEIVER_BINDING_CHANGED')
+    reply = _probe(service, reviewed_target, boot_id, script + '\necho TRACKER_READY\n')
     if reply.get('rc') == 0:
         if reply.get('stdout') == 'TRACKER_RESUME\n' and action != 'unload':
             return 'recover'
@@ -96,6 +103,12 @@ def observation(service, reviewed_target, boot_id, inventory, library, config):
     receiver = reviewed_target[1]
     if not _supported(receiver):
         return inventory
+    try:
+        packaged = _package_observation(service, reviewed_target, boot_id, inventory, library, config)
+    except _FAILURES + (AccessDenied,):
+        return inventory
+    if packaged is not None:
+        return packaged
     live = (inventory.get('state') == 'running' and inventory.get('legacy') is True
             and inventory.get('startup') is True)
     if not (live or inventory.get('state') == 'absent' or
@@ -103,6 +116,7 @@ def observation(service, reviewed_target, boot_id, inventory, library, config):
         return inventory
     try:
         if live:
+            inventory = dict(inventory, package_eligible=True)
             if not _desktop(library):
                 inventory = dict(inventory, station_reason='tracker_package_required')
             elif _inspect(service, reviewed_target, boot_id, 'unload') == 'unload':
@@ -157,5 +171,142 @@ def apply(service, reviewed_target, boot_id, action, library, config):
             recovery.run(service, reviewed_target, boot_id, 'unload', directory, before_unload=verified)
         else:
             recovery.run(service, reviewed_target, boot_id, 'restore', _retained(directory))
+    except _FAILURES:
+        raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED') from None
+
+
+# The complete normalized application inventory is separate from the outer
+# desktop digest. No uploaded manifest is accepted as receiver evidence.
+PACKAGED = recovery.StationInventory(
+    'd637861455520a50a3c57bea8e1b6e7c0b6dfe5a4abe9a6712143b1813e01477',
+    'b4ff111f2315539d9ae15a8d9a33b7ae31ff2502574d0d3bacaf6f949774afa0',
+    '7ecbb80a9473cf2e31f9764c2b04a5deb88081a8e37ed9723493b242c5a1ddd4', 658)
+
+
+def _imported(library):
+    try:
+        data = tracker_bench._read(library, tracker_bench.STATION_PACKAGE)
+        tracker_bench._station_home(data)
+        return data
+    except (OSError, ValueError):
+        return None
+
+
+def _package_probe(boot_id):
+    base = recovery.netrunner_boot_guard(boot_id) + recovery._verification_script(PACKAGED)
+    # The previous release may be parked before its first retirement move.
+    # Let the retained archive verify and restore that generation.
+    return base + f'''
+if [ -L "$held/station-settings/current" ] &&
+   [ "$(readlink "$held/station-settings/current")" = "{recovery._CURRENT}" ]; then
+    exit 76
+fi
+''' + r"""
+if absent "$root" && absent "$held"; then
+    absent "$retired"
+    absent "$main"
+    absent "$settings"
+    absent "$init/.acplus-tracker-paused"
+    idle
+    test "$(df -Pk "$base" | awk 'END {print $4}')" -ge 45056
+    echo TRACKER_BLANK
+    exit 0
+fi
+if ! absent "$root" && absent "$retired" && healthy; then
+""" + recovery._LIVE + r"""
+    echo TRACKER_CURRENT
+    exit 0
+fi
+""" + recovery._RESUMABLE + r"""
+if test "$resume" = no; then
+    echo TRACKER_PRESERVED
+elif ! absent "$held" && absent "$retired" && (verify "$held"); then
+    echo TRACKER_PARKED
+else
+    echo TRACKER_INTERRUPTED
+fi
+"""
+
+
+def _package_state(service, reviewed_target, boot_id):
+    reply = _probe(service, reviewed_target, boot_id, _package_probe(boot_id))
+    if reply.get('rc') != 0:
+        return None
+    return {'TRACKER_BLANK\n': 'seed', 'TRACKER_PRESERVED\n': 'restore',
+            'TRACKER_CURRENT\n': 'unload', 'TRACKER_INTERRUPTED\n': 'recover',
+            'TRACKER_PARKED\n': 'parked'}.get(reply.get('stdout'))
+
+
+def _package_observation(service, reviewed_target, boot_id, inventory, library, config):
+    imported = _imported(library) is not None
+    live = (inventory.get('state') == 'running' and inventory.get('legacy') is True
+            and inventory.get('startup') is True)
+    if live:
+        if imported and _inspect(service, reviewed_target, boot_id, 'unload') == 'unload':
+            return dict(inventory, station_action='unload', package_action='update', package_eligible=True)
+        return None
+    if inventory.get('state') not in ('unknown', 'absent', 'runtime_unavailable'):
+        return None
+    if not imported and inventory.get('state') != 'unknown':
+        return None
+    state = _package_state(service, reviewed_target, boot_id)
+    if state == 'unload':
+        row = dict(state='running', startup=True, version=tracker_bench.STATION_VERSION)
+        if imported:
+            return dict(row, package_action='unload')
+        return dict(row, station_reason='tracker_package_required')
+    if not imported:
+        return None
+    if state in ('seed', 'restore') and inventory.get('state') == 'absent':
+        return dict(state='absent', package_action='install', station_action='install')
+    if state in ('recover', 'parked'):
+        row = dict(state='interrupted', package_action='recover')
+        if state == 'parked':
+            try:
+                _retained(_private(config, reviewed_target[1]))
+                row['rollback_available'] = True
+            except _FAILURES + (AccessDenied,):
+                pass
+        return row
+    return None
+
+
+def apply_package(service, reviewed_target, boot_id, action, library, config):
+    from .tracker_payload import prepare
+    receiver = reviewed_target[1]
+    if not _supported(receiver) or not boot_id:
+        raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
+    try:
+        data = _imported(library)
+        if data is None:
+            raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
+        station = prepare(tracker_bench.station_catalog(), tracker_bench.STATION_PACKAGE,
+                          data, profile='vrx.max.wf')
+        if station.inventory != PACKAGED or station.version != tracker_bench.STATION_VERSION:
+            raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
+        path = None
+        if action == 'update':
+            if _inspect(service, reviewed_target, boot_id, 'unload') != 'unload':
+                raise AccessDenied('TRACKER_PREFLIGHT_UNCONFIRMED')
+            path = _private(config, receiver, create=True)
+            operation = 'update'
+        else:
+            state = _package_state(service, reviewed_target, boot_id)
+            operation = {('install', 'seed'): 'seed', ('install', 'restore'): 'restore',
+                         ('recover', 'recover'): 'restore', ('recover', 'parked'): 'restore',
+                         ('rollback', 'parked'): 'rollback', ('unload', 'unload'): 'unload'}.get((action, state))
+            if operation is None:
+                raise AccessDenied('TRACKER_PREFLIGHT_UNCONFIRMED')
+            if operation == 'rollback':
+                path = _retained(_private(config, receiver))
+
+        def confirmed(receipt):
+            if _imported(library) != data:
+                raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
+            if receipt is not None and _retained(_private(config, receiver)) != receipt:
+                raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
+
+        recovery.run(service, reviewed_target, boot_id, operation, path,
+                     before_unload=confirmed, station=station)
     except _FAILURES:
         raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED') from None

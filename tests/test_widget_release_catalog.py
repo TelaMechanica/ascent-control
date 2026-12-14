@@ -3,7 +3,7 @@ from hashlib import sha256
 from io import BytesIO
 import json
 from types import SimpleNamespace
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import pytest
 
@@ -24,7 +24,7 @@ def zipped(files):
     result = BytesIO()
     with ZipFile(result, 'w') as archive:
         for name, payload in files.items():
-            archive.writestr(name, payload)
+            archive.writestr(ZipInfo(name), payload)
     return result.getvalue()
 
 
@@ -311,3 +311,53 @@ def test_openssh_signed_catalog_and_independent_upgrade(tmp_path, monkeypatch, c
     catalog_path.write_bytes(data + b' ')
     with pytest.raises(SystemExit):
         distribution.main()
+
+
+def test_tracker_import_keeps_one_verified_zip_and_rechecks_both_halves(tmp_path, monkeypatch):
+    from ascent_core import tracker_bench as bench, tracker_station as station
+    release, data = tracker_fixture()
+    raw = encode(doc(release))
+    name = release['package']['name']
+    provider = release['provider']['name']
+    monkeypatch.setattr(bench, 'station_catalog', lambda: raw)
+    monkeypatch.setattr(bench, 'STATUS_DESKTOP_BUNDLE', provider)
+    monkeypatch.setitem(bench.BUNDLES, name, (release['version'], digest(data)))
+    monkeypatch.setitem(bench.BUNDLES, provider, ('fixture', release['provider']['sha256']))
+    library = tmp_path/'library'
+    roots = {'downloads': tmp_path}
+    (tmp_path/name).write_bytes(data)
+    [item] = bench.discover(roots, {})
+    assert item['version'] == '0.2.0' and item['kind'] == 'unified'
+    assert bench.import_candidate(roots, library, 'downloads', name, {}, expected_sha256=item['sha256'])
+    assert list(library.iterdir()) == [library/name]
+    assert station._desktop(library) and station._imported(library) == data
+    assert digest(bench._station_home(data)) == release['provider']['sha256']
+    (library/name).write_bytes(data + b'changed')
+    assert not station._desktop(library) and station._imported(library) is None
+    rejected = []
+    assert bench.discover({'library': library}, {}, rejected=rejected) == []
+    assert rejected[0]['reason'] == 'package_verification_failed'
+    monkeypatch.setitem(bench.BUNDLES, provider, ('fixture', '0' * 64))
+    with pytest.raises(PackageInvalid):
+        bench._station_home(data)
+
+
+def test_packaged_tracker_catalog_matches_reviewed_home_and_package():
+    from ascent_core import tracker_bench as bench
+    [release] = catalog.validate_catalog(bench.station_catalog())['releases']
+    assert release['package']['name'] == bench.STATION_PACKAGE
+    assert bench.BUNDLES[bench.STATION_PACKAGE] == (release['version'], release['package']['sha256'])
+    assert release['provider']['name'] == bench.STATUS_DESKTOP_BUNDLE
+    assert release['provider']['sha256'] == bench.BUNDLES[bench.STATUS_DESKTOP_BUNDLE][1]
+    assert bench._reviewed_limit(bench.STATION_PACKAGE) == catalog.MAX_TRACKER_BYTES
+    assert bench._reviewed_limit(bench.MAX_BUNDLE) == catalog.MAX_PACKAGE_BYTES
+
+
+def test_reused_receiver_component_is_byte_identical_across_zip_timestamps(monkeypatch):
+    import time
+    monkeypatch.setattr(time, 'time', lambda: 1700000000)
+    old, _, _ = fixture('1.2.8', 'b' * 40)
+    monkeypatch.setattr(time, 'time', lambda: 1700000006)
+    new, _, _ = fixture('1.2.10')
+    assert old['bundle'] == new['bundle']
+    assert old['provider'] != new['provider']

@@ -563,8 +563,8 @@ def _tracker_home_request(body):
             return {'ok': False, 'error': 'DEVICE_BUSY'}, 409
         view = tracker_bench.view.status()
         target = SESSION.device
-        allowed = tracker_bench.STATUS_DESKTOP_BUNDLES if body == {'action': 'status'} else (
-            tracker_bench.HOME_DESKTOP_BUNDLE, *tracker_bench.STATUS_DESKTOP_BUNDLES)
+        allowed = tracker_bench.HOME_PROVIDERS if body == {'action': 'status'} else (
+            tracker_bench.HOME_DESKTOP_BUNDLE, *tracker_bench.HOME_PROVIDERS)
         if view.get('loaded') is not True or view.get('name') not in allowed:
             return {'ok': False, 'error': 'TRACKER_VIEW_REQUIRED'}, 409
         if target is None or getattr(target, 'network_target', None) is not None:
@@ -911,7 +911,11 @@ def netrunner_widget_action(body):
     fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
     if isinstance(body, dict) and body.get('widget_id') == 'tracker':
         fields.add('expected_selection_epoch')
-        if (body.get('release_id') != 'tracker-max-wf-station' or body.get('action') not in ('install', 'unload', 'recover')
+        from ascent_core import tracker_bench
+        actions = {tracker_bench.STATION_RELEASE: ('install', 'update', 'unload', 'recover', 'rollback'),
+                   'tracker-max-wf-station': ('install', 'unload', 'recover')}
+        if (not isinstance(body.get('release_id'), str)
+                or body.get('action') not in actions.get(body['release_id'], ())
                 or type(body.get('expected_selection_epoch')) is not int):
             return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
@@ -943,8 +947,10 @@ def netrunner_widget_action(body):
             from ascent_core import tracker_station
             if body['expected_selection_epoch'] != binding.selection_epoch:
                 raise AccessDenied('RECEIVER_BINDING_CHANGED')
-            tracker_station.apply(service, (binding, body['expected_target']), session['boot_id'],
-                                  body['action'], local_settings.widget_library_root(), local_settings.config_root())
+            apply = (tracker_station.apply_package if body['release_id'] == tracker_bench.STATION_RELEASE
+                     else tracker_station.apply)
+            apply(service, (binding, body['expected_target']), session['boot_id'],
+                  body['action'], local_settings.widget_library_root(), local_settings.config_root())
             return {'ok': True, 'widget_id': 'tracker', 'action': body['action']}
         if body['widget_id'] == 'mapster':
             service.mapster_max_operation(

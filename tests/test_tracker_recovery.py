@@ -359,7 +359,10 @@ def test_already_running_with_retired_bytes_does_not_restart_station(rig):
     assert rig.execute('unload').returncode == 0
 
 
-def test_manager_observes_real_interrupted_shell_then_recovers_and_unloads(rig, monkeypatch):
+@pytest.mark.parametrize('boundary', [
+    None, 'mv -T "$root" "$held"', 'mv -T "$held/$file" "$retired/$file"',
+    'verify "$retired"', 'rm -rf "$retired/$file"'])
+def test_manager_observes_real_interrupted_shell_then_recovers_and_unloads(rig, monkeypatch, boundary):
     from contextlib import nullcontext
     from unittest.mock import Mock
     from ascent_core import tracker_station as station
@@ -390,7 +393,15 @@ def test_manager_observes_real_interrupted_shell_then_recovers_and_unloads(rig, 
     service._read_widget_session.side_effect = read
     monkeypatch.setattr(tr, '_capture_keyscan', transfer)
     monkeypatch.setattr(station, '_desktop', lambda library: True)
-    data = _interrupted_retirement(rig, 'mv -T "$held/$file" "$retired/$file"')
+    if boundary is not None:
+        from ascent_core import tracker_payload as stage
+        monkeypatch.setattr(stage, '_LINKS', tr._LINKS)
+        expected, _ = _candidate(rig, _backup(rig))
+        monkeypatch.setattr(station, 'PACKAGED', expected)
+        monkeypatch.setattr(station, '_imported', lambda library: b'approved')
+    else:
+        boundary = 'mv -T "$held/$file" "$retired/$file"'
+    data = _interrupted_retirement(rig, boundary)
     tr._persist(station._private(rig.tmp_path, receiver, create=True), data)
 
     def observe(state):
@@ -640,3 +651,124 @@ def test_candidate_space_and_failed_start_preserve_the_original(rig, monkeypatch
     assert result.stdout == b'TRACKER_RESTORED\n'
     assert _backup(rig) == original
     assert (rig.root / 'position.conf').read_bytes() == b'never transfer'
+
+
+@pytest.mark.parametrize('fault', ['none', 'lost_unload', 'lost_restore', 'startup_failure', 'partial_removal'])
+def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+    from ascent_core import tracker_station as station
+
+    receiver = dict(device_name='Ascent_VRX_Max_WF', firmware='Ascent_VRX_Max_19_2_17',
+                    hardware='Ascent-VRX-Max-V2.2-10.0', serial_number='fixture-only', device_id='local')
+    target = SimpleNamespace(binding=7, **receiver)
+    reviewed = (target.binding, receiver)
+    service = Mock()
+    service._selector.capture.return_value = target
+    service._widget_target_document.return_value = receiver
+    service.enrolled.return_value = nullcontext(Mock())
+    service._transport._authenticated_args.side_effect = lambda *args, **kwargs: nullcontext((['ssh'], {}))
+
+    def read(enrollment, target, body, timeout):
+        assert BOOT in body
+        result = subprocess.run(['sh', '-c', '(\n' + rig.adapt(body)], text=True,
+                                capture_output=True, timeout=8)
+        return {'rc': result.returncode, 'stdout': result.stdout}, {'boot_id': BOOT}
+
+    def transfer(args, env, source, timeout, limit):
+        script, payload = _fixture_request(args[-1], source.read())
+        assert BOOT in script
+        result = subprocess.run(['sh', '-c', rig.adapt(script)], input=payload,
+                                capture_output=True, timeout=8)
+        return result.returncode, result.stdout
+
+    service._read_widget_session.side_effect = read
+    monkeypatch.setattr(tr, '_capture_keyscan', transfer)
+    monkeypatch.setattr(station, '_desktop', lambda library: True)
+    from ascent_core import tracker_payload as stage, tracker_bench as bench
+    monkeypatch.setattr(stage, '_LINKS', tr._LINKS)
+    inventory, archive = _candidate(rig, _backup(rig))
+    package = SimpleNamespace(inventory=inventory, application=archive, version=bench.STATION_VERSION)
+    monkeypatch.setattr(station, 'PACKAGED', inventory)
+    monkeypatch.setattr(station, '_imported', lambda library: b'approved')
+    monkeypatch.setattr(stage, 'prepare', lambda *a, **kw: package)
+    original = transfer
+    delivered = []
+
+    def capture(args, env, source, timeout, limit):
+        code, output = original(args, env, source, timeout, limit)
+        if output.startswith(b'TRACKER_'):
+            delivered.append(output.strip())
+        if (fault, output.strip()) in [('lost_unload', b'TRACKER_UNLOADED'),
+                                      ('lost_restore', b'TRACKER_RESTORED')]:
+            return 255, b''
+        return code, output
+
+    monkeypatch.setattr(tr, '_capture_keyscan', capture)
+    root = rig.tmp_path
+
+    def apply(action):
+        station.apply_package(service, reviewed, BOOT, action, root, root)
+
+    def observe(state):
+        observed = station.observation(service, reviewed, BOOT, state, root, root)
+        report = dict(receiver=receiver, receiver_session={'boot_id': BOOT, 'receiver_id': 'local'},
+                      tracker_inventory=observed)
+        return bench.receiver_lifecycle(report, [])['widgets']['tracker']
+
+    live = dict(state='running', startup=True, legacy=True)
+    assert observe(live)['operations']['update']['available']
+    if fault == 'startup_failure':
+        # Simulate the receiver parking an exact candidate after startup failure.
+        marker = 'if ! start; then'
+        assert marker in tr._RESTORE
+        monkeypatch.setattr(tr, '_RESTORE', tr._RESTORE.replace(marker, 'if true; then'))
+    fault_was_partial = fault == 'partial_removal'
+    if fault == 'none' or fault_was_partial:
+        apply('update')
+    else:
+        with pytest.raises(tr.AccessDenied):
+            apply('update')
+    assert delivered.count(b'TRACKER_UNLOADED') == 1
+    assert station._retained(station._private(root, receiver)).is_file()
+    if fault == 'startup_failure':
+        monkeypatch.setattr(tr, '_RESTORE', tr._RESTORE.replace('if true; then', marker))
+        assert observe({'state': 'absent'})['operations']['rollback']['available']
+        apply('rollback')
+        assert (rig.root/'host/b.py').read_bytes() == b'synthetic'
+        assert (rig.root/'position.conf').read_bytes() == b'never transfer'
+        return
+    if fault == 'lost_unload':
+        assert not rig.root.exists()
+        assert observe({'state': 'absent'})['operations']['load']['available']
+        fault = 'none'
+        apply('install')
+    assert delivered.count(b'TRACKER_RESTORED') == 1
+    fault = 'none'
+    current = observe({'state': 'unknown'})
+    assert current['receiver_payload_version'] == bench.STATION_VERSION
+    assert current['operations']['unload']['available']
+    assert not current['operations']['update']['available']
+    if fault_was_partial:
+        orig = tr._DETACH
+        boundary = 'mv -T "$held/$file" "$retired/$file"'
+        monkeypatch.setattr(tr, '_DETACH', orig.replace(boundary, boundary + '; exit 91', 1))
+        with pytest.raises(tr.AccessDenied):
+            apply('unload')
+        monkeypatch.setattr(tr, '_DETACH', orig)
+        assert (rig.base/'.tracker-package-retired').is_dir()
+        interrupted = observe({'state': 'absent'})
+        [offer] = interrupted['operations']['recover']['offers']
+        assert offer['release_id'] == bench.STATION_RELEASE
+        with pytest.raises(tr.AccessDenied):
+            station.apply(service, reviewed, BOOT, 'recover', root, root)
+        apply('recover')
+        assert not (rig.base/'.tracker-package-retired').exists()
+        assert (rig.root/'host/b.py').read_bytes() == b'changed runtime'
+    apply('unload')
+    assert not rig.root.exists() and (rig.held/'position.conf').read_bytes() == b'never transfer'
+    apply('install')
+    assert (rig.root/'host/b.py').read_bytes() == b'changed runtime'
+    assert (rig.root/'position.conf').read_bytes() == b'never transfer'
+    assert (rig.root/'.old/history').read_bytes() == b'preserved'
+    assert rig.rtc.read_bytes() == b'rtc'

@@ -348,7 +348,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(tracker.url)?tracker.url:null;
   loadedWidgetPages.clear();
   const trackerPackage=(Array.isArray(packages)?packages:[]).filter(item=>
-    item?.id==='tracker'&&item.kind==='host'&&item.source==='library'&&typeof item.name==='string')
+    item?.id==='tracker'&&['host','unified'].includes(item.kind)&&item.source==='library'&&typeof item.name==='string')
     .sort(compareTrackerVersions)[0];
   const key=widgetReceiverKey(selectedWidgetTarget());
   const receiverTracker=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key&&widgetReceiverReport?.tracker_boot?.installed===true;
@@ -5828,12 +5828,18 @@ function renderWidgetManager(){
   closeWidgetCatalogPage();
   widgetCatalogTarget=targetKey;
   if(!globalThis.AscentWidgetCatalog){$('#content').textContent='Widget catalog interface is unavailable.';return;}
+  // Migration backs up the original, rehearses both trees, removes and restores.
+  // Each transfer has its own 65-second deadline. Timeouts never replay a write.
+  function managerTimeout(body){
+    if(body?.widget_id==='tracker')return body.action==='update'?420000:240000;
+    return body?.widget_id==='picker'&&body.action==='install'?250000:120000;
+  }
   widgetCatalogPage=globalThis.AscentWidgetCatalog.mount({root:$('#content'),document,
     advanced:advancedOn(),
     selectedTarget:target,connected,
     onReceiverReport:acceptWidgetReceiverReport,
     onLoadedWidgets:syncLoadedWidgetMenu,
-    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?(body?.widget_id==='picker'&&body.action==='install'?250000:120000):path==='/api/widgets/manager'?45000:15000,
+    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?managerTimeout(body):path==='/api/widgets/manager'?45000:15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
 }

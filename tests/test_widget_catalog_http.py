@@ -540,3 +540,29 @@ def test_tracker_station_http_contract(server, monkeypatch, tmp_path, action):
     assert request(server, 'POST', endpoint, token=TOKEN, body=body) == (
         200, dict(ok=True, widget_id='tracker', action=action))
     assert calls == [(service, (binding, target), boot, action, tmp_path/'widgets', tmp_path)]
+
+
+@pytest.mark.parametrize('action', ['install', 'update', 'recover', 'rollback', 'unload'])
+def test_unified_tracker_requires_matching_boot_and_generation(server, monkeypatch, tmp_path, action):
+    from types import SimpleNamespace
+    from ascent_core import tracker_station, tracker_bench
+
+    boot = '12345678-1234-1234-1234-123456789abc'
+    binding = SimpleNamespace(selection_epoch=7)
+    target = dict(device_id='fixture')
+    service = SimpleNamespace(widget_manager_session=lambda **_: (binding, {'boot_id': boot}))
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path/'widgets')
+    calls = []
+    monkeypatch.setattr(tracker_station, 'apply_package', lambda *args: calls.append(args))
+    monkeypatch.setattr(tracker_station, 'apply', lambda *args: pytest.fail('legacy dispatch'))
+    body = dict(widget_id='tracker', release_id=tracker_bench.STATION_RELEASE, action=action,
+                expected_target=target, expected_boot_id=boot, expected_selection_epoch=7, confirm=True)
+    endpoint = '/api/widgets/manager/action'
+    for invalid in [dict(expected_selection_epoch=6), dict(release_id=[]), dict(confirm=False),
+                    dict(expected_boot_id='22345678-1234-1234-1234-123456789abc')]:
+        assert request(server, 'POST', endpoint, token=TOKEN, body=body | invalid)[0] == 409
+    assert not calls
+    assert request(server, 'POST', endpoint, token=TOKEN, body=body)[0] == 200
+    assert calls == [(service, (binding, target), boot, action, tmp_path/'widgets', tmp_path)]

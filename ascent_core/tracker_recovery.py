@@ -168,7 +168,7 @@ export LC_ALL=C
 base=/usrdata/ascent/widgets
 root=$base/tracker
 held=$base/.tracker-preserved
-retired=$base/.tracker-retired
+retired=$base/@RETIREMENT@
 init=/etc/init.d
 run=/tmp/ascent-tracker
 port=/tmp/esp/lock
@@ -288,11 +288,12 @@ check_system
 ordinary "$base/.tracker-install.lock"
 exec 9<"$base/.tracker-install.lock"
 flock -nx 9
+absent "$base/@OTHER_RETIREMENT@"
 """
 
 _LIVE = r"""
 absent "$held"
-absent "$base/.tracker-retired"
+absent "$retired"
 check_data "$root"
 links
 ordinary "$root/station-settings/install.lock"
@@ -631,7 +632,12 @@ def _verifier(inventory=None):
 
 
 def _verification_script(inventory=None):
+    # Even the last interrupted removal can contain only an empty folder.
+    # Distinct destinations identify which archive can verify its survivors.
+    legacy, packaged = '.tracker-retired', '.tracker-package-retired'
     return (_COMMON.replace('@GRID@', _GRID).replace('@ROOTS@', _ROOTS).replace('@VERIFIER@', _verifier(inventory))
+            .replace('@RETIREMENT@', packaged if inventory is not None else legacy)
+            .replace('@OTHER_RETIREMENT@', legacy if inventory is not None else packaged)
             .replace('@NEW_STATION@', 'yes' if inventory is not None else 'no'))
 
 
@@ -707,7 +713,9 @@ config=$(position_digest "$held/position.conf")
 """
     stage = _TEMP_STAGE.replace('@ARCHIVE@', sha256(legacy).hexdigest())
     return (netrunner_boot_guard(boot_id) + _verification_script() + check + stage
-            + _verifier(candidate) + _RETIRE + _verifier() + _RESTORE.replace('@STAGE@', ''))
+            + _verifier(candidate) + 'retired=$base/.tracker-package-retired\n'
+            + _RETIRE + 'retired=$base/.tracker-retired\n' + _verifier()
+            + _RESTORE.replace('@STAGE@', ''))
 
 
 def _restore_stream(command, archive):
@@ -725,7 +733,7 @@ def _restore_stream(command, archive):
     return launcher, script + archive
 
 
-def run(service, reviewed_target, boot_id, operation, path, *, before_unload=None):
+def run(service, reviewed_target, boot_id, operation, path, *, before_unload=None, station=None):
     """Private local recovery only. Use a private existing directory for backup/unload.
 
     Restore takes the content-addressed file returned by backup/unload.
@@ -737,16 +745,28 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
     _require(target.serial_number and target.device_name.lower() == 'ascent_vrx_max_wf'
              and target.hardware == 'Ascent-VRX-Max-V2.2-10.0'
              and target.firmware == 'Ascent_VRX_Max_19_2_17')
-    _require(operation in ('backup', 'unload', 'restore'))
+    if station is None:
+        _require(operation in ('backup', 'unload', 'restore'))
+    else:
+        _require(operation in ('seed', 'restore', 'unload', 'update', 'rollback'))
+        _require(type(station.inventory) is StationInventory)
+        _require(before_unload is not None)
     transport = service._transport
     with service.enrolled(target, key_type=None) as enrollment:
         def check():
             enrollment.check()
             _require(service._selector.capture().binding == target.binding)
 
-        def transfer(action, data=None):
-            command = _command(boot_id, action, data)
-            if action in ('rehearse', 'restore'):
+        def transfer(action, data=None, *, inventory=None, incoming=None):
+            if action == 'seed':
+                command = _seed_command(boot_id, station.inventory, data)
+            elif action == 'rollback':
+                command = _rollback_parked(boot_id, station.inventory, data)
+            elif inventory is not None or incoming is not None:
+                command = _command(boot_id, action, data, inventory=inventory, incoming=incoming)
+            else:
+                command = _command(boot_id, action, data)
+            if action in ('rehearse', 'restore', 'seed', 'rollback'):
                 command, data = _restore_stream(command, data)
             check()
             # Dedicated binary transfer with an explicit size cap. Keep ordinary
@@ -764,6 +784,8 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
                 _require(code == 0)
                 return output
             marker = b'TRACKER_UNLOADED\n' if action == 'unload' else b'TRACKER_RESTORED\n'
+            if action == 'seed':
+                marker = b'TRACKER_SEEDED\n'
             if action == 'rehearse':
                 marker = b'TRACKER_REHEARSED\n'
             if action == 'unload' and code == 75:
@@ -772,6 +794,36 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
                 if reason:
                     raise AccessDenied('TRACKER_ROLLED_BACK_' + reason[1].decode('ascii').upper())
             _require(code == 0 and output == marker)
+
+        if station is not None:
+            # Every transfer is single-shot. A lost reply terminates the
+            # operation and the caller must obtain a new inventory.
+            inventory = station.inventory
+            data = station.application
+            check()
+            _require(_bundle(data, inventory=inventory) == data)
+            if operation == 'update':
+                receipt = _persist(path, _bundle(transfer('backup')))
+                transfer('rehearse', _load(receipt))
+                transfer('rehearse', data, incoming=inventory)
+                before_unload(receipt)
+                transfer('unload')
+            elif operation == 'unload':
+                transfer('rehearse', data, inventory=inventory)
+                before_unload(None)
+                transfer('unload', inventory=inventory)
+                return
+            elif operation == 'rollback':
+                legacy = _load(Path(path))
+                before_unload(path)
+                transfer('rollback', legacy)
+                return
+            else:
+                before_unload(None)
+                if operation == 'seed':
+                    transfer('seed', station.grid)
+            transfer('restore', data, inventory=inventory)
+            return
 
         if operation == 'restore':
             transfer('restore', _load(Path(path)))

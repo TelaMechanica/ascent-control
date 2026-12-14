@@ -610,6 +610,30 @@ function mount(request, options={}){
   assert(view.root.textContent.includes('Widget status verified.'));
   view.page.close();
  }
+ for(const mode of ['verified','stale','wrong-version']){
+  const pkg={id:'tracker',name:'ascent-tracker-0.2.0.zip',sha256:'c'.repeat(64),source:'downloads',kind:'unified',version:'0.2.0'};
+  let imported=false,posts=0;
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/discover'))return {ok:true,packages:imported?[pkg,{...pkg,source:'library'}]:[pkg]};
+   if(path.endsWith('/import')){imported=true;return {ok:true};}
+   if(path.endsWith('/action')){
+    assert(imported);posts++;
+    assert.equal(body.expected_selection_epoch,12);
+    assert.equal(body.action,'update');
+    assert.equal(body.release_id,'tracker-max-wf-0.2.0');
+    return {ok:true};
+   }
+   const update={available:true,offers:[{release_id:'tracker-max-wf-0.2.0',receiver_payload_version:'0.2.0'}]};
+   return {...verified,selection_epoch:imported&&mode==='stale'?13:12,lifecycle:{...bound,widgets:{tracker:{
+    receiver_state:'running',startup:true,legacy:!posts,receiver_payload_version:posts?(mode==='wrong-version'?'0.1.9':'0.2.0'):null,
+    importable_upgrades:['0.2.0'],operations:imported&&!posts?{update}:{}}}}};
+  },{advanced:false,observePackages:true,selectedTarget:receiver});
+  await flush();
+  await button(view.root,'Upgrade 0.2.0 (import first)').onclick();await flush();
+  assert.equal(posts,mode==='stale'?0:1);
+  assert(view.root.textContent.includes(mode==='verified'?'Widget status verified.':mode==='stale'?'VRX unchanged':'could not be verified'));
+  view.page.close();
+ }
  const legacy=mount(async()=>({...verified,lifecycle:{...bound,widgets:{tracker:{
    receiver_state:'running',legacy:true,startup:false,receiver_payload_version:null,operations:{}}}}}),
    {advanced:false,selectedTarget:receiver});
