@@ -1123,6 +1123,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\netrunner_card.py">
+      <Link>ascent_core\netrunner_card.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\picker_unload.py">
       <Link>ascent_core\picker_unload.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

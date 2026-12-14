@@ -1,0 +1,175 @@
+"""Run the first-generation card transaction on isolated files, without a radio."""
+from contextlib import nullcontext
+from hashlib import sha256
+from io import BytesIO
+import subprocess
+from tarfile import TarInfo, open as open_tar
+from types import SimpleNamespace
+
+import pytest
+
+from ascent_core import netrunner_card as card, tracker_bench as bench
+from ascent_core.service_access import AccessDenied, ReceiverBinding
+from ascent_core.service_receiver import ReceiverService
+
+BOOT = '00000000-0000-0000-0000-000000000001'
+NEW = '2.10.12'
+OLD = '2.10.11'
+
+
+@pytest.fixture
+def rig(tmp_path, monkeypatch):
+    payload = BytesIO()
+    files = {name: name.encode() for name in card.FILES}
+    with open_tar(fileobj=payload, mode='w') as archive:
+        for name, data in files.items():
+            info = TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, BytesIO(data))
+    monkeypatch.setattr(card, 'FILES', {k: sha256(v).hexdigest() for k, v in files.items()})
+    monkeypatch.setattr(card, 'imported', lambda *a: b'fixture')
+    monkeypatch.setattr(card, 'payload', lambda bundle: payload.getvalue())
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+        device_name='Ascent_VRX', firmware='Ascent_G_Gnd_19_2_17',
+        serial_number='fixture', hardware='FPV-Ascent-Gnd-485-V1.1-1.0', host='fixture', source_ip=None)
+    mount = tmp_path / 'card'
+    mount.mkdir()
+    root = mount / 'ascent/netrunner-vrx-v1'
+    mounts = tmp_path / 'mounts'
+    mounts.write_text(f'/dev/mmcblk2p1 {mount} exfat rw 0 0\n')
+    boot = tmp_path / 'boot'
+    boot.write_text(BOOT)
+    modules = tmp_path / 'modules'
+    modules.touch()
+    rig = SimpleNamespace(mount=mount, mounts=mounts, root=root, modules=modules, target=target,
+                          corrupt=False, lose=False, writes=0)
+    def run(enrollment, script, timeout, source_data=None):
+        script = (script.replace('/tmp/', str(tmp_path) + '/').replace('/usrdata/record', str(mount)).replace('/proc/mounts', str(mounts))
+                  .replace('/proc/sys/kernel/random/boot_id', str(boot))
+                  .replace('/proc/modules', str(modules)))
+        assert '/usrdata/' not in script
+        write = 'NETRUNNER_CARD_OK' in script
+        rig.writes += int(write)
+        script = ("sync(){ :; }; pidof(){ return 1; }; df(){ echo '/dev/mmcblk2p1 50000 0 50000 0% "
+                  + str(mount) + "'; };\n" + script)
+        result = subprocess.run(['sh', '-c', script], input=b'truncated' if rig.corrupt and write
+                                else source_data or b'', capture_output=True, timeout=5)
+        if write and rig.lose:
+            raise OSError('Lost reply')
+        return dict(rc=result.returncode, stdout=result.stdout.decode())
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+        enrollments=None, transport=SimpleNamespace(_run_reviewed_widget_command=run), enabled=lambda: True)
+    service.enrolled = lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None))
+    def action(operation, version=NEW, expected_boot=BOOT):
+        return service.apply_netrunner_widget_action(reviewed_target=service._widget_target_document(target),
+            library=tmp_path, release_id=card.RELEASE+'@'+version, release_pins={}, action=operation,
+            expected_boot_id=expected_boot, expected_binding=target.binding)
+    def status():
+        report = service.netrunner_widget_status(library=tmp_path, release_pins={})
+        report['receiver_session'] = {'receiver_id': 'fixture', 'boot_id': BOOT}
+        return bench.receiver_lifecycle(report, [])['widgets']['netrunner']
+    rig.status, rig.action, rig.service = status, action, service
+    return rig
+
+
+@pytest.mark.parametrize('peers', [False, True])
+@pytest.mark.parametrize('firmware', ['Ascent_G_Gnd_19_2_14', 'Ascent_G_Gnd_19_2_17'])
+def test_independent_card_lifecycle(rig, peers, firmware):
+    rig.target.firmware = firmware
+    keep = ['settings'] + (['mapster', 'picker'] if peers else [])
+    for name in keep:
+        (rig.mount / name).write_text('unchanged')
+    assert rig.status()['operations']['load']['available']
+    rig.action('install', OLD)
+    assert rig.status()['receiver_payload_version'] == OLD
+    assert rig.status()['operations']['update']['available']
+    rig.action('update')
+    assert rig.status()['receiver_payload_version'] == NEW
+    assert rig.status()['operations']['rollback']['available']
+    rig.action('rollback', OLD)
+    assert rig.status()['receiver_payload_version'] == OLD
+    rig.action('unload', OLD)
+    assert rig.status()['receiver_state'] == 'absent'
+    assert all((rig.mount / name).read_text() == 'unchanged' for name in keep)
+
+
+def test_lost_reply_requires_fresh_read(rig):
+    rig.lose = True
+    with pytest.raises(OSError):
+        rig.action('install')
+    assert rig.status()['receiver_payload_version'] == NEW
+    assert rig.writes == 1
+    with pytest.raises(AccessDenied):
+        rig.action('install')
+    assert rig.writes == 1
+
+
+def test_partial_stage_offers_recovery_only(rig):
+    rig.corrupt = True
+    with pytest.raises(AccessDenied):
+        rig.action('install')
+    rig.corrupt = False
+    ops = rig.status()['operations']
+    assert [name for name, value in ops.items() if value['available']] == ['recover']
+    rig.action('recover')
+    rig.action('install')
+    assert rig.status()['receiver_payload_version'] == NEW
+
+
+@pytest.mark.parametrize('problem', ['foreign', 'changed', 'legacy', 'extra', 'busy', 'missing', 'readonly', 'stale'])
+def test_deny_unverified_removal(rig, problem):
+    rig.action('install')
+    if problem == 'foreign':
+        (rig.root / '.ac-release').write_text('unrecognized')
+    if problem == 'changed':
+        (rig.root / 'busybox').write_bytes(b'changed')
+    if problem == 'legacy':
+        (rig.root / '.ac-release').unlink()
+    if problem == 'extra':
+        (rig.root / '.user').touch()
+    if problem == 'busy':
+        rig.modules.write_text('8188fu 123 0 - Live')
+    if problem == 'missing':
+        rig.mounts.write_text('')
+    if problem == 'readonly':
+        rig.mounts.write_text(rig.mounts.read_text().replace(' rw ', ' ro '))
+    with pytest.raises(AccessDenied):
+        rig.action('unload', expected_boot=BOOT[:-1]+'2' if problem == 'stale' else BOOT)
+    assert (rig.root / '8188fu.ko').exists()
+
+
+def test_provider_must_match_loaded_card(rig):
+    rig.action('install')
+    current = card.releases()['ascent-netrunner-' + NEW + '.zip']
+    assert rig.service.netrunner_view_binding({}, provider_digest=current.provider_sha256)
+    with pytest.raises(AccessDenied, match='NETRUNNER_PROVIDER_MISMATCH'):
+        rig.service.netrunner_view_binding({}, provider_digest='0' * 64)
+
+
+def test_wrong_profile_and_stale_boot_cannot_write(rig):
+    with pytest.raises(AccessDenied, match='WIDGET_BOOT_CHANGED'):
+        rig.action('install', expected_boot=BOOT[:-1] + '2')
+    rig.target.hardware = 'other'
+    assert not rig.status()['operations']['load']['available']
+    with pytest.raises(AccessDenied, match='NETRUNNER_PROFILE_UNSUPPORTED'):
+        rig.action('install')
+    assert rig.writes == 0
+
+
+def test_empty_pending_directory_after_interruption(rig):
+    stage = rig.root.parent / '.netrunner-card-pending'
+    stage.mkdir(parents=True)
+    assert rig.status()['operations']['load']['available']
+    rig.action('install')
+    assert rig.status()['receiver_payload_version'] == NEW
+
+
+def test_unowned_pending_directory_is_preserved(rig):
+    stage = rig.root.parent / '.netrunner-card-pending'
+    stage.mkdir(parents=True)
+    (stage / '.user').write_bytes(b'keep')
+    assert not rig.status()['operations']['load']['available']
+    with pytest.raises(AccessDenied):
+        rig.action('install')
+    assert (stage / '.user').read_bytes() == b'keep'
+    assert rig.writes == 0

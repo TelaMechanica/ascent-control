@@ -162,6 +162,11 @@ def manager_release_supported(widget, action, release_id):
                 return action in ('unload', 'show', 'hide')
         elif widget == 'netrunner':
             component, _, requested = release_id.partition('@')
+            from .netrunner_card import RELEASE
+            if component == RELEASE and requested == version:
+                return (provider in reviewed_views.PROFILE_NETRUNNERS
+                        and bundle == NETRUNNER_BUNDLE
+                        and action in ('install', 'update', 'rollback', 'unload', 'recover'))
             if component in NETRUNNER_VARIANTS.values():
                 if requested == 'clear':
                     return action == 'recover'
@@ -847,6 +852,11 @@ def _netrunner_profiles(data, pins, version):
         for profile, info in manifest['profiles'].items():
             if profile not in ('classic', 'max', 'pro') or info['file'] != f'variants/{profile}.zip':
                 raise ValueError('NetRunner profile differs')
+            if profile == 'classic':
+                from . import netrunner_card as card
+                if info.get('sha256') == card.VARIANT and info['version'] == card.COMPONENT:
+                    profiles.append(dict(profile=profile, version=info['version'], manager_release=card.RELEASE))
+                    continue
             release_id = NETRUNNER_VARIANTS.get(profile)
             release = pins.get(release_id)
             profiles.append({'profile': profile, 'version': info['version'],

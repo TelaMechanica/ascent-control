@@ -251,6 +251,12 @@
               actionProblem='Import the current Picker ZIP before loading.';
             else if(['NETRUNNER_RELEASE_UNVERIFIED','NETRUNNER_RECEIPT_UNVERIFIED','NETRUNNER_RECEIPT_UNCONFIRMED'].includes(reply?.error))
               actionProblem='NetRunner could not verify the paired release. Check the imported ZIP and refresh receiver status.';
+            else if(reply?.error==='NETRUNNER_CARD_CHANGED')
+              actionProblem='The microSD card state changed. Check the card and review the refreshed NetRunner status.';
+            else if(reply?.error==='NETRUNNER_CARD_BUSY')
+              actionProblem='NetRunner needs an idle Wi-Fi radio and writable microSD card.';
+            else if(reply?.error==='NETRUNNER_CARD_UNCONFIRMED')
+              actionProblem='NetRunner could not confirm the card change. Check receiver status before retrying.';
             else if(reply?.error==='NETRUNNER_RECOVERY_CONFLICT')
               actionProblem='Recovery could not verify the earlier update. Check the package and receiver before retrying.';
             else if(reply?.error==='WIDGET_BOOT_CHANGED')
@@ -343,7 +349,8 @@
                      observed?.state==='Loaded'&&observed.version===operation.version){
               lastPickerUnload=null;
             }else actionProblem='The receiver did not verify the Picker runtime.';
-          }else if(operation.action==='unload'||(operation.action==='recover'&&operation.release_id.endsWith('@clear'))){
+          }else if(operation.action==='unload'||(operation.action==='recover'&&
+                   (operation.release_id.endsWith('@clear')||operation.release_id.startsWith('netrunner-classic-')))){
             if(netrunner?.receiver_state==='absent'&&report.files_present===false)lastUnload={bootId,version:operation.version};
             else actionProblem='The receiver did not verify removal.';
           }else if(installed===operation.version){
@@ -376,20 +383,21 @@
         const storage=netrunner&&report.receiver?.device_name==='Ascent_VRX'?report.widget_storage:null;
         const wifiProblem=({insert_sd:'Insert a microSD card for Wi-Fi',check_mount:'Check the microSD mount',
           check_wifi_assets:'Check Wi-Fi files on the microSD card'})[storage?.netrunner_wifi];
-        if(storage?.sd_mounted===true&&netrunner?.receiver_state!=='interrupted'){
+        if(netrunner?.receiver_state==='interrupted'){
+          const actions=lifecycleActions('netrunner');
+          observe('netrunner','—',actions.length?'Interrupted':'Recovery required',actions);
+          if(!actions.length&&!actionProblem)actionProblem='NetRunner could not verify its files. Keep the backup and refresh receiver status.';
+        }else if(storage?.sd_mounted===true){
           const card=storage.sd_writable===false?'microSD read-only':
             storage.sd_writable===true?'microSD mounted':'Check microSD access';
           const space=Number.isSafeInteger(storage.sd_free_mib)&&storage.sd_free_mib>=0?
             ' · '+storage.sd_free_mib+' MiB free':'';
           const files=storage.wifi_assets==='verified'?'Wi-Fi files verified':
             storage.wifi_assets==='absent'?'Wi-Fi files missing':'Wi-Fi files unverified';
-          observe('netrunner',installed??'—',files+' · '+card+space,lifecycleActions('netrunner'));
+          const state=installed?'Loaded · ':netrunner.receiver_state==='absent'?'Unloaded · ':'';
+          observe('netrunner',installed??'—',state+files+' · '+card+space,lifecycleActions('netrunner'));
         }else if(!loaded&&wifiProblem){
           observe('netrunner','—',wifiProblem,[]);
-        }else if(netrunner?.receiver_state==='interrupted'){
-          const actions=lifecycleActions('netrunner');
-          observe('netrunner','—',actions.length?'Interrupted':'Recovery required',actions);
-          if(!actions.length&&!actionProblem)actionProblem='NetRunner could not verify its files. Keep the backup and refresh receiver status.';
         }else if(showNetRunner||netrunner?.receiver_state==='absent')
           observe('netrunner',installed??'—',
             loaded?'Loaded':netrunner?.receiver_state==='absent'&&!report.files_present?'Unloaded':'Unknown',

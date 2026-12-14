@@ -476,6 +476,26 @@ function mount(request, options={}){
  failed.page.close();
 
  const classic={...receiver,device_name:'Ascent_VRX'};
+ {
+  const requests=[];
+  const client=mount(async(path,method,body)=>{
+   if(method==='POST'){requests.push(body);return {ok:true};}
+   const cleared=requests.length>0;
+   const recover={available:true,offers:[{release_id:'netrunner-classic-2.10.1@2.10.12',receiver_payload_version:'2.10.12'}]};
+   return {...verified,receiver:classic,files_present:!cleared,selection_epoch:15,
+     widget_storage:{sd_mounted:true,sd_writable:true,wifi_assets:'absent',netrunner_wifi:'check_wifi_assets'},
+     lifecycle:{...bound,receiver:classic,widgets:{netrunner:{
+       receiver_state:cleared?'absent':'interrupted',operations:cleared?{load:recover}:{recover}}}}};
+  },{advanced:false,selectedTarget:classic});
+  await flush();
+  await button(client.root,'Resume 2.10.12').onclick();await flush();
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].action,'recover');
+  assert.equal(requests[0].expected_selection_epoch,15);
+  assert(!client.root.textContent.includes('did not verify'));
+  assert(button(client.root,'Load 2.10.12'));
+  client.page.close();
+ }
  for(const [condition,expected] of [['insert_sd','Insert a microSD'],['check_mount','Check the microSD'],
                                   ['check_wifi_assets','Check Wi-Fi files']]){
   const client=mount(async()=>({ok:true,receiver_session,receiver:classic,widget_storage:{netrunner_wifi:condition},

@@ -19,6 +19,7 @@ import sqlite3
 import subprocess
 from threading import RLock
 import time
+from . import netrunner_card
 from .picker_unload import PICKER_MAX_FILES as _PICKER_MAX_FILES, PICKER_MAX_ROOT, PICKER_RELEASE
 from .receiver_profiles import receiver_profile_fields, reported_receiver_family, resolve_receiver_profile
 from .service_access import AccessDenied
@@ -2405,6 +2406,14 @@ class ReceiverService:
         if reported_receiver_family(target.device_name) == 'classic':
             if not target.serial_number:
                 raise AccessDenied('RECEIVER_IDENTITY_REQUIRED')
+            if provider_digest is not None and netrunner_card.supported(target):
+                with self.enrolled(target, key_type=None) as enrollment:
+                    handoff = self._read_netrunner_classic_handoff(enrollment)
+                state, pair = netrunner_card.observation(handoff, netrunner_card.releases())
+                if pair and (state != 'installed' or pair.provider_sha256 != provider_digest):
+                    raise AccessDenied('NETRUNNER_PROVIDER_MISMATCH')
+                if target.binding != self._selector.capture().binding:
+                    raise AccessDenied('RECEIVER_BINDING_CHANGED')
         else:
             profile, supported = self._netrunner_releases(target, release_pins)
             if provider_digest is not None:
@@ -2551,15 +2560,13 @@ fi
         handoff = {'sd': None}
         sd_report, _, stream = sd_report.partition('__CLASSIC_STREAM__\n')
         stream, _, assets = stream.partition('__CLASSIC_WIFI_ASSETS__\n')
+        assets, _, owner = assets.partition('__CARD_OWNER__\n')
+        if re.fullmatch(r'(?:empty|unknown|(?:pending|installed) [a-f0-9]{64})\n', owner):
+            handoff['card_owner'] = owner.strip()
         if assets == 'ABSENT\nEND\n':
             handoff['wifi_assets'] = 'absent'
         elif assets.endswith('END\n'):
-            expected = {
-                '8188fu.ko': 'bba7c6739bb4839821c336255714439849b453d0b94197f4b32847422ce85ee1',
-                'hostapd': 'c6b43d30f51ebcdd98bdd57491520925deb0df08c3b538c7953fdcd039eeffa7',
-                'hostapd_cli': '4623a4c9e37d48119feefd0ae9d228ac0fbe2b401045f7ff8d4243f8b9089a70',
-                'busybox': '3f278e53cfd24c4ea0a2bdd148a53bd974e1cb6e79904562d5a7d1b451c465bc',
-            }
+            expected = netrunner_card.FILES
             seen = re.findall(r'^([0-9a-f]{64}) (8188fu\.ko|hostapd|hostapd_cli|busybox)$', assets, re.MULTILINE)
             exact = (len(assets.splitlines()) == 5 and len(seen) == len(expected)
                      and {name: digest for digest, name in seen} == expected)
@@ -2581,9 +2588,16 @@ fi
             handoff.pop('wifi_assets', None)
         return handoff
 
-    def _read_netrunner_classic_handoff(self, enrollment):
-        reply = self._transport._run_reviewed_widget_command(enrollment, _NETRUNNER_CLASSIC_HANDOFF, 10)
+    def _read_netrunner_classic_handoff(self, enrollment, *, boot=None):
+        probe = _NETRUNNER_CLASSIC_HANDOFF + netrunner_card.PROBE
+        if boot is not None:
+            from .receiver_ssh import netrunner_boot_guard
+            probe = netrunner_boot_guard(boot) + probe
+        reply = self._transport._run_reviewed_widget_command(enrollment, probe, 10)
         enrollment.check()
+        if boot is not None:
+            from .receiver_ssh import check_netrunner_boot_reply
+            check_netrunner_boot_reply(reply.get('stdout'))
         return self._netrunner_classic_handoff(reply)
 
     def netrunner_view_network(self, reviewed_target, release_pins):
@@ -4176,7 +4190,7 @@ fi
         if (target.binding != self._selector.capture().binding
                 or report['receiver'] != self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        if report.get('recovery_required') or 'files_present' not in report:
+        if 'classic_handoff_verified' in report or report.get('recovery_required') or 'files_present' not in report:
             return report
         profile, supported = self._netrunner_releases(target, release_pins)
         release, pairs = netrunner_pairs(profile, supported)
@@ -4243,10 +4257,13 @@ fi
             with self.enrolled(target, key_type=None) as enrollment:
                 handoff = self._read_netrunner_classic_handoff(enrollment)
             from .service_dependencies import storage_checks
-            return {'receiver': self._widget_target_document(target), 'installed_version': None,
-                    'widget_storage': storage_checks(handoff),
-                    'classic_handoff_verified': handoff.get('wifi_assets') == 'verified',
-                    'available_releases': [], 'release_archives': []}
+            report = {'receiver': self._widget_target_document(target), 'installed_version': None,
+                      'widget_storage': storage_checks(handoff),
+                      'classic_handoff_verified': handoff.get('wifi_assets') == 'verified',
+                      'available_releases': [], 'release_archives': []}
+            if netrunner_card.supported(target):
+                return netrunner_card.offers(report, handoff, library, release_pins)
+            return report
         _, supported = self._netrunner_releases(target, release_pins)
         root = Path(library)
         with self.enrolled(target, key_type=None) as enrollment:
@@ -4311,6 +4328,9 @@ fi
         if ((expected_binding is not None and target.binding != expected_binding)
                 or reviewed_target != self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if reported_receiver_family(target.device_name) == 'classic':
+            return netrunner_card.apply(self, target, expected_binding, library, release_pins,
+                                        release_id, action, expected_boot_id)
         from .tracker_bench import imported_netrunner_pair, netrunner_pairs
         profile, supported = self._netrunner_releases(target, release_pins)
         component, pairs = netrunner_pairs(profile, supported)
