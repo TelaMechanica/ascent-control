@@ -69,6 +69,8 @@ class ManagedCredential:
         try:
             private = self.private_key.decode('ascii')
             host_key_fingerprint(self.public_key)
+            if self.public_key.split()[0] == 'ssh-rsa':
+                raise ValueError('Legacy RSA applies only to receiver host keys')
         except (ValueError, RuntimeError):
             raise CredentialError('CREDENTIAL_DATA_INVALID') from None
         if not private.startswith('-----BEGIN OPENSSH PRIVATE KEY-----\n') or not private.rstrip().endswith('-----END OPENSSH PRIVATE KEY-----'):
@@ -296,6 +298,33 @@ class PortableKeyStore:
                 'protection': self.protection,
                 'key_path': str(self._path),
                 'receiver_access': False}
+
+
+class PortableEcdsaStore(PortableKeyStore):
+    """Dedicated portable P-256 key, independent of the default portable file."""
+    KEY_NAME = 'receiver_access_ecdsa'
+
+    def __init__(self, root, *, retained=()):
+        super().__init__(root)
+        self._retained = retained
+
+    def load_for_enrollment(self, fingerprint):
+        # Compare locally before any authentication. Never try a list of keys
+        # against the receiver or overwrite a credential during selection.
+        primary = self.load()
+        if host_key_fingerprint(primary.public_key) == fingerprint:
+            return primary
+        for store in self._retained:
+            try:
+                previous = store.load()
+            except CredentialError as error:
+                if str(error) == 'CREDENTIAL_NOT_PRESENT':
+                    continue
+                raise
+            if (previous.public_key.startswith('ecdsa-sha2-nistp256 ') and
+                    host_key_fingerprint(previous.public_key) == fingerprint):
+                return previous
+        raise CredentialError('CREDENTIAL_NOT_PRESENT')
 
 
 def generate_windows_credential(store, *, key_type='ed25519'):

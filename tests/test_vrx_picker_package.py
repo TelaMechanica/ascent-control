@@ -1,0 +1,146 @@
+"""Supply ASCENT_PICKER_PACKAGE_DIR containing the unified release on Linux.
+
+This runs the actual admission, provisioning, receipt and lifecycle scripts on
+a temporary receiver filesystem. The radio, display and ARM supervisor are
+not exercised. Receiver-specific firmware and paths are fixture substitutions.
+"""
+from contextlib import nullcontext
+from hashlib import sha256
+from io import BytesIO
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tarfile import TarFile
+from types import SimpleNamespace
+
+import pytest
+
+from ascent_core import mapster_shared, picker_unload as picker, receiver_ssh, tracker_bench
+from ascent_core.service_access import AccessDenied
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != 'linux' or not os.environ.get('ASCENT_PICKER_PACKAGE_DIR'),
+    reason='Requires Linux and the unified Picker archive in ASCENT_PICKER_PACKAGE_DIR',
+)
+
+BOOT = '12345678-1234-1234-1234-123456789abc'
+GUI = b'#!/bin/sh\necho GUI\n'
+GROUND = (b'#!/bin/sh\nnice -n -2 ./ar_ldy_gnd --board_type $board_type --board_ver $board_ver '
+          b'--rf_board $RF_BOARD &\n')
+FIRMWARE = {
+    '19.2.14': ('1abc70673b05110c79833d85e9e066193f4c10f962c18e26805f1fe88699ae19',
+                '4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06'),
+    '19.2.17': ('28d82894a1e11f3ae59b69b1ee6d53e975bce725e0283c25e55269c620a7b99d',
+                'b05695c528c7e582eeb51324c63b01c6ff2767c377cc66bf78dad0353b92d935'),
+}
+
+
+@pytest.mark.parametrize('firmware', FIRMWARE)
+def test_ascent_vrx_picker_verified_package(tmp_path, firmware):
+    downloads = Path(os.environ['ASCENT_PICKER_PACKAGE_DIR'])
+    library = tmp_path / 'widgets'
+    assert tracker_bench.import_candidate(
+        {'downloads': downloads}, library, 'downloads', picker.CLASSIC_PACKAGE, {})
+    startup = picker.read_classic_picker_startup(library)
+    kit = picker.read_classic_picker_kit(library)
+    # The same package must retain the existing Max worker, even when both
+    # profiles' payloads are present in the library.
+    assert picker.picker_max_load_available(library, picker.CLASSIC_VERSION)
+
+    fpv = tmp_path / 'usrdata/fpv'
+    fpv.mkdir(parents=True)
+    for name, data in [('ar_ldy_gnd', firmware.encode()), ('gui_run.sh', GUI), ('fpv_gnd_run.sh', GROUND)]:
+        (fpv / name).write_bytes(data)
+        (fpv / name).chmod(0o755)
+    boot = tmp_path / 'boot'
+    boot.write_text(BOOT)
+    ui = tmp_path / 'ui'
+    ui.write_bytes(b'wrong-image')
+    observer = mapster_shared._ATTACH.split("<<'OBSERVER'\n")[1].split('\nOBSERVER')[0]
+    attached = GROUND.replace(GROUND.splitlines()[1], observer.encode())
+    ground_pin, ui_pin = FIRMWARE[firmware]
+    pins = {
+        'd6cba209b085430e7af8493ba19cbd09b6d15c23ae8169acde4a68afaf549de5': GUI,
+        '4702a8049dfe33956610913d96b6f55386216333a419a991c58ceae3a2c818d7': GROUND,
+        'f64dc6ba29f4118b2ff42ebe907ec0c71544a9890d9e5234df640442d235b93f': attached,
+        ground_pin: firmware.encode(),
+        ui_pin: ('ui-' + firmware).encode(),
+    }
+
+    def translate(text):
+        # Preserve the embedded launcher as data. Never run the receiver's
+        # executables or modify the content of the transferred native files.
+        for pin, payload in pins.items():
+            text = text.replace(pin, sha256(payload).hexdigest())
+        return (text.replace(observer, '@@OBSERVER@@')
+                .replace('/usrdata', str(tmp_path / 'usrdata'))
+                .replace('/tmp/ascent-', str(tmp_path / 'ascent-'))
+                .replace('/tmp/fpvdata/bin/GlassesUI', str(ui))
+                .replace('/proc/sys/kernel/random/boot_id', str(boot))
+                .replace('/bin/sh "$root/native-start.sh" start', ': simulated-supervisor')
+                .replace('sync\n', ':\n')
+                .replace('@@OBSERVER@@', observer))
+
+    def run(command, payload):
+        return subprocess.run(['sh', '-c', translate(command)], input=payload, capture_output=True, timeout=15)
+
+    def capture(args, env, *, source, timeout):
+        stream = BytesIO()
+        with TarFile(fileobj=source) as archive, TarFile(fileobj=stream, mode='w') as tar:
+            for info in archive:
+                data = archive.extractfile(info).read()
+                if info.name in ('stage-classic-startup.sh', 'classic-picker-lifecycle.sh'):
+                    data = translate(data.decode()).encode()
+                info.size = len(data)
+                tar.addfile(info, BytesIO(data))
+        # The reviewed stream must handle a lost SSH exit after a valid footer.
+        return 255, run(args[-1], stream.getvalue()).stdout
+
+    def reviewed(enrollment, script, timeout, *, source_data=None):
+        result = run(script, translate(source_data.decode()).encode() if source_data else None)
+        return {'rc': result.returncode, 'stdout': result.stdout.decode()}
+
+    ssh = receiver_ssh.ReadinessSsh(channel=None, capture=capture)
+    ssh._authenticated_args = lambda *a, **kw: nullcontext((['fixture'], {}))
+    ssh._run_reviewed_widget_command = reviewed
+    lease = SimpleNamespace(target=None, host_public_key=None, credential=None, check=lambda: None)
+
+    def step(action, expected, rc=0):
+        result = ssh._classic_picker_step(lease, kit, action, BOOT)
+        assert (result['rc'], result['stdout'].strip()) == (rc, expected)
+
+    step('status', 'PICKER_CLASSIC_STOCK_ABSENT')
+    receipt = ssh._provision_classic_widget_host(lease, startup, BOOT)
+    assert receipt == {'rc': 0, 'stdout': 'CLASSIC_WIDGET_HOST_READY\n'}
+    parent = tmp_path / 'usrdata/ascent'
+    root = parent / 'native-widgets-v1'
+    neighbour = root / 'ascent_map_engine'
+    config = parent / 'widget_state/picker.conf'
+    neighbour.write_text('preserved')
+    config.write_text('preserved')
+    step('status', 'PICKER_CLASSIC_ABSENT')
+    with pytest.raises(AccessDenied, match='WIDGET_HOST_SETUP_UNCONFIRMED'):
+        step('load', 'unexpected')
+    assert (fpv / 'fpv_gnd_run.sh').read_bytes() == GROUND
+    assert not (parent / 'widget_state/picker.enabled').exists()
+    ui.write_bytes(pins[ui_pin])
+
+    for _ in range(2):
+        step('load', 'PICKER_CLASSIC_LOAD_STAGED')
+        step('status', 'PICKER_CLASSIC_PAIRED')
+        boot.write_text('stale')
+        step('unload', '', 70)
+        boot.write_text(BOOT)
+        step('status', 'PICKER_CLASSIC_PAIRED')
+        step('unload', 'PICKER_CLASSIC_UNLOADED')
+        step('status', 'PICKER_CLASSIC_ABSENT')
+        assert (fpv / 'fpv_gnd_run.sh').read_bytes() == attached
+        assert (root / 'gui_run.original.sh').read_bytes() == GUI
+        assert (root / 'fpv_gnd_run.original.sh').read_bytes() == GROUND
+        assert neighbour.read_text() == config.read_text() == 'preserved'
+        assert not (parent / '.picker-release-v1').exists()
+
+    (library / picker.CLASSIC_PICKER_KIT).write_bytes(b'changed')
+    with pytest.raises(AccessDenied, match='PICKER_PAYLOAD_UNVERIFIED'):
+        picker.read_classic_picker_kit(library)

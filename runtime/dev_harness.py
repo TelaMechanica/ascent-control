@@ -112,7 +112,7 @@ if str(ROOT.parent) not in sys.path:
     sys.path.insert(0, str(ROOT.parent))
 from ascent_core.receiver_profiles import receiver_profile_fields, reported_receiver_family, resolve_receiver_profile
 from ascent_core.service_credentials import (CredentialError, ProtectedCredentialStore,
-                                             PortableKeyStore, generate_windows_credential)
+                                             PortableKeyStore, PortableEcdsaStore, generate_windows_credential)
 
 
 def _host_credential_store():
@@ -745,19 +745,22 @@ def _selected_service_credential(kind):
     if local_settings.service_key_mode() == 'portable':
         portable = PortableKeyStore(local_settings.config_root() / 'Keys')
         if kind == 'ecdsa':
-            # Preserve the configured portable key; use an independently protected
-            # P-256 credential only when the portable key has another algorithm.
+            keys = local_settings.config_root() / 'Keys'
+            if os.path.lexists(keys / PortableEcdsaStore.KEY_NAME):
+                retained = ProtectedCredentialStore(local_settings.config_root() / 'service-credentials-p256-v1')
+                return PortableEcdsaStore(keys, retained=(portable, retained))
             try:
                 credential = portable.load()
-                is_ecdsa = credential.public_key.split()[0] == 'ecdsa-sha2-nistp256'
             except CredentialError as error:
                 if str(error) != 'CREDENTIAL_NOT_PRESENT':
                     raise
-                is_ecdsa = False
-            if not is_ecdsa:
-                alternate = ProtectedCredentialStore(local_settings.config_root() / 'service-credentials-p256-v1')
-                if alternate.status().get('credential_present') is True:
-                    return alternate
+            else:
+                if credential.public_key.startswith('ecdsa-sha2-nistp256 '):
+                    return portable
+            alternate = ProtectedCredentialStore(local_settings.config_root() / 'service-credentials-p256-v1')
+            if alternate.status().get('credential_present') is True:
+                return alternate
+            return PortableEcdsaStore(keys)
         return portable
     if kind == 'ed25519':
         return ProtectedCredentialStore(local_settings.config_root() / 'service-credentials-v1')
@@ -916,7 +919,9 @@ def netrunner_widget_status(*, include_panel=True):
         picker = None
         try:
             if family == 'classic':
-                picker = service.picker_classic_runtime(reviewed_target=target)
+                picker = service.picker_classic_inventory(
+                    reviewed_target=(binding, target), boot_id=initial_session['boot_id'],
+                    library=local_settings.widget_library_root())
             elif family == 'max':
                 picker = service.picker_max_inventory(reviewed_target=target)
         except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
@@ -1068,6 +1073,12 @@ def netrunner_widget_action(body):
                 library=local_settings.widget_library_root(), action=body['action'], release_id=body['release_id'])
             return {'ok': True, 'widget_id': 'mapster', 'action': body['action']}
         if body['widget_id'] == 'picker':
+            from ascent_core.picker_unload import CLASSIC_PICKER_RELEASE
+            if body.get('release_id') == CLASSIC_PICKER_RELEASE:
+                service.apply_picker_classic_action(
+                    reviewed_target=(binding, body['expected_target']), library=local_settings.widget_library_root(),
+                    boot_id=session['boot_id'], action=body['action'])
+                return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
             if body['action'] in ('show', 'hide'):
                 visibility = service.picker_max_visibility(
                     reviewed_target=body['expected_target'], visible=body['action'] == 'show')

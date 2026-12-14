@@ -341,6 +341,12 @@ _CLASSIC_STOCK_TRANSFER_DIGEST = 'ff0e0a21bb5388860d3f56da3a2354a7f98bbaeecbf7d3
 _CLASSIC_STOCK_RELOAD_TRANSFER_DIGEST = '46499d8034ed7a459a7c4d796c200c7d3016e793430b5be7db56c6776b1a2c87'
 
 
+def shared_engine_transfer(archives):
+    files = verify_release_payload(archives[CLASSIC_STOCK_PAYLOAD], archive_digest=_CLASSIC_STOCK_PAYLOAD_DIGEST,
+                                   file_digests=CLASSIC_STOCK_FILES)
+    return _receiver_transfer({name: files[name] for name in _CLASSIC_COMPONENTS})
+
+
 def build_mapster_classic_stock_transfer(archive, *, reload=False):
     files = verify_release_payload(archive, archive_digest=_CLASSIC_STOCK_PAYLOAD_DIGEST,
                                    file_digests=CLASSIC_STOCK_FILES)
@@ -455,7 +461,7 @@ def mapster_classic_stock_kit_available(library):
     return True
 
 
-def run_mapster_classic_stock_action(status, archives, execute, stage, *, action):
+def run_mapster_classic_stock_action(status, archives, execute, stage, *, action, fresh_install=None):
     payload = verify_mapster_classic_stock_kit(archives)
     reload_transfer = build_mapster_classic_stock_transfer(payload, reload=True)
     before = run_mapster_classic_inventory(status, execute)
@@ -491,6 +497,8 @@ def run_mapster_classic_stock_action(status, archives, execute, stage, *, action
         absent = execute(CLASSIC_STOCK_ABSENCE_COMMAND, 10)
         if absent.get('rc') != 0 or absent.get('stdout') != 'MAPSTER_CLASSIC_RUNTIME_ABSENT\n':
             raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+        if fresh_install is not None:
+            return fresh_install()
         run(CLASSIC_STOCK_INSTALL_ARCHIVE, transfer=build_mapster_classic_stock_transfer(payload))
 
     for name in (CLASSIC_STOCK_BOOT_ARCHIVE, CLASSIC_OBSERVER_BOOT_ARCHIVE):

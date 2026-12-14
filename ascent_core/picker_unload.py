@@ -76,6 +76,7 @@ _PICKER_MAX_PRESENTATIONS = {
     'ascent-picker-bench-2f9a278.zip': '075f3e5ee752c479580da9fa8354cbbf52008e81e13eab56b9c7caa9efab3587',
     'ascent-picker-bench-3f2ca29.zip': '8724a6f30e570682cb663ad8378f49986555f5d67f0badfa81afedbc2fd050e0',
     'ascent-picker-bench-94ba4e3.zip': 'a57a57d6cf6ae718ef6722bfcf66cf1fce3cb1367ac6cdc591ded1a654ba4b69',
+    'ascent-picker-bench-160ebda.zip': 'e2a3a3c9239f99d238c342b0eaf66b938c26570176259ebc5c9d0a26f8d1a2b0',
 }
 PICKER_MAX_PROVIDERS = tuple(_PICKER_MAX_PRESENTATIONS)
 
@@ -89,7 +90,10 @@ EXTRA_RELEASES = {}
 
 
 def releases():
-    return {PICKER_RELEASE.version: PICKER_RELEASE, **EXTRA_RELEASES}
+    return {PICKER_RELEASE.version: PICKER_RELEASE,
+            CLASSIC_VERSION: replace(PICKER_RELEASE, version=CLASSIC_VERSION,
+                                     provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-160ebda.zip']),
+            **EXTRA_RELEASES}
 
 
 def version_key(version):
@@ -321,3 +325,54 @@ def lock_commands(owner, token):
         f'test "$(cut -d. -f1 /proc/uptime)" -lt {int(expires) - 60} || exit 8\n'
     )
     return guard, present + f'rmdir {path} && {RELEASE_LOCK} && echo PICKER_RELEASED'
+
+
+# First-generation revision 16. The running owner is a component, never a
+# paired desktop version until a receiver receipt and all three files match.
+CLASSIC_VERSION = '1.2.10'
+CLASSIC_PACKAGE = f'ascent-picker-{CLASSIC_VERSION}.zip'
+CLASSIC_PICKER_RELEASE = f'picker-classic-{CLASSIC_VERSION}'
+CLASSIC_PICKER_KIT = 'ascent-picker-classic-lifecycle-1.2.10.zip'
+CLASSIC_STARTUP_WORKER = 'classic-widget-stage-1.2.10.zip'
+CLASSIC_STARTUP_KIT = 'classic-widget-startup-1.2.10.zip'
+CLASSIC_ARCHIVES = {
+    CLASSIC_PICKER_KIT: 'fae80718f281e2dd64c6eb35d1ff1d4f81c5bb30db8daac2d40bb80033c8aae7',
+    CLASSIC_STARTUP_WORKER: 'c9ddea70fae7ece3f108aa30162555fc4c83017ddc3bfee80457791186f7f3ba',
+    CLASSIC_STARTUP_KIT: '0d83fda0d79aea8c9468fddee32c495c7cc76eefc56e9a8bd6af84bceda4ff23',
+}
+CLASSIC_FILES = {
+    'ascent_picker_rt': '52a7c762d95dc13da22810e6c2b2c745a9d4dc7df02de8d77f38de11541a1ced',
+    'ascent_picker_overlay': 'cffb0d28d1ca98ef7f3aecccd9d13459551950deef8ffc2fafa157d881931830',
+    'ascent_picker_ipc_client': '88972c8684f66cd860fc30bd0f271686e44e1e8b0597df8615cae6eea1c99302',
+}
+
+
+def classic_pair():
+    from .tracker_bench import UNIFIED_WIDGET_SPECS
+    spec = UNIFIED_WIDGET_SPECS.get(CLASSIC_PACKAGE)
+    if not spec or spec[:2] != ('picker', CLASSIC_VERSION):
+        raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED')
+    return PairedRelease('picker', 'classic', CLASSIC_VERSION, '1.2.0', spec[2].digest,
+                         CLASSIC_ARCHIVES[CLASSIC_PICKER_KIT], CLASSIC_FILES)
+
+
+def _classic_assets(library):
+    from . import tracker_bench
+    if CLASSIC_PACKAGE not in tracker_bench.UNIFIED_WIDGET_SPECS:
+        raise FileNotFoundError(CLASSIC_PACKAGE)
+    try:
+        assets = tracker_bench.verified_support_files(library, CLASSIC_PACKAGE)
+    except ValueError as exc:
+        raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED') from exc
+    if any(sha256(assets.get(name, b'')).hexdigest() != pin for name, pin in CLASSIC_ARCHIVES.items()):
+        raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+    return assets
+
+
+def read_classic_picker_kit(library):
+    return _classic_assets(library)[CLASSIC_PICKER_KIT]
+
+
+def read_classic_picker_startup(library):
+    assets = _classic_assets(library)
+    return assets[CLASSIC_STARTUP_KIT], assets[CLASSIC_STARTUP_WORKER]

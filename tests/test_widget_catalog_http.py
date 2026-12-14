@@ -65,7 +65,8 @@ def test_manager_status_requires_one_verified_receiver_boot(path, server, monkey
         observed.append(family)
         return {'state': 'Absent'}
     monkeypatch.setattr(service, 'picker_max_inventory', lambda reviewed_target: inventory('max', reviewed_target))
-    monkeypatch.setattr(service, 'picker_classic_runtime', lambda reviewed_target: inventory('classic', reviewed_target))
+    monkeypatch.setattr(service, 'picker_classic_inventory',
+                        lambda reviewed_target, **_: inventory('classic', reviewed_target[1]))
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
     code, report = request(server, 'GET', path, token=TOKEN)
@@ -613,3 +614,94 @@ def test_picker_upgrade_rejects_reselection_and_missing_generation(server, monke
     assert request(server, 'POST', endpoint, token=TOKEN, body=body)[0] == 200
     assert calls == [dict(reviewed_target=(binding, target), expected_boot_id=boot, action='update',
                           library=tmp_path, release_id=body['release_id'])]
+
+
+@pytest.mark.parametrize('action,layout,final,success', [
+    ('install', 'PICKER_CLASSIC_ABSENT', 'PICKER_CLASSIC_PAIRED', True),
+    ('update', 'PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PAIRED', True),
+    ('unload', 'PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_ABSENT', True),
+    ('unload', 'PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL', False),
+    ('install', None, None, False),
+])
+def test_classic_picker_manager_verifies_lifecycle(server, monkeypatch, tmp_path, action, layout, final, success):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from ascent_core import picker_unload
+    from ascent_core.service_access import ReceiverBinding
+    from ascent_core.service_receiver import ReceiverService
+    from ascent_core.tracker_bench import receiver_lifecycle
+
+    boot = '12345678-1234-1234-1234-123456789abc'
+    target = SimpleNamespace(device_name='Ascent_VRX', hardware='FPV-Ascent-Gnd-485-V1.1-1.0',
+                             serial_number='fixture', firmware='19.2.14', host='fixture', source_ip=None,
+                             binding=ReceiverBinding(1, 'fixture', 'attached'))
+    calls = []
+
+    def run(_enrollment, kit, operation, observed_boot):
+        assert kit == b'reviewed' and observed_boot == boot
+        calls.append(operation)
+        if operation == 'status':
+            state = layout if len(calls) == 1 else final
+            return {'rc': 0 if state else 3, 'stdout': state or ''}
+        return {'rc': 0, 'stdout': {'load': 'PICKER_CLASSIC_LOAD_STAGED', 'unload': 'PICKER_CLASSIC_UNLOADED'}[operation]}
+
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None, enrollments=None,
+                              transport=SimpleNamespace(_classic_picker_step=run), enabled=lambda: True)
+    identity = service._widget_target_document(target)
+    monkeypatch.setattr(service, 'widget_manager_session', lambda **_: (target.binding, {'boot_id': boot}))
+    monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(SimpleNamespace(check=lambda: None)))
+    monkeypatch.setattr(service, 'picker_classic_runtime', lambda **_: {'state': 'Loaded', 'version': '1.2.0'})
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_kit', lambda _library: b'reviewed')
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_startup', lambda _library: (b'host', b'worker'))
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
+
+    inventory = service.picker_classic_inventory(reviewed_target=(target.binding, identity), boot_id=boot, library=tmp_path)
+    operations = receiver_lifecycle({'receiver': identity, 'picker_inventory': inventory,
+                                     'receiver_session': {'boot_id': boot, 'receiver_id': identity['device_id']}}, [])['widgets']['picker']['operations']
+    offered = operations['load' if action == 'install' else action]
+    assert offered['available'] == bool(layout)
+    if layout:
+        assert offered['offers'] == [{'release_id': picker_unload.CLASSIC_PICKER_RELEASE, 'receiver_payload_version': '1.2.10'}]
+    calls.clear()
+    code, response = request(server, 'POST', '/api/widgets/manager/action', token=TOKEN, body={
+        'widget_id': 'picker', 'action': action, 'confirm': True, 'release_id': picker_unload.CLASSIC_PICKER_RELEASE,
+        'expected_target': identity, 'expected_boot_id': boot, 'expected_selection_epoch': 1,
+    })
+    assert (code, response['ok']) == ((200, True) if success else (409, False))
+    assert calls == (['status', 'load' if action != 'unload' else 'unload', 'status'] if layout else ['status'])
+    calls.clear()
+    for field, stale in (('expected_selection_epoch', 0), ('expected_boot_id', '87654321' + boot[8:])):
+        code, result = request(server, 'POST', '/api/widgets/manager/action', token=TOKEN, body={
+            'widget_id': 'picker', 'action': action, 'confirm': True, 'release_id': picker_unload.CLASSIC_PICKER_RELEASE,
+            'expected_target': identity, 'expected_boot_id': boot, 'expected_selection_epoch': 1, field: stale,
+        })
+        assert code == 409 and result['error'] in ('WIDGET_BOOT_CHANGED', 'RECEIVER_BINDING_CHANGED')
+    assert calls == []
+
+
+@pytest.mark.parametrize('kit,startup,reason', [
+    (False, False, 'classic_picker_package_missing'),
+    (True, False, 'classic_picker_startup_package_missing'),
+    (True, True, 'classic_picker_startup_unverified'),
+])
+def test_classic_first_load_reports_missing_prerequisite(monkeypatch, tmp_path, kit, startup, reason):
+    from ascent_core import picker_unload
+    from ascent_core.service_access import AccessDenied
+    from ascent_core.service_receiver import ReceiverService
+    from ascent_core.tracker_bench import receiver_lifecycle
+
+    def missing(*_args, **_kwargs):
+        raise FileNotFoundError()
+
+    def offline(**_kwargs):
+        raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
+
+    service = ReceiverService(selector=None, credentials=None, enrollments=None, transport=None, enabled=lambda: True)
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_kit', (lambda _: b'kit') if kit else missing)
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_startup', (lambda _: (b'startup', b'worker')) if startup else missing)
+    monkeypatch.setattr(service, '_classic_picker_step', lambda *_: None)
+    monkeypatch.setattr(service, 'picker_classic_runtime', offline)
+    target = {'device_name': 'Ascent_VRX'}
+    inventory = service.picker_classic_inventory(reviewed_target=target, boot_id='boot', library=tmp_path)
+    assert inventory == {'state': 'Unknown', 'lifecycle_reason': reason}

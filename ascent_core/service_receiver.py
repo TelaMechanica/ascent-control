@@ -544,6 +544,29 @@ _PICKER_MAX_INVENTORY = r"""set -e
     printf 'running %s\nmapped %s\nstartup %s\nPICKER_INVENTORY_COMPLETE\n' "$running" "$mapped" "$startup"
 """
 
+_PICKER_CLASSIC_IPC_CHECK = r"""
+client=/usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client
+if [ -e "$client" ] || [ -L "$client" ]; then
+    [ -f "$client" ] && [ ! -L "$client" ] || exit 8
+    digest=$(sha256sum "$client") || exit 8
+    [ "${digest%% *}" = 88972c8684f66cd860fc30bd0f271686e44e1e8b0597df8615cae6eea1c99302 ] || exit 8
+fi
+"""
+_PICKER_CLASSIC_OWNER_SHA256 = '52a7c762d95dc13da22810e6c2b2c745a9d4dc7df02de8d77f38de11541a1ced'
+_PICKER_CLASSIC_OWNER_STATUS = r"""
+pids=$(pidof ascent_picker_rt 2>/dev/null) || exit 0
+set -- $pids
+[ "$#" -eq 1 ] || exit 0
+case "$1" in *[!0-9]*) exit 0;; esac
+executable="/proc/$1/exe"
+expected=/usrdata/ascent/native-widgets-v1/ascent_picker_rt
+[ "$(readlink "$executable")" = "$expected" ] || exit 0
+digest=$(sha256sum "$executable") || exit 0
+[ "$(readlink "$executable")" = "$expected" ] || exit 0
+printf 'PICKER_CLASSIC_OWNER %s\n' "${digest%% *}"
+"""
+
+
 _PICKER_RUNTIME_STATUS = 'if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then (cd /usrdata/ascent/native-widgets-v1 && sha256sum -c payload.sha256 >/dev/null 2>&1) || exit 8; printf \'%s\\n\' STATUS | /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client; else for tool in timeout bash; do command -v "$tool" >/dev/null 2>&1 || { printf \'PICKER_IPC_UNAVAILABLE missing=%s\\n\' "$tool"; exit 0; }; done; timeout 3 bash -c \'exec 3<>/dev/tcp/127.0.0.1/50126 || exit 7; printf \'"\'"\'%s\\n\'"\'"\' STATUS >&3; cat <&3\'; fi'
 
 _NETRUNNER_RTSP_ENCODER_SHA256 = '313102f1bfdf3be77a90e2b6bb17eacd94431aeb40ccf54cdcf8c349038e0bef'
@@ -593,6 +616,27 @@ _OWNED_CONFIG_ROOT = (
     'sum=$(sha256sum "$engine"); test "${sum%% *}" = ' + '34f764af63d5a37e5823b6bd32e8a6ed115d5ec60ad83612f7d135fbb2069f66'
 )
 
+_CLASSIC_CONFIG_OWNER = r"""
+native=/usrdata/ascent/native-widgets-v1
+[ "$(readlink -f "$native")" = "$native" ] && [ -d "$native" ] || exit 1
+engine=$native/ascent_picker_rt
+[ ! -L "$engine" ] && [ -f "$engine" ] || exit 1
+pids=$(pidof ascent_picker_rt) || exit 1
+set -- $pids
+[ "$#" -eq 1 ] && [ "$(readlink "/proc/$1/exe")" = "$engine" ] || exit 1
+sum=$(sha256sum "/proc/$1/exe") || exit 1
+[ "${sum%% *}" = """ + _PICKER_CLASSIC_OWNER_SHA256 + r""" ] || exit 1
+"""
+_CLASSIC_CONFIG_PATH = r"""
+for path in /usrdata/ascent /usrdata/ascent/widgets "$root"; do
+    if [ -e "$path" ] || [ -L "$path" ]; then
+        [ -d "$path" ] && [ "$(readlink -f "$path")" = "$path" ] && [ -x "$path" ] || exit 1
+    fi
+done
+"""
+_CLASSIC_CONFIG_GUARD = (_CLASSIC_CONFIG_OWNER + _CLASSIC_CONFIG_PATH).strip()
+
+
 _CONFIG_DIGEST_COMMAND = (
     "set -e; root=/usrdata/ascent/widgets/picker; "
     + _OWNED_CONFIG_ROOT + '; '
@@ -609,10 +653,18 @@ _CONFIG_READ_COMMAND = (
 )
 
 
+def _picker_config_guard(target):
+    if target.device_name == 'Ascent_VRX':
+        if target.hardware != 'FPV-Ascent-Gnd-485-V1.1-1.0':
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        return _CLASSIC_CONFIG_GUARD
+    return _OWNED_CONFIG_ROOT
+
+
 def picker_configuration_candidates(text):
     if not isinstance(text, str) or not text.isascii() or len(text) > 2048 or not text.endswith('\n'):
         raise AccessDenied('PICKER_CONFIG_INVALID')
-    lines = text[:-1].split('\n')
+    lines = text.replace('\r\n', '\n')[:-1].split('\n')
     if len(lines) < 9 or lines[0] != 'ascent_picker_rt v1':
         raise AccessDenied('PICKER_CONFIG_INVALID')
     ranges = [('hold_ms', 0, 5000), ('rc_channel', 1, 16), ('rc_enabled', 0, 1),
@@ -640,7 +692,7 @@ def picker_configuration_candidates(text):
     return seen
 
 
-def picker_config_command(text, expected_digest):
+def picker_config_command(text, expected_digest, *, classic=False):
     from .picker_unload import inline_claim
     if expected_digest is not None and (
         not isinstance(expected_digest, str) or not re.fullmatch(r'[a-f0-9]{64}', expected_digest)
@@ -648,14 +700,17 @@ def picker_config_command(text, expected_digest):
         raise AccessDenied('PICKER_CONFIG_DIGEST_INVALID')
     expected = expected_digest or 'absent'
     digest = hashlib.sha256(text.encode('ascii')).hexdigest()
+    guard = _CLASSIC_CONFIG_GUARD if classic else _OWNED_CONFIG_ROOT
+    prepare = guard + '\numask 077\nmkdir -p "$root"\n' + _CLASSIC_CONFIG_PATH if classic else ''
     return f"""
 set -e
 root=/usrdata/ascent/widgets/picker
+{prepare}
 test "$(readlink -f "$root")" = "$root"
 {inline_claim()}
 stage=
 trap 'if [ -n "$stage" ]; then rm -f "$stage"; fi; unlock_picker' EXIT
-{_OWNED_CONFIG_ROOT}
+{guard}
 file="$root/config.txt"
 test ! -L "$file"
 old=absent
@@ -794,9 +849,12 @@ class ReceiverService:
                 'ssh_authenticated':False, 'initial_access_available':False, 'trust_recovery': recovery,
                 'compatible_client_key_types':compatible_key_types(target.device_name, target.firmware)}
 
-    def _load_compatible_credential(self, target, key_type):
+    def _load_compatible_credential(self, target, key_type, *, fingerprint=None):
         require_compatible_key_type(key_type, target.device_name, target.firmware)
-        credential = self._credentials(key_type).load()
+        from .service_credentials import PortableEcdsaStore
+        store = self._credentials(key_type)
+        credential = (store.load_for_enrollment(fingerprint)
+                      if fingerprint and isinstance(store, PortableEcdsaStore) else store.load())
         public_key = getattr(credential, 'public_key', None)
         parts = public_key.split() if isinstance(public_key, str) else []
         actual_type = {'ssh-ed25519':'ed25519', 'ecdsa-sha2-nistp256':'ecdsa'}.get(parts[0] if parts else None)
@@ -820,7 +878,7 @@ class ReceiverService:
             kinds = (key_type,)
         for kind in kinds:
             try:
-                credential = self._load_compatible_credential(target, kind)
+                credential = self._load_compatible_credential(target, kind, fingerprint=record.client_fingerprint)
             except CredentialError as error:
                 if str(error) != 'CREDENTIAL_NOT_PRESENT':
                     raise
@@ -881,7 +939,7 @@ class ReceiverService:
         credential = None
         for kind in kinds:
             try:
-                cand = self._load_compatible_credential(target, kind)
+                cand = self._load_compatible_credential(target, kind, fingerprint=record.client_fingerprint)
             except CredentialError as error:
                 if str(error) != 'CREDENTIAL_NOT_PRESENT':
                     raise
@@ -1902,14 +1960,159 @@ class ReceiverService:
             raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
         return target.binding, self._widget_target_document(target)
 
-    def picker_classic_runtime(self, *, reviewed_target):
+    def _classic_picker_step(self, reviewed_target, boot_id, kit, action):
+        self._require()
+        target = self._selector.capture()
+        if (target.binding, self._widget_target_document(target)) != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        from .receiver_profiles import widget_dependency_plan
+        plan = widget_dependency_plan(target.device_name, target.hardware, target.firmware)
+        if (not plan or plan['definition_id'] != 'vrx.classic' or not target.serial_number):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._classic_picker_step(enrollment, kit, action, boot_id)
+            enrollment.check()
+        if reply.get('rc') == 70:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if reply.get('rc') == 3 and action == 'status':
+            return None
+        if reply.get('rc') != 0:
+            raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
+        return reply['stdout'].rstrip('\n')
+
+    def picker_classic_inventory(self, *, reviewed_target, boot_id, library):
+        from .picker_unload import read_classic_picker_kit, read_classic_picker_startup
+
+        try:
+            kit = read_classic_picker_kit(library)
+        except (FileNotFoundError, NotADirectoryError):
+            kit = None
+        state = self._classic_picker_step(reviewed_target, boot_id, kit, 'status') if kit else None
+        if state is None:
+            reason = 'classic_picker_package_missing'
+            if kit:
+                try:
+                    read_classic_picker_startup(library)
+                except (FileNotFoundError, NotADirectoryError):
+                    reason = 'classic_picker_startup_package_missing'
+                else:
+                    reason = 'classic_picker_startup_unverified'
+            try:
+                runtime = self.picker_classic_runtime(reviewed_target=reviewed_target, expected_boot_id=boot_id)
+            except AccessDenied as error:
+                if str(error) != 'PICKER_RUNTIME_UNAVAILABLE':
+                    raise
+                runtime = None
+            return {**(runtime or {'state': 'Unknown'}), 'lifecycle_reason': reason}
+        if state == 'PICKER_CLASSIC_STOCK_ABSENT':
+            try:
+                read_classic_picker_startup(library)
+            except (FileNotFoundError, NotADirectoryError):
+                # No reviewed startup package: the independent host cannot be built.
+                return {'state': 'Absent', 'load_available': False,
+                        'lifecycle_reason': 'classic_picker_factory_setup_required'}
+            # A factory receiver is loadable: Load provisions this widget's own host
+            # (native-widgets-v1 + widget_state) from the reviewed startup package,
+            # independently of Mapster or any other widget, then stages Picker.
+            return {'state': 'Absent', 'load_available': True, 'factory_setup_required': True}
+        if state == 'PICKER_CLASSIC_ABSENT':
+            return {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True}
+        if state not in ('PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL', 'PICKER_CLASSIC_PAIRED'):
+            raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
+        report = {'state': 'Runtime unavailable', 'shared_layout_verified': True, 'unload_available': True}
+        if state == 'PICKER_CLASSIC_PARTIAL':
+            return {**report, 'load_available': True}
+        try:
+            runtime = self.picker_classic_runtime(reviewed_target=reviewed_target, expected_boot_id=boot_id)
+        except AccessDenied as error:
+            if str(error) != 'PICKER_RUNTIME_UNAVAILABLE':
+                raise
+            runtime = None
+        if runtime and runtime.get('version') == '1.2.0':
+            report.update(runtime)
+            if state == 'PICKER_CLASSIC_PAIRED':
+                from .picker_unload import CLASSIC_VERSION
+                report.update(version=CLASSIC_VERSION, component_version='1.2.0')
+            else:
+                report['update_available'] = True
+        elif runtime is None:
+            report['load_available'] = True
+        return report
+
+    def _classic_widget_host_step(self, reviewed_target, boot_id, startup):
+        self._require()
+        target = self._selector.capture()
+        if (target.binding, self._widget_target_document(target)) != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        from .receiver_profiles import widget_dependency_plan
+        plan = widget_dependency_plan(target.device_name, target.hardware, target.firmware)
+        if (not plan or plan['definition_id'] != 'vrx.classic' or not target.serial_number):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply = self._transport._provision_classic_widget_host(enrollment, startup, boot_id)
+            enrollment.check()
+        if reply.get('rc') == 70:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if reply.get('rc') != 0:
+            raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
+        return reply['stdout'].rstrip('\n')
+
+    def apply_picker_classic_action(self, *, reviewed_target, library, boot_id, action):
+        from .picker_unload import read_classic_picker_kit, read_classic_picker_startup
+
+        if action not in ('install', 'unload', 'update'):
+            raise AccessDenied('WIDGET_REQUEST_INVALID')
+        try:
+            kit = read_classic_picker_kit(library)
+        except OSError:
+            raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
+        from .picker_unload import CLASSIC_VERSION
+        loading = action != 'unload'
+        inventory = self.picker_classic_inventory(reviewed_target=reviewed_target, boot_id=boot_id, library=library)
+        # Factory receiver + Load: provision this widget's OWN independent host first
+        # (never on unload), then re-inventory. The host is built from the reviewed
+        # startup package and depends on no other widget. A host setup that does not
+        # yield a loadable layout fails closed below (shared_layout_verified), so a
+        # staging receipt is never mistaken for success.
+        if action == 'install' and inventory.get('factory_setup_required') is True:
+            try:
+                startup = read_classic_picker_startup(library)
+            except (FileNotFoundError, NotADirectoryError):
+                raise AccessDenied('PICKER_CLASSIC_STARTUP_PACKAGE_REQUIRED') from None
+            if self._classic_widget_host_step(reviewed_target, boot_id, startup) != 'CLASSIC_WIDGET_HOST_READY':
+                raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
+            inventory = self.picker_classic_inventory(reviewed_target=reviewed_target, boot_id=boot_id, library=library)
+        offer = {'install': 'load_available', 'update': 'update_available', 'unload': 'unload_available'}[action]
+        if not inventory or inventory.get(offer) is not True or not inventory.get('shared_layout_verified'):
+            raise AccessDenied('PICKER_CLASSIC_LAYOUT_UNVERIFIED')
+        result = self._classic_picker_step(reviewed_target, boot_id, kit, 'load' if loading else 'unload')
+        if result != ('PICKER_CLASSIC_LOAD_STAGED' if loading else 'PICKER_CLASSIC_UNLOADED'):
+            raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
+        deadline = time.monotonic() + (10 if loading else 0)
+        while True:
+            observed = self.picker_classic_inventory(reviewed_target=reviewed_target, boot_id=boot_id, library=library)
+            if observed and observed.get('shared_layout_verified') is True:
+                if loading and (observed.get('state'), observed.get('version')) == ('Loaded', CLASSIC_VERSION):
+                    return
+                if not loading and observed.get('state') == 'Absent':
+                    return
+            if time.monotonic() >= deadline:
+                raise AccessDenied('PICKER_LOAD_UNCONFIRMED' if loading else 'PICKER_REMOVAL_UNCONFIRMED')
+            time.sleep(0.5)
+
+    def picker_classic_runtime(self, *, reviewed_target, expected_boot_id=None):
         binding = self.picker_view_binding()
         identity = binding[1]
-        if reviewed_target != identity:
+        if reviewed_target != binding and reviewed_target != identity:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if (identity['device_name'], identity['hardware']) != ('Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0'):
             return None
-        raw = self.picker_view_runtime(reviewed_target=binding)['runtime_text']
+        result = self.picker_view_runtime(reviewed_target=binding, classic_owner=True)
+        if expected_boot_id and result.get('receiver_session', {}).get('boot_id') != expected_boot_id:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        raw = result['runtime_text']
         words = raw.rstrip('\n').split()
         pairs = [word.split('=', 1) for word in words[1:]]
         if (not raw.endswith('\n') or len(raw.splitlines()) != 1 or words[:1] != ['STATUS']
@@ -1920,7 +2123,10 @@ class ReceiverService:
                 or fields.get('busy') not in ('0', '1') or fields.get('faulted') != '0'
                 or ('lifecycle' in fields and (fields['lifecycle'], fields.get('loaded')) != ('1', '1'))):
             return None
-        return {'state': 'Loaded'}
+        report = {'state': 'Loaded'}
+        if result.get('owner_digest') == _PICKER_CLASSIC_OWNER_SHA256:
+            report['version'] = '1.2.0'
+        return report
 
     def _read_widget_session(self, enrollment, target, command, timeout, *, source_data=None):
         reply = self._transport._run_reviewed_widget_command(
@@ -1944,19 +2150,30 @@ class ReceiverService:
             return receiver_profile_fields(profile, target.firmware)
         return {}
 
-    def picker_view_runtime(self, *, reviewed_target):
+    def picker_view_runtime(self, *, reviewed_target, classic_owner=False):
         self._require()
         target = self._selector.capture()
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        command = _PICKER_RUNTIME_STATUS
+        if target.device_name == 'Ascent_VRX':
+            command = _PICKER_CLASSIC_IPC_CHECK + command
+        if classic_owner:
+            command = f'(\n{command}\n) && (\n{_PICKER_CLASSIC_OWNER_STATUS}\n)'
         with self.enrolled(target, key_type=None) as enrollment:
             enrollment.check()
-            reply, session = self._read_widget_session(enrollment, target, _PICKER_RUNTIME_STATUS, 5)
+            reply, session = self._read_widget_session(enrollment, target, command, 5)
             enrollment.check()
         output = reply.get('stdout')
         if reply.get('rc') != 0 or not isinstance(output, str) or not 0 < len(output) <= 4096:
             raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
-        return {'runtime_text': output, 'receiver_session': session, **self._widget_profile(target, session)}
+        result = {'runtime_text': output, 'receiver_session': session, **self._widget_profile(target, session)}
+        if classic_owner:
+            owner = re.search(r'(?m)^PICKER_CLASSIC_OWNER ([0-9a-f]{64})\n\Z', output)
+            if owner:
+                result.update(runtime_text=output[:owner.start()], owner_digest=owner[1])
+        return result
+
 
     def picker_view_select(self, *, reviewed_target, check_view, change):
         """Send one exact switch request to the receiver-owned Picker engine."""
@@ -1977,16 +2194,24 @@ class ReceiverService:
             raise AccessDenied('PICKER_FLEET_CHANGED')
         line = shlex.quote('SELECT BBID ' + bbid)
         script = "exec 3<>/dev/tcp/127.0.0.1/50126 || exit 7; printf '%s\\n' " + line + " >&3; cat <&3"
+        # The first-generation 19.2.17 image changed the GUI. Validate the
+        # executable for this receiver before asking its reviewed IPC client.
+        gui = '4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06'
+        if (target.device_name, target.hardware, target.firmware) == (
+                'Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0', '19.2.17'):
+            gui = 'b05695c528c7e582eeb51324c63b01c6ff2767c377cc66bf78dad0353b92d935'
         command = (
             "if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then "
             "test \"$(sha256sum /tmp/fpvdata/bin/GlassesUI | cut -d ' ' -f 1)\" = "
-            "4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06 || exit 8; "
+            f"{gui} || exit 8; "
             "(cd /usrdata/ascent/native-widgets-v1 && sha256sum -c payload.sha256 >/dev/null 2>&1) || exit 8; "
             "printf '%s\\n' " + line + " | /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client; "
             "else for tool in timeout bash; do command -v \"$tool\" >/dev/null 2>&1 || "
             "{ printf 'PICKER_IPC_UNAVAILABLE missing=%s\\n' \"$tool\"; exit 0; }; done; "
             "timeout 45 bash -c " + shlex.quote(script) + "; fi"
         )
+        if target.device_name == 'Ascent_VRX':
+            command = _PICKER_CLASSIC_IPC_CHECK + command
         with self.enrolled(target, key_type=None) as enrollment:
             check_view()
             enrollment.check()
@@ -2001,9 +2226,10 @@ class ReceiverService:
             return {'ok': False, 'error': 'PICKER_OUTCOME_UNKNOWN'}
         return {'ok': True, 'runtime_text': output}
 
-    def _read_picker_config(self, enrollment):
+    def _read_picker_config(self, enrollment, *, guard=_OWNED_CONFIG_ROOT):
         enrollment.check()
-        reply = self._transport._run_reviewed_widget_command(enrollment, _CONFIG_READ_COMMAND, 8)
+        command = _CONFIG_READ_COMMAND.replace(_OWNED_CONFIG_ROOT, guard)
+        reply = self._transport._run_reviewed_widget_command(enrollment, command, 8)
         enrollment.check()
         if reply.get('rc') != 0:
             raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
@@ -2011,8 +2237,8 @@ class ReceiverService:
         picker_configuration_candidates(text)
         return text
 
-    def _write_picker_config(self, enrollment, text, expected):
-        command = picker_config_command(text, expected)
+    def _write_picker_config(self, enrollment, text, expected, *, classic=False):
+        command = picker_config_command(text, expected, classic=classic)
         enrollment.check()
         reply = self._transport._run_reviewed_widget_command(enrollment, command, 15)
         enrollment.check()
@@ -2030,6 +2256,8 @@ class ReceiverService:
         target = self._selector.capture()
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        guard = _picker_config_guard(target)
+        classic = target.device_name == 'Ascent_VRX'
         if change is not None:
             if not isinstance(change, dict) or set(change) != {'configuration', 'expected_digest'}:
                 raise AccessDenied('PICKER_CONFIG_INVALID')
@@ -2041,25 +2269,36 @@ class ReceiverService:
             selected = self.picker_view_fleet(reviewed_target=reviewed_target)
             if configured - set(selected['candidates']):
                 raise AccessDenied('PICKER_FLEET_CHANGED')
+            if classic and 'rc_enabled 1' in text.splitlines():
+                observed = self.picker_view_runtime(reviewed_target=reviewed_target, classic_owner=True)
+                fields = observed.get('runtime_text', '').split()
+                if (observed.get('owner_digest') != _PICKER_CLASSIC_OWNER_SHA256
+                        or not fields or fields[0] != 'STATUS' or 'result=status' not in fields
+                        or 'faulted=0' not in fields or 'busy=0' not in fields
+                        or 'rc_fresh=1' not in fields or not {'rc_proto=1', 'rc_proto=2'}.intersection(fields)):
+                    raise AccessDenied('PICKER_RC_INPUT_UNVERIFIED')
         with self.enrolled(target, key_type=None) as enrollment:
             if change is None:
                 enrollment.check()
-                reply = self._transport._run_reviewed_widget_command(enrollment, _CONFIG_DIGEST_COMMAND, 15)
+                command = _CONFIG_DIGEST_COMMAND.replace(_OWNED_CONFIG_ROOT, guard)
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, 15)
                 enrollment.check()
                 receipt = reply.get('stdout', '').strip()
                 if reply.get('rc') != 0 or not re.fullmatch(r'absent|[a-f0-9]{64}', receipt):
                     raise AccessDenied('PICKER_CONFIG_UNAVAILABLE')
                 return {'digest': None if receipt == 'absent' else receipt}
             if expected is not None:
-                current = self._read_picker_config(enrollment)
+                current = self._read_picker_config(enrollment, guard=guard)
                 if hashlib.sha256(current.encode('ascii')).hexdigest() != expected:
                     raise AccessDenied('PICKER_CONFIG_CONFLICT')
                 # Receiver visibility is owned by the manager. A saved config
                 # Apply must never override an operator's prior Show or Hide.
-                lines = text.splitlines(keepends=True)
-                lines[8] = current.splitlines(keepends=True)[8]
-                text = ''.join(lines)
-            return self._write_picker_config(enrollment, text, expected)
+                newline = '\r\n' if current.partition('\n')[0].endswith('\r') else '\n'
+                lines = text.splitlines()
+                lines[8] = current.splitlines()[8]
+                text = newline.join(lines) + newline
+            return self._write_picker_config(enrollment, text, expected, classic=classic)
+
 
     def picker_max_visibility(self, *, reviewed_target, visible=None):
         """Read or change only display visibility on an owned MAX install."""
@@ -3575,6 +3814,60 @@ echo NETRUNNER_STARTUP_SAVED
                 check()
                 return reply
 
+            from . import mapster_shared as shared
+            from .mapster_status import shared_engine_transfer
+
+            def shared_step(command, data=None):
+                check()
+                kwargs = {} if data is None else {'source_data': data}
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, 45, **kwargs)
+                check()
+                if reply.get('rc') == 87:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+                return reply
+
+            def shared_action(*, provision=False):
+                if not stock:
+                    raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+                loading = action == 'install'
+                command = shared.action_command(boot_id, action)
+                data = shared_engine_transfer(archives) if loading else None
+                if loading and not shared.verified_engine_transfer(command, data):
+                    raise AccessDenied('MAPSTER_CLASSIC_STOCK_TRANSFER_UNVERIFIED')
+                if provision:
+                    from .picker_unload import CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER
+                    startup = (archives[CLASSIC_STARTUP_KIT], archives[CLASSIC_STARTUP_WORKER])
+                    check()
+                    reply = self._transport._provision_classic_widget_host(enrollment, startup, boot_id)
+                    check()
+                    if reply.get('rc') == 70:
+                        raise AccessDenied('WIDGET_BOOT_CHANGED')
+                    if reply.get('rc') != 0 or reply.get('stdout') != 'CLASSIC_WIDGET_HOST_READY\n':
+                        raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
+                if loading:
+                    attached = shared_step(shared.boot_command(boot_id))
+                    if attached.get('rc') != 0 or attached.get('stdout') != 'SHARED_WIDGET_BOOT_ATTACHED\n':
+                        raise AccessDenied('MAPSTER_CLASSIC_STARTUP_UNCONFIRMED')
+                result = shared_step(command, data)
+                expected = 'MAPSTER_SHARED_RUNNING\n' if loading else 'MAPSTER_SHARED_ABSENT\n'
+                if result.get('rc') != 0 or result.get('stdout') != expected:
+                    raise AccessDenied('MAPSTER_CLASSIC_ACTION_UNCONFIRMED')
+                return dict(ok=True, state='stock_loaded' if loading else 'stock_unloaded',
+                            runtime_active=loading, reboot_required=False)
+
+            snapshot = shared_step(shared.inventory_command(boot_id))
+            if snapshot.get('rc') != 3:
+                states = {'MAPSTER_SHARED_ABSENT\n': 'stock_unloaded',
+                          'MAPSTER_SHARED_RUNNING\n': 'stock_loaded',
+                          'MAPSTER_SHARED_PARTIAL\n': 'stock_staged'}
+                state = states.get(snapshot.get('stdout'))
+                if snapshot.get('rc') != 0 or state is None:
+                    raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+                if action == 'status':
+                    return dict(ok=True, state=state, stock_kit_verified=True,
+                                runtime_active=state == 'stock_loaded')
+                return shared_action()
+
             status = archives[CLASSIC_STATUS_ARCHIVE]
             if action == 'status':
                 report = run_mapster_classic_inventory(status, execute)
@@ -3593,7 +3886,8 @@ echo NETRUNNER_STARTUP_SAVED
                     check()
                     return reply
 
-                return run_mapster_classic_stock_action(status, archives, execute, stock_stage, action=action)
+                return run_mapster_classic_stock_action(status, archives, execute, stock_stage, action=action,
+                                                        fresh_install=lambda: shared_action(provision=True))
             load, restore = archives[CLASSIC_LOAD_ARCHIVE], archives[CLASSIC_RESTORE_ARCHIVE]
             if action == 'unload':
                 return run_mapster_classic_industrial_unload(status, archives[CLASSIC_UNLOAD_ARCHIVE],

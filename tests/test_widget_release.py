@@ -96,10 +96,10 @@ def test_picker_upgrade_and_recovery_require_fresh_receiver_state():
     def status():
         return receiver_lifecycle(report, [])['widgets']['picker']
     assert status()['receiver_payload_version'] == '1.2.1'
-    assert status()['importable_upgrades'] == ['1.2.9']
+    assert status()['importable_upgrades'] == ['1.2.10', '1.2.9']
     report['picker_inventory']['load_available'] = False
     assert not status()['operations']['update']['available']
-    assert status()['importable_upgrades'] == ['1.2.9']
+    assert status()['importable_upgrades'] == ['1.2.10', '1.2.9']
     report['picker_inventory']['load_available'] = True
     assert status()['operations']['update']['offers'] == [
         {'release_id': 'picker-max-1.2.9', 'receiver_payload_version': '1.2.9'}]
@@ -108,6 +108,16 @@ def test_picker_upgrade_and_recovery_require_fresh_receiver_state():
     assert status()['receiver_component_version'] == '1.2.1'
     assert not status()['operations']['update']['available']
     assert status()['operations']['unload']['available']
+    assert status()['importable_upgrades'] == ['1.2.10']
+    # Only an imported and verified upgrade can become actionable. Keep
+    # rollback available while the older release is still in the library.
+    report['picker_inventory']['available_versions'] = ['1.2.9', '1.2.10']
+    assert status()['operations']['update']['offers'] == [
+        {'release_id': 'picker-max-1.2.10', 'receiver_payload_version': '1.2.10'}]
+    report['picker_inventory']['version'] = '1.2.10'
+    assert status()['operations']['rollback']['offers'] == [
+        {'release_id': 'picker-max-1.2.9', 'receiver_payload_version': '1.2.9'}]
+    assert not status()['operations']['update']['available']
     report['picker_inventory'] = {'state': 'Interrupted', 'load_available': True}
     assert status()['operations']['recover']['available']
     assert not status()['operations']['load']['available']

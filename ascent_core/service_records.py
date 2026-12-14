@@ -17,11 +17,11 @@ from .service_access import AccessDenied, ReceiverBinding
 MAX_RECORD_BYTES = 16384
 
 
-SUPPORTED_HOST_KEYS = frozenset({'ssh-ed25519', 'ecdsa-sha2-nistp256'})
+SUPPORTED_HOST_KEYS = frozenset({'ssh-ed25519', 'ecdsa-sha2-nistp256', 'ssh-rsa'})
 
 
 def host_key_fingerprint(line):
-    """Full OpenSSH SHA256 over a strictly parsed Ed25519 or NIST P-256 key.
+    """Full OpenSSH SHA256 over a strictly parsed SSH public key.
 
     This validates a public-key representation, never a signature or device.
     Actual private-key possession remains the SSH transport's responsibility.
@@ -45,6 +45,15 @@ def host_key_fingerprint(line):
         if field() != parts[0].encode('ascii'): raise ValueError('algorithm mismatch')
         if parts[0] == 'ssh-ed25519':
             if len(field()) != 32: raise ValueError('key size')
+        elif parts[0] == 'ssh-rsa':
+            exponent, modulus = field(), field()
+            for value in (exponent, modulus):
+                if (not value or value[0] & 0x80 or
+                        (value[0] == 0 and (len(value) == 1 or not value[1] & 0x80))):
+                    raise ValueError('invalid positive RSA integer')
+            e, n = int.from_bytes(exponent, 'big'), int.from_bytes(modulus, 'big')
+            if not (3 <= e < 2**32 and e % 2 and n.bit_length() >= 2048 and n % 2):
+                raise ValueError('invalid RSA key parameters')
         else:
             if field() != b'nistp256': raise ValueError('curve')
             point = field()

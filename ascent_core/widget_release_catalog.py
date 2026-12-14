@@ -190,6 +190,10 @@ def support_archives(filename):
     # sets can extend the standard three members of a distribution.
     if filename == 'ascent-mapster-1.2.5.zip':
         from .mapster_status import CLASSIC_ARCHIVES
+        from .picker_unload import CLASSIC_ARCHIVES as startup, CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER
+        return {**CLASSIC_ARCHIVES, **{name: startup[name] for name in (CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER)}}
+    if filename == 'ascent-picker-1.2.10.zip':
+        from .picker_unload import CLASSIC_ARCHIVES
         return CLASSIC_ARCHIVES
     return {}
 

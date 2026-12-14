@@ -1118,6 +1118,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\mapster_shared.py">
+      <Link>ascent_core\mapster_shared.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\picker_unload.py">
       <Link>ascent_core\picker_unload.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

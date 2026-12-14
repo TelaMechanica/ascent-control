@@ -281,7 +281,7 @@ def test_openssh_signed_catalog_and_independent_upgrade(tmp_path, monkeypatch, c
 
     old, _, _ = fixture('1.2.8', 'b' * 40)
     prior = encode(doc(old))
-    new, package, _ = fixture('1.2.10')
+    new, package, _ = fixture('1.2.11')
     data = encode(doc(old, new, sequence=2))
     signature = sign(data)
     args = dict(fingerprint=fingerprint, keygen=verifier)
@@ -307,7 +307,7 @@ def test_openssh_signed_catalog_and_independent_upgrade(tmp_path, monkeypatch, c
     distribution.main()
     result = json.loads(capsys.readouterr().out)
     assert result['scope'] == 'publisher-authenticated' and result['publisher'] == fingerprint
-    assert result['version'] == '1.2.10'
+    assert result['version'] == '1.2.11'
     catalog_path.write_bytes(data + b' ')
     with pytest.raises(SystemExit):
         distribution.main()
@@ -359,7 +359,7 @@ def test_reused_receiver_component_is_byte_identical_across_zip_timestamps(monke
     monkeypatch.setattr(time, 'time', lambda: 1700000000)
     old, _, _ = fixture('1.2.8', 'b' * 40)
     monkeypatch.setattr(time, 'time', lambda: 1700000006)
-    new, _, _ = fixture('1.2.10')
+    new, _, _ = fixture('1.2.11')
     assert old['bundle'] == new['bundle']
     assert old['provider'] != new['provider']
 
@@ -408,7 +408,7 @@ def test_request_catalog_respects_release_adapter_and_legacy_limits(name, action
 def test_admission_requires_exact_trusted_provider_and_catalog_membership(monkeypatch):
     from ascent_core import tracker_bench as bench
     loaded = catalog.validate_catalog(bench.station_catalog())
-    original = next(row for row in loaded['releases'] if row['widget'] == 'picker')
+    original = next(row for row in loaded['releases'] if row['package']['name'] == 'ascent-picker-1.2.9.zip')
     monkeypatch.setattr(bench, 'station_catalog', lambda: encode(loaded))
     assert bench.manager_release_supported('picker', 'install', 'picker-max-1.2.9')
     digest = original['provider']['sha256']
@@ -481,7 +481,7 @@ def signed_store(tmp_path):
                                '-n', 'ascent.widget.release-catalog.v1'], input=raw,
                               capture_output=True, check=True).stdout
     prior, first, _ = fixture('1.2.9', 'b' * 40)
-    new, second, _ = fixture('1.2.10', 'c' * 40)
+    new, second, _ = fixture('1.2.11', 'c' * 40)
     baseline = encode(doc(prior))
     newer = encode(doc(prior, new, sequence=2))
     def open_store(floor=baseline, pin=fingerprint):

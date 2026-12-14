@@ -53,7 +53,7 @@
       },
       "package": {
         "name": "ascent-mapster-1.2.5.zip",
-        "sha256": "f74d4be5613fdec64e35feeeac4f582332f1c6b438e5e4ad3845458e3510c704"
+        "sha256": "0215f99107331c1e4e376214bb3c19c2b8158acb622d38b41bcdb8f8f5634df5"
       },
       "package_schema": "ascent.widget.package.v1",
       "provider": {
@@ -109,6 +109,28 @@
       "sdk": "ascent.widget.runtime-capabilities.v1",
       "version": "2.10.12",
       "widget": "netrunner"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
+        "name": "ascent-picker-1.2.1-bundle.zip",
+        "sha256": "5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a",
+        "version": "1.2.1"
+      },
+      "package": {
+        "name": "ascent-picker-1.2.10.zip",
+        "sha256": "d97f820cd7a2c001305d40d602382821bcda78abdab82764d82d2254ec328f12"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-picker-bench-160ebda.zip",
+        "revision": "160ebda0fdcfdd55449faacd1a5f3e1f9c9a8cb7",
+        "sha256": "e2a3a3c9239f99d238c342b0eaf66b938c26570176259ebc5c9d0a26f8d1a2b0"
+      },
+      "repository": "TelaMechanica/ascent-picker",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "1.2.10",
+      "widget": "picker"
     },
     {
       "additional_permissions": [],

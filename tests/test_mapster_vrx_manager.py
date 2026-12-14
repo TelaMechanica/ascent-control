@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from ascent_core import mapster_status as ms, tracker_bench
+from ascent_core import mapster_shared, mapster_status as ms, tracker_bench
 from ascent_core.receiver_ssh import ReadinessSsh
 from ascent_core.service_access import AccessDenied
 from ascent_core.service_receiver import ReceiverService
@@ -29,7 +29,7 @@ def test_first_generation_manager(monkeypatch, tmp_path, state, action, expected
     svc = Mock()
     svc.widget_manager_session.return_value = binding, SESSION
     svc.netrunner_widget_status.return_value = dict(receiver=TARGET)
-    svc.picker_classic_runtime.return_value = None
+    svc.picker_classic_inventory.return_value = None
     svc.mapster_classic_inventory.return_value = dict(
         ok=True, state=state, runtime_active=True, stock_kit_verified=True)
     svc.mapster_renderer_status.return_value = dict(connected=True, engine_publishing=True)
@@ -74,7 +74,8 @@ def test_missing_recovery_assets_hide_unload_but_keep_status(monkeypatch, tmp_pa
     assert not any(v['available'] for v in row['operations'].values())
 
 
-def test_selected_generation_and_boot_guard_each_worker_step(monkeypatch, tmp_path):
+@pytest.mark.parametrize('step', ['inventory', 'fallback', 'unload'])
+def test_selected_generation_and_boot_guard_each_worker_step(monkeypatch, tmp_path, step):
     target = SimpleNamespace(binding=SimpleNamespace(receiver_identity='fixture', selection_epoch=7),
                              host='fixture', source_ip='fixture',
                              **{k: v for k, v in TARGET.items() if k != 'device_id'})
@@ -88,14 +89,26 @@ def test_selected_generation_and_boot_guard_each_worker_step(monkeypatch, tmp_pa
     with pytest.raises(AccessDenied, match='BOOT_UNVERIFIED'):
         service.mapster_classic_inventory(**probe, boot_id=BOOT+';')
     transport._run_reviewed_widget_command.assert_not_called()
-    transport._run_reviewed_widget_command.return_value = dict(rc=87)
+    commands = [mapster_shared.inventory_command(BOOT)]
+    responses = []
+    if step == 'fallback':
+        responses.append(dict(rc=3))
+        commands.append(ms.classic_boot_guard(BOOT) + 'fixture')
+    elif step == 'unload':
+        probe.update(action='unload', stock=True)
+        responses.append(dict(rc=0, stdout='MAPSTER_SHARED_RUNNING\n'))
+        commands.append(mapster_shared.action_command(BOOT, 'unload'))
+    run = transport._run_reviewed_widget_command
+    run.side_effect = [*responses, dict(rc=87)]
     with pytest.raises(AccessDenied, match='BOOT_CHANGED'):
         service.mapster_classic_inventory(**probe, boot_id=BOOT)
-    assert transport._run_reviewed_widget_command.call_args.args[1] == ms.classic_boot_guard(BOOT)+'fixture'
+    assert [call.args[1] for call in run.call_args_list] == commands
+    assert all(ms.classic_boot_guard(BOOT) in command for command in commands)
+    run.reset_mock()
     target.binding = SimpleNamespace(receiver_identity='fixture', selection_epoch=9)
     with pytest.raises(AccessDenied, match='BINDING_CHANGED'):
         service.mapster_classic_inventory(**probe, boot_id=BOOT)
-    transport._run_reviewed_widget_command.assert_called_once()
+    run.assert_not_called()
 
 
 def test_unreviewed_transfers_never_open_a_channel():

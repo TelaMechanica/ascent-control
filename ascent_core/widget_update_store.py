@@ -174,7 +174,7 @@ def _activate(store, approved, widget):
                   'receiver/S99zascent', 'receiver/ascent-start.sh'}
         protected = {}
     elif widget == 'picker':
-        current = picker.PICKER_RELEASE.version
+        current = picker.CLASSIC_VERSION
         receiver = dict(name=picker.PICKER_MAX_BUNDLE, version=picker.PICKER_RELEASE.component_version,
                         sha256=picker.PICKER_RELEASE.bundle_sha256)
         template = views.PORTABLE_PICKER

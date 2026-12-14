@@ -391,6 +391,7 @@ def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
 
 @pytest.mark.parametrize('name,firmware,receiver_id,boot,family', [
     ('Ascent_VRX', '19.2.14', 'fixture', 'boot', 'classic'),
+    ('Ascent_VRX', '19.2.17', 'fixture', 'boot', 'classic'),
     ('Ascent_VRX_Max', None, 'fixture', 'boot', 'max'),
     ('Ascent_VRX_Max_WF', '19.2.17', 'fixture', 'boot', 'max'),
     ('Ascent_VRX_MAX_WF', '19.2.4', 'fixture', 'boot', 'max'),
@@ -423,11 +424,24 @@ def test_widget_release_offers_match_receiver_profile_and_session(name, firmware
     def offers(widget):
         return receiver_lifecycle(report, [])['widgets'][widget]['operations'][action]['offers']
 
-    picker_version = '1.2.1' if loaded else '1.2.9'
-    assert offers('picker') == ([{'release_id': 'picker-max-' + picker_version, 'receiver_payload_version': picker_version}]
-                                if family == 'max' else [])
-    # Legacy inventory has no matching action handler, even with availability flags.
-    assert offers('mapster') == []
+    if family == 'classic':
+        report['picker_inventory'].update(version='1.2.10' if loaded else None, unload_available=loaded)
+        assert offers('picker') == [
+            {'release_id': 'picker-classic-1.2.10', 'receiver_payload_version': '1.2.10'}]
+        report['picker_inventory'][action + '_available'] = False
+        assert offers('picker') == []
+        assert offers('mapster') == [
+            {'release_id': 'mapster-classic-1.2.5', 'receiver_payload_version': '1.2.5'}]
+        report['mapster_inventory']['stock'] = True
+        assert offers('mapster') == [
+            {'release_id': 'mapster-classic-stock-1.2.5', 'receiver_payload_version': '1.2.5'}]
+        report['mapster_inventory'].pop('stock')
+    else:
+        picker_version = '1.2.1' if loaded else '1.2.9'
+        assert offers('picker') == ([{'release_id': 'picker-max-' + picker_version,
+                                      'receiver_payload_version': picker_version}] if family == 'max' else [])
+        # Max legacy inventory has no action handler without a reviewed release.
+        assert offers('mapster') == []
     inventory = receiver_lifecycle(report, [])['widgets']['mapster']
     assert inventory['receiver_payload_version'] == (version if loaded and family else None)
     report['mapster_inventory'].update(lifecycle_release='mapster-max-1.2.3',

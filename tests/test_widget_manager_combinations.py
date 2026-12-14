@@ -50,7 +50,7 @@ def run_assembly(monkeypatch, tmp_path, n, p, t, m, *, session2=None, mapster_ve
     svc, _ = _service(n, p, t, m, session2=session2)
     monkeypatch.setattr(dh, '_receiver_service', lambda: svc)
     monkeypatch.setattr(dh, 'APP_EDITION', dh.EDITION_ACPLUS)
-    monkeypatch.setattr(picker_unload, 'picker_max_load_available', lambda lib: True)
+    monkeypatch.setattr(picker_unload, 'picker_max_load_available', lambda lib, version=CUR: version == CUR)
     monkeypatch.setattr(mapster_inventory, 'supported_versions', lambda target: ['1.2.3'])
     monkeypatch.setattr(mapster_status, 'mapster_max_release', lambda lib: mapster_version)
     # Control tracker representation directly; the recheck itself is covered elsewhere.

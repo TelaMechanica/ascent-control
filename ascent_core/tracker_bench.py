@@ -24,7 +24,7 @@ MAX_BUNDLE = 'ascent-tracker-widget-max-9e10d47.zip'
 STATUS_DESKTOP_BUNDLE = 'ascent-tracker-home-view-46c5e91.zip'
 PREVIOUS_STATUS_BUNDLE = 'ascent-tracker-home-view-3e35958.zip'
 STATION_PACKAGE = 'ascent-tracker-0.2.0.zip'
-STATION_CATALOG_SHA256 = 'e57b38fb1e6d8b65399134c6d01770ba3148eb47ebd0132c820e34b3aecc9c37'
+STATION_CATALOG_SHA256 = '73ad3c0f90883dfdd5344e184033cef4d25036abc2929dfd9fbe72dd2b234fe5'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -146,7 +146,9 @@ def manager_release_supported(widget, action, release_id):
             if version == VERSION and release_id == 'mapster-max-' + version:
                 return action in ('install', 'unload')
         elif widget == 'picker':
-            from .picker_unload import releases, version_key
+            from .picker_unload import CLASSIC_PICKER_RELEASE, CLASSIC_VERSION, releases, version_key
+            if release_id == CLASSIC_PICKER_RELEASE and version == CLASSIC_VERSION:
+                return action in ('install', 'unload', 'update')
             if version not in releases():
                 continue
             if release_id == 'picker-max-' + version:
@@ -230,6 +232,10 @@ UNIFIED_WIDGET_SPECS = {
     'ascent-picker.zip': (
         'picker', '1.2.1', reviewed_views.CURRENT_PICKER,
         'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
+    'ascent-picker-1.2.10.zip': (
+        'picker', '1.2.10', reviewed_views.VRX_PICKER,
+        'ascent-picker-bench-160ebda.zip', 'ascent-picker-1.2.1-bundle.zip',
     ),
     'ascent-picker-1.2.9.zip': (
         'picker', '1.2.9', reviewed_views.PORTABLE_PICKER,
@@ -412,7 +418,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
             item['receiver_page'] = True
         if monitor in (reviewed_views.CURRENT_MAPSTER, *reviewed_views.MAPSTER_PROVIDERS,
                        reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
-                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER):
+                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER, reviewed_views.VRX_PICKER):
             item['preferred'] = True
         if monitor is reviewed_views.SETUP_NETRUNNER:
             item['setup_workflow'] = True
@@ -422,7 +428,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
             item['runtime_capabilities'] = True
         if monitor is reviewed_views.AP_DEFAULTS_NETRUNNER:
             item['ap_defaults'] = True
-        if monitor in (reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER):
+        if monitor in (reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER, reviewed_views.VRX_PICKER):
             item['runtime_capabilities'] = True
         if monitor in reviewed_views.RUNTIME_PICKERS:
             from .picker_unload import provider_release, EXTRA_RELEASES
@@ -570,6 +576,14 @@ def receiver_lifecycle(report, packages):
         visible = picker.get('visible')
         if picker_state == 'running' and isinstance(visible, bool):
             picker_offers.append({'action': 'hide' if visible else 'show', 'id': 'picker-max-' + picker_version, 'version': picker_version})
+    if source == 'receiver' and family == 'classic':
+        from .picker_unload import CLASSIC_PICKER_RELEASE, CLASSIC_VERSION
+        if picker_state == 'running' and picker.get('update_available') is True:
+            picker_offers.append(dict(action='update', id=CLASSIC_PICKER_RELEASE, version=CLASSIC_VERSION))
+        if picker_state in ('absent', 'runtime_unavailable') and picker.get('load_available') is True:
+            picker_offers.append(dict(action='install', id=CLASSIC_PICKER_RELEASE, version=CLASSIC_VERSION))
+        if picker_state in ('running', 'runtime_unavailable') and picker.get('unload_available') is True:
+            picker_offers.append(dict(action='unload', id=CLASSIC_PICKER_RELEASE, version=CLASSIC_VERSION))
     widget('picker', picker_state, picker_version, picker_offers, extra_actions=('show', 'hide', 'recover'))
     if family == PICKER_RELEASE.family and picker_state == 'running' and picker_version in (*known, legacy):
         upgrades = sorted((v for v in known if version_key(v) > version_key(picker_version)),
@@ -584,6 +598,8 @@ def receiver_lifecycle(report, packages):
           and (picker.get('load_available') is not True
                or (PICKER_RELEASE.version if picker_version == legacy else picker_version) not in available)):
         widgets['picker']['operations']['unload']['reason'] = 'picker_package_required'
+    if family == 'classic' and picker_state == 'running' and picker.get('component_version') == '1.2.0':
+        widgets['picker']['receiver_component_version'] = '1.2.0'
     if source:
         widgets['picker']['page_source'] = source
 
@@ -630,7 +646,10 @@ def receiver_lifecycle(report, packages):
             release, version = reviewed_release
             if mapster.get('stock') is True:
                 release = 'mapster-classic-stock-1.2.5'
-            if mapster.get('files_present') is False and installed is None:
+            if mapster.get('lifecycle_release') not in (None, release):
+                # A report for another adapter must not authorize any action.
+                installed = None
+            elif mapster.get('files_present') is False and installed is None:
                 mapster_state = 'absent'
             elif mapster.get('files_present') is True and installed == version:
                 mapster_state = 'running' if mapster.get('runtime_verified') is True else 'runtime_unavailable'

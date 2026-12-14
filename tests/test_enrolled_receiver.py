@@ -939,7 +939,7 @@ def test_picker_runtime_accepts_classic_and_keeps_receiver_binding(monkeypatch):
 
     target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
                              device_name='Ascent_VRX', serial_number='fixture',
-                             hardware='fixture', firmware='Ascent_G_Gnd_19_2_14',
+                             hardware='FPV-Ascent-Gnd-485-V1.1-1.0', firmware='Ascent_G_Gnd_19_2_14',
                              host='fixture', source_ip=None)
     calls = []
     transport = SimpleNamespace(_run_reviewed_widget_command=lambda *args: (
@@ -1098,6 +1098,12 @@ def test_picker_lifecycle_verifies_receiver_after_provider_success(monkeypatch, 
     from ascent_core.service_receiver import _PICKER_MAX_FILES, _PICKER_MAX_INVENTORY, _PICKER_RUNTIME_STATUS
 
     loading = action in ('install', 'update')
+    # Bind the synthetic provider to its own release. Multiple real releases
+    # require an exact digest match before the worker can claim a lease.
+    from dataclasses import replace
+    from hashlib import sha256
+    monkeypatch.setattr(pk, 'PICKER_RELEASE', replace(
+        pk.PICKER_RELEASE, provider_sha256=sha256(b'fixture').hexdigest()))
     (tmp_path / pk.PICKER_MAX_BUNDLE).write_bytes(b'fixture')
     monkeypatch.setattr(reviewed_receiver_program, 'read_receiver_provider', lambda *_: b'fixture')
     monkeypatch.setattr(pk, 'verify_picker_pair', lambda *_: None)
@@ -1214,6 +1220,8 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
     provider = b'new desktop provider fixture'
     (tmp_path / provider_name).write_bytes(provider)
     from dataclasses import replace
+    monkeypatch.setattr(picker_unload, 'PICKER_RELEASE', replace(
+        picker_unload.PICKER_RELEASE, provider_sha256=sha256(provider).hexdigest()))
     monkeypatch.setattr(picker_unload, 'PICKER_MAX_LOAD', replace(
         picker_unload.PICKER_MAX_LOAD, archive_digest=sha256(provider).hexdigest()))
     (tmp_path / picker_unload.PICKER_MAX_BUNDLE).write_bytes(b'bundle fixture')
@@ -1328,12 +1336,22 @@ def test_prepare_netrunner_wifi_requires_verified_usb_and_preserves_active_sessi
         assert 'kill' not in commands[0]
 
 
-def test_picker_select_dispatches_once_and_refuses_unpowered_or_changed_fleet(monkeypatch):
+@pytest.mark.parametrize('model,firmware,expected_gui', [
+    ('Ascent_VRX_max_WF', '19.2.17', '4da6a973'),
+    ('Ascent_VRX', '19.2.14', '4da6a973'),
+    ('Ascent_VRX', '19.2.17', 'b05695c5'),
+])
+def test_picker_select_dispatches_once_and_refuses_unpowered_or_changed_fleet(
+        monkeypatch, model, firmware, expected_gui):
     from contextlib import nullcontext
 
     target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
                              device_name='Ascent_VRX_max_WF', serial_number='fixture',
                              hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    target.device_name = model
+    target.firmware = firmware
+    if model == 'Ascent_VRX':
+        target.hardware = 'FPV-Ascent-Gnd-485-V1.1-1.0'
     calls = []
     response = {'rc': 0, 'stdout': 'STATUS fixture\n'}
 
@@ -1365,6 +1383,9 @@ def test_picker_select_dispatches_once_and_refuses_unpowered_or_changed_fleet(mo
     [call] = calls
     assert call[1] == 50
     assert f"'SELECT BBID {bbid}'" in call[0]
+    assert expected_gui in call[0]
+    if model == 'Ascent_VRX':
+        assert '88972c86' in call[0]  # reviewed native IPC client
     assert 'timeout 45 bash' in call[0]
     response['rc'] = 7
     assert select() == {'ok': False, 'error': 'PICKER_OUTCOME_UNKNOWN'}
@@ -1702,3 +1723,265 @@ def test_picker_transition_uses_exact_receipt_under_lease(
                          if outcome == 'stale' else dict(state='Absent'))
     else:
         assert final['state'] == 'Loaded' and final['version'] == (source if outcome == 'stale' else destination)
+
+
+def test_classic_picker_stock_probe_and_supervisor_resume(tmp_path):
+    from hashlib import sha256
+    from subprocess import run
+    from ascent_core.receiver_ssh import _CLASSIC_PICKER_RESUME, _CLASSIC_PICKER_STOCK_STATUS
+
+    fpv = tmp_path / 'usrdata/fpv'
+    fpv.mkdir(parents=True)
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    pidof = bin_dir / 'pidof'
+    pidof.write_text('#!/bin/sh\nexit 1\n')
+    pidof.chmod(0o755)
+    env = {'PATH': str(bin_dir) + ':/usr/bin:/bin'}
+    probe = _CLASSIC_PICKER_STOCK_STATUS
+    for name, digest in (
+        ('gui_run.sh', 'd6cba209b085430e7af8493ba19cbd09b6d15c23ae8169acde4a68afaf549de5'),
+        ('fpv_gnd_run.sh', '4702a8049dfe33956610913d96b6f55386216333a419a991c58ceae3a2c818d7'),
+    ):
+        (fpv / name).write_text(name)
+        probe = probe.replace(digest, sha256(name.encode()).hexdigest())
+
+    def fixture_command(script):
+        # Only substitute fixed absolute paths in the production command.
+        return script.replace('/tmp/ascent-native-supervisor', str(tmp_path / 'supervisor')).replace(
+            '/usrdata', str(tmp_path / 'usrdata'))
+
+    def invoke(script):
+        return run(['sh', '-eu', '-c', fixture_command(script)], env=env, capture_output=True, text=True)
+
+    assert invoke(probe).stdout == 'PICKER_CLASSIC_STOCK_ABSENT\n'
+    (fpv / 'gui_run.sh').write_text('unknown')
+    assert invoke(probe).returncode == 3
+    (fpv / 'gui_run.sh').write_text('gui_run.sh')
+    (tmp_path / 'usrdata/ascent').symlink_to(tmp_path / 'missing')
+    assert invoke(probe).returncode == 3
+    (tmp_path / 'usrdata/ascent').unlink()
+
+    root = tmp_path / 'usrdata/ascent/native-widgets-v1'
+    root.mkdir(parents=True)
+    assert invoke(probe).returncode == 3
+    manager = root / 'native-start.sh'
+    started = tmp_path / 'started'
+    manager.write_text('echo "$1" > ' + str(started) + '\n')
+    manifest = root / 'payload.sha256'
+    manifest.write_text('fixture')
+    resume = _CLASSIC_PICKER_RESUME.replace(
+        'df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507', sha256(manager.read_bytes()).hexdigest()
+    ).replace('7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41', sha256(manifest.read_bytes()).hexdigest())
+    assert invoke(resume).returncode == 0 and not started.exists()
+    (root / '.enabled').touch()
+    for shared in ('ascent_map_engine', 'ascent_runtime_bridge'):
+        (root / shared).touch()
+        assert invoke(resume).returncode == 0 and started.read_text() == 'start\n'
+        started.unlink()
+        (root / shared).unlink()
+    assert invoke(resume).returncode == 0 and started.read_text() == 'start\n'
+    started.unlink()
+    manifest.write_text('changed')
+    assert invoke(resume).returncode == 0 and not started.exists()
+
+
+@pytest.mark.parametrize('stored_eol', ['\n', '\r\n'])
+def test_classic_picker_configuration_uses_running_industrial_owner(tmp_path, stored_eol):
+    from hashlib import sha256
+    from subprocess import Popen, run
+    import shutil
+    from ascent_core.service_receiver import (_CLASSIC_CONFIG_GUARD, _CONFIG_DIGEST_COMMAND, _CONFIG_READ_COMMAND,
+        _OWNED_CONFIG_ROOT, _PICKER_CLASSIC_OWNER_SHA256, picker_config_command)
+
+    parent = tmp_path / 'usrdata/ascent'
+    native = parent / 'native-widgets-v1'
+    native.mkdir(parents=True)
+    owner = native / 'ascent_picker_rt'
+    shutil.copy2(shutil.which('sleep'), owner)
+    text = ('ascent_picker_rt v1\nhold_ms 400\nrc_channel 12\nrc_enabled 0\n'
+            'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden 0\n')
+    from ascent_core.service_receiver import picker_configuration_candidates
+    text = text.replace('\n', stored_eol)
+    assert picker_configuration_candidates(text) == set()
+    with pytest.raises(AccessDenied, match='PICKER_CONFIG_INVALID'):
+        picker_configuration_candidates(text.replace('rc_channel', 'rc\r_channel'))
+    digest_command = _CONFIG_DIGEST_COMMAND.replace(_OWNED_CONFIG_ROOT, _CLASSIC_CONFIG_GUARD)
+    read_command = _CONFIG_READ_COMMAND.replace(_OWNED_CONFIG_ROOT, _CLASSIC_CONFIG_GUARD)
+    process = Popen([str(owner), '45'])
+    try:
+        def evaluate(command):
+            script = command.replace('/usrdata', str(tmp_path / 'usrdata'))
+            script = script.replace(_PICKER_CLASSIC_OWNER_SHA256, sha256(owner.read_bytes()).hexdigest())
+            # Use this fixture's process explicitly even when other suites run concurrently.
+            script = script.replace('$(pidof ascent_picker_rt)', str(process.pid))
+            result = run(['sh', '-c', script], capture_output=True)
+            return SimpleNamespace(returncode=result.returncode, stdout=result.stdout.decode('ascii'))
+        assert evaluate(digest_command).stdout == 'absent\n'
+        assert not (parent / 'widgets').exists()
+        assert evaluate(picker_config_command(text, None, classic=True)).stdout == 'PICKER_CONFIG_OK\n'
+        assert evaluate(read_command).stdout == text
+        assert evaluate(digest_command).stdout.strip() == sha256(text.encode()).hexdigest()
+        assert evaluate(picker_config_command(text, None, classic=True)).returncode == 8
+        (parent / 'widgets/picker/config.txt').unlink()
+        (parent / 'widgets/picker/config.txt').symlink_to(tmp_path / 'other')
+        assert evaluate(picker_config_command(text, None, classic=True)).returncode != 0
+        assert not (tmp_path / 'other').exists()
+        process.terminate()
+        process.wait(timeout=5)
+        assert evaluate(digest_command).returncode != 0
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=5)
+
+
+def test_classic_picker_load_provisions_the_independent_host_on_a_factory_receiver(monkeypatch):
+    """A factory (STOCK) Classic + Load: Picker provisions its OWN host
+    (native-widgets-v1 + widget_state) from the reviewed startup package, re-checks
+    that the receiver is now loadable, then stages Picker. Reachable straight from
+    Widget Manager Load (no Service Mode re-activation), never on unload, and a host
+    setup that does not become loadable fails closed instead of claiming success."""
+    from contextlib import nullcontext
+    from ascent_core import picker_unload
+
+    lease = SimpleNamespace(check=lambda: None)
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX', serial_number='fixture',
+                             hardware='FPV-Ascent-Gnd-485-V1.1-1.0', firmware='fixture',
+                             host='fixture', source_ip=None)
+    calls = []
+    # STOCK -> (provision) -> ABSENT loadable -> (load) -> Loaded
+    inventories = iter([
+        {'state': 'Absent', 'load_available': True, 'factory_setup_required': True},
+        {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True},
+        {'state': 'Loaded', 'version': '1.2.10', 'shared_layout_verified': True},
+    ])
+
+    def host_step(reviewed_target, boot_id, startup):
+        calls.append(('provision', boot_id))
+        return 'CLASSIC_WIDGET_HOST_READY'
+
+    def picker_step(reviewed_target, boot_id, kit, action):
+        calls.append((action,))
+        return 'PICKER_CLASSIC_LOAD_STAGED' if action == 'load' else 'PICKER_CLASSIC_UNLOADED'
+
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(), enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(lease))
+    monkeypatch.setattr(service, 'picker_classic_inventory', lambda **__: next(inventories))
+    monkeypatch.setattr(service, '_classic_widget_host_step', host_step)
+    monkeypatch.setattr(service, '_classic_picker_step', picker_step)
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_kit', lambda _: b'kit')
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_startup', lambda _: (b'k', b'w'))
+
+    service.apply_picker_classic_action(
+        reviewed_target=(target.binding, service._widget_target_document(target)), library='lib',
+        boot_id='00000000-0000-0000-0000-000000000001', action='install')
+    # Host provisioned exactly once, before the Picker load, on Load (not activation).
+    assert calls == [('provision', '00000000-0000-0000-0000-000000000001'), ('load',)]
+
+
+def test_classic_picker_load_fails_closed_when_host_setup_does_not_become_loadable(monkeypatch):
+    # If provisioning returns a receipt but the receiver is still not loadable, the
+    # action fails closed (PICKER_CLASSIC_LAYOUT_UNVERIFIED) rather than claiming
+    # success -- the staging-receipt bug must not recur.
+    from contextlib import nullcontext
+    from ascent_core import picker_unload
+    from ascent_core.service_access import AccessDenied
+
+    lease = SimpleNamespace(check=lambda: None)
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX', serial_number='fixture',
+                             hardware='FPV-Ascent-Gnd-485-V1.1-1.0', firmware='fixture',
+                             host='fixture', source_ip=None)
+    inventories = iter([
+        {'state': 'Absent', 'load_available': True, 'factory_setup_required': True},
+        {'state': 'Absent', 'load_available': False},   # still not loadable after setup
+    ])
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(), enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(lease))
+    monkeypatch.setattr(service, 'picker_classic_inventory', lambda **__: next(inventories))
+    monkeypatch.setattr(service, '_classic_widget_host_step', lambda *a: 'CLASSIC_WIDGET_HOST_READY')
+    monkeypatch.setattr(service, '_classic_picker_step', lambda *a: (_ for _ in ()).throw(AssertionError('must not load')))
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_kit', lambda _: b'kit')
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_startup', lambda _: (b'k', b'w'))
+    import pytest
+    with pytest.raises(AccessDenied, match='PICKER_CLASSIC_LAYOUT_UNVERIFIED'):
+        service.apply_picker_classic_action(
+            reviewed_target=(target.binding, service._widget_target_document(target)), library='lib',
+            boot_id='00000000-0000-0000-0000-000000000001', action='install')
+
+
+@pytest.mark.parametrize('status,output,ok', [
+    (255, b'result\n\n__AC_WIDGET_RC__0\n', True),
+    (0, b'result\n', False),
+    (0, b'result\n\n__AC_WIDGET_RC__0\nextra', False),
+])
+def test_classic_picker_stream_requires_footer(status, output, ok):
+    from ascent_core.receiver_ssh import ReadinessSsh
+    from ascent_core.service_access import AccessDenied
+
+    calls = []
+    def capture(args, env, *, source, timeout):
+        calls.append(source)
+        return status, output
+
+    ssh = ReadinessSsh(channel=None, capture=capture)
+    if ok:
+        assert ssh._classic_picker_transfer([], {}, 'fixture', b'input') == {'rc': 0, 'stdout': 'result\n'}
+    else:
+        with pytest.raises(AccessDenied, match='PICKER_CLASSIC_STEP_UNCONFIRMED'):
+            ssh._classic_picker_transfer([], {}, 'fixture', b'input')
+    assert calls == [b'input']
+
+
+def test_classic_rsa_is_scoped_and_still_requires_the_exact_pin(tmp_path):
+    from base64 import b64encode
+    from contextlib import contextmanager
+    from struct import pack
+    from ascent_core.receiver_ssh import ReadinessSsh
+
+    fields = (b'ssh-rsa', b'\x01\x00\x01', b'\x00\x80' + b'\x01' * 255)
+    host_key = 'ssh-rsa ' + b64encode(b''.join(pack('>I', len(field)) + field for field in fields)).decode()
+    from ascent_core.service_enrollment import ReceiverEnrollment
+    from ascent_core.service_records import host_key_fingerprint
+    from ascent_core.service_credentials import CredentialError, ManagedCredential
+    record = ReceiverEnrollment('fixture', host_key, host_key_fingerprint(synthetic().public_key))
+    assert ReceiverEnrollment.decode(record.encode()) == record
+    with pytest.raises(CredentialError, match='CREDENTIAL_DATA_INVALID'):
+        ManagedCredential(host_key, synthetic().private_key).encode()
+    classic = SimpleNamespace(device_name='Ascent_VRX', hardware='FPV-Ascent-Gnd-485-fixture',
+                              firmware='Ascent_G_Gnd_19_2_14', binding=ReceiverBinding(1, 'fixture', 'attached'))
+    other = SimpleNamespace(**{**vars(classic), 'device_name': 'Ascent_VRX_max_WF'})
+    scans = []
+
+    @contextmanager
+    def channel(_target, check):
+        check()
+        yield '127.0.0.1', 1234
+
+    @contextmanager
+    def directory(*args):
+        yield (tmp_path / 'key' if args else tmp_path), {}, tmp_path
+
+    def capture(args, _env):
+        scans.append(args[args.index('-t') + 1])
+        return (0, ('fixture ' + host_key + '\n').encode()) if scans[-1] == 'rsa' else (1, b'')
+
+    transport = ReadinessSsh(channel=SimpleNamespace(open=channel), key_directory=directory,
+                             materializer=directory, capture=capture)
+    assert transport.observe(classic, lambda: None) == host_key
+    assert scans == ['ecdsa', 'ed25519', 'rsa']
+    with transport._authenticated_args(classic, host_key, synthetic(), lambda: None) as (args, _):
+        assert 'StrictHostKeyChecking=yes' in args
+        assert 'HostKeyAlgorithms=ssh-rsa' in args
+        assert (tmp_path / 'known').read_text().endswith(host_key + '\n')
+    scans.clear()
+    with pytest.raises(AccessDenied, match='SSH_HOST_IDENTITY_UNOBSERVED'):
+        transport.observe(other, lambda: None)
+    assert scans == ['ecdsa', 'ed25519']
+    with pytest.raises(AccessDenied, match='HOST_KEY_UNSUPPORTED'):
+        with transport._authenticated_args(other, host_key, synthetic(), lambda: None):
+            pytest.fail('Enabled the Classic legacy host algorithm on a MAX')
