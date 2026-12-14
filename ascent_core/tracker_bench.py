@@ -71,6 +71,7 @@ def _reviewed_limit(name):
 
 
 _active_catalog = None
+_netrunner_updates = frozenset()
 
 
 def manager_catalog():
@@ -152,7 +153,11 @@ def manager_release_supported(widget, action, release_id):
             if component in NETRUNNER_VARIANTS.values():
                 if requested == 'clear':
                     return action == 'recover'
-                if requested == version:
+                if requested == version and provider in reviewed_views.PROFILE_NETRUNNERS:
+                    if action == 'rollback':
+                        return any(w == widget and r in reviewed_views.PROFILE_NETRUNNERS
+                                   and tuple(map(int, v.split('.'))) > tuple(map(int, version.split('.')))
+                                   for w, v, r, _, _ in UNIFIED_WIDGET_SPECS.values())
                     return action in ('install', 'update')
     return False
 
@@ -319,6 +324,8 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
     if identity is None:
         return None
     widget, version, review, desktop, receiver = identity
+    if name in _netrunner_updates:
+        widget_release_catalog.verify_package(manager_catalog(), name, data)
     if widget in ('mapster', 'picker') and _active_catalog is not None:
         from .mapster_lifecycle import _EXTRA_PROVIDERS
         from .picker_unload import EXTRA_RELEASES
@@ -1132,6 +1139,9 @@ def netrunner_startup_payload(library, pin):
             except FileNotFoundError:
                 continue
             data = folder.read(name, entry, MAX_ARCHIVE_BYTES)
+            dynamic = _netrunner_provider_release(review)[0] in _netrunner_updates
+            if dynamic:
+                netrunner_view_release(folder, review, data)
             break
         else:
             raise FileNotFoundError('No reviewed NetRunner startup provider')
@@ -1139,7 +1149,8 @@ def netrunner_startup_payload(library, pin):
     with TemporaryDirectory() as directory:
         root = Path(directory)
         with ZipFile(BytesIO(data)) as bundle:
-            for path in review.files:
+            from .widget_update_store import NETRUNNER_BOOT_FILES
+            for path in (NETRUNNER_BOOT_FILES if dynamic else review.files):
                 if path.startswith('host/') and path.endswith('.py'):
                     dest = root / path
                     dest.parent.mkdir(exist_ok=True)

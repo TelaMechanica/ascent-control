@@ -275,3 +275,37 @@ def test_receiver_receipt_prevents_reopening_old_provider(bench):
     with pytest.raises(AccessDenied, match='NETRUNNER_PROVIDER_MISMATCH'):
         check(bench.pins, provider_digest=bench.old.provider_sha256)
     assert check(bench.pins, provider_digest=bench.pair.provider_sha256)
+
+
+@pytest.mark.parametrize('bench', ['max', 'pro'], indirect=True)
+def test_rollback_requires_retained_verified_provider_and_preserves_wifi(bench, monkeypatch):
+    library = bench.desktop.parent
+    widget, version, view, name, bundle = tracker_bench.UNIFIED_WIDGET_SPECS[PREVIOUS]
+    desktop = b'prior reviewed desktop'
+    prior = replace(view, digest=sha256(desktop).hexdigest())
+    views = tracker_bench.reviewed_views
+    monkeypatch.setattr(views, 'PROFILE_NETRUNNERS', (views.PROFILE_NETRUNNERS[0], prior))
+    monkeypatch.setitem(tracker_bench.UNIFIED_WIDGET_SPECS, PREVIOUS, (widget, version, prior, name, bundle))
+    manifest = dict(id=widget, version=version, schema='ascent.widget.package.v1')
+    raw = archive({name: desktop, bundle: (library / bundle).read_bytes(),
+                   'widget-package.json': json.dumps(manifest, sort_keys=True).encode()})
+    initial = {p.name: (p.stat().st_ino, p.read_bytes()) for p in bench.root.iterdir()}
+    assert bench.act('update')
+    with pytest.raises(AccessDenied, match='NOT_APPROVED'):
+        bench.act('rollback', '@2.10.11')
+    (library / PREVIOUS).write_bytes(raw)
+    (library / name).write_bytes(desktop)
+    offer = dict(action='rollback', id=bench.component + '@2.10.11', version='2.10.11')
+    assert offer in bench.status()['available_releases']
+    with pytest.raises(AccessDenied, match='DIRECTION_INVALID'):
+        bench.act('rollback')
+    assert bench.act('rollback', '@2.10.11')
+    assert bench.status()['installed_version'] == '2.10.11'
+    assert bench.act('update')
+    assert bench.status()['installed_version'] == '2.10.12'
+    (library / name).write_bytes(b'changed')
+    assert offer not in bench.status()['available_releases']
+    with pytest.raises(AccessDenied, match='RELEASE_UNVERIFIED'):
+        bench.act('rollback', '@2.10.11')
+    assert bench.marker.read_text() == bench.pair.document
+    assert initial == {p.name: (p.stat().st_ino, p.read_bytes()) for p in bench.root.iterdir()}

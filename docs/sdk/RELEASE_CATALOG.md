@@ -175,8 +175,8 @@ the approved key cannot authorize an existing store signed with another key.
 The Mapster adapter accepts a newer first-party desktop provider with the
 same reviewed file layout, SDK contract and exact Max 1.2.3 receiver bundle.
 It grants no new capabilities. A changed engine, different hardware contract
-or new host operation still needs an adapter review. Picker has its own policy below. NetRunner and Tracker keep
-their existing admission rules.
+or new host operation still needs an adapter review. Picker and NetRunner have separate policies below.
+Tracker retains its bundled admission rules.
 
 1. Verify and retain the signed package as above. Use the
    `OfficialWidgetUpdates` directory beneath the fixed application configuration
@@ -208,7 +208,7 @@ recovery storage. No test signing key is a production trust root.
 Use the same signed catalog and private retention directory with a separate
 `reviewed-picker-v1.json` file. Use the same policy fields as Mapster and
 independently review the selected Picker package hashes. Keep all approved
-releases in the current catalog. The two policies must resolve to the same
+releases in the current catalog. All active policies must resolve to the same
 authenticated catalog snapshot. Restart and import the selected ZIP.
 
 The Max adapter requires the exact 1.2.1 receiver component, its five pinned
@@ -221,3 +221,20 @@ and shared telemetry. The desktop selects the matching provider on receiver
 readback. Previous verified imports remain available for rollback. A missing
 matching package cannot authorize removal or recovery of a different version.
 After a lost reply, read status before choosing another operation.
+
+## Reviewed NetRunner updates on an unchanged desktop
+
+Use the same signed catalog and retention procedure with a separate
+`reviewed-netrunner-v1.json` policy. Review the complete provider and approve
+the exact package hash. Keep the prior import and its approval for rollback.
+The host checks the existing receiver bundle, desktop file inventory and
+three modules used to generate the Max Wi-Fi startup script. The host
+rechecks the generated script against its existing pin before use.
+
+The Max and Pro adapters select the newest compatible complete import.
+Upgrade and Roll back both require the same verified receiver components.
+Roll back offers the nearest older complete release. The host changes the
+paired receipt under the receiver lock without restarting Wi-Fi or rewriting
+settings. Missing or changed components prevent a receipt-only switch.
+Refresh after an uncertain result and check the reported receiver version
+before acting again. The Ascent VRX storage handoff remains separate.

@@ -3728,10 +3728,21 @@ fi
         if current:
             report.update(installed_version=current.version, component_version=installed)
             offers[:] = [dict(id=release, version=current.version, action='unload')]
+            prior = {name: pair for name, pair in pairs.items()
+                     if self._netrunner_newer(current, pair) and pair.files == current.files}
+            if prior:
+                try:
+                    retained = imported_netrunner_pair(library, release_pins, prior)
+                except (OSError, ValueError):
+                    retained = None
+                    report['package_error'] = 'NETRUNNER_RELEASE_UNVERIFIED'
+                if retained:
+                    offers.append(dict(id=release + '@' + retained.version, version=retained.version,
+                                       action='rollback'))
         if wanted and (not current or self._netrunner_newer(wanted, current)):
             eligible = (not report['files_present'] or installed is not None)
             if eligible:
-                offers[:] = [entry for entry in offers if entry['action'] == 'unload']
+                offers[:] = [entry for entry in offers if entry['action'] in ('unload', 'rollback')]
                 offers.append(dict(id=release + '@' + wanted.version, version=wanted.version,
                                    action='update' if installed else 'install'))
         return report
@@ -3809,13 +3820,14 @@ fi
                 'files_present': present, 'available_releases': available, 'release_archives': archives}
 
     def apply_netrunner_widget_action(self, *, reviewed_target, library, release_id, release_pins, action,
-                                      expected_boot_id=None):
+                                      expected_boot_id=None, expected_binding=None):
         self._require()
         if expected_boot_id is not None and (not isinstance(expected_boot_id, str) or
                 not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)):
             raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
         target = self._selector.capture()
-        if reviewed_target != self._widget_target_document(target):
+        if ((expected_binding is not None and target.binding != expected_binding)
+                or reviewed_target != self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         from .tracker_bench import imported_netrunner_pair, netrunner_pairs
         profile, supported = self._netrunner_releases(target, release_pins)
@@ -3832,9 +3844,13 @@ fi
         if pairs and action != 'recover':
             if not expected_boot_id:
                 raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
-            if action in ('install', 'update') and isinstance(release_id, str) and '@' in release_id:
+            if action in ('install', 'update', 'rollback') and isinstance(release_id, str) and '@' in release_id:
+                candidates = pairs
+                if action == 'rollback':
+                    candidates = {name: pair for name, pair in pairs.items()
+                                  if release_id == component + '@' + pair.version}
                 try:
-                    wanted = imported_netrunner_pair(library, release_pins, pairs)
+                    wanted = imported_netrunner_pair(library, release_pins, candidates)
                 except (OSError, ValueError) as exc:
                     raise AccessDenied('NETRUNNER_RELEASE_UNVERIFIED') from exc
                 if not wanted or release_id != component + '@' + wanted.version:
@@ -3854,10 +3870,13 @@ fi
         if pairs and action != 'recover':
             with self.enrolled(target, key_type=None) as enrollment:
                 current = self._netrunner_receipt(enrollment, pairs, expected_boot_id)
-                if current and action != 'unload' and (
+                if wanted and action == 'rollback':
+                    if not current or not self._netrunner_newer(current, wanted) or current.files != wanted.files:
+                        raise AccessDenied('NETRUNNER_RELEASE_DIRECTION_INVALID')
+                elif current and action != 'unload' and (
                         not wanted or action != 'update' or not self._netrunner_newer(wanted, current)):
                     raise AccessDenied('NETRUNNER_RELEASE_DIRECTION_INVALID')
-                if wanted and action == 'update':
+                if wanted and action in ('update', 'rollback'):
                     observed = self._transport.inspect_netrunner_tools(enrollment)
                     enrollment.check()
                     if observed == wanted.files:
@@ -3865,6 +3884,8 @@ fi
                         # service restart, startup edit or Wi-Fi interruption.
                         self._write_netrunner_receipt(enrollment, pairs, current, wanted, expected_boot_id)
                         return secrets.token_hex(8)
+                    if current or action == 'rollback':
+                        raise AccessDenied('NETRUNNER_RECEIPT_UNVERIFIED')
         if action == 'recover':
             if not expected_boot_id:
                 raise AccessDenied('WIDGET_BOOT_UNVERIFIED')

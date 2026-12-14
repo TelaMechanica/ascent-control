@@ -1011,11 +1011,9 @@ def netrunner_widget_action(body):
     from ascent_core.widget_sdk import PackageInvalid
 
     fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
-    if isinstance(body, dict) and body.get('widget_id') in ('tracker', 'mapster', 'picker'):
-        fields.add('expected_selection_epoch')
-        if type(body.get('expected_selection_epoch')) is not int:
-            return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
-    if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
+    fields.add('expected_selection_epoch')
+    if (not isinstance(body, dict) or type(body.get('expected_selection_epoch')) is not int
+            or not fields <= set(body) <= fields | {'release_id'}
             or body['widget_id'] not in ('netrunner', 'picker', 'mapster', 'tracker') or body['confirm'] is not True
             or body['action'] not in ('install', 'update', 'rollback', 'unload', 'recover', 'show', 'hide')
             or not isinstance(body['expected_target'], dict)
@@ -1040,8 +1038,7 @@ def netrunner_widget_action(body):
         binding, session = service.widget_manager_session(reviewed_target=body['expected_target'])
         if session['boot_id'] != body['expected_boot_id']:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
-        if (body['widget_id'] in ('tracker', 'mapster', 'picker')
-                and body['expected_selection_epoch'] != binding.selection_epoch):
+        if body['expected_selection_epoch'] != binding.selection_epoch:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if body['widget_id'] == 'tracker':
             from ascent_core import tracker_station
@@ -1069,7 +1066,7 @@ def netrunner_widget_action(body):
         transaction = service.apply_netrunner_widget_action(
             reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
             release_id=body.get('release_id'), release_pins=pins, action=body['action'],
-            expected_boot_id=session['boot_id'])
+            expected_boot_id=session['boot_id'], expected_binding=binding)
         return {'ok': True, 'widget_id': 'netrunner', 'action': body['action'], 'transaction_id': transaction}
     except PackageInvalid:
         return {'ok': False, 'error': 'WIDGET_ARCHIVE_INVALID'}
@@ -8786,16 +8783,14 @@ def main():
     a = ap.parse_args()
     HOST_CFG["ground"] = a.ground
 
-    from ascent_core.widget_update_store import configure_mapster_updates
-    try:
-        configure_mapster_updates(local_settings.config_root() / 'OfficialWidgetUpdates')
-    except (OSError, ValueError):
-        print('Mapster update verification failed. Using the bundled catalog.', file=sys.stderr)
-    from ascent_core.widget_update_store import configure_picker_updates
-    try:
-        configure_picker_updates(local_settings.config_root() / 'OfficialWidgetUpdates')
-    except (OSError, ValueError):
-        print('Picker update verification failed. Using bundled Picker releases.', file=sys.stderr)
+    from ascent_core import widget_update_store as updates
+    for title, configure in (('Mapster', updates.configure_mapster_updates),
+                             ('Picker', updates.configure_picker_updates),
+                             ('NetRunner', updates.configure_netrunner_updates)):
+        try:
+            configure(local_settings.config_root() / 'OfficialWidgetUpdates')
+        except (OSError, ValueError):
+            print(f'{title} update verification failed. Using bundled {title} releases.', file=sys.stderr)
     server = AscentHTTPServer((a.listen, a.port), Handler)
     SERVER_REF["server"] = server
     server.start_widget_catalog()

@@ -296,7 +296,7 @@
              row.receiver_state===original.receiver_state&&row.receiver_payload_version===original.receiver_payload_version){
             receiverBusy=false;
             return await refreshReceiver({widget_id:id,action:'update',version,confirm:true,...receiverActionTarget,
-              ...(['tracker','mapster','picker'].includes(id)?{expected_selection_epoch:report.selection_epoch}:{}),
+              expected_selection_epoch:report.selection_epoch,
               release_id:offers[0].release_id});
           }
           actionProblem='Imported. VRX unchanged. Review the receiver and package compatibility before upgrading.';
@@ -361,7 +361,7 @@
                 action,version:offer.receiver_payload_version,
                 label:widgetId==='tracker'?labels[action]:['install','update','rollback','recover'].includes(action)?labels[action]+' '+offer.receiver_payload_version:labels[action],
                 run:()=>refreshReceiver({widget_id:widgetId,action,confirm:true,...receiverActionTarget,
-                  ...(['tracker','mapster','picker'].includes(widgetId)?{expected_selection_epoch:report.selection_epoch}:{}),
+                  expected_selection_epoch:report.selection_epoch,
                   release_id:offer.release_id,version:offer.receiver_payload_version})
               }));
           });

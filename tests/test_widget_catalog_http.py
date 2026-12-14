@@ -293,7 +293,7 @@ def test_catalog_preview_at_pinned_release_path_cannot_authorize_deployment(
     before = archive.read_bytes()
 
     target = SimpleNamespace(
-        binding=SimpleNamespace(receiver_identity='fixture-receiver'),
+        binding=SimpleNamespace(receiver_identity='fixture-receiver', selection_epoch=5),
         device_name='Ascent_VRX_max_WF', serial_number='fixture-serial',
         hardware='fixture-hardware', firmware='fixture-firmware',
         host='127.0.0.1', source_ip='127.0.0.1',
@@ -326,7 +326,7 @@ def test_catalog_preview_at_pinned_release_path_cannot_authorize_deployment(
     monkeypatch.setattr(service, 'widget_manager_session', lambda **_: (target.binding, {'boot_id': boot_id}))
     action = {'widget_id': 'netrunner', 'action': 'install', 'confirm': True, 'expected_boot_id': boot_id,
               'expected_target': service._widget_target_document(target),
-              'release_id': release_id}
+              'release_id': release_id, 'expected_selection_epoch': 5}
     endpoint = '/api/widgets/manager/action'
     assert request(server, 'POST', endpoint, body=action)[0] == 403
     assert request(server, 'POST', endpoint, token=TOKEN, body=action) == (

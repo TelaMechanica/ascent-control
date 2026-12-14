@@ -110,6 +110,18 @@ def configure_picker_updates(directory):
     _configure_updates(directory, 'picker')
 
 
+def configure_netrunner_updates(directory):
+    _configure_updates(directory, 'netrunner')
+
+
+# The startup generator imports these modules on the host outside the view.
+NETRUNNER_BOOT_FILES = {
+    'host/netrunner_persist.py': 'b12b4fb23a5805ed058f22c1b9c63668b8abf2bb9d76c4ab2dbc11655fc666bd',
+    'host/netrunner.py': 'dbd84647102f14e7e58f2754a60e11ab0072c7c303afb61cf4d3c26f85e16a8b',
+    'host/netrunner_pro.py': 'ae13dc554ceb9f1259bad332dd4ea8a83aad6823ce54aeaa69c14ec01ecddc81',
+}
+
+
 def _configure_updates(directory, widget):
     """Read operator policy outside the widget library before the server starts.
 
@@ -172,6 +184,19 @@ def _activate(store, approved, widget):
                   'receiver/build-classic.py', 'receiver/picker-start.sh', 'receiver/package-classic.py',
                   'receiver/build-max.sh'}
         protected = picker.WORKER_DIGESTS
+    elif widget == 'netrunner':
+        template = views.OBSERVED_AP_NETRUNNER
+        _, current, _, name = bench._netrunner_provider_release(template)
+        _, component, digest = bench.RECEIVER_BUNDLES[name]
+        receiver = dict(name=name, version=component, sha256=digest)
+        installed = bench._netrunner_updates
+        extras = {'vrx/netrunner_runtime/RUN_TESTS.sh', 'receiver/package-max.py',
+                  'receiver/build-max.sh', 'host/requirements.txt', 'README.md',
+                  'docs/netrunner-widget.md', 'vrx/netrunner_runtime/netrunner_handoff.c',
+                  'receiver/UPSTREAM.md', 'vrx/netrunner_runtime/netrunner_handoff.h',
+                  'docs/qualification-and-host-integration.md',
+                  'vrx/netrunner_runtime/tests/handoff_test.c', 'receiver/probe.c'}
+        protected = NETRUNNER_BOOT_FILES
     else:
         raise PackageInvalid('Unknown receiver adapter')
     if (type(approved) is not dict or not 1 <= len(approved) <= 32
@@ -227,6 +252,13 @@ def _activate(store, approved, widget):
     if widget == 'mapster':
         views.MAPSTER_PROVIDERS = (*reviews.values(), *views.MAPSTER_PROVIDERS)
         life._EXTRA_PROVIDERS = providers
+    elif widget == 'netrunner':
+        newest = sorted(additions.values(), key=lambda spec: tuple(map(int, spec[1].split('.'))),
+                        reverse=True)
+        ordered = [spec[2] for spec in newest]
+        views.PROFILE_NETRUNNERS = (*ordered, *views.PROFILE_NETRUNNERS)
+        views.RUNTIME_NETRUNNERS = (*ordered, *views.RUNTIME_NETRUNNERS)
+        bench._netrunner_updates = frozenset(additions)
     else:
         views.RUNTIME_PICKERS = (*reviews.values(), *views.RUNTIME_PICKERS)
         picker.EXTRA_RELEASES = {v: replace(picker.PICKER_RELEASE, version=v, provider_sha256=h)
