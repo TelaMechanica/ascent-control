@@ -103,6 +103,14 @@ class UpdateStore:
 
 
 def configure_mapster_updates(directory):
+    _configure_updates(directory, 'mapster')
+
+
+def configure_picker_updates(directory):
+    _configure_updates(directory, 'picker')
+
+
+def _configure_updates(directory, widget):
     """Read operator policy outside the widget library before the server starts.
 
     Missing policy leaves bundled adapters untouched. Neither the ZIP nor the
@@ -112,25 +120,29 @@ def configure_mapster_updates(directory):
     from .tracker_bench import station_catalog
     from .widget_sdk import _json
 
-    policy = directory / 'reviewed-mapster-v1.json'
+    policy = directory / f'reviewed-{widget}-v1.json'
     try:
         with policy.open('rb') as stream:
             raw = stream.read(16385)
     except FileNotFoundError:
         return
     if len(raw) > 16384 or policy.is_symlink() or not policy.is_file():
-        raise PackageInvalid('Invalid Mapster policy file')
+        raise PackageInvalid('Invalid widget policy file')
     settings = _json(raw)
     if type(settings) is not dict or set(settings) != {'fingerprint', 'packages'}:
-        raise PackageInvalid('Invalid Mapster update policy')
+        raise PackageInvalid('Invalid widget update policy')
     verifier = (Path(os.environ.get('SystemRoot', '')) / 'System32/OpenSSH/ssh-keygen.exe'
                 if os.name == 'nt' else Path('/usr/bin/ssh-keygen'))
     store = UpdateStore(directory, baseline=station_catalog(),
                         fingerprint=settings['fingerprint'], keygen=verifier)
-    activate_mapster_updates(store, settings['packages'])
+    _activate(store, settings['packages'], widget)
 
 
 def activate_mapster_updates(store, approved):
+    _activate(store, approved, 'mapster')
+
+
+def _activate(store, approved, widget):
     """Register a fixed snapshot of reviewed first-party updates at startup only."""
     from dataclasses import replace
     from io import BytesIO
@@ -138,13 +150,37 @@ def activate_mapster_updates(store, approved):
     from . import mapster_lifecycle as life, reviewed_views as views, tracker_bench as bench
     from .widget_sdk import _archive_names, _json
 
+    from . import picker_unload as picker
+
+    if widget == 'mapster':
+        current = life.SETTINGS_VERSION
+        receiver = dict(name=life.MAPSTER_MAX_RECEIVER_ARCHIVE,
+                        version=life.VERSION, sha256=life._RECEIVER)
+        template = views.SETTINGS_MAPSTER
+        installed = life._EXTRA_PROVIDERS
+        extras = {'host/requirements.txt', 'docs/mapster-widget.md', 'receiver/install-max.sh',
+                  'receiver/S99zascent', 'receiver/ascent-start.sh'}
+        protected = {}
+    elif widget == 'picker':
+        current = picker.PICKER_RELEASE.version
+        receiver = dict(name=picker.PICKER_MAX_BUNDLE, version=picker.PICKER_RELEASE.component_version,
+                        sha256=picker.PICKER_RELEASE.bundle_sha256)
+        template = views.PORTABLE_PICKER
+        installed = picker.EXTRA_RELEASES
+        extras = {'host/requirements.txt', 'docs/picker-widget.md', 'docs/qualification-and-host-integration.md',
+                  'receiver/package-bundle.py', 'receiver/install-pro.sh', 'receiver/package-max.py',
+                  'receiver/build-classic.py', 'receiver/picker-start.sh', 'receiver/package-classic.py',
+                  'receiver/build-max.sh'}
+        protected = picker.WORKER_DIGESTS
+    else:
+        raise PackageInvalid('Unknown receiver adapter')
     if (type(approved) is not dict or not 1 <= len(approved) <= 32
-            or store.baseline != bench.station_catalog() or bench._active_catalog is not None):
-        raise PackageInvalid('Invalid Mapster activation request')
+            or store.baseline != bench.station_catalog() or installed):
+        raise PackageInvalid('Invalid widget activation request')
     additions = {}
     reviews = {}
     providers = {}
-    catalog = None
+    catalog = bench._active_catalog
     for name, digest in approved.items():
         raw, package = store.snapshot(name, digest)
         if catalog is not None and catalog != raw:
@@ -155,35 +191,32 @@ def activate_mapster_updates(store, approved):
         provider = row['provider']
         desktop = provider['name']
         bundle = row['bundle']
-        if (row['widget'] != 'mapster' or name in bench.UNIFIED_WIDGETS
-                or tuple(map(int, version.split('.'))) <= tuple(map(int, life.SETTINGS_VERSION.split('.')))
-                or bundle != dict(name=life.MAPSTER_MAX_RECEIVER_ARCHIVE,
-                                  version=life.VERSION, sha256=life._RECEIVER)
-                or desktop in views.REVIEWS or desktop in reviews
-                or provider['sha256'] in life.providers().values()
+        if (row['widget'] != widget or name in bench.UNIFIED_WIDGETS
+                or tuple(map(int, version.split('.'))) <= tuple(map(int, current.split('.')))
+                or bundle != receiver or desktop in views.REVIEWS or desktop in reviews
+                or any(r.digest == provider['sha256'] for r in views.REVIEWS.values())
                 or provider['sha256'] in providers.values()):
-            raise PackageInvalid('Incompatible Mapster release or ambiguous desktop identity')
-        review = replace(views.SETTINGS_MAPSTER, revision=provider['revision'], digest=provider['sha256'])
+            raise PackageInvalid('Incompatible release or ambiguous desktop identity')
+        review = replace(template, revision=provider['revision'], digest=provider['sha256'])
         with ZipFile(BytesIO(package)) as outer:
             data = outer.read(desktop)
         if len(data) > views.MAX_VIEW_BYTES:
-            raise PackageInvalid('Oversize Mapster desktop')
+            raise PackageInvalid('Oversize widget desktop')
         with ZipFile(BytesIO(data)) as archive:
             # Keep the ordinary SDK archive limit unchanged. This provider has
             # a larger, exact inventory and only review.files can be launched.
-            expected = set(review.files) | {
-                'host/requirements.txt', 'docs/mapster-widget.md', 'receiver/install-max.sh',
-                'receiver/S99zascent', 'receiver/ascent-start.sh',
-            }
+            expected = set(review.files) | extras
+            manifest = widget + '-bundle.json'
             files = _archive_names(archive, max_expanded_bytes=bench.MAX_CONSOLIDATED_BYTES,
                                    max_files=len(expected) + 1)
-            hashes = _json(archive.read('mapster-bundle.json'))['files']
-            if (type(hashes) is not dict or set(files) != set(hashes) | {'mapster-bundle.json'}
+            hashes = _json(archive.read(manifest))['files']
+            if (type(hashes) is not dict or set(files) != set(hashes) | {manifest}
                     or set(hashes) != expected
+                    or any(hashes.get(path) != pin for path, pin in protected.items())
                     or any(sha256(archive.read(path)).hexdigest() != expected
                            for path, expected in hashes.items())):
-                raise PackageInvalid('Mapster desktop inventory differs')
-        additions[name] = ('mapster', version, review, desktop, bundle['name'])
+                raise PackageInvalid('Widget desktop inventory differs')
+        additions[name] = (widget, version, review, desktop, bundle['name'])
         reviews[desktop] = review
         providers[version] = review.digest
 
@@ -191,6 +224,11 @@ def activate_mapster_updates(store, approved):
     bench.UNIFIED_WIDGET_SPECS = {**bench.UNIFIED_WIDGET_SPECS, **additions}
     bench.UNIFIED_WIDGETS = frozenset(bench.UNIFIED_WIDGET_SPECS)
     views.REVIEWS = {**views.REVIEWS, **reviews}
-    views.MAPSTER_PROVIDERS = (*reviews.values(), *views.MAPSTER_PROVIDERS)
-    life._EXTRA_PROVIDERS = providers
+    if widget == 'mapster':
+        views.MAPSTER_PROVIDERS = (*reviews.values(), *views.MAPSTER_PROVIDERS)
+        life._EXTRA_PROVIDERS = providers
+    else:
+        views.RUNTIME_PICKERS = (*reviews.values(), *views.RUNTIME_PICKERS)
+        picker.EXTRA_RELEASES = {v: replace(picker.PICKER_RELEASE, version=v, provider_sha256=h)
+                                 for v, h in providers.items()}
     bench._active_catalog = catalog

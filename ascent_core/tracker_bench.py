@@ -139,11 +139,12 @@ def manager_release_supported(widget, action, release_id):
             if version == VERSION and release_id == 'mapster-max-' + version:
                 return action in ('install', 'unload')
         elif widget == 'picker':
-            from .picker_unload import PICKER_RELEASE
-            if version != PICKER_RELEASE.version:
+            from .picker_unload import releases, version_key
+            if version not in releases():
                 continue
             if release_id == 'picker-max-' + version:
-                return action in ('install', 'update', 'unload', 'recover', 'show', 'hide')
+                return (action in ('install', 'update', 'unload', 'recover', 'show', 'hide')
+                        or (action == 'rollback' and any(version_key(v) > version_key(version) for v in releases())))
             if release_id == 'picker-max-' + row['bundle']['version']:
                 return action in ('unload', 'show', 'hide')
         elif widget == 'netrunner':
@@ -301,16 +302,16 @@ def netrunner_view_release(folder, review, data):
                 provider_build=review.build, release_name=package)
 
 
-def verify_mapster_import(folder, version, desktop):
+def verify_provider_import(folder, widget, version, desktop):
     """A loose desktop cannot substitute for a complete signed import."""
-    name = f'ascent-mapster-{version}.zip'
+    name = f'ascent-{widget}-{version}.zip'
     raw = folder.read(name, folder.stat(name), MAX_CONSOLIDATED_BYTES)
     row = widget_release_catalog.verify_package(manager_catalog(), name, raw)
     bundle = row['bundle']['name']
     payload = folder.read(bundle, folder.stat(bundle), MAX_CONSOLIDATED_BYTES)
     if (sha256(desktop).hexdigest() != row['provider']['sha256']
             or sha256(payload).hexdigest() != row['bundle']['sha256']):
-        raise PackageInvalid('Mapster release components differ')
+        raise PackageInvalid('Widget release components differ')
 
 
 def _unified_widget(data, name, pins, *, prepare_netrunner=None):
@@ -318,9 +319,10 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
     if identity is None:
         return None
     widget, version, review, desktop, receiver = identity
-    if widget == 'mapster' and _active_catalog is not None:
+    if widget in ('mapster', 'picker') and _active_catalog is not None:
         from .mapster_lifecycle import _EXTRA_PROVIDERS
-        if version in _EXTRA_PROVIDERS:
+        from .picker_unload import EXTRA_RELEASES
+        if version in (_EXTRA_PROVIDERS if widget == 'mapster' else EXTRA_RELEASES):
             widget_release_catalog.verify_package(manager_catalog(), name, data)
     expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
     # Only the original unversioned bundles predate widget-package.json.
@@ -390,6 +392,13 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
             item['ap_defaults'] = True
         if monitor in (reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER):
             item['runtime_capabilities'] = True
+        if monitor in reviewed_views.RUNTIME_PICKERS:
+            from .picker_unload import provider_release, EXTRA_RELEASES
+            provider = provider_release(monitor.digest)
+            if provider:
+                item.update(preferred=True, runtime_capabilities=True, release_version=provider.version)
+                if provider.version in EXTRA_RELEASES:
+                    verify_provider_import(folder, 'picker', provider.version, data)
         if monitor is reviewed_views.LIVE_PICKER:
             item['live_picker'] = True
     elif receiver:
@@ -501,32 +510,47 @@ def receiver_lifecycle(report, packages):
     if source == 'receiver':
         picker_state = {'Loaded': 'running', 'Absent': 'absent',
                         'Runtime unavailable': 'runtime_unavailable'}.get(picker.get('state'), 'unknown')
-    from .picker_unload import PICKER_RELEASE
-    current, legacy = PICKER_RELEASE.version, PICKER_RELEASE.component_version
+    from .picker_unload import PICKER_RELEASE, releases, version_key
+    known = releases()
+    legacy = PICKER_RELEASE.component_version
+    available = [v for v in picker.get('available_versions', [PICKER_RELEASE.version]) if v in known]
+    current = max(available, key=version_key, default=PICKER_RELEASE.version)
+    interrupted = picker.get('receipt_version', PICKER_RELEASE.version)
     if source == 'receiver' and family == 'max' and picker.get('state') == 'Interrupted':
         picker_state = 'interrupted'
     picker_version = picker.get('version')
     picker_offers = []
     if family == 'max' and picker_state == 'absent' and picker.get('load_available') is True:
         picker_offers.append({'action': 'install', 'id': 'picker-max-' + current, 'version': current})
-    elif picker_state == 'interrupted' and picker.get('load_available') is True:
-        picker_offers.append({'action': 'recover', 'id': 'picker-max-' + current, 'version': current})
-    elif family == 'max' and picker_version in (current, legacy) and picker_state in ('running', 'runtime_unavailable'):
-        if picker.get('libraries_mapped') is False and picker.get('load_available') is True:
+    elif picker_state == 'interrupted' and interrupted in available and picker.get('load_available') is True:
+        picker_offers.append({'action': 'recover', 'id': 'picker-max-' + interrupted, 'version': interrupted})
+    elif family == 'max' and picker_version in (*known, legacy) and picker_state in ('running', 'runtime_unavailable'):
+        if (picker.get('libraries_mapped') is False and picker.get('load_available') is True
+                and (PICKER_RELEASE.version if picker_version == legacy else picker_version) in available):
             picker_offers.append({'action': 'unload', 'id': 'picker-max-' + picker_version, 'version': picker_version})
-        if picker_state == 'running' and picker_version == legacy and picker.get('load_available') is True:
+        if (picker_state == 'running' and picker.get('load_available') is True
+                and version_key(picker_version) < version_key(current)):
             picker_offers.append({'action': 'update', 'id': 'picker-max-' + current, 'version': current})
+        prior = [v for v in available if version_key(v) < version_key(picker_version)]
+        if picker_state == 'running' and prior and picker.get('load_available') is True:
+            rollback = max(prior, key=version_key)
+            picker_offers.append(dict(action='rollback', id='picker-max-' + rollback, version=rollback))
         visible = picker.get('visible')
         if picker_state == 'running' and isinstance(visible, bool):
             picker_offers.append({'action': 'hide' if visible else 'show', 'id': 'picker-max-' + picker_version, 'version': picker_version})
     widget('picker', picker_state, picker_version, picker_offers, extra_actions=('show', 'hide', 'recover'))
-    if family == PICKER_RELEASE.family and picker_state == 'running' and picker_version == legacy:
-        widgets['picker']['importable_upgrades'] = [current]
-    if picker.get('component_version') == legacy and picker_version == current and picker_state in ('running', 'runtime_unavailable'):
+    if family == PICKER_RELEASE.family and picker_state == 'running' and picker_version in (*known, legacy):
+        upgrades = sorted((v for v in known if version_key(v) > version_key(picker_version)),
+                          key=version_key, reverse=True)
+        if upgrades:
+            widgets['picker']['importable_upgrades'] = upgrades
+    if picker.get('component_version') == legacy and picker_version in known and picker_state in ('running', 'runtime_unavailable'):
         widgets['picker']['receiver_component_version'] = legacy
     if family == 'max' and picker_state in ('running', 'runtime_unavailable') and picker.get('libraries_mapped') is True:
         widgets['picker']['operations']['unload']['reason'] = 'picker_libraries_in_use'
-    elif family == 'max' and picker_version in (current, legacy) and picker.get('load_available') is not True:
+    elif (family == 'max' and picker_version in (*known, legacy)
+          and (picker.get('load_available') is not True
+               or (PICKER_RELEASE.version if picker_version == legacy else picker_version) not in available)):
         widgets['picker']['operations']['unload']['reason'] = 'picker_package_required'
     if source:
         widgets['picker']['page_source'] = source

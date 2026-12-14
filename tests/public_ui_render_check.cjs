@@ -247,6 +247,21 @@ accept(reportFor(widgetTarget,{picker:'running'}));
 ok(selectedPicker()?.url===pickerMonitor.url,'Loaded MAX opens only its bound Picker page');
 ui.syncLoadedWidgetMenu({packages:[pickerPackage]});
 ok(selectedPicker()?.packageName===pickerPackage.name,'Loaded MAX can open the current Picker package from the sidebar');
+const pickerPair=reportFor(widgetTarget,{picker:'running'});
+Object.assign(pickerPair.lifecycle.widgets.picker,{receiver_payload_version:'1.2.9',receiver_component_version:'1.2.1'});
+const pickerOld={...pickerPackage,release_version:'1.2.9'};
+const pickerNew={...pickerPackage,name:'next-picker.zip',release_version:'1.2.10'};
+accept(pickerPair);
+ui.syncLoadedWidgetMenu({packages:[pickerNew,pickerOld]});
+ok(selectedPicker()?.packageName===pickerOld.name,'Importing a newer Picker leaves the paired provider selected');
+ui.syncLoadedWidgetMenu({packages:[pickerNew],monitors:[pickerMonitor]});
+ok(!selectedPicker()?.url&&!selectedPicker()?.packageName,'A missing pair never enables a mismatched Picker');
+pickerPair.lifecycle.widgets.picker.receiver_payload_version='1.2.10';
+accept(pickerPair);
+ui.syncLoadedWidgetMenu({packages:[pickerOld,pickerNew],monitors:[pickerMonitor]});
+ok(selectedPicker()?.packageName===pickerNew.name&&!selectedPicker()?.url,'An upgrade retires the old Picker view');
+ui.syncLoadedWidgetMenu({packages:[pickerPackage]});
+
 accept({...reportFor(widgetTarget,{picker:'runtime_unavailable'}),picker_inventory:{state:'Loaded'}});
 ok(!selectedPicker(),'Unavailable lifecycle state clears the MAX Picker shortcut despite a raw loaded flag');
 for(const corrupt of [

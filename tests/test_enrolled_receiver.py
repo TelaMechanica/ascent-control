@@ -1600,3 +1600,105 @@ def test_widget_delivery_reconnects_only_before_sending_bytes(tmp_path, mode):
         assert writes.read_text() == 'one\n'
     else:
         assert not writes.exists()
+
+
+@pytest.mark.parametrize('action,source,destination,outcome', [
+    ('update', '1.2.9', '1.2.10', 'success'),
+    ('rollback', '1.2.10', '1.2.9', 'success'),
+    ('update', '1.2.10', '1.2.9', 'stale'),
+    ('update', '1.2.10', '1.2.10', 'stale'),
+    ('rollback', '1.2.9', '1.2.10', 'stale'),
+    ('recover', '1.2.10', '1.2.9', 'stale'),
+    ('recover', '1.2.10', '1.2.10', 'success'),
+    ('update', '1.2.9', '1.2.10', 'lost'),
+])
+def test_picker_transition_uses_exact_receipt_under_lease(
+        monkeypatch, tmp_path, action, source, destination, outcome):
+    from contextlib import nullcontext
+    from dataclasses import replace
+    from hashlib import sha256
+    from ascent_core import picker_unload as pk, service_receiver as host, reviewed_receiver_program
+
+    # Stand in for the two approved imports. Exercise real state classification,
+    # lease ownership, digest comparisons, direction checks and readback.
+    def release(version):
+        return replace(pk.PICKER_RELEASE, version=version,
+                       provider_sha256=sha256(version.encode()).hexdigest())
+
+    old, new = release('1.2.9'), release('1.2.10')
+    monkeypatch.setattr(pk, 'PICKER_RELEASE', old)
+    monkeypatch.setattr(host, 'PICKER_RELEASE', old)
+    monkeypatch.setattr(pk, 'EXTRA_RELEASES', {new.version: new})
+    monkeypatch.setattr(pk, 'provider_names', lambda v: (v,))
+    monkeypatch.setattr(reviewed_receiver_program, 'read_receiver_provider', lambda _, names: names[0].encode())
+    monkeypatch.setattr(pk, 'verify_picker_pair', lambda *_: None)
+    monkeypatch.setattr(pk, 'picker_max_load_assets', lambda _: {})
+    monkeypatch.setattr(reviewed_receiver_program, 'run_receiver_program',
+                        lambda *_a, **_kw: pytest.fail('Transition must not run the installer'))
+    (tmp_path / pk.PICKER_MAX_BUNDLE).write_bytes(b'fixture')
+    boot = '12345678-1234-1234-1234-123456789abc'
+    token = 'b' * 32
+    monkeypatch.setattr(host.secrets, 'token_hex', lambda _: token)
+    owner = 'ac1_' + boot + '_360_' + token
+    guard, unlock = pk.lock_commands(owner, token)
+    held = False
+    current = pk.releases()[source]
+    selected = pk.releases()[destination]
+    removed = action == 'recover'
+    writes = []
+
+    def command(_lease, text, _timeout):
+        nonlocal current, held
+        def ok(value):
+            return dict(rc=0, stdout=value + '\n')
+        if text.endswith(pk.acquire_lock(token, not removed)):
+            assert not held
+            held = True
+            return ok(owner)
+        if text == unlock:
+            assert held
+            held = False
+            return ok('PICKER_RELEASED')
+        if text == host._PICKER_MAX_INVENTORY:
+            active = 'no' if removed else 'yes'
+            files = [k + ' ' + ('absent' if removed else v) for k, v in pk.PICKER_MAX_FILES.items()]
+            return ok('\n'.join([*files, 'release ' + (current.digest if current else 'absent'),
+                                 'running ' + active, 'mapped no', 'startup ' + active,
+                                 'PICKER_INVENTORY_COMPLETE']))
+        if text == host._PICKER_RUNTIME_STATUS:
+            return ok('STATUS result=status lifecycle=1 loaded=1 faulted=0')
+        assert held and text.startswith(guard)
+        if text == guard + 'echo PICKER_VERIFIED':
+            return ok('PICKER_VERIFIED')
+        assert outcome != 'stale'
+        expected = (selected.remove(pk.PICKER_MAX_ROOT) if removed else
+                    selected.commit(pk.PICKER_MAX_ROOT, previous=current.digest))
+        assert text.endswith(expected)
+        writes.append(destination)
+        current = None if removed else selected
+        if outcome == 'lost':
+            return dict(rc=255, stdout='')
+        return ok('RELEASE_REMOVED' if removed else 'RELEASE_COMMITTED')
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name='Ascent_VRX_max_WF', serial_number='fixture',
+                             hardware='fixture', firmware='fixture', host='fixture', source_ip=None)
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(_run_reviewed_widget_command=command),
+                              enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(SimpleNamespace(check=lambda: None)))
+    doc = service._widget_target_document(target)
+    request = dict(reviewed_target=(target.binding, doc), library=tmp_path,
+                   action=action, expected_boot_id=boot, release_id='picker-max-' + destination)
+    if outcome == 'success':
+        service.apply_picker_max_action(**request)
+    else:
+        with pytest.raises(AccessDenied, match='UNCONFIRMED'):
+            service.apply_picker_max_action(**request)
+    assert not held and writes == ([] if outcome == 'stale' else [destination])
+    final = service.picker_max_inventory(reviewed_target=doc)
+    if removed:
+        assert final == (dict(state='Interrupted', receipt_version=source)
+                         if outcome == 'stale' else dict(state='Absent'))
+    else:
+        assert final['state'] == 'Loaded' and final['version'] == (source if outcome == 'stale' else destination)

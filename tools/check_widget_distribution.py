@@ -25,10 +25,11 @@ def check_picker_provider(library, desktop):
     from ascent_core.reviewed_receiver_program import read_receiver_provider
     from ascent_core.widget_catalog_io import open_folder
 
-    if not picker.picker_max_load_available(library):
+    selected = picker.provider_release(sha256(desktop).hexdigest())
+    if not selected or not picker.picker_max_load_available(library, selected.version):
         raise ValueError('Clean Picker import cannot load the receiver payload')
     with open_folder(library) as folder:
-        provider = read_receiver_provider(folder, picker.PICKER_MAX_PROVIDERS)
+        provider = read_receiver_provider(folder, picker.provider_names(selected.version))
     if provider != desktop:
         raise ValueError('Picker actions selected a different desktop release')
     for loading, expected in ((True, 'managed_load'), (False, 'unload')):
@@ -338,6 +339,9 @@ def _restore_retained(args, parser):
         if name.startswith('ascent-mapster-') and name not in tracker_bench.UNIFIED_WIDGETS:
             from ascent_core.widget_update_store import configure_mapster_updates
             configure_mapster_updates(Path(directory))
+        if name.startswith('ascent-picker-') and name not in tracker_bench.UNIFIED_WIDGETS:
+            from ascent_core.widget_update_store import configure_picker_updates
+            configure_picker_updates(Path(directory))
         changed = tracker_bench.import_retained(store, args.output_directory, name, digest, pins)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

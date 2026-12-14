@@ -387,7 +387,10 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     (!pickerSource&&pickerPreviewSelection===selection);
   const boundMonitor=receiver=>!!receiverReport&&widgetReceiverKey(receiver)===key&&
     receiver.device_id===receiverReport.receiver.device_id;
+  const pairedPicker=pickerLoaded&&widgets.picker.receiver_component_version?
+    widgets.picker.receiver_payload_version:null;
   const pickerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
+    (!pairedPicker||item?.release_version===pairedPicker)&&
     item?.id==='picker'&&item.kind==='monitor'&&item.source==='library'&&
     item.preferred===true&&typeof item.name==='string');
   const pickerPackage=pickerPackages.find(item=>item.runtime_capabilities===true)||
@@ -420,7 +423,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
     }
     if(view.id==='picker'){
       if(view.receiver){
-        if(!pickerLoaded||!boundMonitor(view.receiver)||(pickerPackage&&view.name!==pickerPackage.name))continue;
+        if(!pickerLoaded||!boundMonitor(view.receiver)||(pairedPicker&&!pickerPackage)||(pickerPackage&&view.name!==pickerPackage.name))continue;
       }else if(!localPicker)continue;
     }
     loadedWidgetPages.set('loaded-widget:'+view.id,{id:view.id,name:monitorNames[view.id],url:view.url,embedded:true});

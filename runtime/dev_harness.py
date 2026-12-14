@@ -899,7 +899,7 @@ def panel_helpers_present():
 
 
 def netrunner_widget_status(*, include_panel=True):
-    from ascent_core.picker_unload import picker_max_load_available
+    from ascent_core.picker_unload import picker_max_load_available, releases, PICKER_RELEASE
     from ascent_core.service_access import AccessDenied
 
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
@@ -923,8 +923,11 @@ def netrunner_widget_status(*, include_panel=True):
             picker = None
         if family == 'max' and picker and picker.get('state') in ('Absent', 'Loaded', 'Runtime unavailable', 'Interrupted'):
             # Require a verified path back to a working installation before removal.
-            picker['load_available'] = picker_max_load_available(local_settings.widget_library_root())
-        if family == 'max' and picker and picker.get('state') == 'Loaded' and picker.get('version') in ('1.2.1', '1.2.9'):
+            library = local_settings.widget_library_root()
+            available = [v for v in releases() if (picker_max_load_available(library)
+                         if v == PICKER_RELEASE.version else picker_max_load_available(library, v))]
+            picker.update(load_available=bool(available), available_versions=available)
+        if family == 'max' and picker and picker.get('state') == 'Loaded' and picker.get('version') in (*releases(), PICKER_RELEASE.component_version):
             try:
                 picker.update(service.picker_max_visibility(reviewed_target=target))
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
@@ -1008,7 +1011,7 @@ def netrunner_widget_action(body):
     from ascent_core.widget_sdk import PackageInvalid
 
     fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
-    if isinstance(body, dict) and body.get('widget_id') in ('tracker', 'mapster'):
+    if isinstance(body, dict) and body.get('widget_id') in ('tracker', 'mapster', 'picker'):
         fields.add('expected_selection_epoch')
         if type(body.get('expected_selection_epoch')) is not int:
             return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
@@ -1037,7 +1040,7 @@ def netrunner_widget_action(body):
         binding, session = service.widget_manager_session(reviewed_target=body['expected_target'])
         if session['boot_id'] != body['expected_boot_id']:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
-        if (body['widget_id'] in ('tracker', 'mapster')
+        if (body['widget_id'] in ('tracker', 'mapster', 'picker')
                 and body['expected_selection_epoch'] != binding.selection_epoch):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if body['widget_id'] == 'tracker':
@@ -8788,6 +8791,11 @@ def main():
         configure_mapster_updates(local_settings.config_root() / 'OfficialWidgetUpdates')
     except (OSError, ValueError):
         print('Mapster update verification failed. Using the bundled catalog.', file=sys.stderr)
+    from ascent_core.widget_update_store import configure_picker_updates
+    try:
+        configure_picker_updates(local_settings.config_root() / 'OfficialWidgetUpdates')
+    except (OSError, ValueError):
+        print('Picker update verification failed. Using bundled Picker releases.', file=sys.stderr)
     server = AscentHTTPServer((a.listen, a.port), Handler)
     SERVER_REF["server"] = server
     server.start_widget_catalog()

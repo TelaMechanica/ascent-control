@@ -80,11 +80,45 @@ _PICKER_MAX_PRESENTATIONS = {
 PICKER_MAX_PROVIDERS = tuple(_PICKER_MAX_PRESENTATIONS)
 
 
+# Same-adapter desktop updates may not replace either receiver worker module.
+WORKER_DIGESTS = {
+    'host/caddx_picker_runtime.py': 'c07dcf1d2ef3ceb751286217101546f70c98eb0d19145886b60d3d5bce55ae6b',
+    'host/picker_deploy.py': 'a1aee2dde144d5f24b4ab71b251e42b3972bfce55e31adbdcc5f58547a336386',
+}
+EXTRA_RELEASES = {}
+
+
+def releases():
+    return {PICKER_RELEASE.version: PICKER_RELEASE, **EXTRA_RELEASES}
+
+
+def version_key(version):
+    return tuple(map(int, version.split('.')))
+
+
+def provider_names(version):
+    if version == PICKER_RELEASE.version:
+        return PICKER_MAX_PROVIDERS[:1]
+    from .tracker_bench import UNIFIED_WIDGET_SPECS
+    return (UNIFIED_WIDGET_SPECS[f'ascent-picker-{version}.zip'][3],)
+
+
+def provider_release(digest):
+    return next((r for r in releases().values() if r.provider_sha256 == digest), None)
+
+
 def picker_max_program(archive, *, loading):
     program = PICKER_MAX_LOAD if loading else PICKER_MAX_UNLOAD
-    if not isinstance(archive, bytes) or sha256(archive).hexdigest() != program.archive_digest:
+    if not isinstance(archive, bytes):
         raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
-    return program
+    digest = sha256(archive).hexdigest()
+    if digest == program.archive_digest:
+        return program
+    if provider_release(digest) is None or set(program.files) != WORKER_DIGESTS.keys():
+        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    # Approval was bound to the complete archive, including the original
+    # workers. Keep the existing command fingerprints and limits unchanged.
+    return replace(program, archive_digest=digest)
 
 
 def picker_max_load_assets(bundle):
@@ -107,11 +141,14 @@ def verify_picker_pair(folder, provider, bundle):
     """Do not pair orphaned components from an interrupted import."""
     from .tracker_bench import MAX_CONSOLIDATED_BYTES, _unified_widget
 
-    name = f'ascent-picker-{PICKER_RELEASE.version}.zip'
+    release = provider_release(sha256(provider).hexdigest())
+    if release is None:
+        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    name = f'ascent-picker-{release.version}.zip'
     try:
         package = folder.read(name, folder.stat(name), MAX_CONSOLIDATED_BYTES)
         info, components = _unified_widget(package, name, {})
-        if (info['id'] != PICKER_RELEASE.widget or info['version'] != PICKER_RELEASE.version
+        if (info['id'] != PICKER_RELEASE.widget or info['version'] != release.version
                 or components.get(info['desktop_name']) != provider
                 or components.get(PICKER_MAX_BUNDLE) != bundle):
             raise ValueError('Component mismatch')
@@ -119,14 +156,14 @@ def verify_picker_pair(folder, provider, bundle):
         raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
 
 
-def picker_max_load_available(library):
+def picker_max_load_available(library, version=None):
     """Check the reviewed desktop provider and receiver bundle without contacting either."""
     from .widget_catalog_io import open_folder
     from .widget_sdk import MAX_ARCHIVE_BYTES
 
     try:
         with open_folder(library) as folder:
-            provider = read_receiver_provider(folder, PICKER_MAX_PROVIDERS)
+            provider = read_receiver_provider(folder, provider_names(version or PICKER_RELEASE.version))
             bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
             verify_picker_pair(folder, provider, bundle)
         picker_max_program(provider, loading=True)

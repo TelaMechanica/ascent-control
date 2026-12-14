@@ -588,3 +588,26 @@ def test_manager_read_scope_is_selected_by_host_route(server, monkeypatch, path,
     assert not calls
     assert request(server, 'GET', path, token=TOKEN) == (200, {'ok': True})
     assert calls == [detail]
+
+
+def test_picker_upgrade_rejects_reselection_and_missing_generation(server, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    boot = '12345678-1234-1234-1234-123456789abc'
+    target = {'device_id': 'fixture'}
+    binding = SimpleNamespace(selection_epoch=9)
+    calls = []
+    service = SimpleNamespace(widget_manager_session=lambda **_: (binding, {'boot_id': boot}),
+                              apply_picker_max_action=lambda **kw: calls.append(kw))
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
+    body = dict(widget_id='picker', action='update', release_id='picker-max-1.2.9',
+                expected_target=target, expected_boot_id=boot, confirm=True)
+    endpoint = '/api/widgets/manager/action'
+    for extra in [{}, dict(expected_selection_epoch=7), dict(expected_selection_epoch=True)]:
+        assert request(server, 'POST', endpoint, token=TOKEN, body=body | extra)[0] == 409
+    assert not calls
+    body.update(expected_selection_epoch=9)
+    assert request(server, 'POST', endpoint, token=TOKEN, body=body)[0] == 200
+    assert calls == [dict(reviewed_target=(binding, target), expected_boot_id=boot, action='update',
+                          library=tmp_path, release_id=body['release_id'])]

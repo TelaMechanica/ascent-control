@@ -1685,14 +1685,17 @@ class ReceiverService:
             if name != expected or not re.fullmatch('absent|[0-9a-f]{64}', value):
                 return None
             files[name] = value
-        paired = lines[-5] == 'release ' + PICKER_RELEASE.digest
+        from .picker_unload import releases
+        paired = next((r for r in releases().values() if lines[-5] == 'release ' + r.digest), None)
         if not paired and lines[-5] != 'release absent':
             return {'state': 'Unknown'}
         if files != _PICKER_MAX_FILES:
             absent = (all(value == 'absent' for value in files.values())
                       and lines[-4:-1] == ['running no', 'mapped no', 'startup no'])
             if absent and paired:
-                # The provider finished removal before the host removed its receipt.
+                # Recover only the exact interrupted release, even after a new import.
+                if paired != PICKER_RELEASE:
+                    return {'state': 'Interrupted', 'receipt_version': paired.version}
                 return {'state': 'Interrupted'}
             return {'state': 'Absent' if absent else 'Unknown'}
         # Stock processes can keep the Picker libraries mapped after its runtime exits.
@@ -1700,7 +1703,7 @@ class ReceiverService:
         if paired:
             if lines[-2] != 'startup yes':
                 return {'state': 'Unknown'}
-            installed.update(version=PICKER_RELEASE.version, component_version=PICKER_RELEASE.component_version)
+            installed.update(version=paired.version, component_version=paired.component_version)
         if lines[-4] != 'running yes':
             return {**installed, 'state': 'Runtime unavailable'}
 
@@ -1722,7 +1725,7 @@ class ReceiverService:
         return {**installed, 'state': state}
 
     def apply_picker_max_action(self, *, reviewed_target, library, action, expected_boot_id, release_id):
-        from .picker_unload import (PICKER_MAX_BUNDLE, PICKER_MAX_PROVIDERS, picker_max_load_assets,
+        from .picker_unload import (PICKER_MAX_BUNDLE, provider_names, releases, version_key, picker_max_load_assets,
                                     picker_max_program, verify_picker_pair)
         from .reviewed_receiver_program import read_receiver_provider, run_receiver_program
         from .widget_catalog_io import open_folder
@@ -1739,21 +1742,26 @@ class ReceiverService:
         if not isinstance(expected_boot_id, str) or not re.fullmatch(
                 r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', expected_boot_id):
             raise AccessDenied('WIDGET_BOOT_CHANGED')
-        allowed = {'picker-max-' + PICKER_RELEASE.version}
-        if action == 'unload':
-            allowed.add('picker-max-' + PICKER_RELEASE.component_version)
-        if action not in ('install', 'unload', 'update', 'recover') or release_id not in allowed:
+        known = releases()
+        legacy = PICKER_RELEASE.component_version
+        requested = release_id.removeprefix('picker-max-') if isinstance(release_id, str) else ''
+        if (action not in ('install', 'unload', 'update', 'recover', 'rollback')
+                or release_id != 'picker-max-' + requested
+                or (requested not in known and not (requested == legacy and action == 'unload'))):
             raise AccessDenied('PICKER_ACTION_INVALID')
-        loading = action in ('install', 'update')
+        selected = known.get(requested, PICKER_RELEASE)
+        loading = action in ('install', 'update', 'rollback')
         bundle = None
         try:
             with open_folder(library) as folder:
-                archive = read_receiver_provider(folder, PICKER_MAX_PROVIDERS)
+                archive = read_receiver_provider(folder, provider_names(selected.version))
                 try:
                     bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
                 except OSError:
                     raise AccessDenied('PICKER_PAYLOAD_REQUIRED') from None
                 verify_picker_pair(folder, archive, bundle)
+                if len(known) > 1 and hashlib.sha256(archive).hexdigest() != selected.provider_sha256:
+                    raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED')
         except OSError:
             raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
 
@@ -1843,7 +1851,7 @@ class ReceiverService:
             removing = action in ('unload', 'recover')
             error = 'PICKER_REMOVAL_UNCONFIRMED' if removing else 'PICKER_LOAD_UNCONFIRMED'
             try:
-                if action in ('update', 'recover'):
+                if action in ('update', 'recover', 'rollback'):
                     # The component is byte-identical. Only the reviewed release receipt changes.
                     execute(provider_claim(loading), 12)
                 else:
@@ -1854,25 +1862,31 @@ class ReceiverService:
                         raise AccessDenied(error)
                 observed = self._picker_max_inventory(enrollment) or {}
                 if removing:
-                    if observed.get('state') != ('Interrupted' if release_id == 'picker-max-' + PICKER_RELEASE.version
-                                                  else 'Absent'):
+                    expected_state = 'Absent' if requested == legacy else 'Interrupted'
+                    if (observed.get('state') != expected_state
+                            or (expected_state == 'Interrupted' and
+                                observed.get('receipt_version', PICKER_RELEASE.version) != requested)):
                         raise AccessDenied(error)
-                    command = PICKER_RELEASE.remove(PICKER_MAX_ROOT)
+                    command = selected.remove(PICKER_MAX_ROOT)
                     marker_expected = 'RELEASE_REMOVED'
                 else:
-                    if (observed.get('state') != 'Loaded' or
-                            observed.get('version') != PICKER_RELEASE.component_version):
+                    installed = observed.get('version')
+                    prior = known.get(installed)
+                    if (observed.get('state') != 'Loaded' or (installed != legacy and prior is None)
+                            or (action == 'install' and installed != legacy)
+                            or (action == 'update' and version_key(installed) >= version_key(requested))
+                            or (action == 'rollback' and (not prior or version_key(installed) <= version_key(requested)))):
                         raise AccessDenied(error)
                     command = ('set -e\ntest ! -L /etc/init.d/S99zascentpicker\n'
                                'test -x /etc/init.d/S99zascentpicker\n'
                                f'cmp -s /etc/init.d/S99zascentpicker {PICKER_MAX_ROOT}/picker-start.sh\n'
-                               + PICKER_RELEASE.commit(PICKER_MAX_ROOT))
+                               + selected.commit(PICKER_MAX_ROOT, previous=prior.digest if prior else 'absent'))
                     marker_expected = 'RELEASE_COMMITTED'
                 result = run(guard + command, 20)
                 if result.get('rc') != 0 or result.get('stdout', '').strip() != marker_expected:
                     raise AccessDenied(error)
                 final = self._picker_max_inventory(enrollment) or {}
-                expected = {'state': 'Absent'} if removing else {'version': PICKER_RELEASE.version, 'state': 'Loaded'}
+                expected = {'state': 'Absent'} if removing else {'version': selected.version, 'state': 'Loaded'}
                 if any(final.get(k) != v for k, v in expected.items()):
                     raise AccessDenied(error)
                 reply = run(guard + 'echo PICKER_VERIFIED', 8)

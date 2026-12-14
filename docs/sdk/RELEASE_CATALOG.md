@@ -175,7 +175,7 @@ the approved key cannot authorize an existing store signed with another key.
 The Mapster adapter accepts a newer first-party desktop provider with the
 same reviewed file layout, SDK contract and exact Max 1.2.3 receiver bundle.
 It grants no new capabilities. A changed engine, different hardware contract
-or new host operation still needs an adapter review. Other widgets keep
+or new host operation still needs an adapter review. Picker has its own policy below. NetRunner and Tracker keep
 their existing admission rules.
 
 1. Verify and retain the signed package as above. Use the
@@ -201,3 +201,23 @@ reply, refresh status before choosing another action. Roll back selects a
 retained earlier paired release without lowering the catalog sequence.
 Retain the policy, database, previous packages and catalog receipt in private
 recovery storage. No test signing key is a production trust root.
+
+
+## Reviewed Picker updates on an unchanged desktop
+
+Use the same signed catalog and private retention directory with a separate
+`reviewed-picker-v1.json` file. Use the same policy fields as Mapster and
+independently review the selected Picker package hashes. Keep all approved
+releases in the current catalog. The two policies must resolve to the same
+authenticated catalog snapshot. Restart and import the selected ZIP.
+
+The Max adapter requires the exact 1.2.1 receiver component, its five pinned
+files and the two reviewed worker modules from Picker 1.2.9. Even a signed
+package cannot change either worker, its command checks or the required
+receiver files. A new worker or changed hardware contract needs a new review.
+With shared components unchanged, update and rollback replace the pairing
+receipt under the existing lease. They preserve the running process, settings
+and shared telemetry. The desktop selects the matching provider on receiver
+readback. Previous verified imports remain available for rollback. A missing
+matching package cannot authorize removal or recovery of a different version.
+After a lost reply, read status before choosing another operation.

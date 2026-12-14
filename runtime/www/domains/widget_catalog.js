@@ -296,7 +296,7 @@
              row.receiver_state===original.receiver_state&&row.receiver_payload_version===original.receiver_payload_version){
             receiverBusy=false;
             return await refreshReceiver({widget_id:id,action:'update',version,confirm:true,...receiverActionTarget,
-              ...(['tracker','mapster'].includes(id)?{expected_selection_epoch:report.selection_epoch}:{}),
+              ...(['tracker','mapster','picker'].includes(id)?{expected_selection_epoch:report.selection_epoch}:{}),
               release_id:offers[0].release_id});
           }
           actionProblem='Imported. VRX unchanged. Review the receiver and package compatibility before upgrading.';
@@ -361,7 +361,7 @@
                 action,version:offer.receiver_payload_version,
                 label:widgetId==='tracker'?labels[action]:['install','update','rollback','recover'].includes(action)?labels[action]+' '+offer.receiver_payload_version:labels[action],
                 run:()=>refreshReceiver({widget_id:widgetId,action,confirm:true,...receiverActionTarget,
-                  ...(['tracker','mapster'].includes(widgetId)?{expected_selection_epoch:report.selection_epoch}:{}),
+                  ...(['tracker','mapster','picker'].includes(widgetId)?{expected_selection_epoch:report.selection_epoch}:{}),
                   release_id:offer.release_id,version:offer.receiver_payload_version})
               }));
           });
@@ -388,7 +388,7 @@
             const status=pickerState==='running'?'Loaded':'Runtime unavailable';
             const reason=picker.operations?.unload?.reason;
             const hint=reason==='picker_libraries_in_use'?' · Unload blocked while VRX libraries are in use':
-              reason==='picker_package_required'?' · Import Picker 1.2.9 before unloading':'';
+              reason==='picker_package_required'?' · Import the matching Picker package before unloading':'';
             observe('picker',pickerVersion??'—',status+hint,actions);
           }else if(pickerState==='interrupted'){
             observe('picker','—','Removal interrupted',actions);
