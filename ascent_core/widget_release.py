@@ -101,7 +101,10 @@ fi
         return (self._read() + f'test "$previous" = {self.digest}\n' +
                 self._payload(root) + 'echo RELEASE_VERIFIED\n')
 
-    def commit(self, root, previous='absent'):
+    def commit(self, root, previous='absent', *, create_only=False):
+        if create_only and previous != 'absent':
+            raise ValueError('Cannot replace an existing release')
+        publish = 'ln -T "$temp" "$receipt"\nrm "$temp"' if create_only else 'mv -f "$temp" "$receipt"'
         if previous != 'absent':
             _digest(previous)
         return (self._read() + f'test "$previous" = {previous}\n' + self._payload(root) +
@@ -111,7 +114,7 @@ trap 'rm -f "$temp"' EXIT
 printf '%s' '{self.document}' >"$temp"
 sum=$(sha256sum "$temp")
 test "${{sum%% *}}" = {self.digest}
-mv -f "$temp" "$receipt"
+{publish}
 trap - EXIT
 sync
 echo RELEASE_COMMITTED

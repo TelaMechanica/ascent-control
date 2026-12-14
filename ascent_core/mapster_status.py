@@ -401,6 +401,27 @@ _CLASSIC_STOCK_WORKERS = {
 }
 
 
+INDUSTRIAL_PACKAGE = 'ascent-mapster-1.2.6.zip'
+_MIGRATE_PROGRAM = ReceiverProgram(
+    '99e4fbc9de922469d21c77e4def467efb234e09d05c3320e54e53951d948a542',
+    (*_CLASSIC_UNLOAD_PROGRAM.files, 'host/mapster_classic_migrate.py'),
+    'mapster_classic_migrate', 'migrate',
+    {'2be9d4aba9625be911cd0ca085bc4f64678e333c2f12340d8ff29be879bd16a2': 35},
+)
+_ACTIVATE_PROGRAM = ReceiverProgram(
+    'eb4197ed53cc326e9feaf35dbfd4a8c961f57bb350e6c259af7e4508926af179',
+    (*_MIGRATE_PROGRAM.files, 'host/mapster_classic_activate.py'),
+    'mapster_classic_activate', 'activate',
+    {'63328d03d3b0d2866d46d3e0a82e5d0649b2adc547b28993ce5853065c0e7e23': 45},
+)
+INDUSTRIAL_ARCHIVES = {
+    'classic-migrate.zip': _MIGRATE_PROGRAM.archive_digest,
+    'classic-activate.zip': _ACTIVATE_PROGRAM.archive_digest,
+    'classic-migration.zip': '6bf87b82b801b26b71e5daa3b1226162505cddd16444f3255286205f4e2f6739',
+}
+_MIGRATION_FILES = {name: _CLASSIC_SHARED_FILES[name] if name == 'native-start.sh' else _CLASSIC_RESTORE_FILES[name]
+                    for name in ('native-start.sh', 'manifest.json', 'payload.sha256')}
+_MIGRATION_TRANSFER = '1b5779f1058d6653f147b1bb06e96a76c89d0aea62bc423cd1e57ada78979351'
 CLASSIC_PACKAGE = 'ascent-mapster-1.2.5.zip'
 CLASSIC_ARCHIVES = {
     CLASSIC_STATUS_ARCHIVE: _CLASSIC_STATUS_PROGRAM.archive_digest,
@@ -410,7 +431,108 @@ CLASSIC_ARCHIVES = {
     CLASSIC_STOCK_PAYLOAD: _CLASSIC_STOCK_PAYLOAD_DIGEST,
     **{name: program.archive_digest for name, program in _CLASSIC_STOCK_WORKERS.items()},
 }
-CLASSIC_RELEASES = {'mapster-classic-1.2.5': False, 'mapster-classic-stock-1.2.5': True}
+INDUSTRIAL_START = 'mapster-classic-industrial-1.2.6'
+INDUSTRIAL_RELEASE = 'mapster-classic-1.2.6'
+INDUSTRIAL_ROOT = '/usrdata/ascent/native-widgets-v1'
+
+
+def industrial_pair():
+    from .reviewed_views import INDUSTRIAL_MAPSTER
+    from .widget_release import PairedRelease
+    return PairedRelease('mapster', 'classic', '1.2.6', '1.2.5', INDUSTRIAL_MAPSTER.digest,
+                         INDUSTRIAL_ARCHIVES['classic-migration.zip'],
+                         {**_CLASSIC_SHARED_FILES, **_CLASSIC_COMPONENTS})
+
+
+def industrial_paired(execute, *, loaded):
+    pair = industrial_pair()
+    reply = execute(pair.probe(), 10)
+    if reply.get('rc') == 0 and reply.get('stdout') == 'release absent\n':
+        return False
+    if reply.get('rc') != 0 or reply.get('stdout') != f'release {pair.digest}\n':
+        raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+    if loaded:
+        reply = execute(pair.verify(INDUSTRIAL_ROOT), 20)
+        if reply.get('rc') != 0 or reply.get('stdout') != 'RELEASE_VERIFIED\n':
+            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+    return True
+
+
+
+CLASSIC_RELEASES = {'mapster-classic-1.2.5': False, 'mapster-classic-stock-1.2.5': True,
+                    INDUSTRIAL_START: False, INDUSTRIAL_RELEASE: False}
+
+
+# This is a property of the historical supervisor's start command, not a
+# firmware allowlist for Service Mode or for other receiver adapters.
+INDUSTRIAL_READY = """set -eu
+root=/usrdata/ascent/native-widgets-v1
+test "$(readlink -f "$root")" = "$root"
+for path in "$root/.enabled" /tmp/ascent-native-supervisor /tmp/ascent_native_widgets.enable \\
+    /tmp/ascent-native-supervisor.mapster-migration /usrdata/ascent/widget_state/mapster.unloaded; do
+    test ! -e "$path" && test ! -L "$path" || exit 1
+done
+gate="$root/.mapster-classic-unload"
+if [ -e "$gate" ] || [ -L "$gate" ]; then
+    test -L "$gate"
+    test "$(readlink "$gate")" = .mapster-transition-v1
+fi
+for entry in /proc/[0-9]*/exe; do
+    target=$(readlink "$entry" 2>/dev/null) || continue
+    case "$target" in "$root"/*) exit 1 ;; esac
+done
+gui=$(sha256sum /tmp/fpvdata/bin/GlassesUI)
+test "${gui%% *}" = 4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06
+echo MAPSTER_INDUSTRIAL_STOPPED
+"""
+
+
+def industrial_ready(execute):
+    reply = execute(INDUSTRIAL_READY, 10)
+    return reply.get('rc') == 0 and reply.get('stdout') == 'MAPSTER_INDUSTRIAL_STOPPED\n'
+
+
+def run_industrial_start(archives, execute, stage):
+    """Resume a stopped Industrial pair. Never stop an active shared supervisor."""
+    for name, expected in INDUSTRIAL_ARCHIVES.items():
+        if sha256(archives.get(name, b'')).hexdigest() != expected:
+            raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED')
+    files = verify_release_payload(archives['classic-migration.zip'],
+                                   archive_digest=INDUSTRIAL_ARCHIVES['classic-migration.zip'],
+                                   file_digests=_MIGRATION_FILES)
+    transfer = _receiver_transfer({name: files[name] for name in _MIGRATION_FILES})
+    if sha256(transfer).hexdigest() != _MIGRATION_TRANSFER:
+        raise AccessDenied('MAPSTER_CLASSIC_TRANSFER_UNVERIFIED')
+
+    def observe(*states):
+        report = run_mapster_classic_inventory(archives[CLASSIC_STATUS_ARCHIVE], execute)
+        if report.get('ok') is not True or report.get('state') not in states:
+            raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+        return report
+
+    observe('legacy_stopped', 'migrated_stopped')
+    industrial_paired(execute, loaded=False)
+    if not industrial_ready(execute):
+        raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+    # Replay also verifies an already switched tree and clears only an owned
+    # transition. A lost reply always ends this request before activation.
+    result = run_receiver_program(archives['classic-migrate.zip'], _MIGRATE_PROGRAM,
+                                  lambda command, timeout: stage(transfer, command, timeout))
+    if result != {'ok': True, 'effects': 'MIGRATED'}:
+        raise AccessDenied('MAPSTER_CLASSIC_MIGRATION_UNCONFIRMED')
+    observe('migrated_stopped')
+    if not industrial_ready(execute):
+        raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+    if not industrial_paired(execute, loaded=True):
+        reply = execute(industrial_pair().commit(INDUSTRIAL_ROOT, create_only=True), 20)
+        if reply.get('rc') != 0 or reply.get('stdout') != 'RELEASE_COMMITTED\n':
+            raise AccessDenied('MAPSTER_CLASSIC_MIGRATION_UNCONFIRMED')
+        if not industrial_paired(execute, loaded=True):
+            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+    result = run_receiver_program(archives['classic-activate.zip'], _ACTIVATE_PROGRAM, execute)
+    if result != {'ok': True, 'effects': 'ACTIVATED'}:
+        raise AccessDenied('MAPSTER_CLASSIC_ACTIVATION_UNCONFIRMED')
+    return {**observe('loaded'), 'installed_version': '1.2.6'}
 
 
 def classic_manager_status(service, reviewed_target, boot_id, library):
@@ -420,6 +542,10 @@ def classic_manager_status(service, reviewed_target, boot_id, library):
     if inventory.get('ok') is True and state == 'legacy_running' and inventory.get('runtime_active') is True:
         return dict(ok=True, legacy=True, files_present=True, engine_running=True, installed_version=None,
                     load_available=False, unload_available=False)
+    if (inventory.get('ok') is True and state in ('legacy_stopped', 'migrated_stopped')
+            and inventory.get('runtime_active') is False and inventory.get('industrial_ready') is True):
+        return dict(ok=True, files_present=True, installed_version=None, lifecycle_release=INDUSTRIAL_START,
+                    runtime_verified=False, load_available=True, unload_available=False)
     if inventory.get('ok') is not True or state not in (
             'stock_absent', 'stock_staged', 'stock_unloaded', 'stock_loaded', 'unloaded', 'loaded'):
         return {'ok': False, 'error': 'MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED'}
@@ -428,6 +554,7 @@ def classic_manager_status(service, reviewed_target, boot_id, library):
     staged = state == 'stock_staged'
     verified = (inventory.get('stock_kit_verified') is True if stock
                 else mapster_classic_packages_available(library, unloading=loaded))
+    verified = verified and not inventory.get('missing_pair')
     active = False
     if loaded and inventory.get('runtime_active') is True:
         try:
@@ -436,8 +563,11 @@ def classic_manager_status(service, reviewed_target, boot_id, library):
         except (AccessDenied, OSError):
             # Preserve verified file evidence even if the renderer is down.
             pass
+    paired = inventory.get('industrial_paired') is True and not stock
+    version = '1.2.6' if paired else '1.2.5'
     return dict(ok=True, stock=stock, files_present=loaded or staged,
-                installed_version='1.2.5' if loaded or staged else None,
+                lifecycle_release=INDUSTRIAL_RELEASE if paired else None,
+                installed_version=version if loaded or staged else None,
                 runtime_verified=active, load_available=verified and not loaded,
                 unload_available=verified and loaded)
 

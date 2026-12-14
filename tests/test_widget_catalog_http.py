@@ -481,7 +481,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler) as server:
 
 @pytest.mark.parametrize('action,version', [('install', '1.2.3'), ('unload', '1.2.3'),
                                             ('install', '1.2.4'), ('unload', '1.2.4'), ('update', '1.2.4'),
-                                            ('rollback', '1.2.4'), ('update', '1.2.5')])
+                                            ('rollback', '1.2.4'), ('update', '1.2.5'),
+                                            ('rollback', '1.2.5'), ('update', '1.2.6')])
 def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action, version):
     from types import SimpleNamespace
 
@@ -497,7 +498,7 @@ def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action, v
                 expected_target=target, expected_boot_id=boot, expected_selection_epoch=7, confirm=True)
     endpoint = '/api/widgets/manager/action'
     for invalid in [dict(expected_selection_epoch=6), dict(expected_selection_epoch=True),
-                    dict(action='rollback', release_id='mapster-max-1.2.5'), dict(release_id='mapster-max-1.2.2'),
+                    dict(action='rollback', release_id='mapster-max-1.2.6'), dict(release_id='mapster-max-1.2.2'),
                     dict(expected_boot_id='22345678-1234-1234-1234-123456789abc'), dict(confirm=False)]:
         assert request(server, 'POST', endpoint, token=TOKEN, body=body | invalid)[0] == 409
     assert not calls

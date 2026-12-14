@@ -19,7 +19,7 @@ BLOCKED=('service_mode','private_receiver','widget_',
 # Widget-tab implementations (picker/netrunner/mapster/widget-runtime) are public outright now
 # and need no entry here.
 PUBLIC_WIDGET_IMPORTS = {
-    ('ascent_core', 'mapster_status.py', 1): {'widget_catalog_io', 'widget_sdk'},
+    ('ascent_core', 'mapster_status.py', 1): {'widget_catalog_io', 'widget_sdk', 'widget_release'},
     ('ascent_core', 'mapster_lifecycle.py', 1): {'widget_sdk', 'widget_release'},
     ('ascent_core', 'service_receiver.py', 1): {'widget_catalog_io', 'widget_sdk'},
     ('ascent_core', 'reviewed_receiver_program.py', 1): {'widget_sdk'},

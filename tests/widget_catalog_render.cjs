@@ -576,6 +576,24 @@ function mount(request, options={}){
   assert(!button(view.root,'Unload')&&!button(view.root,'Load 1.2.5'));
   view.page.close();
  }
+ {
+  let action;
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){assert(!action);action=body;return {ok:true};}
+   const offer={available:true,offers:[{release_id:'mapster-classic-industrial-1.2.6',receiver_payload_version:'1.2.6'}]};
+   return {...verified,receiver:classic,selection_epoch:17,
+    mapster_inventory:{files_present:true,runtime_verified:!!action},
+    lifecycle:{...bound,receiver:classic,widgets:{mapster:{receiver_state:action?'running':'runtime_unavailable',
+     receiver_payload_version:action?'1.2.6':null,operations:action?{}:{load:offer}}}}};
+  },{advanced:false,selectedTarget:classic});
+  await flush();
+  assert(view.root.textContent.includes('Load starts Mapster and Picker'));
+  await button(view.root,'Load 1.2.6').onclick();await flush();
+  assert.equal(action.release_id,'mapster-classic-industrial-1.2.6');
+  assert.equal(action.expected_boot_id,bootId);
+  assert(view.root.textContent.includes('Widget status verified.'));
+  view.page.close();
+ }
  for(const stock of [true,false])for(const loaded of [true,false]){
   let action;
   const release_id=stock?'mapster-classic-stock-1.2.5':'mapster-classic-1.2.5';

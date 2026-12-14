@@ -137,3 +137,92 @@ def test_active_industrial_engine_visible_without_unload_authority(tmp_path):
     assert not any(op['available'] for op in row['operations'].values())
     for invalid in (dict(unload_marker=True), dict(files={**files, 'ascent_map_engine': None})):
         assert not ms.classify_classic_inventory({**raw, **invalid})['ok']
+
+
+@pytest.mark.parametrize('state', ['legacy_stopped', 'migrated_stopped'])
+def test_industrial_transition_requires_positive_readiness(state, tmp_path):
+    service = Mock()
+    for ready in (False, True):
+        service.mapster_classic_inventory.return_value = dict(
+            ok=True, state=state, runtime_active=False, industrial_ready=ready)
+        inventory = ms.classic_manager_status(service, TARGET, BOOT, tmp_path)
+        report = dict(receiver=TARGET, receiver_session=SESSION, mapster_inventory=inventory)
+        row = tracker_bench.receiver_lifecycle(report, [])['widgets']['mapster']
+        assert row['receiver_payload_version'] is None
+        assert not row['operations']['unload']['available']
+        assert row['operations']['load']['available'] is ready
+        if ready:
+            assert row['receiver_state'] == 'runtime_unavailable'
+            assert row['operations']['load']['offers'] == [
+                dict(release_id=ms.INDUSTRIAL_START, receiver_payload_version='1.2.6')]
+    assert not tracker_bench.manager_release_supported('mapster', 'unload', ms.INDUSTRIAL_START)
+
+
+def test_migration_verifies_before_write_and_stops_on_lost_reply(monkeypatch):
+    stage = Mock(return_value=dict(rc=255, stdout=''))
+    run = Mock()
+    monkeypatch.setattr(ms, 'run_receiver_program', run)
+    with pytest.raises(AccessDenied, match='PACKAGE_REQUIRED'):
+        ms.run_industrial_start({}, run, stage)
+    run.assert_not_called()
+    from hashlib import sha256
+    archives = {name: name.encode() for name in ms.INDUSTRIAL_ARCHIVES}
+    monkeypatch.setattr(ms, 'INDUSTRIAL_ARCHIVES', {k: sha256(v).hexdigest() for k, v in archives.items()})
+    archives[ms.CLASSIC_STATUS_ARCHIVE] = b'inventory'
+    monkeypatch.setattr(ms, 'verify_release_payload', lambda *a, **kw: {k: b'' for k in ms._MIGRATION_FILES})
+    monkeypatch.setattr(ms, '_MIGRATION_TRANSFER', sha256(ms._receiver_transfer(
+        {k: b'' for k in ms._MIGRATION_FILES})).hexdigest())
+    def execute(command, timeout):
+        if command == ms.industrial_pair().probe():
+            return dict(rc=0, stdout='release absent\n')
+        assert command == ms.INDUSTRIAL_READY
+        return dict(rc=0, stdout='MAPSTER_INDUSTRIAL_STOPPED\n')
+
+    state = 'legacy_running'
+
+    def worker(archive, program, dispatch):
+        if program == ms._CLASSIC_STATUS_PROGRAM:
+            return dict(ok=True, state=state)
+        assert program == ms._MIGRATE_PROGRAM
+        return dispatch('switch', 35)
+
+    monkeypatch.setattr(ms, 'run_mapster_classic_inventory', lambda a, e: dict(ok=True, state=state))
+    monkeypatch.setattr(ms, 'run_receiver_program', worker)
+    with pytest.raises(AccessDenied, match='OWNERSHIP_UNVERIFIED'):
+        ms.run_industrial_start(archives, execute, stage)
+    stage.assert_not_called()
+    state = 'legacy_stopped'
+    with pytest.raises(AccessDenied, match='MIGRATION_UNCONFIRMED'):
+        ms.run_industrial_start(archives, execute, stage)
+    stage.assert_called_once()
+
+
+def test_industrial_receipt_cannot_overwrite_or_hide_changed_files(tmp_path):
+    import subprocess
+    from hashlib import sha256
+    from dataclasses import replace
+    parent = tmp_path / 'ascent'
+    root = parent / 'native-widgets-v1'
+    root.mkdir(parents=True)
+    engine = root / 'ascent_map_engine'
+    engine.write_bytes(b'engine')
+    pair = replace(ms.industrial_pair(), files={engine.name: sha256(engine.read_bytes()).hexdigest()})
+
+    def run(script):
+        return subprocess.run(['sh', '-c', script.replace('/usrdata/', str(tmp_path) + '/')],
+                              capture_output=True, timeout=10)
+
+    create = pair.commit(ms.INDUSTRIAL_ROOT, create_only=True)
+    assert run(create).returncode == 0
+    assert run(pair.verify(ms.INDUSTRIAL_ROOT)).returncode == 0
+    assert run(create).returncode != 0
+    engine.write_bytes(b'changed')
+    assert run(pair.verify(ms.INDUSTRIAL_ROOT)).returncode != 0
+    assert (parent / '.mapster-release-v1').read_text() == pair.document
+
+
+def test_industrial_migration_transport_pins_every_input():
+    ssh = ReadinessSsh(channel=None, capture=Mock())
+    with pytest.raises(AccessDenied, match='TRANSFER_UNVERIFIED'):
+        ssh._migrate_classic_mapster(None, b'unreviewed', 'switch', 35, boot_id=BOOT)
+    ssh._capture.assert_not_called()

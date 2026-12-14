@@ -13,7 +13,7 @@ from ascent_core import mapster_lifecycle, mapster_status, reviewed_views, track
 
 
 PACKAGE = 'ascent-mapster-1.2.3.zip'
-VRX_DESKTOP, SETTINGS_DESKTOP, DESKTOP = mapster_lifecycle.MAPSTER_MAX_PROVIDERS
+VRX_DESKTOP, PREVIOUS_VRX_DESKTOP, SETTINGS_DESKTOP, DESKTOP = mapster_lifecycle.MAPSTER_MAX_PROVIDERS
 RECEIVER = mapster_lifecycle.MAPSTER_MAX_RECEIVER_ARCHIVE
 
 

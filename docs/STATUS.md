@@ -1,5 +1,27 @@
 # Current status
 
+## Mapster on an Ascent VRX with Industrial AC
+
+Import Mapster 1.2.6 in Widget Manager. An active legacy engine is shown as
+Legacy. Leave it running. Its original supervisor cannot unload Mapster
+independently. Service Mode activation does not migrate it.
+
+For a verified, stopped Industrial installation, LOAD starts both Mapster and
+Picker under the replacement supervisor. The host verifies the shared files
+and the receiver boot before switching startup records. A successful import
+alone never changes the receiver version. An existing 1.2.5 installation
+remains recognizable.
+
+If a switch is interrupted, refresh the receiver status before making another
+choice. Use LOAD again only when offered. The worker can recover its own
+interrupted transition. Leave unknown locks, settings, keys and maps intact.
+A receiver showing no action requires inspection. The host does not force a
+running installation to stop.
+
+The switch and interrupted recovery have been exercised with archived inputs
+on an isolated host. Physical transition and power-loss qualification remain
+open.
+
 ## Ownship in AC+ Application Settings
 
 The host reads and saves the settings of a recognized, enrolled Ownship v1 installation independently of loaded widgets. A blank CoT callsign uses the VRX serial. A custom name changes the display name while the UID continues to include the serial. A stopped service remains stopped when saving. The startup check applies to a stopped, recognized Max provider. The existing daemon, legacy supervisor, startup owner, telemetry dependency and configuration must all match. Installation on a receiver without Ownship is outside this migration.

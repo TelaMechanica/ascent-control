@@ -188,10 +188,11 @@ def _component(entry, kind, data):
 def support_archives(filename):
     # The catalog authenticates the complete ZIP. Only host-reviewed archive
     # sets can extend the standard three members of a distribution.
-    if filename == 'ascent-mapster-1.2.5.zip':
-        from .mapster_status import CLASSIC_ARCHIVES
+    if filename in ('ascent-mapster-1.2.5.zip', 'ascent-mapster-1.2.6.zip'):
+        from .mapster_status import CLASSIC_ARCHIVES, INDUSTRIAL_ARCHIVES, INDUSTRIAL_PACKAGE
+        extra = INDUSTRIAL_ARCHIVES if filename == INDUSTRIAL_PACKAGE else {}
         from .picker_unload import CLASSIC_ARCHIVES as startup, CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER
-        return {**CLASSIC_ARCHIVES, **{name: startup[name] for name in (CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER)}}
+        return {**CLASSIC_ARCHIVES, **extra, **{name: startup[name] for name in (CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER)}}
     if filename == 'ascent-picker-1.2.10.zip':
         from .picker_unload import CLASSIC_ARCHIVES
         return CLASSIC_ARCHIVES

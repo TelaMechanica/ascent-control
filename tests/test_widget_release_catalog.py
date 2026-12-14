@@ -391,7 +391,8 @@ def test_official_catalog_includes_all_current_canonical_widget_packages():
     ('mapster','install','mapster-max-1.2.4',True),
     ('mapster','update','mapster-max-1.2.4',True),
     ('mapster','install','mapster-max-1.2.5',True),
-    ('mapster','install','mapster-max-1.2.6',False),
+    ('mapster','install','mapster-max-1.2.6',True),
+    ('mapster','install','mapster-max-1.2.7',False),
     ('netrunner','update','netrunner-max-2.10.2@2.10.12',True),
     ('netrunner','recover','netrunner-max-2.10.2@clear',True),
     ('netrunner','install','netrunner-max-2.10.2@clear',False),
@@ -656,7 +657,7 @@ def test_signed_mapster_snapshot_requires_approval_and_complete_import(signed_st
             monkeypatch.setattr(module, key, getattr(module, key))
     base = bench.station_catalog()
     raw = json.loads(base)
-    version = '1.2.6'
+    version = '1.2.7'
     revision = 'd' * 40
     row = next(r for r in raw['releases'] if r['widget'] == 'mapster' and r['version'] == '1.2.4')
     name = f'ascent-mapster-{version}.zip'
@@ -698,7 +699,7 @@ def test_signed_mapster_snapshot_requires_approval_and_complete_import(signed_st
         dict(fingerprint=signed_store.fingerprint, packages=approvals)))
     updates.configure_mapster_updates(tmp_path)
     assert bench.manager_release_supported('mapster', 'update', release)
-    assert not bench.manager_release_supported('mapster', 'update', 'mapster-max-1.2.7')
+    assert not bench.manager_release_supported('mapster', 'update', 'mapster-max-1.2.8')
     library = tmp_path / 'library'
     bench.import_retained(store, library, name, digest(package), {})
     assert mapster_status.mapster_pair(library) == (provider, receiver)

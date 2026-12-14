@@ -1126,6 +1126,12 @@ echo PICKER_TRANSFER_VERIFIED
             enrollment, transfer, command, timeout, boot_id, _CLASSIC_LOAD_PROGRAM,
             CLASSIC_RESTORE_TRANSFER_DIGEST, '.mapster-classic-load', _CLASSIC_RESTORE_FILES)
 
+    def _migrate_classic_mapster(self, enrollment, transfer, command, timeout, *, boot_id):
+        from .mapster_status import _MIGRATE_PROGRAM, _MIGRATION_FILES, _MIGRATION_TRANSFER
+        return self._stage_reviewed_classic_mapster(
+            enrollment, transfer, command, timeout, boot_id, _MIGRATE_PROGRAM,
+            _MIGRATION_TRANSFER, '.mapster-classic-migration', _MIGRATION_FILES)
+
     def _stage_stock_classic_mapster(self, enrollment, program, transfer, command, timeout, *, boot_id):
         from .mapster_status import (
             CLASSIC_STOCK_FILES, _CLASSIC_RESTORE_FILES,
@@ -1153,6 +1159,16 @@ echo PICKER_TRANSFER_VERIFIED
             raise AccessDenied('MAPSTER_CLASSIC_TRANSFER_UNVERIFIED')
         cleanup_paths = ' '.join(f'"$stage/{name}"' for name in files)
         prepare_parent = ''
+        make_stage = 'mkdir "$stage"'
+        if directory == '.mapster-classic-migration':
+            # The pinned worker validates the real path and hashes before
+            # copying. Give each attempt its own volatile staging directory.
+            # A killed SSH process cannot leave the next upload wedged.
+            declaration = 'stage=/usrdata/ascent/.mapster-classic-migration\n'
+            if command.count(declaration) != 1:
+                raise AccessDenied('MAPSTER_CLASSIC_TRANSFER_UNVERIFIED')
+            command = command.replace(declaration, '', 1)
+            make_stage = 'stage=$(mktemp -d /tmp/ascent-mapster-migration.XXXXXX)'
         if directory == '.mapster-classic-stock':
             prepare_parent = ('test "$(readlink -f /usrdata)" = /usrdata\n'
                               'test ! -L /usrdata/ascent\n'
@@ -1163,7 +1179,7 @@ stage=/usrdata/ascent/{directory}
 {prepare_parent}test -d /usrdata/ascent
 test ! -L /usrdata/ascent
 test "$(readlink -f /usrdata/ascent)" = /usrdata/ascent
-mkdir "$stage"
+{make_stage}
 cleanup() {{
     rm -f {cleanup_paths}
     rmdir "$stage"

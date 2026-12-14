@@ -10,9 +10,10 @@ from .widget_sdk import PackageInvalid, verify_release_payload
 VERSION = '1.2.3'
 SETTINGS_VERSION = '1.2.4'
 _SETTINGS_PROVIDER = '7f3b48eb266e973517d37c88b0be0d4ed93c6550efc20f3104eeb5edd05d9b72'
-VRX_VERSION = '1.2.5'
+PREVIOUS_VRX_VERSION = '1.2.5'
+VRX_VERSION = '1.2.6'
 _VRX_PROVIDER = '0ab5883c523ab710d7ab5e22798e90cf26b81fc5185ea519668a8487c7540140'
-MAPSTER_MAX_PROVIDERS = ('ascent-mapster-bench-545bc90.zip', 'ascent-mapster-bench-b622635.zip',
+MAPSTER_MAX_PROVIDERS = ('ascent-mapster-bench-6aad8ce.zip', 'ascent-mapster-bench-545bc90.zip', 'ascent-mapster-bench-b622635.zip',
                          'ascent-mapster-bench-aa382a8.zip')
 MAPSTER_MAX_RECEIVER_ARCHIVE = 'ascent-mapster-max-1.2.3.zip'
 _PROVIDER = '80ff5239e3b138c66664274f691924e823556e5d8d00d7ef0bca6540de3c1012'
@@ -35,7 +36,9 @@ _EXTRA_PROVIDERS = {}
 
 
 def providers():
-    return {VERSION: _PROVIDER, SETTINGS_VERSION: _SETTINGS_PROVIDER, VRX_VERSION: _VRX_PROVIDER, **_EXTRA_PROVIDERS}
+    from .reviewed_views import INDUSTRIAL_MAPSTER
+    return {VERSION: _PROVIDER, SETTINGS_VERSION: _SETTINGS_PROVIDER, PREVIOUS_VRX_VERSION: _VRX_PROVIDER,
+            VRX_VERSION: INDUSTRIAL_MAPSTER.digest, **_EXTRA_PROVIDERS}
 
 
 def paired_release(version=SETTINGS_VERSION):
@@ -393,7 +396,7 @@ def run_max_lifecycle(receiver, action, desktop, receiver_package, execute, *, b
         new = tuple(map(int, version.split('.')))
         old = tuple(map(int, installed.split('.')))
         if ((action == 'update' and new <= old)
-                or (action == 'rollback' and (installed not in (*_EXTRA_PROVIDERS, VRX_VERSION) or new >= old))):
+                or (action == 'rollback' and (installed not in (*_EXTRA_PROVIDERS, PREVIOUS_VRX_VERSION, VRX_VERSION) or new >= old))):
             raise AccessDenied('MAPSTER_STATE_CHANGED')
         reply = execute(_command(boot_id, 'update', version=version, previous=installed), 15)
         error = 'MAPSTER_UPDATE_UNCONFIRMED'

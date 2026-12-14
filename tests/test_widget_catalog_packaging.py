@@ -26,6 +26,7 @@ def test_only_curated_widget_modules_are_shipped():
 
 @pytest.mark.parametrize('parent,name,code', [
     ('ascent_core', 'receiver_ssh.py', 'from .widget_manager import install'),
+    ('ascent_core', 'mapster_status.py', 'from .widget_release.extra import install'),
     ('ascent_core', 'receiver_ssh.py', 'from .widget_sdk.extra import run'),
     ('ascent_core', 'widget_catalog.py', 'from .widget_manager import install'),
     ('ascent_core', 'widget_catalog_host.py', 'from .widget_runtime import execute'),

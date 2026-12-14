@@ -24,7 +24,7 @@ MAX_BUNDLE = 'ascent-tracker-widget-max-9e10d47.zip'
 STATUS_DESKTOP_BUNDLE = 'ascent-tracker-home-view-46c5e91.zip'
 PREVIOUS_STATUS_BUNDLE = 'ascent-tracker-home-view-3e35958.zip'
 STATION_PACKAGE = 'ascent-tracker-0.2.0.zip'
-STATION_CATALOG_SHA256 = '73ad3c0f90883dfdd5344e184033cef4d25036abc2929dfd9fbe72dd2b234fe5'
+STATION_CATALOG_SHA256 = '49cff008de9aaeee2ee4915466479ff78711ab0d8ab1ae56c2ac1a6dee662621'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -100,7 +100,11 @@ def manager_release_supported(widget, action, release_id):
     Retained pre-catalog generations have explicitly bounded recovery operations.
     """
     if widget == 'mapster' and isinstance(release_id, str):
-        from .mapster_status import CLASSIC_RELEASES
+        from .mapster_status import CLASSIC_RELEASES, INDUSTRIAL_PACKAGE, INDUSTRIAL_START, INDUSTRIAL_RELEASE
+        if release_id in (INDUSTRIAL_START, INDUSTRIAL_RELEASE):
+            allowed = ('install',) if release_id == INDUSTRIAL_START else ('install', 'unload')
+            return action in allowed and any(
+                row['package']['name'] == INDUSTRIAL_PACKAGE for row in _catalog_rows(manager_catalog()))
         if release_id in CLASSIC_RELEASES:
             from .mapster_status import CLASSIC_PACKAGE
             return action in ('install', 'unload') and any(
@@ -213,6 +217,10 @@ def _store(library, filename, data):
 
 
 UNIFIED_WIDGET_SPECS = {
+    'ascent-mapster-1.2.6.zip': (
+        'mapster', '1.2.6', reviewed_views.INDUSTRIAL_MAPSTER,
+        'ascent-mapster-bench-6aad8ce.zip', 'ascent-mapster-max-1.2.3.zip',
+    ),
     'ascent-mapster-1.2.5.zip': (
         'mapster', '1.2.5', reviewed_views.VRX_MAPSTER,
         'ascent-mapster-bench-545bc90.zip', 'ascent-mapster-max-1.2.3.zip',
@@ -654,7 +662,15 @@ def receiver_lifecycle(report, packages):
                     widgets['mapster']['legacy'] = True
                 return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
                         'receiver_session': report.get('receiver_session'), 'widgets': widgets}
-            if mapster.get('lifecycle_release') not in (None, release):
+            from .mapster_status import INDUSTRIAL_START, INDUSTRIAL_RELEASE
+            if mapster.get('lifecycle_release') == INDUSTRIAL_RELEASE and not mapster.get('stock'):
+                release, version = INDUSTRIAL_RELEASE, '1.2.6'
+            if mapster.get('lifecycle_release') == INDUSTRIAL_START:
+                if (installed is None and mapster.get('stock') is not True and mapster.get('files_present') is True
+                        and mapster.get('runtime_verified') is False and mapster.get('load_available') is True):
+                    mapster_state = 'runtime_unavailable'
+                    release, version = INDUSTRIAL_START, '1.2.6'
+            elif mapster.get('lifecycle_release') not in (None, release):
                 # A report for another adapter must not authorize any action.
                 installed = None
             elif mapster.get('files_present') is False and installed is None:
@@ -668,7 +684,7 @@ def receiver_lifecycle(report, packages):
         elif reviewed_release and mapster.get('ok') is True and mapster.get('stock') is not True:
             release, version = reviewed_release
             from .mapster_inventory import supported_versions
-            from .mapster_lifecycle import VERSION, VRX_VERSION, providers, _EXTRA_PROVIDERS
+            from .mapster_lifecycle import VERSION, PREVIOUS_VRX_VERSION, VRX_VERSION, providers, _EXTRA_PROVIDERS
             candidate = mapster.get('lifecycle_release')
             if candidate is not None:
                 if (candidate not in tuple('mapster-max-' + v for v in providers())
@@ -685,7 +701,7 @@ def receiver_lifecycle(report, packages):
                 if (mapster_state == 'running' and version in providers()
                         and tuple(map(int, installed.split('.'))) < tuple(map(int, version.split('.')))):
                     offers.append({'action': 'update', 'id': release, 'version': version})
-                if installed in (*_EXTRA_PROVIDERS, VRX_VERSION) and mapster_state == 'running':
+                if installed in (*_EXTRA_PROVIDERS, PREVIOUS_VRX_VERSION, VRX_VERSION) and mapster_state == 'running':
                     retained = {item.get('version') for item in packages if item.get('id') == 'mapster'
                                 and item.get('kind') == 'unified' and item.get('source') == 'library'}
                     prior = [v for v in providers() if v != VERSION and v in retained

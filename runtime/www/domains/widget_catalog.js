@@ -420,6 +420,9 @@
         const mapster=widgets?.mapster;
         if(mapster?.legacy===true&&mapster.receiver_state==='running'){
           observe('mapster','Legacy','Engine running · Industrial AC migration required',[]);
+        }else if(mapster?.receiver_state==='runtime_unavailable'&&mapster.receiver_payload_version===null){
+          const entries=lifecycleActions('mapster').filter(entry=>entry.action==='install');
+          observe('mapster','—','Industrial AC stopped · Load starts Mapster and Picker',entries,!entries.length);
         }else if(['running','runtime_unavailable'].includes(mapster?.receiver_state)){
           const version=mapster.receiver_payload_version;
           if(typeof version==='string'&&version)
