@@ -1867,7 +1867,7 @@
     "tests/test_widget_catalog.py": "7d1edf6b6b1b1b7506601ec8c2ec5a741c9a03553330f79c78cdc929d15b0182",
     "tests/test_widget_catalog_host.py": "11d3f13e255a26f71551be43e1773893f6d19d9614ba97a3b03bb69b8bf7cdc1",
     "tests/test_widget_catalog_http.py": "2440c746efb70504b882113aab5ef77868046ec0d0479dbe003d0987301b6727",
-    "tests/test_widget_catalog_packaging.py": "da66b8913bd78f6a09fbac22acef897348131eca334f17610313d6a318630f71",
+    "tests/test_widget_catalog_packaging.py": "be0f15fb663da0d764800d266b196be01fb000e79109adb94100ec7c48f65e87",
     "tests/test_widget_catalog_ui.py": "09dbbca0881311ebb334161732c357af797a33f50cc3c837a6facd90cbab282e",
     "tests/test_widget_catalog_windows.py": "74a9a0e6219ea8beed6bd4b9a84d24814aa69798689344e2fc9dac31a428d21c",
     "tests/test_widget_dependencies.py": "7cfa2ac8b8a75ca27162ba0c5a9b8e8d364eae947f165cfcc3126d7b16359173",
@@ -2421,7 +2421,7 @@
     "tools/testing/interpreter_probe/Program.cs": "6bff638fd9e48bf1ecfbe3ec76dde5c6966f5ed29b398cf3d08a2f3742155ed1",
     "tools/testing/widget_catalog_windows_worker.py": "a17f978e59a2a7779ce734f4999db4235e43fc0115d39f85971c5370062e23de",
     "tools/testing/windows_ssh_worker.py": "011a6ccc5a5841c7e124f191702a1983122722429bbe0c69d354854966af5ce0",
-    "tools/verify_public_build.py": "a0202f6f4528d6c4d1b2aaaf9302ecdae26ee8f01a436a4f2a3b6eedbd52c359",
+    "tools/verify_public_build.py": "d72a4738a0c558d4ec75a79f31bfbf3b184e07df3667387dde6399b0f4a40122",
     "tools/widget_sdk.py": "85e100bd184b26202db5c5378f6be5f7c5012a346be697104203783abb6dd766",
     "tools/widget_sources/netrunner.commit": "19ec1eae48f89112e06a5ed3556338ef332fa7cb55f71d5cd1059740e0d751d3",
     "tools/widget_sources/picker.commit": "a2bf9e9d541e007c3ca278fa9ad3e9d1eea33b773da614aa408d7082c70787c3"
