@@ -646,6 +646,14 @@ def receiver_lifecycle(report, packages):
             release, version = reviewed_release
             if mapster.get('stock') is True:
                 release = 'mapster-classic-stock-1.2.5'
+            if mapster.get('legacy') is True:
+                running = (mapster.get('engine_running') is True and mapster.get('files_present') is True
+                           and installed is None and mapster.get('lifecycle_release') is None)
+                widget('mapster', 'running' if running else 'unknown', None, ())
+                if running:
+                    widgets['mapster']['legacy'] = True
+                return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
+                        'receiver_session': report.get('receiver_session'), 'widgets': widgets}
             if mapster.get('lifecycle_release') not in (None, release):
                 # A report for another adapter must not authorize any action.
                 installed = None

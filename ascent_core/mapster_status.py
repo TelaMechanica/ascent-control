@@ -268,8 +268,11 @@ def classify_classic_inventory(report):
             return {**report, 'state': 'stock_staged', 'runtime_active': False}
         return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_STATE_UNVERIFIED'}
     if supervisor == 'd8be723e98867b1bfbdde09817ca44de7b2fa577add6070634d5059cc3a2fde8':
-        if complete and not marker and not running:
-            return {**report, 'state': 'legacy_stopped', 'runtime_active': False}
+        if complete and not marker:
+            # The Industrial supervisor predates unload markers. Recognize the
+            # exact running pair without granting ownership to this adapter.
+            return {**report, 'state': 'legacy_running' if running else 'legacy_stopped',
+                    'runtime_active': running}
         return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_LEGACY_RUNTIME_ACTIVE_OR_UNVERIFIED'}
     if supervisor != _CLASSIC_SHARED_FILES['native-start.sh']:
         return {**report, 'ok': False, 'error': 'MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED'}
@@ -414,6 +417,9 @@ def classic_manager_status(service, reviewed_target, boot_id, library):
     inventory = service.mapster_classic_inventory(
         reviewed_target=reviewed_target, boot_id=boot_id, library=library)
     state = inventory.get('state')
+    if inventory.get('ok') is True and state == 'legacy_running' and inventory.get('runtime_active') is True:
+        return dict(ok=True, legacy=True, files_present=True, engine_running=True, installed_version=None,
+                    load_available=False, unload_available=False)
     if inventory.get('ok') is not True or state not in (
             'stock_absent', 'stock_staged', 'stock_unloaded', 'stock_loaded', 'unloaded', 'loaded'):
         return {'ok': False, 'error': 'MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED'}

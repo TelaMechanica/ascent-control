@@ -539,7 +539,7 @@ function mount(request, options={}){
     const offer={available:true,offers:[{release_id:'sample',receiver_payload_version:'1.2.3'}]};
     const session=reads>1&&outcome==='reboot'?{...receiver_session,boot_id:'87654321-1234-1234-1234-123456789abc'}:receiver_session;
     const row={receiver_state:present?(id==='netrunner'?'present':'running'):'absent',
-     receiver_payload_version:present?'1.2.3':null,page_source:'receiver',legacy:present,startup:present,
+     receiver_payload_version:present?'1.2.3':null,page_source:'receiver',legacy:id==='tracker'&&present,startup:present,
      operations:present?{unload:offer}:ready?{load:offer}:{}};
     return {...verified,receiver_session:session,selection_epoch:reads>1&&outcome==='reselect'?13:12,
      files_present:present,tracker_inventory:{station_reason:outcome==='denied'?'access_denied':null,station_action:ready?'install':null},
@@ -566,6 +566,15 @@ function mount(request, options={}){
    }
    view.page.close();
   }
+ }
+ {
+  const view=mount(async()=>({...verified,receiver:classic,selection_epoch:17,
+    lifecycle:{...bound,receiver:classic,widgets:{mapster:{legacy:true,receiver_state:'running',
+     receiver_payload_version:null,operations:{}}}}}),{advanced:false,selectedTarget:classic});
+  await flush();
+  assert(view.root.textContent.includes('Industrial AC migration required'));
+  assert(!button(view.root,'Unload')&&!button(view.root,'Load 1.2.5'));
+  view.page.close();
  }
  for(const stock of [true,false])for(const loaded of [true,false]){
   let action;

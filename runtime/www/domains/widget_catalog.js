@@ -418,7 +418,9 @@
           observe('tracker','—',entries.length&&!report.tracker_inventory?.package_action?'Unloaded · Recovery saved':'Unloaded',entries,!entries.length);
         }
         const mapster=widgets?.mapster;
-        if(['running','runtime_unavailable'].includes(mapster?.receiver_state)){
+        if(mapster?.legacy===true&&mapster.receiver_state==='running'){
+          observe('mapster','Legacy','Engine running · Industrial AC migration required',[]);
+        }else if(['running','runtime_unavailable'].includes(mapster?.receiver_state)){
           const version=mapster.receiver_payload_version;
           if(typeof version==='string'&&version)
             observe('mapster',version,mapster.receiver_state==='running'?'Loaded':'Runtime unavailable',

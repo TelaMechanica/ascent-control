@@ -4609,13 +4609,15 @@ echo NETRUNNER_AP_STOPPED
         self._selector.check(target)
         if observation.recovery and self._enrollments.lookup(target.binding.receiver_identity) != observation.prior_record:
             raise AccessDenied('RECEIVER_ENROLLMENT_CHANGED')
+        expected = recovered_client
+        if not observation.recovery and observation.prior_record is not None:
+            expected = observation.prior_record.client_fingerprint
+        credential = self._load_compatible_credential(target, key_type, fingerprint=expected)
+        client_fingerprint = host_key_fingerprint(credential.public_key)
         identity = self._unit_identity(target) if observation.recovery else self._record_identity(target)
         existing = self._enrollments.lookup(identity)
         if recovered_client is not None and (not observation.recovery or existing is not None):
             raise AccessDenied('RECEIVER_ENROLLMENT_CHANGED')
-        expected = existing.client_fingerprint if existing else recovered_client
-        credential = self._load_compatible_credential(target, key_type, fingerprint=expected)
-        client_fingerprint = host_key_fingerprint(credential.public_key)
         if recovered_client is not None and client_fingerprint != recovered_client:
             raise AccessDenied('ENROLLMENT_CREDENTIAL_CHANGED')
         if existing and (existing.client_fingerprint != client_fingerprint or

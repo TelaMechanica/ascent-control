@@ -120,3 +120,20 @@ def test_unreviewed_transfers_never_open_a_channel():
             ssh._stage_stock_classic_mapster(None, program, b'wrong', 'fixture', 35, boot_id=BOOT)
     with pytest.raises(AccessDenied, match='TRANSFER_UNVERIFIED'):
         ssh._restore_reviewed_classic_mapster(None, b'wrong', 'fixture', 35, boot_id=BOOT)
+
+
+def test_active_industrial_engine_visible_without_unload_authority(tmp_path):
+    files = {**ms._CLASSIC_SHARED_FILES, **ms._CLASSIC_COMPONENTS,
+             'native-start.sh': 'd8be723e98867b1bfbdde09817ca44de7b2fa577add6070634d5059cc3a2fde8'}
+    raw = dict(ok=True, files=files, unload_marker=False, engine_running=True)
+    svc = Mock()
+    svc.mapster_classic_inventory.return_value = ms.classify_classic_inventory(raw)
+    status = ms.classic_manager_status(svc, TARGET, BOOT, tmp_path)
+    assert status['legacy'] and status['engine_running']
+    report = dict(receiver=TARGET, receiver_session=SESSION, mapster_inventory=status)
+    row = tracker_bench.receiver_lifecycle(report, [])['widgets']['mapster']
+    assert row['receiver_state'] == 'running' and row['legacy']
+    assert row['receiver_payload_version'] is None
+    assert not any(op['available'] for op in row['operations'].values())
+    for invalid in (dict(unload_marker=True), dict(files={**files, 'ascent_map_engine': None})):
+        assert not ms.classify_classic_inventory({**raw, **invalid})['ok']
