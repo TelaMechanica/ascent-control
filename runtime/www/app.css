@@ -95,7 +95,7 @@ main{min-width:0;max-width:100%;height:100vh;padding:0 26px 0;display:grid;grid-
 .kv-control{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
 .kicker{color:var(--muted);font:700 9px var(--mono);letter-spacing:.13em}
 .device-block{background:var(--carbon);color:var(--paper)}
-.device-with-image{flex-direction:row;align-items:center;gap:13px}.device-copy{min-width:0}
+.device-with-image{flex-direction:row;justify-content:flex-start;align-items:center;gap:13px}.device-copy{min-width:0}
 .device-image{width:124px;height:86px;object-fit:contain;object-position:center;flex:0 0 auto;filter:contrast(1.08)}
 h1{overflow:hidden;margin:1px 0 4px;color:var(--paper);font:850 17px/1.04 var(--display);letter-spacing:.04em;text-overflow:ellipsis;white-space:nowrap}
 .device-nickname{margin-top:2px;color:var(--lime);font:700 11px var(--display);letter-spacing:.05em}

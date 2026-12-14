@@ -265,6 +265,7 @@ function setNav(view){
  const allowed=['device','firmware','rf','frontpanel','hub','rc','fleet','repeater','widgetmanager','settings','diagnostics','widgetlayout','recovery'];
  if(!allowed.includes(view)&&!loadedWidgetPages.has(view))return;
  trackerMaintenanceOpen=false;
+ if(view!=='rf'&&state.fccControl?.busy&&!state.fccControl.request)state.fccControl=null;
  state.view=view;
  $$('.nav').forEach(n=>n.classList.toggle('active',n.dataset.view===view));
  for(const key of (VIEW_RELOADS[view]||[]))state[key]=null;
@@ -327,6 +328,14 @@ function acceptWidgetReceiverReport(report){
     if(box&&box.dataset.selection!==ownshipSelection())bindOwnshipSettings();
   }
 }
+// Both manager status routes hold the receiver lock. Wait only for reads
+// already in flight. Never queue a write or repeat a receiver command.
+const widgetStatusReads=new Set();
+async function widgetStatusRead(...args){
+  const read=fetchJson(...args);
+  widgetStatusReads.add(read);
+  try{return await read;}finally{widgetStatusReads.delete(read);}
+}
 async function refreshWidgetReceiverReport(){
   const key=widgetReceiverKey(selectedWidgetTarget());
   if(!key||widgetReceiverKey(widgetReceiverReport?.receiver)!==key)acceptWidgetReceiverReport(null);
@@ -336,7 +345,7 @@ async function refreshWidgetReceiverReport(){
   if(state.view==='frontpanel'&&$('#inspectPanelOptions')?.dataset.pending)return;
   const generation=++widgetReceiverGeneration;
   let report;
-  try{report=await fetchJson('/api/widgets/manager',true,45000,'Receiver widget status timed out.');}catch{}
+  try{report=await widgetStatusRead('/api/widgets/manager',true,45000,'Receiver widget status timed out.');}catch{}
   if(generation===widgetReceiverGeneration&&key===widgetReceiverKey(selectedWidgetTarget()))
     acceptWidgetReceiverReport(report);
 }
@@ -1708,7 +1717,13 @@ function renderRf(){
     out+=notice('This receiver did not accept the saved frequency table request.','warn');
     if(advancedOn())out+=panel('PERSISTENT BB TABLE',kv('State','UNSUPPORTED BY DEVICE FIRMWARE')+kv('Command','120 / GET_BB_FREQ')+kv('Firmware',ident()?.firmware||'—')+kv('RF board',ident()?.rf_board_name||'—'));
   } else if(ident()?.device_name){
-    out+=notice('Could not read the receiver’s saved frequency table. Refresh Device to try again.','warn');
+    if(bands.state==='serial_busy'||bands.error_code==='SERIAL_BUSY')
+      out+=notice('The serial port is busy. Wait for the current receiver operation to finish.','warn');
+    else if(bands.cache_state==='failed_backoff')
+      out+=notice('The last frequency table read failed. Wait a few seconds before trying again.','warn');
+    else out+=notice('Could not read the receiver’s saved frequency table.','warn');
+    out+=state.rfRead?notice('Reading the saved frequency table…'):
+      '<button class="secondary" id="rfReadTable">READ FREQUENCY TABLE</button>';
     if(advancedOn())out+=noticeDetail(safeErr(bands.message||bands.error||bands.error_code||'No usable response'));
   } else {
     out+=notice('Connect and identify an ASCENT device first.','error');
@@ -1726,7 +1741,11 @@ function renderRf(){
   bindVendorRf();
   bindPlans();
   bindFccControl();
-  '';
+  $('#rfReadTable')?.addEventListener('click',async()=>{
+    if(state.rfRead)return;
+    await refreshRfOnly(true);
+    if(state.view==='rf')render();
+  });
 }
 
 function fccControlPanel(){
@@ -1765,12 +1784,13 @@ function fccControlPanel(){
     }
   }
   if(!f.confirm&&!f.busy)body+='<button class="secondary" id="fccRead">REFRESH FCC MODE</button>';
-  if(f.busy)body+=notice(f.request?'Sending the request to the selected receiver…':'Reading the selected receiver…');
+  if(f.busy)body+=notice(f.waiting?'Waiting for the widget status check to finish…':f.request?'Sending the request to the selected receiver…':'Reading the selected receiver…');
   return panel('EXPANDED RF (FCC) MODE',body);
 }
 
 function fccControlError(doc){
   const copy={
+    DEVICE_BUSY:'Another receiver operation is active. Wait for it to finish, then read FCC Mode again.',
     FCC_PROFILE_UNSUPPORTED:'FCC Mode is unavailable for this receiver model, hardware or firmware.',
     RECEIVER_SELECTION_REQUIRED:'Connect and select the receiver first.',
     RECEIVER_ENROLLMENT_REQUIRED:'Activate or verify Service Mode on the selected receiver first.',
@@ -1806,6 +1826,14 @@ async function requestFccControl(apply){
       if(ok&&data.ok)w.doc={request_outcome:data.request_outcome};
       else w.error=fccControlError(data);
     }else{
+      if(widgetStatusReads.size){
+        w.waiting=true;
+        render();
+        await Promise.allSettled([...widgetStatusReads]);
+        if(state.view!=='rf'||state.fccControl!==w||vendorRfIdentity()!==identity)return;
+        w.waiting=false;
+        render();
+      }
       const doc=await fetchJson('/api/acplus/fcc/status',true,20000,'FCC Mode read timed out.');
       if(doc.ok)w.doc=doc;
       else w.error=fccControlError(doc);
@@ -1978,9 +2006,21 @@ function applyRfBands(fresh){
   state.rfStale=!(fresh&&fresh.available&&fresh.state==='ok'&&fresh.integrity?.verified===true);
 }
 
-async function refreshRfOnly(){
-  applyRfBands(await fetchJson('/api/rf-bands',true));
-  try{const cs=await fetchJson('/api/connection-state',true); if(cs?.active?.serial_identity){setActiveConnection({connected:true,...cs.active}); updateHeader();}}catch{}
+async function refreshRfOnly(manual=false){
+  const read={identity:vendorRfIdentity()};
+  state.rfRead=read;
+  if(manual)render();
+  try{
+    const bands=await fetchJson('/api/rf-bands',true);
+    if(state.rfRead!==read||vendorRfIdentity()!==read.identity)return;
+    const cs=await fetchJson('/api/connection-state',true);
+    if(state.rfRead!==read||vendorRfIdentity()!==read.identity)return;
+    if(cs?.active?.serial_identity){
+      setActiveConnection({connected:true,...cs.active});
+      updateHeader();
+    }
+    if(state.rfRead===read&&vendorRfIdentity()===read.identity)applyRfBands(bands);
+  }finally{if(state.rfRead===read)state.rfRead=null;}
 }
 
 const PLAN_STATE_LABEL={proven:'PROVEN ON THIS HARDWARE',not_established:'NOT ESTABLISHED',
@@ -3965,6 +4005,10 @@ function setActiveConnection(connection){
   state.activeConnection=connection;
   manualServiceState();
   if(changed){
+    state.fccControl=null;
+    state.rfBands=null;
+    state.rfStale=true;
+    state.rfRead=null;
     resetLocalProfilePanel();
     const tracker=loadedWidgetPages.get('loaded-widget:tracker');
     const frame=document.querySelector('#content iframe[data-widget-frame]');
@@ -5947,7 +5991,8 @@ function renderWidgetManager(){
     selectedTarget:target,connected,
     onReceiverReport:acceptWidgetReceiverReport,
     onLoadedWidgets:syncLoadedWidgetMenu,
-    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?managerTimeout(body):path==='/api/widgets/manager/status'?45000:15000,
+    request:(path,method,body)=>(path==='/api/widgets/manager/status'?widgetStatusRead:fetchJson)(
+      path,true,path==='/api/widgets/manager/action'?managerTimeout(body):path==='/api/widgets/manager/status'?45000:15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
 }
@@ -7153,13 +7198,21 @@ async function reloadFleetPage(){
 
 async function reloadRfPage(){
   state.vendorRfReading=null;
-  const metaIdentity=vendorRfIdentity();
-  const meta=await fetchJson('/api/rf-diagnostics',true).catch(()=>null);
-  state.vendorRfMeta=metaIdentity===vendorRfIdentity()?meta:null;
-  state.vendorRfMetaIdentity=metaIdentity;
-  state.rf=await fetchJson('/api/rf',true);
-  applyRfBands(await fetchJson('/api/rf-bands',true));
-  await Promise.resolve(null);
+  const read={identity:vendorRfIdentity()};
+  state.rfRead=read;
+  const current=()=>state.rfRead===read&&read.identity===vendorRfIdentity();
+  try{
+    const meta=await fetchJson('/api/rf-diagnostics',true).catch(()=>null);
+    if(!current())return;
+    state.vendorRfMeta=meta;
+    state.vendorRfMetaIdentity=read.identity;
+    const live=await fetchJson('/api/rf',true);
+    if(!current())return;
+    state.rf=live;
+    const bands=await fetchJson('/api/rf-bands',true);
+    if(!current())return;
+    applyRfBands(bands);
+  }finally{if(state.rfRead===read)state.rfRead=null;}
   // Plans are host-local, but their compatibility verdict is computed against the
   // connected unit, so the list is re-read whenever the identity may have changed.
   await reloadPlans();

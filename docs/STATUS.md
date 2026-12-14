@@ -1,5 +1,18 @@
 # Current status
 
+## Device header and RF reads
+
+The receiver image and name stay left-aligned as battery telemetry appears
+or clears. The voltage stays on the right. In Edge the image remained at
+the same offset with three simulated header widths.
+
+A requested FCC status read now waits for pending Widget Manager reads.
+Leaving Manage RF or changing receivers cancels the queued read. A busy
+serial port and a recent failed frequency table read have distinct messages.
+READ FREQUENCY TABLE retries just the table and checks the active connection.
+No write is queued or retried. Browser fixtures cover the read ordering and
+receiver changes. The original physical table failure remains unconfirmed.
+
 ## Mapster on an Ascent VRX with Industrial AC
 
 Import Mapster 1.2.6 in Widget Manager. An active legacy engine is shown as

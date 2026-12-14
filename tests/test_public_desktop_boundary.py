@@ -94,6 +94,11 @@ def test_public_ui_behavior_and_private_request_absence():
     assert result.returncode==0,result.stdout+result.stderr
 
 
+def test_rf_reads_wait_for_widget_status_and_discard_changed_sessions():
+    result=subprocess.run(['node','tests/private_acplus_fcc_render.cjs'],cwd=ROOT,capture_output=True,text=True,timeout=30)
+    assert result.returncode==0 and 'base AC exclusion are correct' in result.stdout,result.stdout+result.stderr
+
+
 def test_netrunner_widget_install_requires_native_host_and_explicit_confirmation(server, monkeypatch):
     token = 'a' * 64
     monkeypatch.setattr(app, '_HOST_SESSION_TOKEN', token)
