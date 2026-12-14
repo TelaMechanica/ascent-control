@@ -1,10 +1,10 @@
-# Recover the MAX WF clock after power loss
+# Recover the Ascent VRX Max WF clock after power loss
 
-AC+ checks the receiver clock when a directly attached, enrolled MAX WF connects. The currently qualified profile is MAX WF firmware 19.2.17. The hardware check also verifies the running stock executable and RTC driver. Allow AC+ to finish connecting with the PC set to correct UTC. On a healthy MAX the check reads the clocks and the existing hook. A receiver with a stale external calendar or a missing approved hook needs one commissioning pass.
+AC+ checks the receiver clock when a directly attached, enrolled Ascent VRX Max WF connects. The currently qualified profile is Ascent VRX Max WF firmware 19.2.17. The hardware check also verifies the running stock executable and RTC driver. Allow AC+ to finish connecting with the PC set to correct UTC. On a healthy receiver the check reads the clocks and the existing hook. A receiver with a stale external calendar or a missing approved hook needs one commissioning pass.
 
 Stock firmware reads a separate calendar in fixed UTC+8 and sets Linux UTC during startup. The kernel can initially read a 2017 date from the RK817. The boot hook waits for Linux and the external calendar to agree, then copies UTC back to the reset RK817. The hook and the external calendar work without a laptop. A receiver that loses every valid time source needs trusted UTC again.
 
-For an independent retest, close AC+, disconnect all receiver power and USB, wait for the intended interval, and restore main power alone. Read the external calendar, Linux UTC and the RK817 through a read-only observer before another sync. Record the actual interval and firmware profile. A MAX WF running 19.2.17 recovered all three clocks after a timed five-minute disconnection. The backup component and its maximum lifetime remain unknown. MAX HF, other firmware versions and other board revisions need their own qualification.
+For an independent retest, close AC+, disconnect all receiver power and USB, wait for the intended interval, and restore main power alone. Read the external calendar, Linux UTC and the RK817 through a read-only observer before another sync. Record the actual interval and firmware profile. An Ascent VRX Max WF running 19.2.17 recovered all three clocks after a timed five-minute disconnection. The backup component and its maximum lifetime remain unknown. Ascent VRX Max HF, other firmware versions and other board revisions need their own qualification.
 
 ## Manual commissioning through existing maintenance access
 

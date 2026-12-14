@@ -720,7 +720,15 @@ def test_panel_options_inspect_and_confirm_preserve_independent_draft(tmp_path, 
     with desktop_server() as port:
         def send(auth=token, **changes):
             body = dict(receiver=receiver, boot_id=session['boot_id'], selection_epoch=9, action='inspect')
-            return request(port, 'POST', '/api/front-panel/options', dict(body, **changes), token=auth)
+            response = request(port, 'POST', '/api/front-panel/options', dict(body, **changes), token=auth)
+            # The response can arrive before the handler's finally block runs.
+            # Serialize these independent assertions without retrying a request.
+            assert desktop.DEVICE_MUTATION_LOCK.acquire(timeout=3)
+            desktop.DEVICE_MUTATION_LOCK.release()
+            return response
+        with desktop.DEVICE_MUTATION_LOCK:
+            status, busy = request(port, 'POST', '/api/front-panel/options', save, token=token)
+            assert status == 409 and busy['error'] == 'DEVICE_BUSY'
         assert send(auth=None)[0] == 403
         assert send(action='flash')[0] == 400
         assert send(revision='a'*64)[0] == 400

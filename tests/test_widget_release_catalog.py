@@ -417,3 +417,46 @@ def test_admission_requires_exact_trusted_provider_and_catalog_membership(monkey
     loaded['releases'].remove(original)
     assert not bench.manager_release_supported('picker', 'install', 'picker-max-1.2.9')
     assert bench.manager_release_supported('mapster', 'install', 'mapster-max-1.2.3')
+
+
+def _pin_tracker_fixture(monkeypatch, change=''):
+    release, data = tracker_fixture(change)
+    bench = distribution.tracker_bench
+    name = release['package']['name']
+    home = release['provider']['name']
+    assert name == bench.STATION_PACKAGE
+    monkeypatch.setattr(bench, 'STATUS_DESKTOP_BUNDLE', home)
+    monkeypatch.setitem(bench.BUNDLES, name, (release['version'], digest(data)))
+    monkeypatch.setitem(bench.BUNDLES, home, ('test', release['provider']['sha256']))
+    monkeypatch.setattr(bench, 'station_catalog', lambda: pytest.fail('read the existing catalog'))
+    return release, data
+
+
+def test_tracker_catalog_generation_without_existing_catalog(tmp_path, monkeypatch, capsys):
+    release, data = _pin_tracker_fixture(monkeypatch)
+    package = tmp_path / release['package']['name']
+    package.write_bytes(data)
+    monkeypatch.setattr(distribution.sys, 'argv', [
+        'check_widget_distribution.py', '--sequence', '1', '--catalog', str(package)])
+    distribution.main()
+    result = capsys.readouterr()
+    assert 'Skipped tracker' not in result.err and 'Skipped picker' in result.err
+    assert json.loads(result.out) == doc(release)
+    assert list(tmp_path.iterdir()) == [package]
+
+
+def test_tracker_catalog_checks_package_before_open_and_home_pin(monkeypatch):
+    release, data = _pin_tracker_fixture(monkeypatch)
+    name = release['package']['name']
+    with pytest.raises(ValueError, match='reviewed Tracker'):
+        distribution.build_catalog({name: b'not a zip'}, 1)
+    monkeypatch.setitem(distribution.tracker_bench.BUNDLES, release['provider']['name'], ('test', '0'*64))
+    with pytest.raises(ValueError, match='Tracker Home differs'):
+        distribution.build_catalog({name: data}, 1)
+
+
+@pytest.mark.parametrize('change', ['station', 'provider', 'firmware', 'missing', 'version'])
+def test_tracker_catalog_verifies_nested_contents(monkeypatch, change):
+    release, data = _pin_tracker_fixture(monkeypatch, change)
+    with pytest.raises(PackageInvalid):
+        distribution.build_catalog({release['package']['name']: data}, 1)

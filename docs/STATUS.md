@@ -12,6 +12,8 @@ The configuration tests use a temporary filesystem and synthetic receiver identi
 
 ## Tracker packages and catalog verification
 
+The distribution tool can regenerate the bundled catalog from all six reviewed ZIPs across the four canonical widgets. This offline check does not install or launch a widget.
+
 The [SDK checker](sdk/RELEASE_CATALOG.md) verifies catalog signatures offline
 when supplied an independently trusted fingerprint. Tracker staging separates
 application files from the elevation grid and operator settings. Synthetic

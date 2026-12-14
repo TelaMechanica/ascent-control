@@ -1,4 +1,4 @@
-# Persistent MAX panel settings
+# Persistent Ascent VRX Max panel settings
 
 This extension requires one deliberate installation of compatible firmware.
 The firmware supports changing assignments without rebuilding. Desktop

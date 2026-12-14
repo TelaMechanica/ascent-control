@@ -3,6 +3,7 @@
 import argparse
 import os
 from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
 from shutil import copyfileobj
@@ -246,6 +247,32 @@ def check(package, source, receiver_bundle, *, output_directory=None):
         print(f'Imported {package} from {review.revision} with receiver component {receiver}')
 
 
+def _tracker_release(data, catalog):
+    """Derive both component identities only after checking the reviewed outer digest."""
+    name = tracker_bench.STATION_PACKAGE
+    version, expected = tracker_bench.BUNDLES[name]
+    if (not isinstance(data, bytes) or len(data) > catalog.MAX_TRACKER_BYTES
+            or sha256(data).hexdigest() != expected):
+        raise ValueError('Expected the reviewed Tracker package')
+    desktop = tracker_bench.STATUS_DESKTOP_BUNDLE
+    receiver = f'ascent-tracker-{version}-bundle.zip'
+    with ZipFile(BytesIO(data)) as package:
+        provider = package.read(desktop)
+        bundle_digest = sha256(package.read(receiver)).hexdigest()
+    if sha256(provider).hexdigest() != tracker_bench.BUNDLES[desktop][1]:
+        raise ValueError('Tracker Home differs from its review')
+    with ZipFile(BytesIO(provider)) as view:
+        revision = json.loads(view.read('tracker-bundle.json'))['source_commit']
+    return {
+        'widget': 'tracker', 'version': version, 'repository': 'TelaMechanica/ascent-tracker',
+        'sdk': catalog.RUNTIME_SCHEMA, 'package_schema': catalog.PACKAGE_SCHEMA,
+        'additional_permissions': [],
+        'package': {'name': name, 'sha256': expected},
+        'provider': {'name': desktop, 'revision': revision, 'sha256': sha256(provider).hexdigest()},
+        'bundle': {'name': receiver, 'version': version, 'sha256': bundle_digest},
+    }
+
+
 def build_catalog(packages, sequence, *, previous=None):
     """Catalog reviewed distribution ZIPs only. Never invoke a widget or read receiver state."""
     from ascent_core import widget_release_catalog as catalog
@@ -257,6 +284,9 @@ def build_catalog(packages, sequence, *, previous=None):
     if not packages:
         raise ValueError('No reviewed ZIPs supplied')
     for name, data in packages.items():
+        if name == tracker_bench.STATION_PACKAGE:
+            releases[name] = _tracker_release(data, catalog)
+            continue
         if name not in PACKAGES or not isinstance(data, bytes) or len(data) > catalog.MAX_PACKAGE_BYTES:
             raise ValueError('Expected a reviewed distribution ZIP')
         widget, version, review, desktop, receiver = tracker_bench.UNIFIED_WIDGET_SPECS[name]
@@ -338,20 +368,23 @@ def _catalog_cli(args, parser):
     from ascent_core import widget_release_catalog as catalog
 
     if (args.package or args.pin or args.source or args.receiver_bundle or args.output_directory
-            or not args.sequence or len(args.catalog) > len(PACKAGES)):
+            or not args.sequence or len(args.catalog) > len(PACKAGES) + 1):
         parser.error('use --catalog ZIP ... --sequence N [--previous FILE] separately from build options')
 
     try:
         packages = {}
         for path in args.catalog:
-            if path.name in packages or path.name not in PACKAGES:
+            if path.name in packages or path.name not in (*PACKAGES, tracker_bench.STATION_PACKAGE):
                 raise ValueError('Duplicate or unreviewed widget package')
-            packages[path.name] = _read_local(path, catalog.MAX_PACKAGE_BYTES)
+            limit = (catalog.MAX_TRACKER_BYTES if path.name == tracker_bench.STATION_PACKAGE
+                     else catalog.MAX_PACKAGE_BYTES)
+            packages[path.name] = _read_local(path, limit)
         prior = _read_local(args.previous, catalog.MAX_CATALOG_BYTES) if args.previous else None
         raw = build_catalog(packages, args.sequence, previous=prior)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    included = {tracker_bench.UNIFIED_WIDGET_SPECS[name][0] for name in packages}
+    included = {row['widget'] for row in catalog.validate_catalog(raw)['releases']
+                if row['package']['name'] in packages}
     for widget in sorted(set(catalog.WIDGETS) - included):
         print(f'Skipped {widget}: no reviewed unified ZIP supplied for this run.', file=sys.stderr)
     sys.stdout.buffer.write(raw)

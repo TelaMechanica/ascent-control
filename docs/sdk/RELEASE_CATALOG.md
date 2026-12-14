@@ -11,9 +11,23 @@ python tools/check_widget_distribution.py --sequence 2 --previous catalog-1.json
 ```
 
 Check the exit status before using the output. Missing widget inputs appear on
-standard error. Earlier releases stay in the catalog. Mapster, NetRunner and
-Picker have reviewed unified packages. The offline Tracker verifier takes a supplied catalog.
-The generator does not issue Tracker release records. Standalone desktop ZIPs are ineligible.
+standard error. Earlier releases stay in the catalog. The generator accepts reviewed unified packages for
+Mapster, NetRunner, Picker and Tracker. It checks the pinned Tracker ZIP before
+opening it, checks the Home provider against its own pin, and verifies both
+nested manifests. Standalone desktop ZIPs are ineligible.
+
+To reconstruct the bundled sequence from the six reviewed artifacts, run
+
+```sh
+python tools/check_widget_distribution.py --sequence 3 --catalog \
+  ascent-mapster-1.2.3.zip ascent-mapster-1.2.4.zip \
+  ascent-netrunner-2.10.11.zip ascent-netrunner-2.10.12.zip \
+  ascent-picker-1.2.9.zip ascent-tracker-0.2.0.zip > catalog-3.json
+```
+
+Compare parsed JSON with runtime/widget-release-catalog.json. The command
+writes compact JSON. Reformatting changes the digest and invalidates any
+signature over the original bytes. Generation never activates a catalog.
 
 The catalog records the official source repository, three-part release version,
 outer ZIP name and digest, provider commit and digest, receiver bundle version
