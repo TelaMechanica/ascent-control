@@ -18,7 +18,8 @@ from test_service_local_http import app, server, request, TOKEN
     ('Ascent_VRX_Max', 'fixture', 'max', 'binding', 'RECEIVER_BINDING_CHANGED'),
     ('Ascent_VRX_Max', 'fixture', 'max', 'missing', 'WIDGET_BOOT_UNVERIFIED'),
 ])
-def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch, tmp_path,
+@pytest.mark.parametrize('path', ['/api/widgets/manager', '/api/widgets/manager/status'])
+def test_manager_status_requires_one_verified_receiver_boot(path, server, monkeypatch, tmp_path,
                                                             model, firmware, provider, change, error):
     from contextlib import nullcontext
     from types import SimpleNamespace
@@ -67,7 +68,7 @@ def test_manager_status_requires_one_verified_receiver_boot(server, monkeypatch,
     monkeypatch.setattr(service, 'picker_classic_runtime', lambda reviewed_target: inventory('classic', reviewed_target))
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
-    code, report = request(server, 'GET', '/api/widgets/manager', token=TOKEN)
+    code, report = request(server, 'GET', path, token=TOKEN)
 
     assert observed == ([provider] if provider else [])
     if not error and provider == 'classic':
@@ -567,3 +568,22 @@ def test_unified_tracker_requires_matching_boot_and_generation(server, monkeypat
     assert not calls
     assert request(server, 'POST', endpoint, token=TOKEN, body=body)[0] == 200
     assert calls == [(service, (binding, target), boot, action, tmp_path/'widgets', tmp_path)]
+
+
+@pytest.mark.parametrize('path,detail', [
+    ('/api/widgets/manager/status', False),
+    ('/api/widgets/manager', True),
+])
+def test_manager_read_scope_is_selected_by_host_route(server, monkeypatch, path, detail):
+    calls = []
+
+    def observe(*, include_panel):
+        calls.append(include_panel)
+        return {'ok': True}
+
+    monkeypatch.setattr(app, 'netrunner_widget_status', observe)
+    assert request(server, 'GET', path, token=None)[0] == 403
+    assert request(server, 'GET', path + '?panel=1', token=TOKEN)[0] == 400
+    assert not calls
+    assert request(server, 'GET', path, token=TOKEN) == (200, {'ok': True})
+    assert calls == [detail]

@@ -898,7 +898,7 @@ def panel_helpers_present():
     return True
 
 
-def netrunner_widget_status():
+def netrunner_widget_status(*, include_panel=True):
     from ascent_core.picker_unload import picker_max_load_available
     from ascent_core.service_access import AccessDenied
 
@@ -936,22 +936,25 @@ def netrunner_widget_status():
                 report['tracker_boot'] = service.tracker_boot_inventory(reviewed_target=target)
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['tracker_boot'] = None
-            try:
-                report['panel_updater'] = service.panel_updater_inventory(reviewed_target=target)
-            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
-                report['panel_updater'] = None
-            if ((report['tracker_boot'] or {}).get('installed') and
-                    (report['panel_updater'] or {}).get('state') != 'tracker_legacy'):
+            # The sidebar still needs Tracker installation state. Pairing and
+            # recovery are only meaningful on a fresh, full detail request.
+            if include_panel:
                 try:
-                    report['tracker_pairing'] = service.tracker_pairing_inventory(reviewed_target=target)
+                    report['panel_updater'] = service.panel_updater_inventory(reviewed_target=target)
                 except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
-                    report['tracker_pairing'] = None
-            report['panel_recovery'] = None
-            if (report['panel_updater'] or {}).get('state') == 'tracker':
-                try:
-                    report['panel_recovery'] = service.panel_recovery_inventory(reviewed_target=target)
-                except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
-                    pass
+                    report['panel_updater'] = None
+                if ((report['tracker_boot'] or {}).get('installed') and
+                        (report['panel_updater'] or {}).get('state') != 'tracker_legacy'):
+                    try:
+                        report['tracker_pairing'] = service.tracker_pairing_inventory(reviewed_target=target)
+                    except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                        report['tracker_pairing'] = None
+                report['panel_recovery'] = None
+                if (report['panel_updater'] or {}).get('state') == 'tracker':
+                    try:
+                        report['panel_recovery'] = service.panel_recovery_inventory(reviewed_target=target)
+                    except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                        pass
         if family == 'max':
             try:
                 from ascent_core import tracker_station
@@ -989,7 +992,7 @@ def netrunner_widget_status():
             raise AccessDenied('WIDGET_BOOT_CHANGED')
         report['selection_epoch'] = binding.selection_epoch
         report['receiver_session'] = session
-        if APP_EDITION == EDITION_ACPLUS and 'tracker_boot' in report:
+        if include_panel and APP_EDITION == EDITION_ACPLUS and 'tracker_boot' in report:
             report['panel_selection_epoch'] = getattr(binding, 'selection_epoch', None)
         return {'ok': True, **report, 'lifecycle': tracker_bench.receiver_lifecycle(report, packages)}
     except (AccessDenied, CredentialError) as error:
@@ -7231,12 +7234,12 @@ class Handler(SimpleHTTPRequestHandler):
                                {'ok': False, 'error': 'CATALOG_NOT_STARTED'},
                                200 if result is not None else 503)
             return
-        if p == '/api/widgets/manager' and _HOST_SESSION_TOKEN:
+        if p in ('/api/widgets/manager', '/api/widgets/manager/status') and _HOST_SESSION_TOKEN:
             if not self._require_host_session(): return
             if not self._catalog_request_is_empty():
                 self.json_response({'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}, 400)
                 return
-            result = netrunner_widget_status()
+            result = netrunner_widget_status(include_panel=p == '/api/widgets/manager')
             self.json_response(result, 200 if result.get('ok') else 409)
             return
         if p == "/api/widgets/layout/discovery":

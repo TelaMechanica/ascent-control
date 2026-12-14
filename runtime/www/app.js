@@ -5936,7 +5936,7 @@ function renderWidgetManager(){
     selectedTarget:target,connected,
     onReceiverReport:acceptWidgetReceiverReport,
     onLoadedWidgets:syncLoadedWidgetMenu,
-    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?managerTimeout(body):path==='/api/widgets/manager'?45000:15000,
+    request:(path,method,body)=>fetchJson(path,true,path==='/api/widgets/manager/action'?managerTimeout(body):path==='/api/widgets/manager/status'?45000:15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});
 }

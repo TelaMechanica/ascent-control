@@ -46,7 +46,7 @@ def _service(n, p, t, m, *, session2=None):
     return svc, binding
 
 
-def run_assembly(monkeypatch, tmp_path, n, p, t, m, *, session2=None, mapster_version="1.2.3"):
+def run_assembly(monkeypatch, tmp_path, n, p, t, m, *, session2=None, mapster_version="1.2.3", include_panel=True):
     svc, _ = _service(n, p, t, m, session2=session2)
     monkeypatch.setattr(dh, '_receiver_service', lambda: svc)
     monkeypatch.setattr(dh, 'APP_EDITION', dh.EDITION_ACPLUS)
@@ -59,7 +59,17 @@ def run_assembly(monkeypatch, tmp_path, n, p, t, m, *, session2=None, mapster_ve
     monkeypatch.setattr(tracker_bench, 'discover', lambda roots, pins: [])
     monkeypatch.setattr(dh.local_settings, 'widget_library_root', lambda: tmp_path)
     monkeypatch.setattr(dh.local_settings, 'config_root', lambda: tmp_path)
-    return dh.netrunner_widget_status()
+    svc.tracker_boot_inventory.return_value = {'installed': t}
+    svc.panel_updater_inventory.return_value = {'state': 'tracker'}
+    svc.tracker_pairing_inventory.return_value = {'state': 'fixture'}
+    svc.panel_recovery_inventory.return_value = {'stock': 'fixture'}
+    result = dh.netrunner_widget_status(include_panel=include_panel)
+    assert svc.widget_manager_session.call_count == 2
+    svc.tracker_boot_inventory.assert_called_once()
+    assert svc.panel_updater_inventory.call_count == int(include_panel)
+    assert svc.tracker_pairing_inventory.call_count == int(include_panel and t)
+    assert svc.panel_recovery_inventory.call_count == int(include_panel)
+    return result
 
 
 COMBOS = list(product((False, True), repeat=4))  # 16 distinct (n,p,t,m)
@@ -128,3 +138,13 @@ def test_mapster_upgrade_offers_match_live_receiver(monkeypatch, tmp_path, n, p,
                                ('unload', '1.2.3' if m else None)]:
         expected = [] if not version else [{'release_id': 'mapster-max-' + version, 'receiver_payload_version': version}]
         assert row['operations'][operation]['offers'] == expected
+
+
+@pytest.mark.parametrize('combo', COMBOS)
+def test_table_keeps_sidebar_and_offers_without_panel_probes(monkeypatch, tmp_path, combo):
+    detail = run_assembly(monkeypatch, tmp_path, *combo)
+    status = run_assembly(monkeypatch, tmp_path, *combo, include_panel=False)
+    panel = {'panel_selection_epoch', 'tracker_pairing', 'panel_updater', 'panel_recovery'}
+    assert detail['ok'] and detail['panel_selection_epoch'] == 1
+    assert status == {key: value for key, value in detail.items() if key not in panel}
+    assert status['tracker_boot'] == {'installed': combo[2]}

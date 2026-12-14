@@ -54,7 +54,7 @@ function mount(request, options={}){
  const root=new Element('section'),timers=new Map();let id=0;
  const requestWithPackages=(path,method,body)=>path.endsWith('/packages/discover')&&!options.observePackages
      ? Promise.resolve({ok:true,packages:[]})
-     : path.endsWith('/widgets/manager')
+     : path.endsWith('/widgets/manager/status')
        ? Promise.resolve(request(path,method,body)).then(managerReport)
        : request(path,method,body);
  const page=ctx.AscentWidgetCatalog.mount({root,document,request:requestWithPackages,advanced:true,...options,
@@ -411,7 +411,7 @@ function mount(request, options={}){
    failedAction=true;
    return {ok:false,error:failureCode};
   }
-  if(failedAction&&path.endsWith('/manager'))readsAfterFailure++;
+  if(failedAction&&path.endsWith('/manager/status'))readsAfterFailure++;
   return {ok:true,receiver_session,receiver,installed_version:'2.10.2',
    picker_inventory:{state:'Loaded',version:'1.2.1'}};
  },{advanced:false,selectedTarget:receiver});
@@ -629,7 +629,7 @@ function mount(request, options={}){
     importable_upgrades:['0.2.0'],operations:imported&&!posts?{update}:{}}}}};
   },{advanced:false,observePackages:true,selectedTarget:receiver});
   await flush();
-  await button(view.root,'Upgrade 0.2.0 (import first)').onclick();await flush();
+  await button(view.root,'Import and upgrade to 0.2.0').onclick();await flush();
   assert.equal(posts,mode==='stale'?0:1);
   assert(view.root.textContent.includes(mode==='verified'?'Widget status verified.':mode==='stale'?'VRX unchanged':'could not be verified'));
   view.page.close();
@@ -648,7 +648,7 @@ function mount(request, options={}){
   {id:'mapster',name:'new.zip',version:'1.2.13',kind:'unified',source:'downloads'},
   ...['0.1.5','0.1.5-beta','face123'].map(version=>({id:'tracker',name:version+'.zip',version,kind:'host',source:'library'}))
  ];
- for(const slow of ['discover','manager']){
+ for(const slow of ['discover','manager/status']){
   let release;
   const wait=new Promise(resolve=>{release=resolve;});
   const view=mount(async path=>{
@@ -737,7 +737,7 @@ function mount(request, options={}){
       importable_upgrades:['1.2.9'],operations:added&&!written&&scenario!=='no-offer'?{update}:{}}}}};
   },{advanced:false,observePackages:true,selectedTarget:scenario==='offline'?null:receiver});
   await flush();
-  const upgrade=button(view.root,'Upgrade 1.2.9 (import first)');
+  const upgrade=button(view.root,'Import and upgrade to 1.2.9');
   if(['conflict','offline','incompatible'].includes(scenario)){
    assert(!upgrade);
    if(scenario==='incompatible'){

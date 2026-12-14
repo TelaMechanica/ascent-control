@@ -142,7 +142,7 @@
          !row.importable_upgrades?.includes(pkg.version)||!observed.version||
          compareVersions(pkg,{version:observed.version})>=0||
          observed.entries.some(item=>item.action==='update'&&item.version===pkg.version))return null;
-      return {label:'Upgrade '+pkg.version+' (import first)',action:'update',version:pkg.version,
+      return {label:'Import and upgrade to '+pkg.version,action:'update',version:pkg.version,
         run:()=>upgradeFromDisk(id,pkg,report)};
     }
     async function upgradeFromDisk(id,pkg,report){
@@ -260,7 +260,7 @@
         let report,bootId;
         const unload=operation?.action==='unload'&&!actionProblem&&Number.isSafeInteger(priorReport?.selection_epoch);
         for(let attempt=0; ;attempt++){
-          report=await request('/api/widgets/manager','GET');
+          report=await request('/api/widgets/manager/status','GET');
           if(closed||refreshAfterImport&&!operation)return;
           if(report?.ok!==true||!sameReceiver(report.receiver,selectedTarget))throw Error('Could not verify widgets on the selected receiver.');
           bootId=receiverBoot(report);
