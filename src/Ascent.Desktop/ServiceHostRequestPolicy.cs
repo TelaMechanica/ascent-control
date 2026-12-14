@@ -23,6 +23,7 @@ internal static class ServiceHostRequestPolicy
             ("POST", "/api/front-panel/status") => true,
             ("POST", "/api/tracker/aat-read") => true,
             ("POST", "/api/front-panel/factory") => true,
+            ("POST", "/api/settings/ownship") => true,
             ("POST", "/api/settings/panel-costume") => true,
             ("POST", "/api/settings/panel-field") => true,
             ("POST", "/api/front-panel/build") => true,

@@ -554,6 +554,30 @@ def _fcc_request(action, body=None):
         DEVICE_MUTATION_LOCK.release()
 
 
+def _ownship_request(body):
+    from ascent_core.ownship_settings import settings
+    from ascent_core.service_access import AccessDenied
+    if not isinstance(body, dict):
+        return {'ok': False, 'error': 'OWNSHIP_REQUEST_INVALID'}, 400
+    if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+        return {'ok': False, 'error': 'DEVICE_BUSY'}, 409
+    try:
+        device = SESSION.device
+        def check():
+            if HOST_STATE.get('shutting_down') or DEVICE_OPERATION_STATE.get('active'):
+                raise AccessDenied('DEVICE_BUSY')
+            if device is None or SESSION.device is not device:
+                raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        check()
+        return settings(_receiver_service(), body, check), 200
+    except (AccessDenied, CredentialError) as error:
+        return {'ok': False, 'error': str(error)}, 409
+    except (OSError, subprocess.TimeoutExpired):
+        return {'ok': False, 'error': 'OWNSHIP_UNVERIFIED'}, 409
+    finally:
+        DEVICE_MUTATION_LOCK.release()
+
+
 def _tracker_home_request(body):
     from ascent_core import tracker_bench
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
@@ -7528,6 +7552,22 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._allow_local_request(write=True):
             return
         p = urlparse(self.path).path
+        if p == '/api/settings/ownship':
+            if not self._require_service_mode() or not self._require_host_session():
+                return
+            try:
+                lengths = self.headers.get_all('Content-Length', [])
+                if (self.path != p or len(lengths) != 1 or not 0 < int(lengths[0]) <= 1024 or
+                        self.headers.get_all('Transfer-Encoding', []) or
+                        self.headers.get_content_type() != 'application/json'):
+                    raise ValueError()
+                body = self._read_json_body()
+            except (ValueError, UnicodeError):
+                self.json_response({'ok': False, 'error': 'OWNSHIP_REQUEST_INVALID'}, 400)
+                return
+            result, status = _ownship_request(body)
+            self.json_response(result, status)
+            return
         if p == '/api/widgets/tracker/home':
             if not self._require_service_mode() or not self._require_host_session():
                 return

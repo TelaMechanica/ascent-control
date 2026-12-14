@@ -321,7 +321,11 @@ function acceptWidgetReceiverReport(report){
   syncLoadedWidgetMenu();
   if(wasOpen)render();
   if(state.view==='frontpanel')updateFrontPanelStartup();
-  if(state.view==='settings')updateRecoveryStatus();
+  if(state.view==='settings'){
+    updateRecoveryStatus();
+    const box=$('#ownshipSettings');
+    if(box&&box.dataset.selection!==ownshipSelection())bindOwnshipSettings();
+  }
 }
 async function refreshWidgetReceiverReport(){
   const key=widgetReceiverKey(selectedWidgetTarget());
@@ -4373,6 +4377,69 @@ async function setServiceKeyMode(mode){
   renderSettings();
 }
 
+function ownshipSelection(){
+  return JSON.stringify([widgetSelectionKey(state.activeConnection),widgetReceiverKey(selectedWidgetTarget()),
+    widgetReceiverReport?.selection_epoch,widgetReceiverReport?.receiver_session?.boot_id]);
+}
+
+function bindOwnshipSettings(){
+  const root=$('#ownshipSettings');
+  if(!root)return;
+  const target=selectedWidgetTarget(), key=ownshipSelection();
+  root.dataset.selection=key;
+  const session=Symbol();
+  root.ownshipSession=session;
+  if(!target){
+    root.textContent='Connect a receiver and enable Service Mode to read Ownship.';
+    return;
+  }
+  const receiver=Object.fromEntries(['device_name','serial_number','hardware','firmware'].map(k=>[k,target[k]]));
+  const current=()=>root===$('#ownshipSettings')&&root.ownshipSession===session&&key===ownshipSelection()&&
+    widgetReceiverKey(receiver)===widgetReceiverKey(selectedWidgetTarget());
+  function draw(report,message){
+    let html='<p>Ownship shares aircraft position over receiver networks. The CoT identifier includes the VRX serial even with a custom callsign.</p>';
+    html+='<button class="secondary" id="ownshipRead">READ OWNSHIP</button>';
+    if(report?.state==='absent')html+='<p>Ownship is not installed on this receiver.</p>';
+    if(report&&['running','stopped'].includes(report.state)){
+      html+=kv('Receiver service',report.state==='running'?'Running':'Stopped',false);
+      if(report.state==='stopped')html+='<p>Saving settings does not start a stopped service.</p>';
+      html+='<form id="ownshipForm"><label class="switch-row"><span>Share position over CoT</span>'+
+        '<input type="checkbox" role="switch" id="ownshipEnabled" '+(report.enabled?'checked':'')+'><i aria-hidden="true"></i></label>'+
+        '<p>Before a fresh fix, the receiver may send a marked zero-coordinate placeholder.</p>'+
+        '<label class="setting-row">CoT callsign<input id="ownshipCallsign" maxlength="48" autocomplete="off" '+
+        'pattern="[A-Za-z0-9_. \\-]{0,48}" title="Use letters, digits, spaces, dots, underscores or hyphens." '+
+        'placeholder="VRX serial" value="'+esc(report.callsign)+'"></label>'+
+        '<p>Leave blank to use the VRX serial as the player name.</p>'+
+        '<label class="setting-row">Stop sharing stale positions after (seconds)'+
+        '<input id="ownshipTimeout" type="number" min="1" max="86400" step="1" required value="'+esc(String(report.stale_seconds))+'"></label>'+
+        '<button class="action" type="submit">SAVE OWNSHIP</button></form>';
+    }
+    root.innerHTML=html+'<p role="status">'+esc(message)+'</p>';
+    $('#ownshipRead').onclick=()=>request();
+    const form=$('#ownshipForm');
+    if(form)form.onsubmit=event=>{
+      event.preventDefault();
+      request({boot_id:report.boot_id,selection_epoch:report.selection_epoch,revision:report.revision,
+        changes:{callsign:$('#ownshipCallsign').value.trim(),enabled:$('#ownshipEnabled').checked,
+          stale_seconds:Number($('#ownshipTimeout').value)}});
+    };
+  }
+  async function request(edit){
+    if(!current())return;
+    root.textContent=edit?'Saving and checking receiver settings…':'Reading receiver settings…';
+    try{
+      const {ok,data}=await rfPost('/api/settings/ownship',{receiver,...edit});
+      if(!current())return;
+      if(!ok||!data.ok)throw Error();
+      draw(data,edit?'Saved and verified on the receiver.':'');
+    }catch{
+      if(current())draw(null,edit?'Save unconfirmed. Read the receiver again before editing.':
+        'Could not verify Ownship. Check Service Mode and the receiver connection, then read again.');
+    }
+  }
+  draw(null,'');
+}
+
 function renderSettings(){
   let out=pageHead('APPLICATION SETTINGS','LOCAL PREFERENCES');
   const theme=document.body.classList.contains('day')?'day':'night';
@@ -4392,6 +4459,7 @@ function renderSettings(){
       +'<div class="toolbar"><button id="nightwitchFactory" class="action" hidden disabled>Restore factory panel</button></div>'
       +'<div id="nightwitchStatus" role="status"></div>');
   }
+  if(state.app?.edition==='acplus')out+=panel('OWNSHIP','<div id="ownshipSettings"></div>');
   out+=serviceKeyModePanel();
   out+=backgroundImagePanel();
   if(!deviceOwnsServiceMode())out+=localServicePanel();
@@ -4402,7 +4470,7 @@ function renderSettings(){
   $('#backgroundStage')?.addEventListener('click',stageBackgroundImage);
   $('#backgroundSave')?.addEventListener('click',saveBackgroundImage);
   if(!deviceOwnsServiceMode())bindLocalServicePanel();
-  if(state.app?.edition==='acplus')updateRecoveryStatus();
+  if(state.app?.edition==='acplus'){updateRecoveryStatus();bindOwnshipSettings();}
   async function restoreFactoryPanel(button){
     const status=$('#nightwitchStatus'), toggle=$('#nightwitchBoot');
     const report=widgetReceiverReport, key=widgetSelectionKey(state.activeConnection);

@@ -1,5 +1,11 @@
 # Current status
 
+## Ownship in AC+ Application Settings
+
+The host reads and saves the settings of a recognized, enrolled Ownship v1 installation independently of loaded widgets. A blank CoT callsign uses the VRX serial. A custom name changes the display name while the UID continues to include the serial. A stopped service remains stopped when saving. Service provisioning and migration of older Mapster-dependent startup scripts require separate verification.
+
+The configuration tests use a temporary filesystem and synthetic receiver identity. They cover serial binding, stale edits, readback and preserving the telemetry direction. The browser fixture exercises session replacement and failed saves. These checks do not establish live broadcasts, independent startup or receiver compatibility.
+
 ## Tracker packages and catalog verification
 
 The [SDK checker](sdk/RELEASE_CATALOG.md) verifies catalog signatures offline

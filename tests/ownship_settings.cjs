@@ -1,0 +1,47 @@
+const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
+const path=require('node:path');
+const app=fs.readFileSync(path.join(__dirname,'../runtime/www/app.js'),'utf8');
+const scope=app.slice(app.indexOf('function ownshipSelection()'),app.indexOf('function renderSettings()'));
+const root={dataset:{}}, els={'#ownshipSettings':root};
+Object.defineProperties(root,{
+  innerHTML:{set(html){this.html=html; for(const id of Object.keys(els))if(els[id]!==this)delete els[id];
+    for(const match of html.matchAll(/id="([^"]+)"/g))els['#'+match[1]]={};}},
+  textContent:{set(text){this.innerHTML=text;}}
+});
+let selected={device_name:'Demo',serial_number:'Example',hardware:'Demo',firmware:'Demo'};
+const requests=[];
+const context=vm.createContext({state:{},widgetSelectionKey:()=>null,
+  selectedWidgetTarget:()=>selected,widgetReceiverKey:x=>x?.serial_number,widgetReceiverReport:null,
+  $:id=>els[id],esc:String,kv:(key,value)=>value,
+  rfPost:(path,body)=>new Promise(resolve=>requests.push({path,body,resolve}))});
+vm.runInContext(scope,context);
+const reply={ok:true,data:{ok:true,state:'running',enabled:false,callsign:'',stale_seconds:30,
+  boot_id:'fake',selection_epoch:1,revision:'old'}};
+(async()=>{
+  context.bindOwnshipSettings();
+  const pending=els['#ownshipRead'].onclick();
+  context.bindOwnshipSettings();
+  requests[0].resolve(reply);
+  await pending;
+  assert(!els['#ownshipForm']);
+  const reading=els['#ownshipRead'].onclick();
+  requests[1].resolve(reply);
+  await reading;
+  assert.match(root.html,/VRX serial/);
+  assert.match(root.html,/CoT callsign/);
+  els['#ownshipCallsign'].value='  Demo One ';
+  els['#ownshipTimeout'].value='30';
+  els['#ownshipEnabled'].checked=true;
+  els['#ownshipForm'].onsubmit({preventDefault(){}});
+  assert.equal(requests[2].path,'/api/settings/ownship');
+  assert.equal(requests[2].body.changes.callsign,'Demo One');
+  assert.equal(requests[2].body.selection_epoch,1);
+  requests[2].resolve({ok:false});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(root.html,/unconfirmed/);
+  assert(!els['#ownshipForm']);
+  selected=null;
+  context.bindOwnshipSettings();
+  assert(!els['#ownshipRead']);
+  console.log('Ownship session isolation, callsign editing and unconfirmed save passed');
+})().catch(e=>{console.error(e);process.exitCode=1;});

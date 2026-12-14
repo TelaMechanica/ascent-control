@@ -252,3 +252,12 @@ def test_tracker_home_requires_edition_desktop_and_same_origin(server, monkeypat
     assert request(server, 'POST', path, token=TOKEN, body={'action':'read'})[0] == 200
     monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', False)
     assert request(server, 'POST', path, token=TOKEN, body={'action':'read'})[0] == 404
+
+
+def test_ownship_requires_acplus_and_host_session(server, monkeypatch):
+    path = '/api/settings/ownship'
+    monkeypatch.setattr(app, '_ownship_request', lambda body: ({'ok': True}, 200))
+    assert request(server, 'POST', path, body={})[0] == 403
+    assert request(server, 'POST', path, token=TOKEN, body={})[0] == 200
+    monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', False)
+    assert request(server, 'POST', path, token=TOKEN, body={})[0] == 404
