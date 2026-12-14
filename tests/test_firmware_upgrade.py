@@ -1682,3 +1682,44 @@ def test_r2_visual_repin_preserves_the_firmware_page_contract():
     for hook in ('.panel{', '.kv{', '.toolbar{', '.action,', '.secondary',
                  '.text-input{', '.notice{', 'table{'):
         assert hook in css, hook
+
+
+@pytest.mark.parametrize('fault', ['none', 'anchor', 'port', 'serial', 'hardware', 'name', 'firmware', 'sdk', 'final'])
+def test_ground_485_blank_clean_identity_needs_continuity(image_file, fault):
+    device = FakeDevice()
+    delegate = device._dispatch
+    normal = dict(device_name='Ascent_VRX', firmware='Ascent_G_Gnd_19_2_14', sdk='19.2.14',
+                  hardware='FPV-Ascent-Gnd-485-V1.1-1.0', serial_number='fixture')
+    clean = dict(normal, hardware='FPV-Ascent-Gnd-485-V0.0-0.0', serial_number='')
+    final = dict(normal, firmware='Ascent_G_Gnd_19_2_17', sdk='19.2.17')
+    if fault in ('serial', 'hardware', 'name', 'firmware', 'sdk'):
+        clean[{'name': 'device_name', 'serial': 'serial_number'}.get(fault, fault)] = 'other'
+    if fault == 'final':
+        final['serial_number'] = ''
+
+    def dispatch(header, payload):
+        if header.command == fw.CMD_FIND_DEVICE:
+            identity = final if device.flashed else clean if device.clean_mode else normal
+            return device._reply(header, device_info_payload(**identity))
+        return delegate(header, payload)
+
+    device._dispatch = dispatch
+    ports = []
+    with make_session(device, resolver=instant_resolver('COM11')) as session:
+        def run():
+            return fw.run_upgrade(session, fw.inspect_image(image_file),
+                                  correlate_port=None if fault == 'port' else ports.append,
+                                  prove_usb_identity=lambda port: fault != 'anchor' or port == 'COM10')
+        if fault == 'none':
+            result = run()
+            assert result['device_flash_complete'] and result['usb_identity_proven']
+            assert result['firmware_after'] == final['firmware']
+            assert 'COM11' in ports
+        else:
+            with pytest.raises(fw.FirmwareUpgradeError) as failure:
+                run()
+            if fault == 'final':
+                assert failure.value.evidence['device_flash_complete']
+            else:
+                assert failure.value.stage == 'verify_clean'
+                assert fw.CMD_REMOTE_UPGRADE not in [item['command'] for item in device.log]

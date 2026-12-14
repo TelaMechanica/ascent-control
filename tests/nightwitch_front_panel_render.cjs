@@ -120,11 +120,14 @@ async function main() {
   assert.deepEqual(builds,[{mode:'tracker',partner:[2, 170, 187, 204, 221, 238].map(n=>n.toString(16).padStart(2,'0')).join(':').toUpperCase()},{mode:'default'}]);
   render();
   assert.equal(choice.value,'default');
-  selectReceiver('Ascent_VRX_Pro');
-  render();
-  assert.equal(state.view, 'frontpanel');
-  assert.equal(tab.classList.contains('hidden'), false);
-  assert.equal(element('#probeFactory').disabled,true);
+  for(const name of ['Ascent_VRX','Ascent_VRX_Pro','Ascent_VRX_Max']){
+    selectReceiver(name);
+    render();
+    assert.notEqual(state.view,'frontpanel');
+    assert.equal(tab.classList.contains('hidden'),true);
+    setNav('frontpanel');
+    assert.notEqual(state.view,'frontpanel');
+  }
   setNav('settings');
   assert.match(content.innerHTML,/id="nightwitchBoot"/);
   selectReceiver('Ascent_VRX_Max_WF');

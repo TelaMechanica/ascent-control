@@ -451,6 +451,15 @@ def is_observed_max_wf_clean(identity):
     return identity.get('firmware') in _MAX_WF_USB_FIRMWARES and _max_wf_identity(identity) == _MAX_WF_CLEAN
 
 
+def is_ground_485_normal(identity):
+    """The measured normal boot before a blank-serial clean reboot."""
+    return (identity.get('device_name') == 'Ascent_VRX'
+            and identity.get('hardware') == 'FPV-Ascent-Gnd-485-V1.1-1.0'
+            and identity.get('firmware') == 'Ascent_G_Gnd_19_2_14'
+            and identity.get('sdk_version') == '19.2.14'
+            and bool(str(identity.get('serial_number') or '').strip()))
+
+
 def is_legacy_max_wf_usb_profile(identity):
     return (identity.get('firmware') in _MAX_WF_USB_FIRMWARES
             and _max_wf_identity(identity) in (_MAX_WF_NORMAL, _MAX_WF_CLEAN))
@@ -1542,6 +1551,17 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str, *,
                               and (not str(before.get('serial_number') or '').strip()
                                    or before.get('serial_number') == after.get('serial_number'))
                               and is_observed_max_wf_clean(after))
+    # Ground 485 loses both the normal board revision and serial only in clean mode.
+    # Require continuity from the original normal session through the new COM port.
+    ground_clean_transition = (
+        stage == 'verify_clean' and usb_identity_proven and serial_port_correlated
+        and is_ground_485_normal(before)
+        and after.get('device_name') == before['device_name']
+        and after.get('firmware') == before['firmware']
+        and after.get('sdk_version') == before['sdk_version']
+        and after.get('hardware') == 'FPV-Ascent-Gnd-485-V0.0-0.0'
+        and after.get('serial_number') == ''
+    )
     # The two observed GT Pro units kept their serial across the clean reboot.
     # Require that serial and the freshly correlated physical USB connection.
     gt_pro_clean_transition = (
@@ -1555,7 +1575,7 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str, *,
     )
     identity_matches = identity_matches_across_firmware(before, after, usb_identity_proven=usb_identity_proven)
     if not complete or after.get('status') != 0 or not (identity_matches or known_clean_transition
-                                                        or gt_pro_clean_transition):
+                                                        or gt_pro_clean_transition or ground_clean_transition):
         raise FirmwareUpgradeError(
             'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
             'The device identity after reboot could not be matched to the selected unit.',
@@ -1581,8 +1601,8 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     identity = session.find_device()
     fields = {'device_name': 'device name', 'serial_number': 'serial number', 'hardware': 'hardware ID'}
     missing = [label for name, label in fields.items() if not str(identity.get(name) or '').strip()]
-    exact_max_profile = is_legacy_max_wf_usb_profile(identity)
-    usb_identity_proven = ((missing == ['serial number'] or (not missing and exact_max_profile))
+    exact_usb_profile = is_legacy_max_wf_usb_profile(identity) or is_ground_485_normal(identity)
+    usb_identity_proven = ((missing == ['serial number'] or (not missing and exact_usb_profile))
                            and prove_usb_identity is not None and prove_usb_identity(session.port) is True)
     if usb_identity_proven and missing == ['serial number']:
         missing = []

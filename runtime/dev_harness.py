@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.0'
+APP_VERSION = '0.51.1'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -6282,9 +6282,9 @@ def _upgrade_firmware_locked(body: dict) -> dict:
                 "The open serial port cannot be correlated with the selected USB device.",
                 stage="qualification")
 
-    # These exact MAX WF profiles change identity fields across clean boot.
+    # Only observed transitions can depend on a unique physical USB parent.
     usb_parent = None
-    if fwupg.is_legacy_max_wf_usb_profile(expected_identity):
+    if fwupg.is_legacy_max_wf_usb_profile(expected_identity) or fwupg.is_ground_485_normal(expected_identity):
         usb_parent = _firmware_unique_usb_parent(port, container_id, vid, pid)
 
     def prove_usb_identity(open_port):

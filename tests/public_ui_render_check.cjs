@@ -71,6 +71,17 @@ function boot(options={}) {
 module.exports={boot};
 if(require.main===module){
 const ctx=boot(),ui=ctx.__ui;
+{
+  const failed=boot();
+  Object.assign(failed.__ui.state,{fw:{},fwStage:'confirm',fwError:{
+    error:'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',stage:'verify_clean',
+    evidence:{observed_hardware:'fixture-board'}}});
+  vm.runInContext('renderFirmware()',failed);
+  const html=failed.document.querySelector('#content').innerHTML;
+  ok(html.includes('No image was transferred')&&html.includes('fixture-board')&&
+     !html.includes('CONFIRM FIRMWARE UPGRADE')&&html.includes('id="fwDone"'),
+     'Failed clean-mode verification cannot show the previous flash confirmation');
+}
 for(const [edition,title] of [['acplus','Ascent Control+'],['ac','Ascent Control'],['unknown','Ascent Control']]){
  ui.state.app={edition,version:'fixture'};
  ui.renderAppBrand();

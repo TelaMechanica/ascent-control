@@ -902,14 +902,17 @@ function applyWidgetMenu(){
     if(menu&&menu.classList)menu.classList.add('hidden');
   }
 }
-function supportedFrontPanel(){
+function selectedMaxPanel(){
     const c=state.activeConnection;
     const caps=state.capabilities;
     const name=c?.serial_identity?.device_name;
-    return state.app?.edition==='acplus' && c?.connected===true && !c.network_target && caps?.live_device===true
+    return c?.connected===true && !c.network_target && caps?.live_device===true
       && caps.connection_state===CONN.CONNECTED_RECOGNIZED && caps.role==='receiver'
       && typeof name==='string' && caps.raw_device_name===name
       && ['ascent_vrx_max_hf','ascent_vrx_max_wf'].includes(caps.normalized);
+}
+function supportedFrontPanel(){
+  return state.app?.edition==='acplus' && selectedMaxPanel();
 }
 function panelReceiverReason(){
   if(state.app?.edition!=='acplus')return 'Receiver controls require AC+ and Service Mode.';
@@ -922,6 +925,7 @@ function hasPanelTemplate(mode){
 }
 function pageVisible(view){
   if(view==='frontpanel')return state.app?.nightwitch_enabled===true &&
+    (!state.activeConnection?.connected || selectedMaxPanel()) &&
     (state.app.edition==='ac'||state.app.panel_setup_available===true);
   if(view==='widgetmanager')return true;
   if(view==='recovery')return advancedOn();
@@ -3088,7 +3092,10 @@ function fwErrorPanel(){
   if(stages) b+=kv('Stages reached',stages,false);
   const flashComplete=ev.device_flash_complete===true;
   const blockedBeforeMutation=ev.device_mutation_started===false;
-  b+=notice(blockedBeforeMutation?'The upgrade stopped before reboot or transfer. No firmware was written.':
+  const stoppedInClean=e.stage==='verify_clean'&&e.error==='FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED';
+  if(stoppedInClean && ev.observed_hardware)b+=kv('Hardware reported after reboot',ev.observed_hardware);
+  b+=notice(stoppedInClean?'The receiver rebooted into clean mode. No image was transferred. Reconnect in normal mode and verify the receiver before starting another upgrade.':
+    blockedBeforeMutation?'The upgrade stopped before reboot or transfer. No firmware was written.':
     'Check the selected device’s firmware version before retrying.',flashComplete?'warn':'error');
   b+=`<div class="toolbar" style="justify-content:flex-start"><button class="secondary" id="fwDone">CLOSE</button></div>`;
   return panel(flashComplete?'FLASH COMPLETE — VERIFICATION INCOMPLETE':
@@ -3544,7 +3551,8 @@ function renderFirmware(){
     $('#fwDone')?.addEventListener('click',()=>{state.fwStage=null;state.fwResult=null;reloadFirmwarePage()});
     return;
   }
-  if(state.fwError?.evidence?.device_flash_complete===true){
+  if(state.fwError?.evidence?.device_flash_complete===true ||
+      (state.fwError?.stage==='verify_clean' && state.fwError.error==='FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED')){
     $('#content').innerHTML=out+fwErrorPanel();
     $('#fwDone')?.addEventListener('click',()=>{state.fwError=null;state.fwStage=null;render()});
     return;
