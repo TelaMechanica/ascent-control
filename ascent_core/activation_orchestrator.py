@@ -442,7 +442,12 @@ class Orchestrator:
         # IDEMPOTENCE -------------------------------------------------------- #
         # Already set up: re-verify, never re-enroll. A second press must not mint a
         # second key or append a second authorized_keys line.
-        if self._already_verified():
+        try:
+            verified = self._already_verified()
+        except Exception:
+            note(STEP_VERIFY, "FAILED", detail="Existing receiver enrollment could not be verified.")
+            return self._fail(FAIL_AUTHENTICATION, steps, device_id=device_id)
+        if verified:
             note(STEP_ENROLL, "SKIPPED_ALREADY_ENROLLED")
             return self._verify_only(steps, device_id)
 

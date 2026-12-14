@@ -917,6 +917,39 @@ class ReceiverService:
         finally:
             active = False
 
+    def recover_industrial_enrollment(self, legacy_fingerprint):
+        """Bind a proven Industrial credential to this unit without changing the receiver.
+
+        The USB container and factory server key can be shared. Preserve the
+        container record and use the existing boot-bracketed recovery path.
+        """
+        self._require()
+        target = self._selector.capture()
+        from .receiver_ssh import _allows_classic_rsa_host
+        if not _allows_classic_rsa_host(target):
+            return False
+        scoped = self._unit_identity(target)
+        prior = self._enrollments.lookup(target.binding.receiver_identity)
+        if (prior is None or not prior.host_public_key.startswith('ssh-rsa ')
+                or prior.client_fingerprint == legacy_fingerprint
+                or self._enrollments.lookup(scoped) is not None):
+            return False
+        credential = self._load_compatible_credential(target, 'ecdsa', fingerprint=legacy_fingerprint)
+        if host_key_fingerprint(credential.public_key) != legacy_fingerprint:
+            raise AccessDenied('ENROLLMENT_CREDENTIAL_CHANGED')
+
+        def check():
+            self._require()
+            self._selector.check_selection(target)
+
+        key = self._transport.observe(target, check)
+        self._selector.check(target)
+        if key != prior.host_public_key:
+            raise AccessDenied('HOST_KEY_CHANGED')
+        observation = Observation(target, key, host_key_fingerprint(key), time.monotonic()+60, True, prior)
+        result = self._verify_observed(observation, 'ecdsa', recovered_client=legacy_fingerprint)
+        return result['ssh_authenticated'] and result['trust_record_saved']
+
     def enrollment_authenticated(self):
         """True iff the CONNECTED receiver actually authorizes our enrolled client key.
 
@@ -4569,14 +4602,22 @@ echo NETRUNNER_AP_STOPPED
             raise AccessDenied('RECEIVER_OBSERVATION_EXPIRED')
         if observation.fingerprint != confirmed_fingerprint:
             raise AccessDenied('RECEIVER_FINGERPRINT_CONFIRMATION_CHANGED')
+        return self._verify_observed(observation, key_type)
+
+    def _verify_observed(self, observation, key_type, *, recovered_client=None):
         target = observation.target
         self._selector.check(target)
         if observation.recovery and self._enrollments.lookup(target.binding.receiver_identity) != observation.prior_record:
             raise AccessDenied('RECEIVER_ENROLLMENT_CHANGED')
-        credential = self._load_compatible_credential(target, key_type)
-        client_fingerprint = host_key_fingerprint(credential.public_key)
         identity = self._unit_identity(target) if observation.recovery else self._record_identity(target)
         existing = self._enrollments.lookup(identity)
+        if recovered_client is not None and (not observation.recovery or existing is not None):
+            raise AccessDenied('RECEIVER_ENROLLMENT_CHANGED')
+        expected = existing.client_fingerprint if existing else recovered_client
+        credential = self._load_compatible_credential(target, key_type, fingerprint=expected)
+        client_fingerprint = host_key_fingerprint(credential.public_key)
+        if recovered_client is not None and client_fingerprint != recovered_client:
+            raise AccessDenied('ENROLLMENT_CREDENTIAL_CHANGED')
         if existing and (existing.client_fingerprint != client_fingerprint or
                          host_key_fingerprint(existing.host_public_key) != observation.fingerprint):
             raise AccessDenied('ENROLLMENT_CREDENTIAL_CHANGED')

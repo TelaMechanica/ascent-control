@@ -291,9 +291,14 @@ def _build_activation_orchestrator(body=None):
         # re-enrollment and then failed at VERIFY. A real publickey auth probe skips only
         # when the key genuinely works; otherwise the full enroll re-runs and reinstalls it.
         try:
-            return bool(service.enrollment_authenticated())
+            if service.enrollment_authenticated():
+                return True
         except Exception:
             return False
+        if state['key_type'] != 'ecdsa':
+            return False
+        fingerprint = _industrial_client_fingerprint()
+        return fingerprint is not None and service.recover_industrial_enrollment(fingerprint) is True
 
     def revoke():
         # No automated device-side key removal exists in the public tree, so cleanup
@@ -773,6 +778,19 @@ def _legacy_credential_paths(key_type):
     root = local_settings.config_root() / 'service_mode'
     base = 'service_mode_' + key_type
     return root / (base + '.dpapi'), root / (base + '.pub')
+
+
+def _industrial_client_fingerprint():
+    """Only the named Industrial P-256 pair can identify a retained credential."""
+    from ascent_core.service_records import host_key_fingerprint
+    private, public = _legacy_credential_paths('ecdsa')
+    if private.parent.is_symlink() or any(p.is_symlink() or not p.is_file() for p in (private, public)):
+        return None
+    with public.open('rb') as source:
+        line = source.read(4097)
+    if len(line) > 4096 or not line.startswith(b'ecdsa-sha2-nistp256 '):
+        raise CredentialError('LEGACY_CREDENTIAL_INVALID')
+    return host_key_fingerprint(line.decode('ascii').strip())
 
 
 def _adopt_legacy_credential(store, key_type):

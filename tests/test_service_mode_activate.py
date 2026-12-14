@@ -472,3 +472,23 @@ def test_dependency_setup_follows_verified_service_without_reenrollment(monkeypa
     assert calls == [(7, 'fixture')]
     assert result['ok'] and result['already_verified']
     assert result['widget_dependencies']['status'] == ('unconfirmed' if failure else 'verified')
+
+
+def test_industrial_reuse_rechecks_without_install_on_success_or_uncertainty(monkeypatch):
+    target = dict(VALID, device_name='Ascent_VRX', firmware='Ascent_G_Gnd_19_2_14')
+    for uncertain in (False, True):
+        svc, log = _wire(monkeypatch, target=target)
+        monkeypatch.setattr(app, '_industrial_client_fingerprint', lambda: 'fixture')
+        def recover(pin):
+            assert pin == 'fixture'
+            log.append(('recover',))
+            if uncertain:
+                raise AccessDenied('RECOVERY_BOOT_CHANGED')
+            return True
+        svc.recover_industrial_enrollment = recover
+        result = app.local_service_activate({})
+        assert result['ok'] is (not uncertain)
+        assert log.count(('recover',)) == 1
+        assert not any(e[0] == 'install_key' for e in log)
+        if not uncertain:
+            assert result['already_verified'] and svc.verify_token

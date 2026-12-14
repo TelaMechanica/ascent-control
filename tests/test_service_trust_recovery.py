@@ -185,3 +185,47 @@ def test_manual_recovery_prompts():
     if not shutil.which('node'):
         pytest.skip('Node required for the manual recovery panel')
     subprocess.run(['node', 'tests/service_mode_tofu.cjs'], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+@pytest.mark.parametrize('fault', ['none', 'host', 'boot', 'client', 'failed_auth', 'stale'])
+def test_industrial_record_survives_unit_recovery(context, monkeypatch, fault):
+    from dataclasses import replace
+    from test_service_p256_keys import key_for, packet
+    service, store, selector, transport, _ = context
+    target = selector.target = replace(selector.target, device_name='Ascent_VRX', firmware='Ascent_G_Gnd_19_2_14',
+                                       hardware='FPV-Ascent-Gnd-485-fixture')
+    # Public generator point for a synthetic P-256 credential, never used for SSH.
+    point = bytes.fromhex('046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'
+                          '4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')
+    retained = SimpleNamespace(public_key=key_for(point))
+    pin = host_key_fingerprint(retained.public_key)
+    server = 'ssh-rsa ' + base64.b64encode(packet(b'ssh-rsa', b'\x01\x00\x01',
+                                               b'\x00\x80' + b'\x01' * 255)).decode()
+    target = selector.target = replace(target, binding=ReceiverBinding(1, 'industrial', 'transport'))
+    previous = ReceiverEnrollment('industrial', server, host_key_fingerprint(public(2)))
+    store.save_new(previous)
+    before = store._store('industrial')._read()
+    transport.authenticated = fault != 'failed_auth'
+    transport.key = public(3) if fault == 'host' else server
+    if fault == 'boot':
+        transport.boots = ['00000000-0000-0000-0000-00000000000' + x for x in '12']
+    service._credentials = lambda kind: SimpleNamespace(load=lambda: retained)
+    if fault == 'stale':
+        def changed(*args):
+            selector.target = replace(target, serial_number='another')
+            return server
+        monkeypatch.setattr(transport, 'observe', changed)
+    scoped = service._unit_identity(target)
+    if fault == 'none':
+        assert service.recover_industrial_enrollment(pin)
+        assert store.lookup(scoped) == ReceiverEnrollment(scoped, server, pin)
+        assert not service.recover_industrial_enrollment(pin)
+        assert service.enrollment_authenticated()
+        with service.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            assert enrollment.credential == retained
+    else:
+        with pytest.raises(AccessDenied):
+            service.recover_industrial_enrollment(host_key_fingerprint(public(4)) if fault == 'client' else pin)
+        assert store.lookup(scoped) is None
+    assert store._store('industrial')._read() == before
