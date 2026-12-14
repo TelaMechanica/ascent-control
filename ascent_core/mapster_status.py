@@ -431,6 +431,7 @@ CLASSIC_ARCHIVES = {
     CLASSIC_STOCK_PAYLOAD: _CLASSIC_STOCK_PAYLOAD_DIGEST,
     **{name: program.archive_digest for name, program in _CLASSIC_STOCK_WORKERS.items()},
 }
+SHARED_RELEASE = 'mapster-classic-shared-1.2.6'
 INDUSTRIAL_START = 'mapster-classic-industrial-1.2.6'
 INDUSTRIAL_RELEASE = 'mapster-classic-1.2.6'
 INDUSTRIAL_ROOT = '/usrdata/ascent/native-widgets-v1'
@@ -460,7 +461,7 @@ def industrial_paired(execute, *, loaded):
 
 
 CLASSIC_RELEASES = {'mapster-classic-1.2.5': False, 'mapster-classic-stock-1.2.5': True,
-                    INDUSTRIAL_START: False, INDUSTRIAL_RELEASE: False}
+                    INDUSTRIAL_START: False, INDUSTRIAL_RELEASE: False, SHARED_RELEASE: True}
 
 
 # This is a property of the historical supervisor's start command, not a
@@ -542,12 +543,13 @@ echo INDUSTRIAL_PAIR_STOPPED
 
 
 def industrial_upgrade_ready(execute):
-    reply = execute(_INDUSTRIAL_ACTIVE + 'echo INDUSTRIAL_PAIR_IDLE\n', 15)
+    from .mapster_shared import _UPGRADE_LAYOUT
+    reply = execute(_INDUSTRIAL_ACTIVE + _UPGRADE_LAYOUT + 'echo INDUSTRIAL_PAIR_IDLE\n', 15)
     return reply.get('rc') == 0 and reply.get('stdout') == 'INDUSTRIAL_PAIR_IDLE\n'
 
 
-def run_industrial_start(archives, execute, stage, *, upgrade=False):
-    """Only explicit upgrade may pause a running pair. LOAD requires stopped state."""
+def run_industrial_start(archives, execute, stage):
+    """LOAD only resumes an already stopped installation."""
     for name, expected in INDUSTRIAL_ARCHIVES.items():
         if sha256(archives.get(name, b'')).hexdigest() != expected:
             raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED')
@@ -564,13 +566,6 @@ def run_industrial_start(archives, execute, stage, *, upgrade=False):
             raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
         return report
 
-    if upgrade:
-        observe('legacy_running')
-        if industrial_paired(execute, loaded=False):
-            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
-        reply = execute(_INDUSTRIAL_STOP, 35)
-        if reply.get('rc') != 0 or reply.get('stdout') != 'INDUSTRIAL_PAIR_STOPPED\n':
-            raise AccessDenied('MAPSTER_CLASSIC_STOP_UNCONFIRMED')
     observe('legacy_stopped', 'migrated_stopped')
     industrial_paired(execute, loaded=False)
     if not industrial_ready(execute):
@@ -626,9 +621,10 @@ def classic_manager_status(service, reviewed_target, boot_id, library):
             # Preserve verified file evidence even if the renderer is down.
             pass
     paired = inventory.get('industrial_paired') is True and not stock
-    version = '1.2.6' if paired else '1.2.5'
+    shared = inventory.get('shared_release') is True and stock
+    version = '1.2.6' if paired or shared else '1.2.5'
     return dict(ok=True, stock=stock, files_present=loaded or staged,
-                lifecycle_release=INDUSTRIAL_RELEASE if paired else None,
+                lifecycle_release=INDUSTRIAL_RELEASE if paired else SHARED_RELEASE if shared else None,
                 installed_version=version if loaded or staged else None,
                 runtime_verified=active, load_available=verified and not loaded,
                 unload_available=verified and loaded)

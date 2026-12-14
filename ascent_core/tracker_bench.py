@@ -100,8 +100,8 @@ def manager_release_supported(widget, action, release_id):
     Retained pre-catalog generations have explicitly bounded recovery operations.
     """
     if widget == 'mapster' and isinstance(release_id, str):
-        from .mapster_status import CLASSIC_RELEASES, INDUSTRIAL_PACKAGE, INDUSTRIAL_START, INDUSTRIAL_RELEASE
-        if release_id in (INDUSTRIAL_START, INDUSTRIAL_RELEASE):
+        from .mapster_status import CLASSIC_RELEASES, INDUSTRIAL_PACKAGE, INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE
+        if release_id in (INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE):
             allowed = ('install', 'update') if release_id == INDUSTRIAL_START else ('install', 'unload')
             return action in allowed and any(
                 row['package']['name'] == INDUSTRIAL_PACKAGE for row in _catalog_rows(manager_catalog()))
@@ -665,7 +665,9 @@ def receiver_lifecycle(report, packages):
                     widgets['mapster']['legacy'] = True
                 return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
                         'receiver_session': report.get('receiver_session'), 'widgets': widgets}
-            from .mapster_status import INDUSTRIAL_START, INDUSTRIAL_RELEASE
+            from .mapster_status import INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE
+            if mapster.get('lifecycle_release') == SHARED_RELEASE and mapster.get('stock') is True:
+                release, version = SHARED_RELEASE, '1.2.6'
             if mapster.get('lifecycle_release') == INDUSTRIAL_RELEASE and not mapster.get('stock'):
                 release, version = INDUSTRIAL_RELEASE, '1.2.6'
             if mapster.get('lifecycle_release') == INDUSTRIAL_START:

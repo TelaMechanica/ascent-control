@@ -1409,11 +1409,12 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
         if source_data is not None:
             from .service_dependencies import verified_mirror
             from .mapster_lifecycle import verified_engine_transfer
-            from .mapster_shared import verified_engine_transfer as verified_shared_transfer
+            from .mapster_shared import verified_engine_transfer as verified_shared_transfer, verified_upgrade
             if not isinstance(source_data, bytes) or not source_data or (
                     len(source_data) > 8192 and not verified_mirror(source_data)
                     and not verified_engine_transfer(command, source_data)
-                    and not verified_shared_transfer(command, source_data)):
+                    and not verified_shared_transfer(command, source_data)
+                    and not verified_upgrade(command, source_data)):
                 raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
         deadline = time.monotonic() + timeout
         delivery = _WidgetDelivery(wrapped.encode('utf-8'), enrollment.check)

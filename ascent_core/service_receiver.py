@@ -3823,7 +3823,7 @@ echo NETRUNNER_STARTUP_SAVED
         )
         from .tracker_bench import verified_support_files
         from .mapster_status import (
-            CLASSIC_PACKAGE, INDUSTRIAL_PACKAGE, INDUSTRIAL_START, INDUSTRIAL_RELEASE,
+            CLASSIC_PACKAGE, INDUSTRIAL_PACKAGE, INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE,
             industrial_ready, industrial_paired, industrial_upgrade_ready, run_industrial_start,
         )
 
@@ -3837,11 +3837,12 @@ echo NETRUNNER_STARTUP_SAVED
         plan = widget_dependency_plan(target.device_name, target.hardware, target.firmware)
         if not plan or plan['definition_id'] != 'vrx.classic':
             raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
+        shared_release = industrial_release == SHARED_RELEASE
         industrial_start = industrial_release == INDUSTRIAL_START
         if action not in ('status', 'install', 'unload') and not (industrial_start and action == 'update'):
             raise AccessDenied('MAPSTER_ACTION_INVALID')
-        if (industrial_release not in (None, INDUSTRIAL_START, INDUSTRIAL_RELEASE)
-                or industrial_release and (stock or action == 'status')
+        if (industrial_release not in (None, INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE)
+                or industrial_release and (stock != shared_release or action == 'status')
                 or industrial_start and action not in ('install', 'update')):
             raise AccessDenied('MAPSTER_ACTION_INVALID')
         try:
@@ -3916,12 +3917,46 @@ echo NETRUNNER_STARTUP_SAVED
                 state = states.get(snapshot.get('stdout'))
                 if snapshot.get('rc') != 0 or state is None:
                     raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+                if package == INDUSTRIAL_PACKAGE or action != 'status':
+                    pair = shared.shared_pair()
+                    proof = shared_step(pair.probe())
+                    paired = proof.get('stdout') == f'release {pair.digest}\n'
+                    if proof.get('rc') != 0 or not (paired or proof.get('stdout') == 'release absent\n'):
+                        raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                    if paired and action == 'status':
+                        proof = shared_step(pair.verify(shared.ROOT))
+                        if proof.get('rc') != 0 or proof.get('stdout') != 'RELEASE_VERIFIED\n':
+                            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                    if action != 'status' and paired != (shared_release and action == 'unload'):
+                        raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                 if action == 'status':
                     return dict(ok=True, state=state, stock_kit_verified=True,
+                                shared_release=package == INDUSTRIAL_PACKAGE and (paired or state == 'stock_unloaded'),
                                 runtime_active=state == 'stock_loaded')
-                return shared_action()
+                if shared_release:
+                    pair = shared.shared_pair()
+                    if action == 'unload':
+                        verified = shared_step(pair.verify(shared.ROOT))
+                        if verified.get('rc') != 0 or verified.get('stdout') != 'RELEASE_VERIFIED\n':
+                            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                    elif state != 'stock_unloaded':
+                        raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+                result = shared_action()
+                if shared_release:
+                    cmd = pair.remove(shared.ROOT) if action == 'unload' else pair.commit(shared.ROOT, create_only=True)
+                    done = shared_step(cmd)
+                    if done.get('rc') != 0:
+                        raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                return result
 
             status = archives[CLASSIC_STATUS_ARCHIVE]
+            if industrial_start and action == 'update':
+                report = run_mapster_classic_inventory(status, execute)
+                if (report.get('ok') is not True or report.get('state') != 'legacy_running'
+                        or industrial_paired(execute, loaded=False)):
+                    raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+                data = shared.upgrade_payload(library, archives)
+                return shared.upgrade(boot_id, data, shared_step)
             if industrial_start:
                 def migration_stage(transfer, command, timeout):
                     check()
@@ -3929,7 +3964,7 @@ echo NETRUNNER_STARTUP_SAVED
                         enrollment, transfer, command, timeout, boot_id=boot_id)
                     check()
                     return reply
-                return run_industrial_start(archives, execute, migration_stage, upgrade=action == 'update')
+                return run_industrial_start(archives, execute, migration_stage)
             if action == 'status':
                 report = run_mapster_classic_inventory(status, execute)
                 if report.get('ok') is True and report.get('state') in ('loaded', 'unloaded'):
@@ -3940,6 +3975,10 @@ echo NETRUNNER_STARTUP_SAVED
                                 'missing_pair': package != INDUSTRIAL_PACKAGE}
                 if (package == INDUSTRIAL_PACKAGE and report.get('ok') is True
                         and report.get('state') == 'legacy_running'):
+                    try:
+                        shared.upgrade_payload(library, archives)
+                    except (OSError, ValueError, AccessDenied):
+                        return report
                     return {**report, 'industrial_upgrade_ready': (
                         not industrial_paired(execute, loaded=False) and industrial_upgrade_ready(execute))}
                 if (package == INDUSTRIAL_PACKAGE and report.get('ok') is True

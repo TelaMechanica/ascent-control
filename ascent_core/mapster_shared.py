@@ -288,3 +288,177 @@ def boot_command(boot_id):
     guard = classic_boot_guard(boot_id)
     return ('set -eu\n' + guard + _COMMON + _CLAIM + _ATTACH
             + guard + 'echo SHARED_WIDGET_BOOT_ATTACHED\n')
+
+
+# Both imported ZIPs are checked by the host. Never send arbitrary archives
+# through the widget channel or run the legacy supervisor after conversion.
+HOST_TRANSFER = '416a1abd05bd869f65237ad3d4066e0bd8d2819e46a518db5d2ad870c9bd4f94'
+
+
+def upgrade_payload(library, archives):
+    from io import BytesIO
+    from zipfile import ZipFile
+    from . import picker_unload as picker
+    from .mapster_status import _receiver_transfer, shared_engine_transfer
+    from .service_access import AccessDenied
+    if sha256(shared_engine_transfer(archives)).hexdigest() != TRANSFER_SHA256:
+        raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED')
+    assets = picker._classic_assets(library)
+    with ZipFile(BytesIO(assets[picker.CLASSIC_STARTUP_KIT])) as host:
+        files = {name: host.read(name) for name in sorted(host.namelist())}
+    with ZipFile(BytesIO(assets[picker.CLASSIC_PICKER_KIT])) as kit:
+        files.update({name: kit.read(name) for name in sorted(picker.CLASSIC_FILES)})
+    data = _receiver_transfer(files)
+    if sha256(data).hexdigest() != HOST_TRANSFER:
+        raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+    return data
+
+
+def shared_pair():
+    from .mapster_status import _CLASSIC_COMPONENTS, industrial_pair
+    from dataclasses import replace
+    return replace(industrial_pair(), bundle_sha256=TRANSFER_SHA256, files=_CLASSIC_COMPONENTS)
+
+
+def verified_upgrade(command, data):
+    match = _BOOT.search(command) if isinstance(command, str) else None
+    return bool(match and isinstance(data, bytes) and len(data) == 225280
+                and sha256(data).hexdigest() == HOST_TRANSFER and command == upgrade_command(match[0]))
+
+
+_UPGRADE_LAYOUT = r"""
+parent=/usrdata/ascent
+prior="$parent/.industrial-before-shared"
+state="$parent/widget_state"
+test "$(readlink -f "$parent")" = "$parent"
+awk '$2=="/usrdata" && $4 ~ /^rw,/ {ok=1} END {exit !ok}' /proc/mounts
+for f in "$prior" "$state/picker.enabled" "$state/mapster.enabled" "$parent/.picker-release-v1" "$parent/.mapster-release-v1"; do
+    test ! -e "$f" && test ! -L "$f" || exit 1
+done
+if [ -e "$state" ] || [ -L "$state" ]; then
+    test -d "$state" && test "$(readlink -f "$state")" = "$state" || exit 1
+fi
+check_hash() {
+    test -f "$1" && test ! -L "$1" && test "$(sha256sum "$1" | cut -d' ' -f1)" = "$2"
+}
+check_hash gui_run.original.sh d6cba209b085430e7af8493ba19cbd09b6d15c23ae8169acde4a68afaf549de5
+check_hash fpv_gnd_run.original.sh 4702a8049dfe33956610913d96b6f55386216333a419a991c58ceae3a2c818d7
+check_hash /usrdata/fpv/gui_run.sh fa6968282c7e80835f079beceed6f5b793ea0bd2754ed5a10bd8408ad02d9eef
+check_hash /usrdata/fpv/fpv_gnd_run.sh f64dc6ba29f4118b2ff42ebe907ec0c71544a9890d9e5234df640442d235b93f
+test -d layout && test ! -L layout
+for entry in layout/* layout/.[!.]* layout/..?*; do
+    test ! -L "$entry" || exit 1
+    test ! -e "$entry" || test -f "$entry" || exit 1
+done
+test "$(du -sk layout | cut -f1)" -lt 256
+test "$space" -ge 2048
+command -v flock >/dev/null
+"""
+
+
+def upgrade_command(boot_id):
+    from .mapster_status import _INDUSTRIAL_ACTIVE, _INDUSTRIAL_STOP, INDUSTRIAL_ROOT
+    from .picker_unload import classic_pair
+    guard = classic_boot_guard(boot_id)
+    # Prepare and verify everything first. The originals stay intact under
+    # a fixed recovery name. No hooks, card contents or user config are edited.
+    prepare = r"""
+umask 077
+exec 9<"$parent"
+flock -n 9
+work=$(mktemp -d "$parent/.shared-prepare.XXXXXX")
+candidate="$work/next"
+mkdir "$candidate"
+phase=preparing
+cleanup() {
+    code=$?
+    trap - EXIT INT HUP TERM
+    if [ "$phase" = switched ]; then
+        if [ -e "$owner" ]; then /bin/sh "$root/native-start.sh" stop 9<&- || exit 74; fi
+        test ! -e "$owner" || exit 74
+        mv "$root" "$candidate" || exit 74
+        phase=retired
+    fi
+    if [ "$phase" = retired ]; then
+        test ! -e "$root" && mv "$prior" "$root" || exit 74
+        phase=stopped
+    fi
+    if [ "$phase" = stopped ]; then
+        for name in picker mapster; do
+            mark="$state/$name.enabled"
+            if [ -f "$mark" ] && [ "$mark" -ef "$work/$name.enabled" ]; then rm "$mark"; fi
+            receipt="$parent/.$name-release-v1"
+            if [ -f "$receipt" ] && [ "$receipt" -ef "$work/$name.receipt" ]; then rm "$receipt"; fi
+        done
+        touch "$root/.enabled"
+        /bin/sh "$root/native-start.sh" start 9<&- || exit 74
+    fi
+    rm -rf "$work"
+    exit "$code"
+}
+trap cleanup EXIT
+trap 'exit 73' INT HUP TERM
+tar -xf - -C "$candidate"
+chmod 755 "$candidate"/*.sh "$candidate"/ascent_picker_*
+for name in ascent_map_engine ascent_runtime_bridge gui_run.original.sh fpv_gnd_run.original.sh; do
+    cp -p "$root/$name" "$candidate/$name"
+done
+check_hash "$candidate/native-start.sh" df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507
+check_hash "$candidate/payload.sha256" 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41
+check_hash "$candidate/manifest.json" dbe276b3a23d0ce169ec901c55b5301bbc02555a33e00cda05c6d23060264622
+(cd "$candidate" && sha256sum -c payload.sha256 >/dev/null)
+mkdir -p "$state"
+: > "$work/picker.enabled"
+: > "$work/mapster.enabled"
+: > "$candidate/.enabled"
+"""
+    for pair in (classic_pair(), shared_pair()):
+        for name, digest in pair.files.items():
+            prepare += f'check_hash "$candidate/{name}" {digest}\n'
+        prepare += (f"""printf '%s' '{pair.document}' > "$work/{pair.widget}.receipt"
+check_hash "$work/{pair.widget}.receipt" {pair.digest}
+""")
+    switch = r"""
+phase=stopped
+cp -R "$root/layout" "$candidate/layout"
+cd "$parent"
+for name in picker mapster; do
+    ln -T "$work/$name.enabled" "$state/$name.enabled"
+    ln -T "$work/$name.receipt" "$parent/.$name-release-v1"
+done
+sync
+test ! -e "$prior" && test ! -L "$prior" || exit 1
+mv "$root" "$prior"
+phase=retired
+mv "$candidate" "$root"
+phase=switched
+sync
+/bin/sh "$root/native-start.sh" start 9<&- </dev/null
+cd "$root"
+attempt=0
+while ! picker_check STATUS status 1; do
+    test "$attempt" -lt 6
+    sleep 1
+    attempt=$((attempt+1))
+done
+"""
+    return (guard + _INDUSTRIAL_ACTIVE + _UPGRADE_LAYOUT + prepare + guard +
+            _INDUSTRIAL_STOP.replace('echo INDUSTRIAL_PAIR_STOPPED', '') + switch +
+            '(\n' + classic_pair().verify(INDUSTRIAL_ROOT) + ') >/dev/null\n(\n' +
+            shared_pair().verify(INDUSTRIAL_ROOT) + ') >/dev/null\n' +
+            'test "$(\n' + inventory_command(boot_id) + ')" = MAPSTER_SHARED_RUNNING\n' +
+            guard + 'phase=done\necho SHARED_UPGRADE_VERIFIED\n')
+
+
+ROOT = '/usrdata/ascent/native-widgets-v1'
+
+
+def upgrade(boot_id, data, dispatch):
+    from .service_access import AccessDenied
+    command = upgrade_command(boot_id)
+    if not verified_upgrade(command, data):
+        raise AccessDenied('MAPSTER_CLASSIC_TRANSFER_UNVERIFIED')
+    reply = dispatch(command, data)
+    if reply.get('rc') != 0 or reply.get('stdout') != 'SHARED_UPGRADE_VERIFIED\n':
+        raise AccessDenied('MAPSTER_CLASSIC_MIGRATION_UNCONFIRMED')
+    return dict(ok=True, state='stock_loaded', installed_version='1.2.6', runtime_active=True)

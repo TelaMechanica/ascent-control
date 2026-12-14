@@ -191,13 +191,6 @@ def test_migration_verifies_before_write_and_stops_on_lost_reply(monkeypatch):
     with pytest.raises(AccessDenied, match='OWNERSHIP_UNVERIFIED'):
         ms.run_industrial_start(archives, execute, stage)
     stage.assert_not_called()
-    stop = Mock(return_value=dict(rc=255, stdout=''))
-    def lose_stop(command, timeout):
-        return stop() if command == ms._INDUSTRIAL_STOP else execute(command, timeout)
-    with pytest.raises(AccessDenied, match='STOP_UNCONFIRMED'):
-        ms.run_industrial_start(archives, lose_stop, stage, upgrade=True)
-    stop.assert_called_once()
-    stage.assert_not_called()
     state = 'legacy_stopped'
     with pytest.raises(AccessDenied, match='MIGRATION_UNCONFIRMED'):
         ms.run_industrial_start(archives, execute, stage)
@@ -269,3 +262,40 @@ def test_industrial_picker_pause_fence(tmp_path, change):
     code = subprocess.run(['sh','-c',script], cwd=tmp_path).returncode
     assert (code == 0) == (change == '')
     assert (tmp_path / 'calls').read_text().splitlines() == (['STATUS'] if change else ['STATUS','QUIESCE'])
+
+
+def test_shared_upgrade_pins_program_payload_and_never_replays(monkeypatch):
+    from hashlib import sha256
+    import subprocess
+    data = b'z' * 225280
+    monkeypatch.setattr(mapster_shared, 'HOST_TRANSFER', sha256(data).hexdigest())
+    command = mapster_shared.upgrade_command(BOOT)
+    subprocess.run(['sh', '-n'], input=command, text=True, check=True)
+    assert mapster_shared.verified_upgrade(command, data)
+    assert not mapster_shared.verified_upgrade(command+'\ntrue', data)
+    assert not mapster_shared.verified_upgrade(command, data[:-1])
+    assert command.index('tar -xf') < command.index('picker_check QUIESCE') < command.index('mv "$root" "$prior"')
+    assert '/usrdata/record' not in command
+    dispatch = Mock(return_value=dict(rc=255, stdout=''))
+    with pytest.raises(AccessDenied, match='MIGRATION_UNCONFIRMED'):
+        mapster_shared.upgrade(BOOT, data, dispatch)
+    dispatch.assert_called_once_with(command, data)
+    with pytest.raises(AccessDenied, match='TRANSFER_UNVERIFIED'):
+        mapster_shared.upgrade(BOOT, data[:-1], dispatch)
+    assert dispatch.call_count == 1
+
+
+@pytest.mark.parametrize('loaded', [True, False])
+def test_shared_import_and_receipt_offer_only_current_pair(tmp_path, loaded):
+    service = Mock()
+    service.mapster_classic_inventory.return_value = dict(
+        ok=True, shared_release=True, stock_kit_verified=True,
+        state='stock_loaded' if loaded else 'stock_unloaded', runtime_active=loaded)
+    service.mapster_renderer_status.return_value = dict(connected=True, engine_publishing=True)
+    inventory = ms.classic_manager_status(service, TARGET, BOOT, tmp_path)
+    row = tracker_bench.receiver_lifecycle(dict(receiver=TARGET, receiver_session=SESSION,
+                                                 mapster_inventory=inventory), [])['widgets']['mapster']
+    assert row['receiver_payload_version'] == ('1.2.6' if loaded else None)
+    assert row['operations']['unload' if loaded else 'load']['offers'] == [
+        dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.6')]
+    assert not row['operations']['load' if loaded else 'unload']['available']

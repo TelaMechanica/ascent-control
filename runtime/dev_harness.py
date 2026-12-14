@@ -1078,14 +1078,14 @@ def netrunner_widget_action(body):
                   body['action'], local_settings.widget_library_root(), local_settings.config_root())
             return {'ok': True, 'widget_id': 'tracker', 'action': body['action']}
         if body['widget_id'] == 'mapster':
-            from ascent_core.mapster_status import CLASSIC_RELEASES, INDUSTRIAL_START, INDUSTRIAL_RELEASE
+            from ascent_core.mapster_status import CLASSIC_RELEASES, INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE
             if body['release_id'] in CLASSIC_RELEASES:
                 result = service.mapster_classic_inventory(
                     reviewed_target=(binding, body['expected_target']), boot_id=session['boot_id'],
                     library=local_settings.widget_library_root(), action=body['action'],
                     stock=CLASSIC_RELEASES[body['release_id']],
                     **({'industrial_release': body['release_id']}
-                       if body['release_id'] in (INDUSTRIAL_START, INDUSTRIAL_RELEASE) else {}))
+                       if body['release_id'] in (INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE) else {}))
                 return dict(ok=True, widget_id='mapster', action=body['action'],
                             reboot_required=result.get('reboot_required') is True)
             service.mapster_max_operation(
