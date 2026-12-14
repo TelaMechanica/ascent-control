@@ -74,6 +74,31 @@ def test_factory_fresh_does_not_take_the_reverify_shortcut(monkeypatch):
     assert any(e[0] == "install_key" for e in log)   # installed, not merely reverified
 
 
+def test_production_first_access_requests_bounded_retries(monkeypatch):
+    # The caller-side half of the first-access retry: the cmd-114 handshake is
+    # intermittent, so the production activation MUST ask install_key to re-attempt a
+    # NO_RESPONSE silence (attempts > 1). Restoring only the install_key loop without
+    # this wiring left one-touch single-shot ("green only randomly"). This locks the
+    # wiring so the gap cannot silently return.
+    import dev_harness as app
+    from ascent_core import first_access as fa
+    captured = {}
+
+    def _install(**kw):
+        captured["attempts"] = kw.get("attempts")
+        return {"ok": True, "installed": 1, "platform": "gnd485", "detail": "installed"}
+
+    _wire(monkeypatch,
+          target={"device_id": "classic", "device_name": "Ascent_VRX",
+                  "firmware": "Ascent_G_Gnd_19_2_17"},
+          trusted=False)
+    monkeypatch.setattr(fa, "install_key", _install)   # override the _wire double
+    app.local_service_activate({})
+
+    assert app._FIRST_ACCESS_ATTEMPTS > 1
+    assert captured.get("attempts") == app._FIRST_ACCESS_ATTEMPTS
+
+
 def test_factory_fresh_host_mints_the_managed_credential_during_activation(monkeypatch):
     # "Brand new factory fresh" also means a first-ever setup where the HOST holds no
     # managed key yet. One-touch must mint it in-flight (generate_windows_credential)

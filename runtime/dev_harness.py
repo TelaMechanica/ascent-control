@@ -184,6 +184,14 @@ def _service_mode_key_type(target):
     return kinds[0] if kinds else 'ed25519'
 
 
+#: The cmd-114 (REMOTE_UPGRADE) handshake inside the operator's sealed first-access
+#: tool is intermittent on a receiver that nonetheless accepts it -- a bench unit has
+#: needed several attempts before it passed -- so the one-touch flow mirrors the
+#: operator's proven manual recovery instead of giving up on the first silence. Only
+#: NO_RESPONSE is retried (install_key); a refusal or host block stops at once.
+_FIRST_ACCESS_ATTEMPTS = 3
+
+
 def _build_activation_orchestrator(body=None):
     """Wire the bench-proven Service Mode orchestrator to the public primitives.
 
@@ -260,7 +268,8 @@ def _build_activation_orchestrator(body=None):
                         'firmware': target.get('firmware')},
                 public_key=public_key, tool_path=str(ROOT / 'first_access_tool.py'),
                 serial_port=candidate.get('serial_com'),
-                listen_addr=HOST_CFG.get('host_rndis_ip'))
+                listen_addr=HOST_CFG.get('host_rndis_ip'),
+                attempts=_FIRST_ACCESS_ATTEMPTS)
             state['first_access'] = {'detail': access.get('detail') or access.get('stage'),
                                      'stage': access.get('stage')}
             return {'ok': bool(access.get('ok')),
