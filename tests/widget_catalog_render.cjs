@@ -775,6 +775,21 @@ function mount(request, options={}){
  assert.deepEqual(statusRows(legacy.root),[['Tracker','—','Legacy','Loaded · Startup off']]);
  assert(!button(legacy.root,'Unload'));
  legacy.page.close();
+ // The bundled Mapster desktop is still available to the sidebar. Only
+ // its redundant library row disappears. A loose page remains visible.
+ for(const source of ['downloads','library']){
+  const provider={id:'mapster',source:'library',kind:'monitor',receiver_page:true,
+   name:'provider.zip',version:'6aad8ce',sha256:'a'.repeat(64)};
+  const packages=[provider,{...provider,name:'other.zip',version:'545bc90',sha256:'b'.repeat(64)},
+   {id:'mapster',source,kind:'unified',version:'1.2.6',desktop_name:provider.name,
+    name:'mapster.zip',sha256:'c'.repeat(64)}];
+  const view=mount(async()=>({ok:true,packages}),{advanced:false,observePackages:true});
+  await flush();
+  const table=walk(view.root).find(n=>n.tagName==='table');
+  assert.equal(table.textContent.includes('6aad8ce'),source==='downloads');
+  assert(table.textContent.includes('545bc90')&&table.textContent.includes('1.2.6'));
+  view.page.close();
+ }
  const inventory=[
   ...['2.10.9','2.10.10','2.10.11'].map((version,i)=>({id:'netrunner',name:version+'.zip',
    source:i===2?'downloads':'library',version,kind:'unified'})),

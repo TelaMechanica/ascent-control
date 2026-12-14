@@ -488,11 +488,15 @@
           [],item.name,packageRows,sources[item.source]);
       }
       const unifiedIds=new Set(groups.filter(({item})=>item.kind==='unified'&&item.source==='library').map(({item})=>item.id));
+      const bundledPages=new Set(groups.filter(({item,versionKey})=>item.source==='library'&&
+        item.kind==='unified'&&item.desktop_name&&!conflictingBuild(versions,versionKey))
+        .map(({item})=>JSON.stringify([item.id,item.desktop_name])));
       const widgets=new Map();
       for(const group of groups){
         const {item,digest,versionKey}=group;
         if(unifiedIds.has(item.id)&&item.source==='library'&&['receiver','monitor'].includes(item.kind)&&
-           !item.receiver_page&&!conflictingBuild(versions,versionKey))continue;
+           (!item.receiver_page||group.locations.length===1&&bundledPages.has(JSON.stringify([item.id,item.name])))&&
+           !conflictingBuild(versions,versionKey))continue;
         if(digest){
           group.conflict=conflictingBuild(versions,versionKey);
           const matches=[...prefixes.get(digest.slice(0,10))].filter(other=>other!==digest);
