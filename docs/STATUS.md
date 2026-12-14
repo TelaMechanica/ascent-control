@@ -2,7 +2,11 @@
 
 ## Ownship in AC+ Application Settings
 
-The host reads and saves the settings of a recognized, enrolled Ownship v1 installation independently of loaded widgets. A blank CoT callsign uses the VRX serial. A custom name changes the display name while the UID continues to include the serial. A stopped service remains stopped when saving. Service provisioning and migration of older Mapster-dependent startup scripts require separate verification.
+The host reads and saves the settings of a recognized, enrolled Ownship v1 installation independently of loaded widgets. A blank CoT callsign uses the VRX serial. A custom name changes the display name while the UID continues to include the serial. A stopped service remains stopped when saving. The startup check applies to a stopped, recognized Max provider. The existing daemon, legacy supervisor, startup owner, telemetry dependency and configuration must all match. Installation on a receiver without Ownship is outside this migration.
+
+For migration, place the verified private ascent-ownship-max-1.0.0.zip under services in the AC+ configuration directory. Save any edits first. Read Ownship, check startup and select independent startup to remove the Mapster boot dependency. The original startup hook is retained for rollback. The process stays stopped until a subsequent boot. If sharing is enabled it may then broadcast position without Mapster. Never assume that a stopped process means sharing is disabled.
+
+After an interruption, read and check startup again. Resume or restore only from a recognized state. Do not remove an unknown lock or rerun a write on an unconfirmed response. Filesystem fixtures exercise both directions. Receiver boot and telemetry still require hardware qualification.
 
 The configuration tests use a temporary filesystem and synthetic receiver identity. They cover serial binding, stale edits, readback and preserving the telemetry direction. The browser fixture exercises session replacement and failed saves. These checks do not establish live broadcasts, independent startup or receiver compatibility.
 

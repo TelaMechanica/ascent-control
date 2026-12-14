@@ -1182,6 +1182,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\ownship_startup.py">
+      <Link>ascent_core\ownship_startup.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\widget_layout_discovery.py">
       <Link>ascent_core\widget_layout_discovery.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

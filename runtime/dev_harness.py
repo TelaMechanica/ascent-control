@@ -569,7 +569,7 @@ def _ownship_request(body):
             if device is None or SESSION.device is not device:
                 raise AccessDenied('RECEIVER_BINDING_CHANGED')
         check()
-        return settings(_receiver_service(), body, check), 200
+        return settings(_receiver_service(), body, check, config_root=local_settings.config_root()), 200
     except (AccessDenied, CredentialError) as error:
         return {'ok': False, 'error': str(error)}, 409
     except (OSError, subprocess.TimeoutExpired):

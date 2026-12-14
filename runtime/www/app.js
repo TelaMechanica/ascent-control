@@ -4403,6 +4403,20 @@ function bindOwnshipSettings(){
     if(report&&['running','stopped'].includes(report.state)){
       html+=kv('Receiver service',report.state==='running'?'Running':'Stopped',false);
       if(report.state==='stopped')html+='<p>Saving settings does not start a stopped service.</p>';
+      if(report.state==='stopped'){
+        if(!report.startup)html+='<button class="secondary" id="ownshipInspect">CHECK STARTUP</button>';
+        else{
+          const labels={legacy:'Requires Mapster',staged:'Upgrade staged',parked:'Startup paused',independent:'Independent of Mapster'};
+          html+=kv('Startup',labels[report.startup]||'Unknown',false);
+          if(!report.startup_package)html+='<p>Place the verified ascent-ownship-max-1.0.0.zip in the services folder under the AC+ configuration directory. Read and check startup again.</p>';
+          else{
+            html+='<p>Startup changes take effect at the next receiver boot. Save any settings edits first.</p>';
+            if(report.enabled)html+='<p>Position sharing is enabled. Independent startup can broadcast your location with Mapster unloaded.</p>';
+            if(report.startup!=='independent')html+='<button class="secondary" id="ownshipUpgrade">USE INDEPENDENT STARTUP</button>';
+            if(report.startup!=='legacy')html+='<button class="secondary" id="ownshipRollback">RESTORE MAPSTER STARTUP</button>';
+          }
+        }
+      }
       html+='<form id="ownshipForm"><label class="switch-row"><span>Share position over CoT</span>'+
         '<input type="checkbox" role="switch" id="ownshipEnabled" '+(report.enabled?'checked':'')+'><i aria-hidden="true"></i></label>'+
         '<p>Before a fresh fix, the receiver may send a marked zero-coordinate placeholder.</p>'+
@@ -4416,6 +4430,11 @@ function bindOwnshipSettings(){
     }
     root.innerHTML=html+'<p role="status">'+esc(message)+'</p>';
     $('#ownshipRead').onclick=()=>request();
+    for(const [id,startup] of [['Inspect','inspect'],['Upgrade','upgrade'],['Rollback','rollback']]){
+      const button=$('#ownship'+id);
+      if(button)button.onclick=()=>request({boot_id:report.boot_id,selection_epoch:report.selection_epoch,
+        revision:report.revision,startup,expected_startup:report.startup||null});
+    }
     const form=$('#ownshipForm');
     if(form)form.onsubmit=event=>{
       event.preventDefault();
@@ -4426,14 +4445,15 @@ function bindOwnshipSettings(){
   }
   async function request(edit){
     if(!current())return;
-    root.textContent=edit?'Saving and checking receiver settings…':'Reading receiver settings…';
+    const startup=edit?.startup;
+    root.textContent=startup?'Checking Ownship startup…':edit?'Saving and checking receiver settings…':'Reading receiver settings…';
     try{
       const {ok,data}=await rfPost('/api/settings/ownship',{receiver,...edit});
       if(!current())return;
       if(!ok||!data.ok)throw Error();
-      draw(data,edit?'Saved and verified on the receiver.':'');
+      draw(data,startup==='inspect'?'':startup?'Startup verified. The receiver has not restarted.':edit?'Saved and verified on the receiver.':'');
     }catch{
-      if(current())draw(null,edit?'Save unconfirmed. Read the receiver again before editing.':
+      if(current())draw(null,startup?'Startup unconfirmed. Read and check startup again before taking action. Verify the Max service package and that the service is stopped.':edit?'Save unconfirmed. Read the receiver again before editing.':
         'Could not verify Ownship. Check Service Mode and the receiver connection, then read again.');
     }
   }

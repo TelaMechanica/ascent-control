@@ -77,6 +77,8 @@ umask 077
 {_CHECK}
 test "$(cat /proc/sys/kernel/random/boot_id)" = {boot}
 tmp=.settings-{secrets.token_hex(12)}
+exec 8<"$dir"
+flock -nx 8
 mkdir .config-lock
 trap 'rm -f "$tmp"; rmdir .config-lock' EXIT
 (set -C; printf %s '{base64.b64encode(raw).decode()}' | base64 -d >"$tmp")
@@ -89,16 +91,19 @@ echo saved
 )"""
 
 
-def settings(service, body, check):
+def settings(service, body, check, *, config_root=None):
+    startup = 'startup' in body
     editing = 'changes' in body
     required = {'receiver', 'boot_id', 'selection_epoch', 'revision', 'changes'} if editing else {'receiver'}
+    if startup:
+        required = {'receiver', 'boot_id', 'selection_epoch', 'revision', 'startup', 'expected_startup'}
     if set(body) != required:
         raise AccessDenied('OWNSHIP_REQUEST_INVALID')
     service._require()
     target = service._selector.capture()
     identity = {key: getattr(target, key) for key in ('device_name', 'serial_number', 'hardware', 'firmware')}
     epoch = target.binding.selection_epoch
-    if identity != body['receiver'] or not target.serial_number or (editing and (
+    if identity != body['receiver'] or not target.serial_number or ((editing or startup) and (
             type(body['selection_epoch']) is not int or body['selection_epoch'] != epoch)):
         raise AccessDenied('RECEIVER_BINDING_CHANGED')
     with service.enrolled(target, key_type=None) as enrollment:
@@ -110,13 +115,40 @@ def settings(service, body, check):
             check()
             if reply.get('rc') != 0 or not session['boot_id']:
                 raise AccessDenied('OWNSHIP_UNVERIFIED')
-            if editing and session['boot_id'] != body['boot_id']:
+            if (editing or startup) and session['boot_id'] != body['boot_id']:
                 raise AccessDenied('WIDGET_BOOT_CHANGED')
             return reply['stdout'], session['boot_id']
 
         output, boot = run(READ)
         result, ring = _parse(output, target.serial_number)
-        if editing:
+        if startup:
+            from . import ownship_startup as owner
+            from .receiver_profiles import resolve_receiver_profile
+            profile = resolve_receiver_profile(target.device_name, target.firmware)
+            if (profile.get('family') != 'max' or profile.get('status') == 'ambiguous'
+                    or not ring or result['state'] != 'stopped' or config_root is None):
+                raise AccessDenied('OWNSHIP_STARTUP_UNAVAILABLE')
+            if result['revision'] != body['revision']:
+                raise AccessDenied('OWNSHIP_CONFIG_CHANGED')
+            mode = body['startup']
+            try:
+                if mode == 'inspect' and body['expected_startup'] is None:
+                    _, index = owner.observe(run, result['revision'], boot)
+                    result['startup'] = owner.LABELS[index]
+                elif mode in ('upgrade', 'rollback'):
+                    data = owner.package(config_root / 'services')
+                    result['startup'] = owner.transition(run, result['revision'], boot, data,
+                                                         mode, body['expected_startup'])
+                else:
+                    raise AccessDenied('OWNSHIP_REQUEST_INVALID')
+            except ValueError as error:
+                raise AccessDenied('OWNSHIP_STARTUP_UNVERIFIED') from error
+            try:
+                owner.package(config_root / 'services')
+                result['startup_package'] = True
+            except (OSError, ValueError):
+                result['startup_package'] = False
+        elif editing:
             patch = body['changes']
             if not ring or result['revision'] != body['revision']:
                 raise AccessDenied('OWNSHIP_CONFIG_CHANGED')
