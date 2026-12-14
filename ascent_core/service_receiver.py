@@ -3522,17 +3522,17 @@ echo NETRUNNER_STARTUP_SAVED
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         return classify(receiver, reply)
 
-    def mapster_max_operation(self, *, reviewed_target, boot_id, library, action=None):
+    def mapster_max_operation(self, *, reviewed_target, boot_id, library, action=None, release_id=None):
         """Observe or change only the approved engine on the selected shared platform."""
         from .mapster_lifecycle import max_inventory, run_max_lifecycle
-        from .mapster_status import mapster_max_provider, mapster_max_receiver_package
+        from .mapster_status import mapster_pair
 
         self._require()
         target = self._selector.capture()
         receiver = self._widget_target_document(target)
         if not target.serial_number or reviewed_target != (target.binding, receiver):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        if action not in (None, 'install', 'unload'):
+        if action not in (None, 'install', 'unload', 'update'):
             raise AccessDenied('MAPSTER_ACTION_UNSUPPORTED')
         with self.enrolled(target, key_type=None) as enrollment:
             def check():
@@ -3550,12 +3550,13 @@ echo NETRUNNER_STARTUP_SAVED
             if action is None:
                 return max_inventory(receiver, execute, boot_id=boot_id)
             try:
-                desktop = mapster_max_provider(library)
-                package = mapster_max_receiver_package(library)
+                desktop, package = mapster_pair(library)
             except (OSError, ValueError) as exc:
                 raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED') from exc
+            if release_id is None:
+                raise AccessDenied('MAPSTER_STATE_CHANGED')
             return run_max_lifecycle(receiver, 'load' if action == 'install' else action,
-                                     desktop, package, execute, boot_id=boot_id)
+                                     desktop, package, execute, boot_id=boot_id, release_id=release_id)
 
     def local_widget_profile(self, selection, prior, check):
         """Read public model facts only. The binding and boot stay in host memory."""

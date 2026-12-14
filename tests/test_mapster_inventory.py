@@ -152,3 +152,12 @@ def test_real_status_clock_in_manager_and_engine(tmp_path, stamp, floor, valid):
         else:
             assert result.returncode == (0 if valid else 1)
             assert result.stdout.strip() == ('0' if valid else '')
+
+
+def test_read_only_status_verifies_pair_and_rejects_unknown_receipts():
+    from ascent_core.mapster_lifecycle import paired_release
+    result = reply('1.2.3')
+    result['stdout'] = result['stdout'].rstrip() + '\n' + paired_release().digest + '\n'
+    assert classify(WF, result)['installed_version'] == '1.2.4'
+    result['stdout'] = result['stdout'].replace(paired_release().digest, '0' * 64)
+    assert not classify(WF, result)['ok']

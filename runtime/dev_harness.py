@@ -963,14 +963,14 @@ def netrunner_widget_status():
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['tracker_inventory'] = {'state': 'unknown'}
             try:
-                from ascent_core.mapster_status import mapster_max_package_available
+                from ascent_core.mapster_status import mapster_max_release
                 from ascent_core.mapster_inventory import supported_versions
                 library = local_settings.widget_library_root()
                 probe = dict(reviewed_target=(binding, target), boot_id=initial_session['boot_id'])
-                if '1.2.3' in supported_versions(target) and mapster_max_package_available(library):
+                if '1.2.3' in supported_versions(target) and (version := mapster_max_release(library)):
                     try:
                         result = service.mapster_max_operation(**probe, library=library)
-                        report['mapster_inventory'] = dict(result, lifecycle_release='mapster-max-1.2.3')
+                        report['mapster_inventory'] = dict(result, lifecycle_release='mapster-max-' + version)
                     except AccessDenied as exc:
                         if str(exc) != 'MAPSTER_OWNERSHIP_UNVERIFIED':
                             raise
@@ -1046,7 +1046,7 @@ def netrunner_widget_action(body):
         if body['widget_id'] == 'mapster':
             service.mapster_max_operation(
                 reviewed_target=(binding, body['expected_target']), boot_id=session['boot_id'],
-                library=local_settings.widget_library_root(), action=body['action'])
+                library=local_settings.widget_library_root(), action=body['action'], release_id=body['release_id'])
             return {'ok': True, 'widget_id': 'mapster', 'action': body['action']}
         if body['widget_id'] == 'picker':
             if body['action'] in ('show', 'hide'):
@@ -1898,7 +1898,7 @@ def max_ethernet_status(connection_token=None):
                 'message': sanitize_error(str(exc)), 'controls': {'eligible': False}}
 
 
-def _mapster_receiver_reads(service, config_root=None):
+def _mapster_receiver_reads(service, config_root=None, *, expected_release=None):
     """Expose Mapster controls only while the same qualified receiver and boot remain selected."""
     from ascent_core.service_access import AccessDenied
 
@@ -1943,6 +1943,8 @@ def _mapster_receiver_reads(service, config_root=None):
         if release is not None and release != inventory.get('installed_version'):
             raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
         release = inventory.get('installed_version')
+        if expected_release is not None and release != expected_release:
+            raise AccessDenied('MAPSTER_RELEASE_CHANGED')
         observed = session()
         if observed['boot_id'] != boot:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
@@ -2007,7 +2009,7 @@ def _mapster_receiver_reads(service, config_root=None):
 
     locked(status)
     operations = dict(mapster_catalog=catalog, mapster_select=select, mapster_visibility=visibility)
-    if release == '1.2.3':
+    if release in ('1.2.3', '1.2.4'):
         operations.update(mapster_rc_read=rc_read, mapster_rc_apply=rc_apply)
     if config_root is not None:
         operations['mapster_deploy'] = deploy
@@ -7104,10 +7106,13 @@ class Handler(SimpleHTTPRequestHandler):
                         pass
                     else:
                         options.update(mapster_cot_binding=cot_binding, mapster_cot_forward=cot_forward)
-                if review == reviewed_views.LIBRARY_ACTIONS_MAPSTER and SERVICE_MODE_AVAILABLE and not offline:
+                if review in reviewed_views.MAPSTER_PROVIDERS and SERVICE_MODE_AVAILABLE and not offline:
                     from ascent_core.service_access import AccessDenied
                     try:
-                        options.update(_mapster_receiver_reads(_receiver_service(), config_root))
+                        from ascent_core.mapster_lifecycle import SETTINGS_VERSION, VERSION
+                        version = SETTINGS_VERSION if review == reviewed_views.SETTINGS_MAPSTER else VERSION
+                        options.update(_mapster_receiver_reads(_receiver_service(), config_root,
+                                                              expected_release=version))
                     except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                         pass  # Offline tools remain usable without receiver authority.
                 self.server.reviewed_widget_views.load(

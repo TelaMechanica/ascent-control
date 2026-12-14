@@ -1032,9 +1032,14 @@ NetrunnerHost.document = network_document
 LIBRARY_ACTIONS_MAPSTER = replace(CURRENT_MAPSTER, receiver_page=True, revision='aa382a8408039dfbe7a930cb150f71ebf23bee87',
     digest='80ff5239e3b138c66664274f691924e823556e5d8d00d7ef0bca6540de3c1012')
 
+SETTINGS_MAPSTER = replace(LIBRARY_ACTIONS_MAPSTER,
+    revision='b622635f9016be68616035873a1cff95a4707db9',
+    digest='7f3b48eb266e973517d37c88b0be0d4ed93c6550efc20f3104eeb5edd05d9b72')
+MAPSTER_PROVIDERS = (SETTINGS_MAPSTER, LIBRARY_ACTIONS_MAPSTER)
+
 REVIEWS = {
     f'ascent-{entry.widget}-bench-{entry.build}.zip': entry
-    for entry in (_PICKER, *RUNTIME_PICKERS, _NETRUNNER, *RUNTIME_NETRUNNERS, _MAPSTER, CURRENT_MAPSTER, LIBRARY_ACTIONS_MAPSTER)
+    for entry in (_PICKER, *RUNTIME_PICKERS, _NETRUNNER, *RUNTIME_NETRUNNERS, _MAPSTER, CURRENT_MAPSTER, *MAPSTER_PROVIDERS)
 }
 MAX_VIEW_BYTES = 256 * 1024
 _INHERITED_ENV = frozenset({'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR'})
@@ -1334,7 +1339,7 @@ class RunningView:
                 private_data = str(config_root.absolute() / 'Mapster')
                 env.update(MAPSTER_GROUND_IP='', MAPSTER_DATA_DIR=private_data,
                            HOME=private_data, USERPROFILE=private_data)
-                if mapster_reads is not None and binding is not None and review == LIBRARY_ACTIONS_MAPSTER:
+                if mapster_reads is not None and binding is not None and review in MAPSTER_PROVIDERS:
                     current, session, status = mapster_reads
                     self.network = _NetRunnerNetwork(status, mapster_binding=current, mapster_session=session, **(mapster_operations or {}),
                                                      mapster_cot_binding=mapster_cot_binding,

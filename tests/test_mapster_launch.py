@@ -200,3 +200,14 @@ def test_mapster_zoom_rejects_stale_write(change):
     with pytest.raises(AccessDenied):
         apply(config, view)
     service.mapster_rc_control.assert_not_called()
+
+
+def test_new_mapster_release_preserves_rc_and_rejects_desktop_drift():
+    service = Service()
+    with pytest.raises(AccessDenied, match='RELEASE_CHANGED'):
+        app._mapster_receiver_reads(service, expected_release='1.2.4')
+    service.mapster_inventory = lambda **kw: dict(ok=True, installed_version='1.2.4', runtime_verified=True)
+    with pytest.raises(AccessDenied, match='RELEASE_CHANGED'):
+        app._mapster_receiver_reads(service, expected_release='1.2.3')
+    options = app._mapster_receiver_reads(service, expected_release='1.2.4')
+    assert {'mapster_rc_read', 'mapster_rc_apply', 'mapster_select', 'mapster_visibility'} <= set(options['mapster_operations'])

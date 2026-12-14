@@ -393,7 +393,9 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const pickerPackage=pickerPackages.find(item=>item.runtime_capabilities===true)||
     pickerPackages.find(item=>item.live_picker===true)||pickerPackages[0];
   const sources=['library','application_widgets','application'];
+  const pairedMapster=widgets?.mapster?.receiver_state==='running'?widgets.mapster.receiver_payload_version:null;
   const candidates=(Array.isArray(packages)?packages:[]).filter(item=>
+    (!pairedMapster||!item?.release_version||item.release_version===pairedMapster)&&
     item?.id==='mapster'&&typeof item.name==='string'&&sources.includes(item.source)&&
     (item.kind==='monitor'||(item.kind==='unified'&&item.source!=='library'&&typeof item.desktop_name==='string')));
   // Only digest-reviewed monitors receive the host's receiver_page marker.

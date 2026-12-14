@@ -24,7 +24,7 @@ MAX_BUNDLE = 'ascent-tracker-widget-max-9e10d47.zip'
 STATUS_DESKTOP_BUNDLE = 'ascent-tracker-home-view-46c5e91.zip'
 PREVIOUS_STATUS_BUNDLE = 'ascent-tracker-home-view-3e35958.zip'
 STATION_PACKAGE = 'ascent-tracker-0.2.0.zip'
-STATION_CATALOG_SHA256 = '6fb94d021f33f81eacd7cf6aee1c1e4ffbd903b27035949edfcc7c0765f1cef6'
+STATION_CATALOG_SHA256 = '29440957d997ec8b258c515558ca4b1c1ef72fe79b403aab8c1ed490f1fca14e'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -124,7 +124,9 @@ def manager_release_supported(widget, action, release_id):
                 or row['bundle']['name'] != bundle):
             continue
         if widget == 'mapster':
-            from .mapster_lifecycle import VERSION
+            from .mapster_lifecycle import VERSION, SETTINGS_VERSION
+            if version == SETTINGS_VERSION and release_id == "mapster-max-" + version:
+                return action in ("install", "unload", "update")
             if version == VERSION and release_id == 'mapster-max-' + version:
                 return action in ('install', 'unload')
         elif widget == 'picker':
@@ -188,6 +190,10 @@ def _store(library, filename, data):
 
 
 UNIFIED_WIDGET_SPECS = {
+    'ascent-mapster-1.2.4.zip': (
+        'mapster', '1.2.4', reviewed_views.SETTINGS_MAPSTER,
+        'ascent-mapster-bench-b622635.zip', 'ascent-mapster-max-1.2.3.zip',
+    ),
     'ascent-mapster-1.2.3.zip': (
         'mapster', '1.2.3', reviewed_views.LIBRARY_ACTIONS_MAPSTER,
         'ascent-mapster-bench-aa382a8.zip', 'ascent-mapster-max-1.2.3.zip',
@@ -345,7 +351,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
             item['release_required'] = True
         if monitor.receiver_page:
             item['receiver_page'] = True
-        if monitor in (reviewed_views.CURRENT_MAPSTER, reviewed_views.LIBRARY_ACTIONS_MAPSTER,
+        if monitor in (reviewed_views.CURRENT_MAPSTER, *reviewed_views.MAPSTER_PROVIDERS,
                        reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
                        reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER):
             item['preferred'] = True
@@ -542,17 +548,22 @@ def receiver_lifecycle(report, packages):
         if reviewed_release and mapster.get('ok') is True and mapster.get('stock') is not True:
             release, version = reviewed_release
             from .mapster_inventory import supported_versions
-            if (mapster.get('lifecycle_release') == 'mapster-max-1.2.3'
-                    and '1.2.3' in supported_versions(receiver)):
-                release, version = 'mapster-max-1.2.3', '1.2.3'
-            elif mapster.get('lifecycle_release') is not None:
-                widget('mapster', 'unknown', None, ())
-                return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
-                        'receiver_session': session, 'widgets': widgets}
-            if installed == '1.2.3' and installed in supported_versions(receiver) and mapster.get('files_present') is True:
-                if version == installed and mapster.get('unload_available') is True:
-                    offers.append({'action': 'unload', 'id': release, 'version': version})
+            from .mapster_lifecycle import VERSION, SETTINGS_VERSION
+            candidate = mapster.get('lifecycle_release')
+            if candidate is not None:
+                if (candidate not in ('mapster-max-' + VERSION, 'mapster-max-' + SETTINGS_VERSION)
+                        or VERSION not in supported_versions(receiver)):
+                    widget('mapster', 'unknown', None, ())
+                    return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
+                            'receiver_session': session, 'widgets': widgets}
+                release, version = candidate, candidate.removeprefix('mapster-max-')
+            if (installed in (VERSION, SETTINGS_VERSION) and VERSION in supported_versions(receiver)
+                    and mapster.get('files_present') is True):
                 mapster_state = 'running' if mapster.get('runtime_verified') is True else 'runtime_unavailable'
+                if candidate and mapster.get('unload_available') is True:
+                    offers.append({'action': 'unload', 'id': 'mapster-max-' + installed, 'version': installed})
+                if installed == VERSION and version == SETTINGS_VERSION and mapster_state == 'running':
+                    offers.append({'action': 'update', 'id': release, 'version': version})
             elif mapster.get('files_present') is False:
                 mapster_state = 'absent'
                 if mapster.get('load_available') is True:
@@ -645,6 +656,11 @@ def discover(roots, pins, *, rejected=None):
     # for diagnostics, but require the verified ZIP and bundle in the same root.
     by_name = {(item['source'], item['name']): item for item in rows}
     for item in rows:
+        if item['id'] == 'mapster' and item['kind'] == 'monitor':
+            for name, (widget, version, _, desktop, bundle) in UNIFIED_WIDGET_SPECS.items():
+                if widget == 'mapster' and desktop == item['name'] and name != 'ascent-mapster.zip':
+                    item['release_version'] = version
+                    break
         if not item.get('release_required'):
             continue
         review = reviewed_views.REVIEWS[item['name']]

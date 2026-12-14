@@ -55,12 +55,36 @@ def mapster_max_receiver_package(library):
         return reviewed_unified_component(library, 'mapster', (MAPSTER_MAX_RECEIVER_ARCHIVE,))
 
 
-def mapster_max_package_available(library):
+def mapster_pair(library):
+    """Require the complete catalog release for the settings-aware provider."""
+    from . import tracker_bench, widget_release_catalog
+    from .mapster_lifecycle import SETTINGS_VERSION, provider_version
+    from .widget_catalog_io import open_folder
+    desktop = mapster_max_provider(library)
+    receiver = mapster_max_receiver_package(library)
+    if provider_version(desktop) == SETTINGS_VERSION:
+        package = f'ascent-mapster-{SETTINGS_VERSION}.zip'
+        with open_folder(library) as folder:
+            data = folder.read(package, folder.stat(package), widget_release_catalog.MAX_PACKAGE_BYTES)
+        row = widget_release_catalog.verify_package(tracker_bench.station_catalog(), package, data)
+        if (row['provider']['sha256'] != sha256(desktop).hexdigest()
+                or row['bundle']['sha256'] != sha256(receiver).hexdigest()):
+            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+    return desktop, receiver
+
+
+def mapster_max_release(library):
+    from .mapster_lifecycle import provider_version
     try:
-        build_mapster_max_transfer(mapster_max_provider(library), mapster_max_receiver_package(library))
-        return True
+        desktop, receiver = mapster_pair(library)
+        build_mapster_max_transfer(desktop, receiver)
+        return provider_version(desktop)
     except (OSError, ValueError, AccessDenied):
-        return False
+        return None
+
+
+def mapster_max_package_available(library):
+    return mapster_max_release(library) is not None
 
 
 def _receiver_transfer(files):

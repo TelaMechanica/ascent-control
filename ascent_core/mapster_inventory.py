@@ -48,6 +48,7 @@ STATUS_CLOCK = r"""
 READ_STATUS = r"""(
 set -eu
 cd /opt/ascent
+test ! -e .mapster-unload-lock && test ! -L .mapster-unload-lock || exit 1
 test "$(pwd -P)" = /opt/ascent && test ! -L bin || exit 1
 for f in bin/ascent_map_engine ascent-start.sh /etc/init.d/S99zascent bin/ascent_runtime_bridge bin/libascent_frame_overlay.so; do
     test -f "$f" && test ! -L "$f" || exit 1
@@ -71,15 +72,26 @@ if test -f "$status" && test ! -L "$status"; then
      if (fresh_clock && length(missing)) print missing
      else print "unknown"}' "$status" /proc/uptime
 else echo unknown; fi
+test ! -L .mapster-release-v1 || exit 1
+if test -e .mapster-release-v1; then
+    test -f .mapster-release-v1 || exit 1
+    sha256sum .mapster-release-v1 | cut -d' ' -f1
+fi
+test ! -e .mapster-unload-lock && test ! -L .mapster-unload-lock || exit 1
 )"""
 
 
 def classify(receiver, reply):
     output = reply.get('stdout')
     lines = output.splitlines() if isinstance(output, str) and len(output) <= 512 else []
-    if reply.get('rc') == 0 and len(lines) == 7 and lines[6] in ('0', '1', 'unknown'):
+    if reply.get('rc') == 0 and len(lines) in (7, 8) and lines[6] in ('0', '1', 'unknown'):
         for version in supported_versions(receiver):
             if tuple(lines[:5]) == RELEASES[version]:
+                if len(lines) == 8:
+                    from .mapster_lifecycle import VERSION, SETTINGS_VERSION, paired_release
+                    if version != VERSION or lines[7] != paired_release().digest:
+                        return dict(ok=False, error='MAPSTER_OWNERSHIP_UNVERIFIED')
+                    version = SETTINGS_VERSION
                 running = lines[5] == lines[0] and lines[6] != 'unknown'
                 return dict(ok=True, installed_version=version, files_present=True,
                             runtime_verified=running, unload_available=False,

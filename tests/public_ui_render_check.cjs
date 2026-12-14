@@ -325,6 +325,16 @@ connect({connected:true,serial_identity:widgetTarget});
 ui.state.app={service_mode_available:true};
 ui.state.capabilities={role:'receiver'};
 accept(liveReport);
+const mapsterReleases=['1.2.4','1.2.3'].map(release_version=>({...modernMapster,release_version,
+  source:'library',name:'fixture-'+release_version+'.zip'}));
+ui.syncLoadedWidgetMenu({packages:mapsterReleases,monitors:[]});
+ok(panel()?.packageName===mapsterReleases[1].name,'Import keeps the active Mapster release until upgrade');
+liveReport.lifecycle.widgets.mapster.receiver_payload_version='1.2.4';
+accept(liveReport);
+ui.syncLoadedWidgetMenu({packages:mapsterReleases,monitors:[]});
+ok(panel()?.packageName===mapsterReleases[0].name,'Verified upgrade switches to the paired Mapster desktop');
+liveReport.lifecycle.widgets.mapster.receiver_payload_version='1.2.3';
+accept(liveReport);
 menuFor([{...legacyMapster,url:'http://127.0.0.1:43218/'}]);
 ok(panel()?.packageName===modernMapster.name&&panel()?.boot===bootId,'Receiver-capable Mapster wins over a running legacy library view');
 menuFor([{...liveView,receiver:undefined}]);

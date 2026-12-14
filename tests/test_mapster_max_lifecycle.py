@@ -143,8 +143,9 @@ pidof() {
                               input=source_data or b'', timeout=timeout)
         return dict(rc=proc.returncode, stdout=proc.stdout.decode())
 
-    def act(action):
-        return life.run_max_lifecycle(WF, action, b'desktop', archive, execute, boot_id=BOOT)
+    monkeypatch.setattr(life, '_SETTINGS_PROVIDER', digest(b'settings'))
+    def act(action, desktop=b'desktop', release_id=None):
+        return life.run_max_lifecycle(WF, action, desktop, archive, execute, boot_id=BOOT, release_id=release_id)
 
     try:
         yield act
@@ -233,3 +234,32 @@ def test_transport_allows_only_the_verified_engine_and_exact_load_command(monkey
     result = channel._run_reviewed_widget_command(lease, command, 35, source_data=engine)
     assert result['rc'] == 0 and result['stdout'] == 'MAPSTER_LOADED\n'
     assert captured == [engine]
+
+
+def test_update_verifies_files_and_preserves_running_engine(bench, tmp_path):
+    assert bench('load')['installed_version'] == '1.2.3'
+    pid = (tmp_path / 'pid').read_bytes()
+    report = bench('update', b'settings')
+    assert report['installed_version'] == '1.2.4' and report['runtime_verified']
+    assert (tmp_path / 'pid').read_bytes() == pid
+    receipt = tmp_path / 'root/.mapster-release-v1'
+    assert receipt.read_text() == life.paired_release().document
+    with pytest.raises(AccessDenied, match='STATE_CHANGED'):
+        bench('update', b'settings')
+    assert bench('unload', b'settings')['state'] == 'absent'
+    assert not receipt.exists()
+    assert bench('load', b'settings')['installed_version'] == '1.2.4'
+    receipt.write_text('bogus')
+    with pytest.raises(AccessDenied, match='OWNERSHIP'):
+        bench('unload', b'settings')
+
+
+def test_stale_release_action_rejected_before_receiver_write(bench, tmp_path):
+    with pytest.raises(AccessDenied, match='STATE_CHANGED'):
+        bench('load', b'settings', 'mapster-max-1.2.3')
+    assert not (tmp_path / 'root/bin/ascent_map_engine').exists()
+    bench('load', b'settings', 'mapster-max-1.2.4')
+    with pytest.raises(AccessDenied, match='STATE_CHANGED'):
+        bench('unload', b'settings', 'mapster-max-1.2.3')
+    assert (tmp_path / 'root/.mapster-release-v1').is_file()
+    assert bench('unload', b'settings', 'mapster-max-1.2.4')['state'] == 'absent'

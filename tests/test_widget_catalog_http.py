@@ -477,8 +477,9 @@ with ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler) as server:
     assert discover()['monitors'] == []
 
 
-@pytest.mark.parametrize('action', ['install', 'unload'])
-def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action):
+@pytest.mark.parametrize('action,version', [('install', '1.2.3'), ('unload', '1.2.3'),
+                                            ('install', '1.2.4'), ('unload', '1.2.4'), ('update', '1.2.4')])
+def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action, version):
     from types import SimpleNamespace
 
     boot = '12345678-1234-1234-1234-123456789abc'
@@ -488,7 +489,7 @@ def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action):
                               mapster_max_operation=lambda **kw: calls.append(kw))
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
-    body = dict(widget_id='mapster', action=action, release_id='mapster-max-1.2.3',
+    body = dict(widget_id='mapster', action=action, release_id='mapster-max-' + version,
                 expected_target=target, expected_boot_id=boot, confirm=True)
     endpoint = '/api/widgets/manager/action'
     for invalid in [dict(action='rollback'), dict(release_id='mapster-max-1.2.2'),
@@ -497,7 +498,7 @@ def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action):
     assert not calls
     assert request(server, 'POST', endpoint, token=TOKEN, body=body) == (
         200, dict(ok=True, widget_id='mapster', action=action))
-    assert calls == [dict(reviewed_target=(7, target), boot_id=boot, action=action, library=tmp_path)]
+    assert calls == [dict(reviewed_target=(7, target), boot_id=boot, action=action, library=tmp_path, release_id=body['release_id'])]
 
 
 def test_known_corrupt_widget_is_reported_but_never_admitted(server, monkeypatch, tmp_path):

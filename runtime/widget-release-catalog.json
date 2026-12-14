@@ -25,6 +25,28 @@
     {
       "additional_permissions": [],
       "bundle": {
+        "name": "ascent-mapster-max-1.2.3.zip",
+        "sha256": "fea8f474538f8e309744f02386e61332fc127b29105d49b86daecf015e82352c",
+        "version": "1.2.3"
+      },
+      "package": {
+        "name": "ascent-mapster-1.2.4.zip",
+        "sha256": "69cf35068a42ac198b957beb59423d9b5bd57a9c3ba6d55a209e5e5c1ffd5b43"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-mapster-bench-b622635.zip",
+        "revision": "b622635f9016be68616035873a1cff95a4707db9",
+        "sha256": "7f3b48eb266e973517d37c88b0be0d4ed93c6550efc20f3104eeb5edd05d9b72"
+      },
+      "repository": "TelaMechanica/ascent-mapster",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "1.2.4",
+      "widget": "mapster"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
         "name": "ascent-netrunner-2.10.2-bundle.zip",
         "sha256": "41859e6c676adcf99c709143d0ff1770913a29d3bcead22cf3860366dbd6764e",
         "version": "2.10.2"
@@ -113,5 +135,5 @@
   ],
   "repository": "TelaMechanica/ascent-control",
   "schema": "ascent.widget.release-catalog.v1",
-  "sequence": 2
+  "sequence": 3
 }

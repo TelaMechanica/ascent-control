@@ -46,13 +46,13 @@ def _service(n, p, t, m, *, session2=None):
     return svc, binding
 
 
-def run_assembly(monkeypatch, tmp_path, n, p, t, m, *, session2=None):
+def run_assembly(monkeypatch, tmp_path, n, p, t, m, *, session2=None, mapster_version="1.2.3"):
     svc, _ = _service(n, p, t, m, session2=session2)
     monkeypatch.setattr(dh, '_receiver_service', lambda: svc)
     monkeypatch.setattr(dh, 'APP_EDITION', dh.EDITION_ACPLUS)
     monkeypatch.setattr(picker_unload, 'picker_max_load_available', lambda lib: True)
     monkeypatch.setattr(mapster_inventory, 'supported_versions', lambda target: ['1.2.3'])
-    monkeypatch.setattr(mapster_status, 'mapster_max_package_available', lambda lib: True)
+    monkeypatch.setattr(mapster_status, 'mapster_max_release', lambda lib: mapster_version)
     # Control tracker representation directly; the recheck itself is covered elsewhere.
     monkeypatch.setattr(tracker_station, 'observation',
                         lambda service, rt, boot, inv, lib, cfg: inv)
@@ -116,3 +116,15 @@ def test_reselection_invalidates_same_receiver_report(monkeypatch, tmp_path):
     report = run_assembly(monkeypatch, tmp_path, True, True, True, True, session2=later)
     assert report['ok'] is False and report['error'] == 'RECEIVER_BINDING_CHANGED'
     assert 'lifecycle' not in report
+
+
+@pytest.mark.parametrize('n,p,t,m', COMBOS)
+def test_mapster_upgrade_offers_match_live_receiver(monkeypatch, tmp_path, n, p, t, m):
+    r = run_assembly(monkeypatch, tmp_path, n, p, t, m, mapster_version='1.2.4')
+    assert r['ok']
+    row = r['lifecycle']['widgets']['mapster']
+    assert row['receiver_payload_version'] == ('1.2.3' if m else None)
+    for operation, version in [('load', None if m else '1.2.4'), ('update', '1.2.4' if m else None),
+                               ('unload', '1.2.3' if m else None)]:
+        expected = [] if not version else [{'release_id': 'mapster-max-' + version, 'receiver_payload_version': version}]
+        assert row['operations'][operation]['offers'] == expected

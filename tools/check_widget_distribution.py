@@ -15,7 +15,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ascent_core import tracker_bench
 
-PACKAGES = ('ascent-mapster-1.2.3.zip', 'ascent-picker-1.2.9.zip', 'ascent-netrunner-2.10.11.zip', 'ascent-netrunner-2.10.12.zip')
+PACKAGES = ('ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.3.zip', 'ascent-picker-1.2.9.zip', 'ascent-netrunner-2.10.11.zip', 'ascent-netrunner-2.10.12.zip')
 
 
 def check_picker_provider(library, desktop):
