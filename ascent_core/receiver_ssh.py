@@ -822,6 +822,9 @@ exit 7
             done
             if [ -f {retired_startup} ] && [ ! -e {_NETRUNNER_STARTUP} ] && [ ! -L {_NETRUNNER_STARTUP} ] &&
                ({' && '.join(tests)}); then
+                if [ -f {retired}/.resume-ap ] && [ {retired}/.resume-ap -ef {root}/.resume-ap ]; then
+                    rm -f {root}/.resume-ap || phase=RESTORE
+                fi
                 if mv {retired_startup} {_NETRUNNER_STARTUP} && [ "$resume_ap" = 1 ] &&
                    approved_startup_file {_NETRUNNER_STARTUP} && valid_ap &&
                    current_settings=$(settings_stamp) && [ "$saved" = "$current_settings" ]; then
@@ -843,6 +846,7 @@ exit 7
                     if ! ap_ready; then phase=RESTORE; fi
                 fi
             fi
+            rm -f {retired}/.resume-ap
             if [ "$resume_ap" = 1 ]; then echo "NETRUNNER_UNLOAD_FAILED_$phase"; fi
             rmdir {retired}
             rmdir {lock}
@@ -881,8 +885,20 @@ exit 7
         fi
         phase=FILES
         for name in {tool_names}; do mv "{root}/$name" {retired}/; done
-        network_inventory
-        test -z "$owned"
+        # The daemon scan can lose a /proc entry after the first idle check.
+        # Retry only the observation, never the signals, moves or address change.
+        phase=RECHECK
+        for attempt in 1 2 3; do
+            if network_inventory; then
+                test -z "$owned"
+                break
+            else
+                scan_rc=$?
+                test "$scan_rc" = 2 && test "$attempt" != 3 || exit 1
+                sleep 1
+            fi
+        done
+        phase=BACKUPS
         for previous in {root}/.previous-*; do
             if [ -d "$previous" ]; then
                 verified_backup "$previous"
@@ -897,17 +913,24 @@ exit 7
             done
             rmdir {root}/startup-backups
         fi
+        phase=TRANSIENT
         verify_transient
+        phase=SETTINGS
         current_settings=$(settings_stamp)
         test "$saved" = "$current_settings"
+        phase=TRANSIENT
         rm -f {transient_files}
         if [ -d {control} ]; then rm -f {socket}; rmdir {control}; fi
         for file in {transient_files} {control}; do test ! -e "$file"; test ! -L "$file"; done
-        rm -f {' '.join(f'{retired}/{name}' for name in _NETRUNNER_TOOLS)}
+        # Keep all rollback inputs until the restart marker is published.
         if [ "$resume_ap" = 1 ]; then
-            (set -C; sha256sum "$config" > {root}/.resume-ap)
+            phase=MARKER
+            sha256sum "$config" > {retired}/.resume-ap
+            ln -T {retired}/.resume-ap {root}/.resume-ap
         fi
-        rm -f {retired_startup}
+        phase=CLEANUP
+        rm -f {' '.join(f'{retired}/{name}' for name in _NETRUNNER_TOOLS)}
+        rm -f {retired_startup} {retired}/.resume-ap
         rmdir {retired}
         rmdir {lock}
         trap - 0
@@ -953,7 +976,7 @@ exit 7
         if code == 0 and receipt in (b'NETRUNNER_OWNERSHIP_UNVERIFIED', b'NETRUNNER_NETWORK_STATE_UNVERIFIED',
                                      b'NETRUNNER_LEGACY_DHCP_ACTIVE', b'NETRUNNER_RECEIVER_LOCK_HELD'):
             raise AccessDenied(receipt.decode('ascii'))
-        if re.fullmatch(rb'NETRUNNER_UNLOAD_FAILED_(STOP|WAIT|ADDRESS|FILES|RESTORE)', receipt):
+        if re.fullmatch(rb'NETRUNNER_UNLOAD_FAILED_(STOP|WAIT|ADDRESS|FILES|RECHECK|BACKUPS|TRANSIENT|SETTINGS|MARKER|CLEANUP|RESTORE)', receipt):
             raise AccessDenied(receipt.decode('ascii'))
         if code != 0 or receipt != b'NETRUNNER_TOOLS_REMOVED':
             raise AccessDenied('NETRUNNER_REMOVAL_UNCONFIRMED')

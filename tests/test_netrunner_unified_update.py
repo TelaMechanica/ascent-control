@@ -422,7 +422,7 @@ def test_resume_after_killed_receiver_shell(tmp_path, monkeypatch, case):
         assert {p.name:p.read_bytes() for p in (root / f'.previous-{tx}').iterdir()} == original
 
 
-@pytest.mark.parametrize('failure', ['none', 'exiting', 'address'])
+@pytest.mark.parametrize('failure', ['none', 'exiting', 'address', 'late_exit', 'unreadable', 'marker', 'linked'])
 def test_persistent_ap_survives_verified_unload_load(tmp_path, monkeypatch, failure):
     """Exercise the receiver scripts with simulated process and interface state."""
     import subprocess
@@ -484,6 +484,26 @@ hostapd_cli() {{ echo state=ENABLED; echo 'num_sta[0]=0'; }}
             f'[ -f {online} ] || return 1')
     if failure == 'address':
         prefix = prefix.replace(f'rm {address}', 'return 2')
+    if failure in ('late_exit', 'unreadable'):
+        # A single /proc observation can fail after the executable has moved.
+        # Keep a persistent fault to prove that recovery remains bounded.
+        guard = f'[ ! -f {root}/wpa_cli ]'
+        if failure == 'late_exit':
+            guard += f' && [ ! -e {tmp_path}/seen ]'
+        prefix = prefix.replace(
+            'pidof() {', 'pidof() {\n'
+            f'  if {guard}; then touch {tmp_path}/seen; return 2; fi')
+    if failure == 'linked':
+        prefix += 'ln() { command ln "$@" && return 1; }\n'
+    if failure == 'marker':
+        prefix += f"""
+sha256sum() {{
+  if [ "$1" = {config} ] && [ ! -f {root}/wpa_cli ] && [ -e {root}.unload-0123456789abcdef/.resume-ap ]; then
+    return 1
+  fi
+  command sha256sum "$@"
+}}
+"""
     def capture(args, env, **options):
         raw = args[-1]
         if 'program=$(cat)' in raw:
@@ -508,15 +528,18 @@ hostapd_cli() {{ echo state=ENABLED; echo 'num_sta[0]=0'; }}
     assert transport.netrunner_ap_state(en, **state) == 'ACTIVE'
     options = dict(transaction='0123456789abcdef', expected_files=pin['files'],
                    startup_hashes=[pin['startup_sha256']], expected_boot_id=BOOT, resume_ap=True)
-    if failure == 'address':
-        with pytest.raises(AccessDenied, match='NETRUNNER_UNLOAD_FAILED_ADDRESS'):
+    if failure in ('address', 'unreadable', 'marker', 'linked'):
+        phase = {'address': 'ADDRESS', 'unreadable': 'RECHECK', 'marker': 'MARKER', 'linked': 'MARKER'}[failure]
+        with pytest.raises(AccessDenied, match='NETRUNNER_UNLOAD_FAILED_' + phase):
             transport.remove_netrunner(en, **options)
         assert transport.netrunner_ap_state(en, **state) == 'ACTIVE'
         assert config.read_bytes() == original and hook.read_bytes() == script
         assert transport.inspect_netrunner_tools(en) == pin['files']
+        assert not (root / '.resume-ap').exists()
+        assert not (root / '.install-lock').exists()
         return
     transport.remove_netrunner(en, **options)
-    if failure == 'exiting':
+    if failure in ('exiting', 'late_exit'):
         assert (tmp_path / 'seen').exists()
     assert not any(x.exists() for x in (hook, address, online))
     assert config.read_bytes() == original
