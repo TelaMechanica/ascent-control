@@ -1310,8 +1310,8 @@
       "target": "ascent_core/widget_release.py"
     },
     {
-      "bytes": 58779,
-      "sha256": "60edfeb8018df489eabab633e28dc9b57238dff615cf2d1d0606cdaf74716152",
+      "bytes": 58966,
+      "sha256": "46a2fd7006cef454776c0fb0c60c5ab710d1dd1c3b414fa8ebe9e4a4ad6f045f",
       "source": "ascent_core/mapster_status.py",
       "target": "ascent_core/mapster_status.py"
     },
@@ -1477,7 +1477,7 @@
     "ascent_core/mapster_inventory.py": "ed304b793bfd470b671d82116365b43468f1a9fdcc834e05eb20868b68247228",
     "ascent_core/mapster_lifecycle.py": "5efcad2bcf7dc249b540af4a9ad6119cb9cae70872927e8657c26dfdbe29a469",
     "ascent_core/mapster_shared.py": "cf68bd2545c231f09fc73e56d457c738451f19a5bd5ab7e1fcdcbb8e040dd112",
-    "ascent_core/mapster_status.py": "60edfeb8018df489eabab633e28dc9b57238dff615cf2d1d0606cdaf74716152",
+    "ascent_core/mapster_status.py": "46a2fd7006cef454776c0fb0c60c5ab710d1dd1c3b414fa8ebe9e4a4ad6f045f",
     "ascent_core/max_wf_rtc.py": "09a8baa38ebb09030b6c3b2ee63209e13562702e4a13a726c8a1508478b3c134",
     "ascent_core/ownship_settings.py": "1710febe0bbaeb0246b0f56c3bea0c0e3d966e937f402abdf4fdae3d7fc49d00",
     "ascent_core/ownship_startup.py": "3cc60561326b073f1ed44a1298c0a28856c7ca091ad51c9fda3253742e1a7bce",

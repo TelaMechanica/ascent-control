@@ -882,13 +882,15 @@ def _serve_dataset(target, check, source, size):
             pass
 
     check()
-    ports = range(50141, 50149) if (host, receiver) == ('192.168.3.103', '192.168.3.102') else (0,)
+    # Windows can reserve the whole preferred range. Let the OS choose
+    # a free port on the same bound interface as a last resort.
+    ports = (*range(50141, 50149), 0) if (host, receiver) == ('192.168.3.103', '192.168.3.102') else (0,)
     for port in ports:
         try:
             server = ThreadingHTTPServer((host, port), Handler)
             break
         except OSError as error:
-            if error.errno not in (EADDRINUSE, 10048):
+            if error.errno not in (EADDRINUSE, 10048) and getattr(error, 'winerror', None) != 10013:
                 raise
     else:
         raise AccessDenied('MAPSTER_TRANSFER_PORTS_BUSY')
