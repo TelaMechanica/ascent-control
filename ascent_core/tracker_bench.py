@@ -844,6 +844,23 @@ def import_candidate(roots, library, source, name, pins, *, expected_sha256=None
         data, _, derived = _package(folder, name, pins, _reviewed_limit(name))
     if expected_sha256 is not None and sha256(data).hexdigest() != expected_sha256:
         raise ValueError('Package changed after discovery. Scan for widgets again.')
+    return _import_verified(library, name, data, derived, pins)
+
+
+def import_retained(store, library, name, expected_sha256, pins):
+    """Restore through the same adapter and component checks as a local import."""
+    _, data = store.snapshot(name, expected_sha256)
+    if name == STATION_PACKAGE:
+        _station_home(data)
+        derived = None
+    elif name in UNIFIED_WIDGETS:
+        _, derived = _unified_widget(data, name, pins)
+    else:
+        raise PackageInvalid('This host lacks a compatible widget adapter')
+    return _import_verified(library, name, data, derived, pins)
+
+
+def _import_verified(library, name, data, derived, pins):
     if derived is None and name == NETRUNNER_BUNDLE:
         derived = _netrunner_flat_archives(data, pins)
     if not derived:

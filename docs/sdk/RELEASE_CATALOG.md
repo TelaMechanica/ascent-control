@@ -131,3 +131,40 @@ Keep the previous ZIP until upgrade and readback have succeeded.
 Both status offers and action requests consult the same catalog and check the host adapter before dispatch. The first-party receiver remains responsible for the exact selected target, permissions, release inventory and transaction state. A NetRunner recovery suffix identifies a pending transaction, so it is checked against the observed pending record separately from versioned updates. A retained Tracker generation uses its own verified recovery archive.
 
 The embedded catalog is authenticated by its build digest. External catalog activation and changes to the executable or receiver adapter remain separate work. A successfully verified new ZIP alone does not imply it can be deployed by this build.
+
+## Retain and restore signed releases
+
+Use an existing private directory on a local filesystem outside the scanned widget
+folders. Keep a separate copy of the latest accepted catalog and the publisher
+fingerprint for disaster recovery. Use a fingerprint obtained independently of
+the ZIP, catalog and signing key file. The tool does not choose a publisher for you.
+
+```sh
+python tools/check_widget_distribution.py --verify-catalog catalog.json "$ZIP" \
+  --authenticate publisher.pub "$APPROVED_FINGERPRINT" catalog.json.sig \
+  --retain "$PRIVATE_DIRECTORY"
+
+python tools/check_widget_distribution.py --restore-retained "$PRIVATE_DIRECTORY" \
+  "$APPROVED_FINGERPRINT" "$ZIP_FILENAME" "$FULL_PACKAGE_SHA256" \
+  --output-directory "$WIDGET_LIBRARY"
+```
+
+Use the ZIP basename and full SHA-256 returned by verification for the restore.
+The catalog must retain all bundled releases. Reusing the same sequence requires
+identical catalog bytes, including whitespace. A newer sequence may add releases
+without replacing old records. Supply a trusted prior catalog with `--previous`
+when initializing from an existing deployment. The store commits the catalog,
+signature, public key and selected ZIP together. Repeat the first command for
+each wanted package. Retaining a catalog alone does not save every ZIP it lists.
+
+Restore checks the publisher again, checks the selected bytes and runs the
+host's normal component checks. It preserves other versions and rejects a
+conflicting file. Repeat a restore after interruption to complete missing files.
+The operation does not launch a provider, change grants, or install anything on a
+receiver. An incompatible release can be retained for a later host. Widget
+Manager still requires a supported adapter for deployment.
+
+A local database cannot detect replacement of the entire store with an older
+backup. Before using a restored store, compare the catalog against an independent
+current receipt. Keep development publishers in separate directories. Changing
+the approved key cannot authorize an existing store signed with another key.

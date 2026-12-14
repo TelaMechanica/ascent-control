@@ -10,6 +10,10 @@ After an interruption, read and check startup again. Resume or restore only from
 
 The configuration tests use a temporary filesystem and synthetic receiver identity. They cover serial binding, stale edits, readback and preserving the telemetry direction. The browser fixture exercises session replacement and failed saves. These checks do not establish live broadcasts, independent startup or receiver compatibility.
 
+## Retaining signed widget releases
+
+The [offline checker](sdk/RELEASE_CATALOG.md#retain-and-restore-signed-releases) can retain a signed release and restore an exact package to a local library. It requires an independently approved publisher fingerprint. Library admission still requires a compatible host adapter. This workflow leaves the receiver and its running version alone.
+
 ## Tracker packages and catalog verification
 
 The distribution tool can regenerate the bundled catalog from all six reviewed ZIPs across the four canonical widgets. This offline check does not install or launch a widget.

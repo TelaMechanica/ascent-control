@@ -317,12 +317,38 @@ def _read_local(path, limit):
         return handle.read(limit + 1)
 
 
+def _verifier():
+    return (Path(os.environ.get('SystemRoot', '')) / 'System32/OpenSSH/ssh-keygen.exe'
+            if os.name == 'nt' else Path('/usr/bin/ssh-keygen'))
+
+
+def _restore_retained(args, parser):
+    from ascent_core.widget_update_store import UpdateStore
+
+    if (args.package or args.pin or args.source or args.receiver_bundle or not args.output_directory
+            or args.catalog or args.sequence is not None or args.verify_catalog or args.retain
+            or args.authenticate or args.stage_station or args.previous):
+        parser.error('use --restore-retained separately with --output-directory')
+    directory, fingerprint, name, digest = args.restore_retained
+    try:
+        store = UpdateStore(Path(directory), baseline=tracker_bench.station_catalog(),
+                            fingerprint=fingerprint, keygen=_verifier())
+        pins_path = Path(__file__).resolve().parents[1] / 'runtime' / 'netrunner-download-pins.json'
+        pins = json.loads(pins_path.read_text(encoding='utf-8'))
+        changed = tracker_bench.import_retained(store, args.output_directory, name, digest, pins)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    print(json.dumps({'scope': 'library-only', 'changed': changed, 'sha256': digest}, sort_keys=True))
+
+
 def _verify_catalog_cli(args, parser):
     from ascent_core import widget_release_catalog as catalog
 
     if (args.package or args.pin or args.source or args.receiver_bundle or args.output_directory
             or args.catalog or args.sequence is not None):
         parser.error('use --verify-catalog CATALOG ZIP separately from build options')
+    if args.retain is not None and (not args.authenticate or args.stage_station):
+        parser.error('--retain requires --authenticate and a package verification without staging')
     catalog_path, package_path = args.verify_catalog
     try:
         raw = _read_local(catalog_path, catalog.MAX_CATALOG_BYTES)
@@ -331,11 +357,14 @@ def _verify_catalog_cli(args, parser):
         publisher = None
         if args.authenticate:
             from ascent_core.widget_catalog_signature import authenticate
-            verifier = (Path(os.environ.get('SystemRoot', '')) / 'System32/OpenSSH/ssh-keygen.exe'
-                        if os.name == 'nt' else Path('/usr/bin/ssh-keygen'))
+            verifier = _verifier()
             public, fingerprint, signature = args.authenticate
-            authenticate(raw, _read_local(Path(signature), 4096), _read_local(Path(public), 4096),
-                         fingerprint=fingerprint, keygen=verifier, previous=prior)
+            detached = _read_local(Path(signature), 4096)
+            key = _read_local(Path(public), 4096)
+            if args.retain is None:
+                authenticate(raw, detached, key, fingerprint=fingerprint, keygen=verifier, previous=prior)
+            elif prior is not None:
+                catalog.validate_catalog(raw, previous=prior)
             publisher = fingerprint
         if args.stage_station:
             from ascent_core.tracker_payload import prepare
@@ -354,13 +383,21 @@ def _verify_catalog_cli(args, parser):
                               'omitted_caches': station.omitted_caches,
                               'expanded_bytes': station.expanded_bytes}, sort_keys=True))
             return
-        record = catalog.verify_package(raw, package_path.name, package, previous=prior)
+        if args.retain is not None:
+            from ascent_core.widget_update_store import UpdateStore
+            store = UpdateStore(args.retain, baseline=tracker_bench.station_catalog(),
+                                fingerprint=fingerprint, keygen=verifier)
+            record = store.retain(raw, detached, key, package_path.name, package)
+        else:
+            record = catalog.verify_package(raw, package_path.name, package, previous=prior)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     result = {'widget': record['widget'], 'version': record['version'],
               'sha256': record['package']['sha256'], 'scope': 'integrity-only'}
     if publisher:
         result.update(scope='publisher-authenticated', publisher=publisher)
+    if args.retain is not None:
+        result.update(scope='retained-only', catalog_sha256=sha256(raw).hexdigest())
     print(json.dumps(result, sort_keys=True))
 
 
@@ -398,6 +435,10 @@ def main():
                         help='Check a local package against supplied catalog bytes without installing it')
     parser.add_argument('--authenticate', nargs=3, metavar=('PUBLIC_KEY', 'FINGERPRINT', 'SIGNATURE'),
                         help='Verify exact catalog bytes against an independently approved OpenSSH key')
+    parser.add_argument('--restore-retained', nargs=4, metavar=('DIRECTORY', 'FINGERPRINT', 'ZIP', 'SHA256'),
+                        help='Restore an exact retained release through host library admission')
+    parser.add_argument('--retain', type=Path, metavar='DIRECTORY',
+                        help='Keep a signed catalog and verified ZIP without activation')
     parser.add_argument('--stage-station', action='store_true',
                         help='Check Tracker deployment inventory in memory without execution')
     parser.add_argument('--sequence', type=int)
@@ -407,10 +448,12 @@ def main():
     parser.add_argument('--output-directory', type=Path)
     parser.add_argument('--pin', action='store_true')
     args = parser.parse_args()
+    if args.restore_retained:
+        return _restore_retained(args, parser)
     if args.verify_catalog:
         return _verify_catalog_cli(args, parser)
-    if args.authenticate:
-        parser.error('--authenticate requires --verify-catalog')
+    if args.authenticate or args.retain is not None:
+        parser.error('--authenticate and --retain require --verify-catalog')
     if args.stage_station:
         parser.error('--stage-station requires --verify-catalog')
     if args.catalog:

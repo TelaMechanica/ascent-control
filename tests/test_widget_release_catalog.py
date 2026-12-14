@@ -460,3 +460,184 @@ def test_tracker_catalog_verifies_nested_contents(monkeypatch, change):
     release, data = _pin_tracker_fixture(monkeypatch, change)
     with pytest.raises(PackageInvalid):
         distribution.build_catalog({release['package']['name']: data}, 1)
+
+
+@pytest.fixture
+def signed_store(tmp_path):
+    from pathlib import Path
+    import shutil
+    import subprocess
+    from ascent_core.widget_update_store import UpdateStore
+    verifier = shutil.which('ssh-keygen')
+    if not verifier:
+        pytest.skip('OpenSSH verifier unavailable')
+    key = tmp_path / 'fixture'
+    public = tmp_path / 'fixture.pub'
+    subprocess.run([verifier, '-q', '-t', 'ed25519', '-C', 'fixture', '-N', '', '-f', str(key)], check=True)
+    fingerprint = subprocess.check_output([verifier, '-lf', str(public)]).decode().split()[1]
+    def sign(raw):
+        return subprocess.run([verifier, '-Y', 'sign', '-q', '-f', str(key),
+                               '-n', 'ascent.widget.release-catalog.v1'], input=raw,
+                              capture_output=True, check=True).stdout
+    prior, first, _ = fixture('1.2.9', 'b' * 40)
+    new, second, _ = fixture('1.2.10', 'c' * 40)
+    baseline = encode(doc(prior))
+    newer = encode(doc(prior, new, sequence=2))
+    def open_store(floor=baseline, pin=fingerprint):
+        return UpdateStore(tmp_path, baseline=floor, fingerprint=pin, keygen=Path(verifier).resolve())
+    def inputs(raw=newer, item=new, data=second):
+        return raw, sign(raw), public.read_bytes(), item['package']['name'], data
+    return SimpleNamespace(open=open_store, baseline=baseline, newer=newer, prior=prior, new=new,
+                           old=inputs(baseline, prior, first), upgrade=inputs(), inputs=inputs,
+                           fingerprint=fingerprint, public=public)
+
+
+def test_update_store_reopens_rechecks_and_preserves_previous(signed_store):
+    s = signed_store
+    store = s.open()
+    assert store.retain(*s.old) == s.prior
+    assert store.retain(*s.upgrade) == s.new
+    assert s.open().retain(*s.upgrade) == s.new
+    assert s.open().packages() == [s.prior, s.new]
+    for _, _, _, name, data in (s.old, s.upgrade):
+        assert s.open().snapshot(name, digest(data)) == (s.newer, data)
+    with pytest.raises(PackageInvalid):
+        s.open().snapshot(s.old[3], digest(s.upgrade[4]))
+    with pytest.raises(PackageInvalid):
+        s.open(pin='changed').packages()
+    with pytest.raises(PackageInvalid):
+        s.open().retain(*s.old)
+    with pytest.raises(PackageInvalid):
+        s.open().retain(*s.inputs(s.newer + b' '))
+    with pytest.raises(PackageInvalid):
+        s.open().retain(*s.inputs(encode(doc(s.prior, sequence=3)), s.prior, s.old[4]))
+    assert s.open().packages() == [s.prior, s.new]
+
+
+def test_store_never_advertises_absent_packages_or_grants_bad_signatures(signed_store):
+    s = signed_store
+    store = s.open()
+    data, sig, pub, name, package = s.upgrade
+    for invalid in ((data, s.old[1], pub, name, package), (data, sig, pub, name, b'changed')):
+        with pytest.raises(PackageInvalid):
+            store.retain(*invalid)
+    assert not store.path.exists()
+    store.retain(*s.upgrade)
+    assert store.packages() == [s.new]
+    with pytest.raises(PackageInvalid):
+        store.snapshot(s.old[3], digest(s.old[4]))
+
+
+def test_update_store_interruption_before_catalog_commit(signed_store):
+    import sqlite3
+    s = signed_store
+    store = s.open()
+    store.retain(*s.old)
+    with sqlite3.connect(store.path) as db:
+        db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON accepted
+                      BEGIN SELECT RAISE(ABORT, 'interrupted'); END""")
+    with pytest.raises(PackageInvalid):
+        store.retain(*s.upgrade)
+    assert s.open().packages() == [s.prior]
+    assert s.open().snapshot(s.old[3], digest(s.old[4])) == (s.baseline, s.old[4])
+    with sqlite3.connect(store.path) as db:
+        db.execute('DROP TRIGGER interrupt')
+    assert store.retain(*s.upgrade) == s.new
+
+
+@pytest.mark.parametrize('statement', [
+    "UPDATE accepted SET signature=x'01'", "UPDATE accepted SET catalog=x'00'",
+    "UPDATE packages SET data=x'01'", "DELETE FROM accepted",
+])
+def test_update_store_rejects_corruption_on_read(signed_store, statement):
+    import sqlite3
+    s = signed_store
+    store = s.open()
+    store.retain(*s.upgrade)
+    with sqlite3.connect(store.path) as db:
+        db.execute(statement)
+    with pytest.raises(PackageInvalid):
+        s.open().snapshot(s.upgrade[3], digest(s.upgrade[4]))
+
+
+def test_update_store_honors_new_host_floor(signed_store):
+    s = signed_store
+    s.open().retain(*s.old)
+    advanced = s.open(floor=s.newer)
+    assert advanced.snapshot(s.old[3], digest(s.old[4])) == (s.newer, s.old[4])
+    with pytest.raises(PackageInvalid):
+        advanced.retain(*s.old)
+    assert advanced.retain(*s.upgrade) == s.new
+
+
+def test_update_store_cli_requires_authentication(signed_store, tmp_path, monkeypatch, capsys):
+    s = signed_store
+    raw, signature, _, name, data = s.upgrade
+    path, package, sig = tmp_path / 'catalog', tmp_path / name, tmp_path / 'signature'
+    path.write_bytes(raw)
+    package.write_bytes(data)
+    sig.write_bytes(signature)
+    args = ['distribution', '--verify-catalog', str(path), str(package), '--retain', str(tmp_path)]
+    monkeypatch.setattr(distribution.sys, 'argv', args)
+    with pytest.raises(SystemExit):
+        distribution.main()
+    assert not s.open().path.exists()
+    args.extend(['--authenticate', str(s.public), s.fingerprint, str(sig)])
+    with pytest.raises(SystemExit):
+        distribution.main()  # The synthetic history cannot replace the bundled one.
+    monkeypatch.setattr(distribution.tracker_bench, 'station_catalog', lambda: s.baseline)
+    distribution.main()
+    assert json.loads(capsys.readouterr().out)['scope'] == 'retained-only'
+    assert s.open().snapshot(name, digest(data)) == (raw, data)
+
+
+def test_restore_retained_rechecks_adapter_and_preserves_conflicts(signed_store, tmp_path, monkeypatch, capsys):
+    s = signed_store
+    store = s.open()
+    store.retain(*s.upgrade)
+    bench = distribution.tracker_bench
+    monkeypatch.setattr(bench, 'station_catalog', lambda: s.baseline)
+    library = tmp_path / 'library'
+    name = s.new['package']['name']
+    argv = ['distribution', '--restore-retained', str(tmp_path), s.fingerprint, name,
+            digest(s.upgrade[4]), '--output-directory', str(library)]
+    monkeypatch.setattr(distribution.sys, 'argv', argv)
+    with pytest.raises(SystemExit):
+        distribution.main()
+    assert not library.exists()
+    provider, bundle = s.new['provider'], s.new['bundle']
+    review = SimpleNamespace(digest=provider['sha256'])
+    monkeypatch.setitem(bench.UNIFIED_WIDGET_SPECS, name,
+                        ('picker', s.new['version'], review, provider['name'], bundle['name']))
+    monkeypatch.setattr(bench, 'UNIFIED_WIDGETS', set(bench.UNIFIED_WIDGETS) | {name})
+    monkeypatch.setitem(bench.RECEIVER_BUNDLES, bundle['name'], ('picker', bundle['version'], bundle['sha256']))
+    library.mkdir()
+    conflict = library / provider['name']
+    conflict.write_bytes(b'unrelated')
+    with pytest.raises(SystemExit):
+        distribution.main()
+    assert list(library.iterdir()) == [conflict] and conflict.read_bytes() == b'unrelated'
+    conflict.unlink()
+    for changed in (True, False):
+        distribution.main()
+        assert json.loads(capsys.readouterr().out)['changed'] is changed
+    assert (library/name).read_bytes() == s.upgrade[4]
+    assert digest(conflict.read_bytes()) == provider['sha256']
+    assert digest((library/bundle['name']).read_bytes()) == bundle['sha256']
+
+
+def test_store_independent_writers_cannot_fork_one_sequence(signed_store):
+    from concurrent.futures import ThreadPoolExecutor
+    s = signed_store
+    s.open().retain(*s.old)
+    other, data, _ = fixture('1.2.11', 'd' * 40)
+    alternative = s.inputs(encode(doc(s.prior, other, sequence=2)), other, data)
+    def attempt(args):
+        try:
+            return s.open().retain(*args)
+        except PackageInvalid:
+            return None
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        winners = list(filter(None, workers.map(attempt, [s.upgrade, alternative])))
+    assert len(winners) == 1
+    assert s.open().packages() == [s.prior, winners[0]]
