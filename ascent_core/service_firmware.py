@@ -221,6 +221,39 @@ STAGE2_EVIDENCE: dict[tuple, dict] = {
                    "19.2.14, recorded 2026-10-27. Serial, timings and raw logs "
                    "were not supplied; no new agent bench execution."),
     },
+    # MAX 19.2.17: operator-designated 2026-12-14 for factory-fresh one-touch on the
+    # Ascent VRX Max (WF and HF share the 'max' platform at this version). Same
+    # platform and Stage-2 route as the VERIFIED 19.2.14 row above (dropbear over the
+    # device's own home-writable authorized_keys); the version moved, the route did
+    # not. `supported: None` is deliberate: the orchestrator settles Stage 2 from the
+    # receiver's own live SSH banner, never from a table assertion. NOT an independent
+    # VERIFIED measurement at 19.2.17 -- the live bench run qualifies it.
+    (PLATFORM_MAX, (19, 2, 17)): {
+        "grade": OPERATOR_DESIGNATED,
+        "supported": None,
+        "operator_designation": "operator-designated for distribution, 2026-12-14",
+        "detail": ("Operator-designated 2026-12-14 for factory-fresh one-touch Service "
+                   "Mode on the Ascent VRX Max at 19.2.17. Not an independent VERIFIED "
+                   "measurement at 19.2.17; it inherits the 19.2.14 Stage-2 route and "
+                   "is settled live from the receiver's own dropbear banner."),
+    },
+    # Gnd485 19.2.17: operator-designated for the 19.2.14->19.2.17 upgrade on this
+    # bench, 2026-12-05. Same platform and SSH architecture as the 19.2.14 row above
+    # (dropbear 2019.78, ssh-rsa host key, ECDSA client key, authorized_keys linked
+    # from writable /usrdata at boot). `supported: None` is deliberate and identical
+    # to 19.2.14: the orchestrator settles Stage 2 from the receiver's own live SSH
+    # banner, never from an unproven table assertion. The version moved; the Stage-2
+    # route did not.
+    (PLATFORM_GND485, (19, 2, 17)): {
+        "grade": OPERATOR_DESIGNATED,
+        "supported": None,
+        "operator_designation": "operator-designated for distribution, 2026-12-05",
+        "detail": ("Operator-designated 2026-12-05 for the 19.2.14->19.2.17 upgrade "
+                   "on the Gnd485 Classic bench. Not an independent VERIFIED "
+                   "measurement at 19.2.17; it inherits the 19.2.14 Stage-2 route "
+                   "(ECDSA key on writable /usrdata, linked at boot) and is settled "
+                   "live from the receiver's own dropbear banner."),
+    },
 }
 
 
@@ -247,6 +280,24 @@ STAGE1_EVIDENCE: dict[tuple, dict] = {
             "(its own row below). This is operator-provided evidence; no fresh "
             "agent hardware test, raw capture, serial or timing was supplied. It "
             "does not qualify other firmware, cold-cycle persistence or CoT."),
+    },
+    # MAX 19.2.17: operator-designated 2026-12-14 for factory-fresh one-touch on the
+    # Ascent VRX Max. First access is proven on this platform at 19.2.14 (row above)
+    # by the same md5sum->popen primitive the firmware carries across versions; it is
+    # NOT independently re-measured at 19.2.17. Proceeds on the operator's
+    # designation, settled by the live first-access result.
+    (PLATFORM_MAX, (19, 2, 17)): {
+        "grade": OPERATOR_DESIGNATED,
+        "device": "Ascent VRX Max on 19.2.17; serial from this unit's history",
+        "source": "operator_designated_2026-12-14",
+        "first_access_grade": "proven at 19.2.14 on this platform; not re-measured at 19.2.17",
+        "operator_designation": "operator-designated for distribution, 2026-12-14",
+        "detail": (
+            "Operator-designated 2026-12-14 for factory-fresh one-touch Service Mode "
+            "on the Ascent VRX Max at 19.2.17. First access is VERIFIED on this "
+            "platform at 19.2.14 via the same md5sum->popen primitive; it was not "
+            "re-measured at 19.2.17. Not an independent VERIFIED first access at this "
+            "version."),
     },
     # Operator-DESIGNATED validated, 2026-11-27. The 2026-10-30 Pro bench reached
     # VERIFIED, repeat managed access succeeded, and an INDEPENDENT pinned-key SSH
@@ -287,6 +338,24 @@ STAGE1_EVIDENCE: dict[tuple, dict] = {
             "interactive prompt rooted at /usrdata/fpv/boot_ar8030. "
             "Device-originated execution AND administrative identity, both "
             "observed."),
+    },
+    # Gnd485 19.2.17: operator-designated for distribution, 2026-12-05. First access
+    # on this platform is proven at 19.2.14 (the row above) by the same md5sum->popen
+    # primitive the Classic carries across versions; it is NOT independently verified
+    # at 19.2.17. The grade is the executable truth: this row proceeds on the
+    # operator's designation, not a fresh first-access measurement at this version.
+    (PLATFORM_GND485, (19, 2, 17)): {
+        "grade": OPERATOR_DESIGNATED,
+        "device": "Ascent_G_Gnd_19_2_17 (Classic bench), serial from this unit's history",
+        "source": "operator_designated_2026-12-05",
+        "first_access_grade": "proven at 19.2.14 on this platform; not re-measured at 19.2.17",
+        "operator_designation": "operator-designated for distribution, 2026-12-05",
+        "detail": (
+            "Operator-designated 2026-12-05 for the 19.2.14->19.2.17 upgrade on the "
+            "Gnd485 Classic bench. First access is VERIFIED on this platform at "
+            "19.2.14 via the same md5sum->popen primitive the firmware carries across "
+            "versions; it was not re-measured at 19.2.17. Not an independent VERIFIED "
+            "first access at this version."),
     },
     (PLATFORM_MAX, (18, 21, 7)): {
         "grade": VERIFIED,

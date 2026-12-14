@@ -1214,14 +1214,14 @@
       "target": "runtime/first_access_tool.py"
     },
     {
-      "bytes": 7553,
-      "sha256": "855a37ab080a257edc68271de3db401d906a92ace7667904e26f7f894dc69d30",
+      "bytes": 9633,
+      "sha256": "8a8967a5162d99351288de73f01ef1ed5dbe9e154ecc34300d620c380bb41107",
       "source": "ascent_core/first_access.py",
       "target": "ascent_core/first_access.py"
     },
     {
-      "bytes": 32256,
-      "sha256": "25cbbda22793f86c822a4309f0f152a3ef1aa65626431f29c752464f16877cc8",
+      "bytes": 32562,
+      "sha256": "2b9d18cc0dd9cea966f2b89701e1fc99f197f08f665ec9f89b67e3e6bdc9474c",
       "source": "ascent_core/activation_orchestrator.py",
       "target": "ascent_core/activation_orchestrator.py"
     },
@@ -1238,8 +1238,8 @@
       "target": "ascent_core/enrollment_commands.py"
     },
     {
-      "bytes": 28359,
-      "sha256": "c37b21bcda5bb9e53ea00fd82a1341fa8401226322dc05a3f1ae14b09e63033a",
+      "bytes": 33007,
+      "sha256": "ab8b2a12a4a8c7951f0b289fa180b5adfbbbfcea5e443c8bf7fa71b7533d70f1",
       "source": "ascent_core/service_firmware.py",
       "target": "ascent_core/service_firmware.py"
     },
@@ -1476,9 +1476,9 @@
     "THIRD-PARTY-NOTICES.md": "ac6135111a101013434aacd9e763965ef4a15a40273ba0db62b995478a3cfc0f",
     "THIRD-PARTY-SOURCES.json": "3c3d43dd128bfe194a65b8360be6001fb4b25d5a5a00bd7b8f7118eba0c2b03c",
     "ascent_core/__init__.py": "b5e396cc9012ed81e60d6e2b4a0e72e995c46e5a73abde3ab3c973cf540c4cdc",
-    "ascent_core/activation_orchestrator.py": "25cbbda22793f86c822a4309f0f152a3ef1aa65626431f29c752464f16877cc8",
+    "ascent_core/activation_orchestrator.py": "2b9d18cc0dd9cea966f2b89701e1fc99f197f08f665ec9f89b67e3e6bdc9474c",
     "ascent_core/enrollment_commands.py": "e13a939f264bf890c876fc02f34d4ec6ee18da8232d1cff795b6d4054320b64b",
-    "ascent_core/first_access.py": "855a37ab080a257edc68271de3db401d906a92ace7667904e26f7f894dc69d30",
+    "ascent_core/first_access.py": "8a8967a5162d99351288de73f01ef1ed5dbe9e154ecc34300d620c380bb41107",
     "ascent_core/first_access_session.py": "60259c6476204e386dfa1ecdeb3e6ffde2ef4704375323271f6d9b4122f84ce4",
     "ascent_core/mapster_inventory.py": "ed304b793bfd470b671d82116365b43468f1a9fdcc834e05eb20868b68247228",
     "ascent_core/mapster_lifecycle.py": "5efcad2bcf7dc249b540af4a9ad6119cb9cae70872927e8657c26dfdbe29a469",
@@ -1500,7 +1500,7 @@
     "ascent_core/service_credentials.py": "3a2934a6a421be91ba789884ff951d86e83436e576076c4db67670f23cb3af3b",
     "ascent_core/service_dependencies.py": "8a88ac3619eb2343a516b3d31efb55da9837eb432d00374a2b0f118de3639467",
     "ascent_core/service_enrollment.py": "ed2a7c5800f05a0ef1caaf5e32c166761f0d09c3e50f0004f7e66f5ae83c1485",
-    "ascent_core/service_firmware.py": "c37b21bcda5bb9e53ea00fd82a1341fa8401226322dc05a3f1ae14b09e63033a",
+    "ascent_core/service_firmware.py": "ab8b2a12a4a8c7951f0b289fa180b5adfbbbfcea5e443c8bf7fa71b7533d70f1",
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "59e2cc9d47b762cbfbfccfc7d00950194388c13b004807d620506ae5bc5b21e0",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
@@ -1847,7 +1847,7 @@
     "tests/test_service_key_policy.py": "9a3c81a0048d5f0ea1cb3955bf31e9f427fdbe77c87464c98895d9342d2950fb",
     "tests/test_service_local_http.py": "e58d23d7bd81fe2519bf4e356f440e6c64d40bba740290d3bd7fe1a7e9196c8c",
     "tests/test_service_loopback_ssh.py": "1dbcdf00260abe92ef26c825cdec8843b6c6cdb9a6fac6ba41951cfb1ea251ee",
-    "tests/test_service_mode_activate.py": "374507dd310bd40c87a4dcaf007e02c3cf7f1e69a230f2a25e01d33de7526b1c",
+    "tests/test_service_mode_activate.py": "bca9951c41dc144e3e8af3bf9dbdbb2edde2afd0d30651d95e2639fbb60c3b02",
     "tests/test_service_p256_keys.py": "3a6e86273fa8fc7819879ab31ee76cba7f2da761696de857e6fe3baf63639c7d",
     "tests/test_service_receiver_http.py": "bbeb51b93369e440ab8bd379723efc079f3be5936d665eb6050ee96a01abfe02",
     "tests/test_service_records.py": "ac3f11288cf97d2816f5b9f49e570a33fd7da3a9a41be71c2799b755646447bc",

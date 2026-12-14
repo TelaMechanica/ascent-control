@@ -486,15 +486,17 @@ class Orchestrator:
                      firmware=target.get("firmware"))
                 return self._fail(FAIL_INITIAL_ACCESS_UNAVAILABLE, steps,
                                   device_id=device_id, rolled_back=undo_transport())
-            if not self._unproven_acknowledged:
-                note(STEP_INITIAL_ACCESS, "BLOCKED",
-                     reason="first access is unproven on this firmware and was "
-                            "not acknowledged as unproven on this request",
-                     device_name=target.get("device_name"),
-                     firmware=target.get("firmware"),
-                     platform=attemptable.get("platform"))
-                return self._fail(FAIL_INITIAL_ACCESS_UNAVAILABLE, steps,
-                                  device_id=device_id, rolled_back=undo_transport())
+            # OPERATOR DECISION, 2026-12-14: no per-request "acknowledge this is
+            # unproven" gate may block the attempt. One-touch is a single activation
+            # action with no redundant confirmation modal (canon: one-touch Service
+            # Mode, "single activation action without a redundant confirmation
+            # modal"). A recognised platform may always ATTEMPT first access; the
+            # live result -- device-originated callback, uid=0 confirmation, then the
+            # authenticated verify that is the ONLY trust-writing path -- decides the
+            # real outcome. The unproven attempt is still recorded honestly below
+            # (UNPROVEN_ATTEMPT), and the unrecognised-platform floor above still
+            # fails closed. `self._unproven_acknowledged` is retained for the audit
+            # record but is no longer a precondition to attempt.
         if self._initial_access is None:
             note(STEP_INITIAL_ACCESS, "BLOCKED", reason="no adapter")
             return self._fail(FAIL_INITIAL_ACCESS_UNAVAILABLE, steps,

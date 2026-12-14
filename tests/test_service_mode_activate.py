@@ -27,7 +27,10 @@ from ascent_core.service_access import AccessDenied  # noqa: E402
 VALID = {'device_id': 'rx1', 'device_name': 'Ascent_VRX_max_HF',
          'firmware': 'Ascent_VRX_Max_19_2_14'}            # in the validated set
 UNQUALIFIED = {'device_id': 'rx9', 'device_name': 'Ascent_VRX_max_HF',
-               'firmware': 'Ascent_VRX_Max_99_9_9'}       # not validated, not attemptable
+               'firmware': 'Ascent_VRX_Max_99_9_9'}       # recognised MAX platform,
+                                                           # unlisted version -> attemptable
+UNRECOGNISED = {'device_id': 'rxX', 'device_name': 'Totally_Unknown_Box',
+                'firmware': 'Mystery_1_0_0'}               # no recognised platform at all
 
 
 class _Store:
@@ -132,8 +135,23 @@ def test_success_records_trust_and_verifies_against_a_fresh_observation(monkeypa
     assert any(e[0] == 'inspect' for e in log[install_i + 1:]), 'no fresh observation after install'
 
 
-def test_unqualified_firmware_blocks_before_any_first_access(monkeypatch):
+def test_unlisted_firmware_on_a_recognised_platform_now_attempts(monkeypatch):
+    # OPERATOR DECISION 2026-12-14: the firmware-version gate that refused to attempt
+    # one-touch on an unlisted-but-recognised firmware is removed. A factory-fresh
+    # unit whose exact version has no evidence row still ATTEMPTS first access --
+    # settled by the live result -- with no "acknowledge this is unproven" modal.
     svc, log = _wire(monkeypatch, target=UNQUALIFIED)
+    result = app.local_service_activate({})
+    assert result['ok'] is True                           # proceeds, not blocked
+    assert any(e[0] == 'install_key' for e in log)        # first access was attempted
+    assert svc.verify_token is not None                   # and the live verify ran
+
+
+def test_unrecognised_device_still_blocks_before_any_first_access(monkeypatch):
+    # The remaining floor is device IDENTITY, not firmware version: a device whose
+    # platform is not recognised at all fails closed before any first access, because
+    # there are no platform-aware enrollment commands to run on it.
+    svc, log = _wire(monkeypatch, target=UNRECOGNISED)
     result = app.local_service_activate({})
     assert result['ok'] is False
     assert result['state'] == 'BLOCKED'

@@ -16,6 +16,8 @@ verification therefore leaves no trust record.
 """
 from __future__ import annotations
 
+import time
+
 from . import first_access_session as _session
 from . import service_firmware as _fw
 from . import enrollment_commands as _ec
@@ -47,12 +49,18 @@ class _Session:
 
 def install_key(*, target: dict, public_key, tool_path, serial_port: str,
                 listen_addr: str, listen_port: int = 4444, timeout: float = 150.0,
-                on_line=None) -> dict:
+                on_line=None, attempts: int = 1, retry_delay: float = 2.0,
+                sleep=time.sleep) -> dict:
     """Run first access and install `public_key` on the selected receiver.
 
     `target` carries at least `device_name` and `firmware`. Returns a dict with
     `ok` and the install facts. Raises FirstAccessError on an unusable call shape.
     Never creates a trust record.
+
+    `attempts` bounds how many times the *access acquisition* is re-run when it
+    comes back as an inconclusive silence (NO_RESPONSE). Only that outcome is
+    retried; see the loop below. `attempts=1` (the default) is exactly the former
+    single-shot behaviour. `sleep` is injectable so tests do not wait.
     """
     if not serial_port:
         raise FirstAccessError("SERIAL_PORT_REQUIRED",
@@ -69,10 +77,40 @@ def install_key(*, target: dict, public_key, tool_path, serial_port: str,
         listen_port=listen_port, timeout=timeout, keep_session=True,
         identity_probe=True, on_line=on_line)
 
-    outcome = mechanism(dict(target))
+    # INITIAL ACCESS IS INTERMITTENT, AND A RE-RUN IS THE PROVEN RECOVERY.
+    #
+    # The cmd 114 (REMOTE_UPGRADE) handshake lives inside the operator's sealed
+    # first-access tool. On a receiver that accepts it, it can still return no
+    # callback (RESULT_NO_RESPONSE) and then succeed moments later: on the bench a
+    # unit has failed at exactly this stage twice and then passed with no code
+    # change, and the cause is recorded as unresolved. That is a device/transport
+    # timeout, not a refusal, so the right response is to re-run the SAME proven
+    # mechanism rather than guess at its internals -- which is what the operator
+    # does by hand to get through. Bounded, and safe to repeat: the tool's footprint
+    # is /tmp, cleared by a power cycle, and each failed attempt tears its own
+    # listener down.
+    #
+    # ONLY NO_RESPONSE IS RETRIED. ACCESS proceeds to the install below, and every
+    # other outcome is conclusive -- NO_ROUTE (host could not bind/reach), a device
+    # refusal, or NOT_IMPLEMENTED (no tool) -- where a retry is both pointless and
+    # wrong, so the loop stops on the first non-silence.
+    attempts = max(1, int(attempts))
+    outcome: dict = {}
+    for attempt in range(1, attempts + 1):
+        outcome = mechanism(dict(target))
+        if outcome.get("result") != _g2.RESULT_NO_RESPONSE:
+            break
+        if attempt < attempts:
+            if on_line is not None:
+                on_line(0, "[retry] initial access returned no callback; "
+                           f"re-attempting ({attempt + 1}/{attempts})")
+            sleep(max(0.0, retry_delay))
     if outcome.get("result") != _g2.RESULT_ACCESS:
-        return {"ok": False, "stage": "first_access", "result": outcome.get("result"),
-                "detail": outcome.get("detail", "first access did not obtain a session")}
+        failed = {"ok": False, "stage": "first_access", "result": outcome.get("result"),
+                  "detail": outcome.get("detail", "first access did not obtain a session")}
+        if attempts > 1:
+            failed["attempts"] = attempt
+        return failed
     if not outcome.get("uid0"):
         return {"ok": False, "stage": "privilege",
                 "detail": "a callback was received but administrative identity (uid=0) "
