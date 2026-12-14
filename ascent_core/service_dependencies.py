@@ -20,7 +20,13 @@ def storage_checks(handoff):
         wifi = 'verified'
     else:
         wifi = 'check_wifi_assets'
-    return {'netrunner_wifi': wifi, 'sd_writable': sd.get('writable'),
+    mounted = sd.get('mounted')
+    assets = handoff.get('wifi_assets') if mounted is True else None
+    free = sd.get('free_kib') if mounted is True else None
+    return {'netrunner_wifi': wifi, 'sd_mounted': mounted,
+            'sd_writable': sd.get('writable') if mounted is True else None,
+            'sd_free_mib': free // 1024 if type(free) is int and free >= 0 else None,
+            'wifi_assets': assets if assets in ('verified', 'absent', 'unverified') else None,
             'mapster_maps': 'check_dataset_capacity'}
 
 

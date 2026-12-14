@@ -486,6 +486,19 @@ function mount(request, options={}){
   assert(!button(client.root,'Load'));
   client.page.close();
  }
+ for(const [assets,free,label] of [['unverified',123,'unverified'],['verified',0,'verified'],['absent',null,'missing']]){
+  const client=mount(async()=>({ok:true,receiver_session,receiver:classic,
+   widget_storage:{sd_mounted:true,sd_writable:false,sd_free_mib:free,wifi_assets:assets},
+   lifecycle:{...bound,receiver:classic,widgets:{netrunner:{
+    receiver_state:assets==='verified'?'present':'unknown',operations:{}}}}}),
+   {advanced:false,selectedTarget:classic});
+  await flush();
+  assert(client.root.textContent.includes('Wi-Fi files '+label+' · microSD read-only'));
+  assert.equal(client.root.textContent.includes('MiB free'),free!==null);
+  assert(!client.root.textContent.includes('Insert a microSD'));
+  assert(!button(client.root,'Load')&&!button(client.root,'Unload'));
+  client.page.close();
+ }
  for(const [state,rawHandoff] of [['present',false],['unknown',true]]){
   const classicWidgets=mount(async()=>({ok:true,receiver_session,receiver:classic,
    installed_version:null,classic_handoff_verified:rawHandoff,available_releases:[],

@@ -376,7 +376,15 @@
         const storage=netrunner&&report.receiver?.device_name==='Ascent_VRX'?report.widget_storage:null;
         const wifiProblem=({insert_sd:'Insert a microSD card for Wi-Fi',check_mount:'Check the microSD mount',
           check_wifi_assets:'Check Wi-Fi files on the microSD card'})[storage?.netrunner_wifi];
-        if(!loaded&&wifiProblem){
+        if(storage?.sd_mounted===true&&netrunner?.receiver_state!=='interrupted'){
+          const card=storage.sd_writable===false?'microSD read-only':
+            storage.sd_writable===true?'microSD mounted':'Check microSD access';
+          const space=Number.isSafeInteger(storage.sd_free_mib)&&storage.sd_free_mib>=0?
+            ' · '+storage.sd_free_mib+' MiB free':'';
+          const files=storage.wifi_assets==='verified'?'Wi-Fi files verified':
+            storage.wifi_assets==='absent'?'Wi-Fi files missing':'Wi-Fi files unverified';
+          observe('netrunner',installed??'—',files+' · '+card+space,lifecycleActions('netrunner'));
+        }else if(!loaded&&wifiProblem){
           observe('netrunner','—',wifiProblem,[]);
         }else if(netrunner?.receiver_state==='interrupted'){
           const actions=lifecycleActions('netrunner');

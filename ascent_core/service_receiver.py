@@ -577,6 +577,10 @@ awk '$1=="/dev/mmcblk2p1" && $2=="/usrdata/record" {
     else if ($4 ~ /(^|,)ro(,|$)/) print $3 ":ro"
     else print "unknown"
 }' /proc/mounts && echo END
+# A missing card exposes the parent filesystem at the same directory.
+# Only count the exact card device and mount point together.
+df -k /usrdata/record 2>/dev/null | awk '
+    $1=="/dev/mmcblk2p1" && $NF=="/usrdata/record" && $4 ~ /^[0-9]+$/ { print "FREE_KIB",$4 }'
 printf '__CLASSIC_STREAM__\n'
 if pids=$(pidof ar_ldy_gnd 2>/dev/null); then
     set -- $pids
@@ -2569,8 +2573,10 @@ fi
                 handoff['running_profile'] = profiles[profile[1]]
         if sd_report == 'END\n':
             handoff['sd'] = {'mounted': False}
-        elif match := re.fullmatch(r'(vfat|exfat):(rw|ro)\nEND\n', sd_report):
+        elif match := re.fullmatch(r'(vfat|exfat):(rw|ro)\nEND\n((?:FREE_KIB [^\n]*\n)*)', sd_report):
             handoff['sd'] = {'mounted': True, 'filesystem': match[1], 'writable': match[2] == 'rw'}
+            if capacity := re.fullmatch(r'FREE_KIB ([0-9]{1,13})\n', match[3]):
+                handoff['sd']['free_kib'] = int(capacity[1])
         if not handoff['sd'] or handoff['sd'].get('mounted') is not True:
             handoff.pop('wifi_assets', None)
         return handoff

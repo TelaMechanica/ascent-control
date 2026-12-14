@@ -325,3 +325,47 @@ def test_lost_picker_claim_only_recovers_same_live_receipt_or_free_path(tmp_path
     lock.symlink_to(tmp_path)
     assert run(resolve).returncode == 8
     assert lock.is_symlink()
+
+
+@pytest.mark.parametrize('mount,free,expected', [
+    ('vfat:ro', 'FREE_KIB 5120\n', 5),
+    ('exfat:rw', 'FREE_KIB 0\n', 0),
+    ('vfat:rw', '', None),
+    ('vfat:ro', 'FREE_KIB -12\n', None),
+    ('vfat:rw', 'FREE_KIB 1234\nFREE_KIB 5678\n', None),
+    ('', 'FREE_KIB 8192\n', None),
+])
+def test_capacity_is_bound_to_one_card_and_independent_of_wifi_files(mount, free, expected):
+    report = ('\n__CLASSIC_SD__\n' + (mount+'\n' if mount else '') + 'END\n' + free
+              + '__CLASSIC_STREAM__\nEND\n__CLASSIC_WIFI_ASSETS__\nABSENT\nEND\n')
+    evidence = ReceiverService._netrunner_classic_handoff(dict(rc=0, stdout=report))
+    result = deps.storage_checks(evidence)
+    assert result['sd_free_mib'] == expected
+    if mount:
+        assert result['sd_mounted'] is True
+        assert result['sd_writable'] == mount.endswith(':rw')
+        assert result['wifi_assets'] == 'absent'
+        assert result['netrunner_wifi'] == 'check_wifi_assets'
+    else:
+        assert result['wifi_assets'] != 'verified'
+
+
+@pytest.mark.parametrize('source,mount,space', [
+    ('/dev/mmcblk2p1', '/usrdata/record', 123),
+    ('/dev/mmcblk2p1', '/other', None),
+    ('/dev/other', '/usrdata/record', None),
+    ('/dev/other', '/usrdata', None),
+])
+def test_free_space_ignores_other_devices_and_parent_mounts(tmp_path, source, mount, space):
+    from ascent_core.service_receiver import _NETRUNNER_CLASSIC_HANDOFF
+    mounts = tmp_path / 'mounts'
+    mounts.write_text('/dev/mmcblk2p1 /usrdata/record vfat ro 0 0\n')
+    fixture = f'{source} 999999 10 125952 1% {mount}'
+    command = _NETRUNNER_CLASSIC_HANDOFF.split("printf '__CLASSIC_STREAM__")[0]
+    command = command.replace('/proc/mounts', str(mounts)).replace('df -k /usrdata/record', f"echo '{fixture}'")
+    raw = subprocess.check_output(['sh', '-c', command], text=True)
+    evidence = ReceiverService._netrunner_classic_handoff(
+        dict(rc=0, stdout=raw+'__CLASSIC_STREAM__\nEND\n__CLASSIC_WIFI_ASSETS__\nABSENT\nEND\n'))
+    report = deps.storage_checks(evidence)
+    assert report['sd_free_mib'] == space
+    assert report['sd_writable'] is False

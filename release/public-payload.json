@@ -1148,8 +1148,8 @@
       "target": "ascent_core/service_enrollment.py"
     },
     {
-      "bytes": 249205,
-      "sha256": "77b7a41a1504b3b2f9c6dbef376a4776a554a5b537143cae4ebec16bde0f2907",
+      "bytes": 249638,
+      "sha256": "ab7edc19fc5868241aa6d85b698cb16036aaeb5e3f3b8d017fe32d87f8c87c03",
       "source": "ascent_core/service_receiver.py",
       "target": "ascent_core/service_receiver.py"
     },
@@ -1184,8 +1184,8 @@
       "target": "ascent_core/widget_catalog_host.py"
     },
     {
-      "bytes": 43967,
-      "sha256": "c53f0a5ef15568cb3c3ebcd1e84eae8cbaad6326dd952f02992215b2aab66139",
+      "bytes": 44624,
+      "sha256": "faa97a556038579d5165e024f7fcd1d6e8ca586c98a16423d5d70a7bba2d58ed",
       "source": "runtime/www/domains/widget_catalog.js",
       "target": "runtime/www/domains/widget_catalog.js"
     },
@@ -1322,8 +1322,8 @@
       "target": "ascent_core/mapster_lifecycle.py"
     },
     {
-      "bytes": 6102,
-      "sha256": "ef5b8f1a3ebc07268dfa944f853b1acc302824ee5253fd4cd12209cff54b2e21",
+      "bytes": 6507,
+      "sha256": "8a88ac3619eb2343a516b3d31efb55da9837eb432d00374a2b0f118de3639467",
       "source": "ascent_core/service_dependencies.py",
       "target": "ascent_core/service_dependencies.py"
     },
@@ -1491,13 +1491,13 @@
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
     "ascent_core/service_channel.py": "39c3d72aefbafd5729048a24ff9120063d5de68b3c7dbd212bb8d1622fea1669",
     "ascent_core/service_credentials.py": "3a2934a6a421be91ba789884ff951d86e83436e576076c4db67670f23cb3af3b",
-    "ascent_core/service_dependencies.py": "ef5b8f1a3ebc07268dfa944f853b1acc302824ee5253fd4cd12209cff54b2e21",
+    "ascent_core/service_dependencies.py": "8a88ac3619eb2343a516b3d31efb55da9837eb432d00374a2b0f118de3639467",
     "ascent_core/service_enrollment.py": "ed2a7c5800f05a0ef1caaf5e32c166761f0d09c3e50f0004f7e66f5ae83c1485",
     "ascent_core/service_firmware.py": "c37b21bcda5bb9e53ea00fd82a1341fa8401226322dc05a3f1ae14b09e63033a",
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "59e2cc9d47b762cbfbfccfc7d00950194388c13b004807d620506ae5bc5b21e0",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "77b7a41a1504b3b2f9c6dbef376a4776a554a5b537143cae4ebec16bde0f2907",
+    "ascent_core/service_receiver.py": "ab7edc19fc5868241aa6d85b698cb16036aaeb5e3f3b8d017fe32d87f8c87c03",
     "ascent_core/service_records.py": "f820aa940a69f4d3167d941995180f569fa4c9242ce32bea7526973f85f47960",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
     "ascent_core/tracker_bench.py": "2b4721bb4c7ebb55edddca6ca34476b2de43aaac477352f41e79c9ca9633fc17",
@@ -1731,7 +1731,7 @@
     "runtime/www/assets/rc/svg/tbs_tango_2.svg": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
     "runtime/www/domains/rc_source.js": "e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65",
     "runtime/www/domains/rf_diagnostics.js": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-    "runtime/www/domains/widget_catalog.js": "c53f0a5ef15568cb3c3ebcd1e84eae8cbaad6326dd952f02992215b2aab66139",
+    "runtime/www/domains/widget_catalog.js": "faa97a556038579d5165e024f7fcd1d6e8ca586c98a16423d5d70a7bba2d58ed",
     "runtime/www/i18n.js": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
     "runtime/www/i18n/en.json": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
     "runtime/www/i18n/ru.json": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",
@@ -1762,7 +1762,7 @@
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "b503a5b8bbb3be6c295f650ec949db97c0e0a6cf9b5e403d38285efac6df1877",
+    "tests/locked_ui.py": "d0198c009cbb090a953d708d73c6ce640921f0062b90023d72cf4dc6f05bb01a",
     "tests/max_ethernet_ui_check.cjs": "d58d83ae3ec16c0a616d6c54786a3b906ceb4aca225eefb51e9d36faea27f316",
     "tests/ownship_settings.cjs": "49abf73e9225f8d2fddef2fe6345c0e6299de42866b0d8048bbf86fb89460eaa",
     "tests/picker_layout_apply_render.cjs": "11ce06a971fd869d01e9e10c56aa58040148f0b490f7a280033331f382a4bf5f",
@@ -1835,7 +1835,7 @@
     "tests/test_sdk_receiver_profile.py": "fae0b38cf158d8ffe45370ea6b5fc1a5f0eada190fe6120de00b60aa3e97d0fa",
     "tests/test_service_channel.py": "ea60b8dc0db626aa5665e4c06ddb8dec2350c62ab3a8a7efa628a7c91b093ea0",
     "tests/test_service_credentials.py": "5db52ca9532df0d2e7a86b9d3abf6acef7a6c543f74d830b85478d3b49519468",
-    "tests/test_service_dependency_pack.py": "4e0b897b03364d32996656ccef2f986606dc93e64588274b42abe1fb52711f6d",
+    "tests/test_service_dependency_pack.py": "768af6dea292a2fe4ea0e5a9ce4bb3fffb279fec062fc087568fd1d3226e54ea",
     "tests/test_service_enrollment.py": "a2c731afaaafd9bd586c191b722baa275f13f56479c2802cb27d6b8c67c8fe85",
     "tests/test_service_key_policy.py": "9a3c81a0048d5f0ea1cb3955bf31e9f427fdbe77c87464c98895d9342d2950fb",
     "tests/test_service_local_http.py": "186830e7447c4fb079479292c0c4740c49f0106d699b1c03a76b8083fd1089dc",
@@ -1877,7 +1877,7 @@
     "tests/test_widget_source_inventory.py": "6dd9c1ba464ab766d6a80ee5365ab46a3f67c58bb58ba27f3796ef9bb69aad80",
     "tests/test_windows_device_inventory_native.py": "88ecfa16d21a59dd343b181c545fee2e0e6ada5752dbc6d478d0803feba1997d",
     "tests/tracker_home_bridge.cjs": "df5f1606ad1ac3d6e41d91940275d45793cc4766dc4e0f17fb5bdf0005927c11",
-    "tests/widget_catalog_render.cjs": "1fd957dcfcfa47c6ebb8045710ca7713bb873e5625910f0f6117901ac3afaee7",
+    "tests/widget_catalog_render.cjs": "0edd97969b57950bfbad4e7fadbb9472cf0ddd404240ebda9de3887d252c4f79",
     "tests/widget_layout_discovery_render.cjs": "b03cade3024ab7838941ee32a740228c66884b5890317604b995caa9bbeb289f",
     "tests/widget_layout_races_render.cjs": "966398d2ee57e825fd319f3299ff501f8d5e5fa5077156fd72fd300e8ef09e01",
     "tests/widget_local_form.cjs": "fe18b33b2d103257a7cf9bff3ab2e2c3a690be5f5f5d5e69082acaab9a4a98a4",
