@@ -236,3 +236,42 @@ async function checkDesktopServiceMode(){
   assert(!flow.localServicePanel().includes('Already set up'));
 }
 checkDesktopServiceMode().catch(error=>{console.error(error);process.exitCode=1;});
+
+async function checkEnrollmentEvidence(){
+  let requests=0;
+  const host=boot({
+    window:{confirm:()=>{throw new Error('Unexpected popup');}},
+    fetch:async(path,options)=>{
+      if(path==='/api/app')return new Promise(()=>{});
+      if(path.endsWith('?view=enrollment'))return {ok:true,json:async()=>({ok:true,enrolled:true})};
+      assert.equal(path,'/api/service-mode/local/activate');
+      assert.equal(options.body,'{}');
+      requests++;
+      return {ok:true,json:async()=>({ok:true,already_verified:true})};
+    }
+  });
+  vm.runInContext('render=()=>{};',host);
+  const flow=host.__ui;
+  flow.state.app={local_credential_preparation:true,service_mode_enabled:true};
+  flow.state.capabilities={connection_state:'connected_recognized',role:'ground'};
+  const receiver={connected:true,serial_identity:{device_name:'Ascent_VRX',firmware:'19.2.17',serial_number:'fixture'}};
+  host.setActiveConnection(receiver);
+  host.loadServiceEnrollment();
+  await new Promise(resolve=>setImmediate(resolve));
+  const before=flow.localServicePanel();
+  assert(before.includes('SAVED ON THIS PC')&&before.includes('NOT VERIFIED'));
+  assert(!before.includes('>ACTIVE<'));
+  await flow.localServiceActivate();
+  assert.equal(requests,1);
+  assert(flow.localServicePanel().includes('>VERIFIED<'));
+  host.setActiveConnection(null);
+  host.setActiveConnection(receiver);
+  assert(!flow.localServicePanel().includes('>VERIFIED<'));
+  const late=flow.localServiceActivate();
+  host.setActiveConnection(null);
+  host.setActiveConnection(receiver);
+  await late;
+  assert(!flow.localServicePanel().includes('>VERIFIED<'));
+  console.log('Enrollment and live verification remain distinct across reconnection');
+}
+checkEnrollmentEvidence().catch(error=>{console.error(error);process.exitCode=1;});

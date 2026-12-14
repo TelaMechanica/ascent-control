@@ -4009,6 +4009,8 @@ function setActiveConnection(connection){
     state.rfBands=null;
     state.rfStale=true;
     state.rfRead=null;
+    state.serviceEnrollment=null;
+    state.localService=null;
     resetLocalProfilePanel();
     const tracker=loadedWidgetPages.get('loaded-widget:tracker');
     const frame=document.querySelector('#content iframe[data-widget-frame]');
@@ -4102,8 +4104,8 @@ function loadServiceEnrollment(){
   const status={identity,activation:w.activation,verification:manual.receiverResult,label:'CHECKING…'};
   state.serviceEnrollment=status;
   fetchJson('/api/service-mode/local/status?view=enrollment',true,8000)
-    .then(doc=>{status.label=doc?.enrolled===true?'ACTIVE':
-      doc?.enrolled===false?'INACTIVE':'ENROLLMENT STATUS UNAVAILABLE';})
+    .then(doc=>{status.label=doc?.enrolled===true?'SAVED ON THIS PC':
+      doc?.enrolled===false?'NO SAVED KEY FOR THIS RECEIVER':'ENROLLMENT STATUS UNAVAILABLE';})
     .catch(()=>{status.label='ENROLLMENT STATUS UNAVAILABLE';})
     .finally(()=>{if(state.view==='device'&&state.serviceEnrollment===status&&vendorRfIdentity()===identity)render();});
 }
@@ -4123,7 +4125,8 @@ function localServicePanel(){
     if(w.blocker){
       body='<div class="notice warn">Automatic Service Mode setup is not available for this receiver and firmware: '+esc(w.blocker)+'. The receiver was not changed. If this receiver already authorizes your key, use the manual verification under Advanced.</div>';
     }else{
-      body=`<div class="actions"><button id="serviceActivate" ${w.busy?'disabled':''}>ACTIVATE SERVICE MODE</button></div>`;
+      body='<p>Activate verifies this PC’s key. If setup is needed, activation installs the managed key on the selected receiver over USB.</p>';
+      body+=`<div class="actions"><button id="serviceActivate" ${w.busy?'disabled':''}>ACTIVATE SERVICE MODE</button></div>`;
     }
     if(w.busy&&w.phase===SERVICE_ACTIVATION_PROGRESS)
       body+='<div role="status"><progress aria-label="Activating Service Mode"></progress> '+SERVICE_ACTIVATION_PROGRESS+'</div>';
@@ -4202,7 +4205,10 @@ function localServicePanel(){
     }
     const status=state.serviceEnrollment;
     const label=status?.identity===vendorRfIdentity()?status.label:'CHECKING…';
-    body=kv('Enrollment',val(label,label==='ACTIVE'?'good':label==='INACTIVE'?'muted':'warnc'),false)+body;
+    const verified=w.activation?.ok===true&&w.panelTarget===widgetSelectionKey(state.activeConnection);
+    const access=verified?'VERIFIED':w.busy?'CHECKING…':'NOT VERIFIED';
+    body=kv('Enrollment',val(label,label==='ENROLLMENT STATUS UNAVAILABLE'?'warnc':'muted'),false)
+      +kv('Receiver access',val(access,verified?'good':'muted'),false)+body;
   }
   return panel(receiverSelected?'SERVICE MODE':'SERVICE MODE CREDENTIALS',body);
 }
@@ -4253,16 +4259,16 @@ async function receiverServiceRequest(action){
 
 async function localServiceActivate(acknowledge){
   const w=localServiceState();if(w.busy)return;
-  const prompt=acknowledge
-    ? 'This hardware and firmware combination is untested for automatic Service Mode and activation may fail. Attempt first access anyway? This performs first access over the physical USB/serial connection to the selected receiver and installs this computer’s managed key.'
-    : 'Set up Service Mode on the selected receiver? This performs first access over the physical USB/serial connection, installs this computer’s managed key, then authenticates it. It needs a physical connection to the receiver you selected.';
-  if(!window.confirm(prompt))return;
+  // The ordinary Activate button carries the setup disclosure inline.
+  // Keep the separate first-access decision for an unqualified receiver.
+  if(acknowledge&&!window.confirm('This hardware and firmware combination is untested for automatic Service Mode and activation may fail. Attempt first access anyway? This performs first access over the physical USB/serial connection to the selected receiver and installs this computer’s managed key.'))return;
   const panelTarget=widgetSelectionKey(state.activeConnection);
   w.panelTarget=null;
   w.busy=true;w.phase=SERVICE_ACTIVATION_PROGRESS;w.error=null;w.activation=null;w.untested=null;w.blocker=null;render();
   try{
     const response=await fetch('/api/service-mode/local/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:acknowledge?'{"acknowledge_unproven":true}':'{}'});
     const doc=await response.json();
+    if(state.localService!==w||panelTarget!==widgetSelectionKey(state.activeConnection))return;
     if(!response.ok||!doc.ok){
       const step=Array.isArray(doc?.steps)?doc.steps.find(item=>item.step===doc.stage&&['FAILED','BLOCKED'].includes(item.status)):null;
       const reason=step?.reason||'';

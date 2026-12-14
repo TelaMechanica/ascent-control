@@ -1,5 +1,17 @@
 # Current status
 
+## AC+ Service Mode feedback
+
+ACTIVATE SERVICE MODE displays the setup disclosure inline. A saved
+enrollment on this PC does not prove that the selected receiver accepts
+the key. Only successful verification for this selection displays VERIFIED.
+A disconnect clears the result. The separate unqualified first-access
+decision and trust checks remain in effect.
+
+The desktop host log records activation failure stages and categories.
+It excludes device identifiers, transport output and key material from
+these entries. Browser and HTTP tests use simulated receivers.
+
 ## Device header and RF reads
 
 The receiver image and name stay left-aligned as battery telemetry appears

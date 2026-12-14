@@ -261,3 +261,20 @@ def test_ownship_requires_acplus_and_host_session(server, monkeypatch):
     assert request(server, 'POST', path, token=TOKEN, body={})[0] == 200
     monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', False)
     assert request(server, 'POST', path, token=TOKEN, body={})[0] == 404
+
+
+def test_activation_log_records_only_failure_categories(server, monkeypatch, capsys):
+    path = '/api/service-mode/local/activate'
+    secret = 'synthetic-private-value'
+    result = {'ok': False, 'stage': 'VERIFY', 'failure_class': 'AUTHENTICATION', 'detail': secret}
+    monkeypatch.setattr(app, 'local_service_activate', lambda body: result)
+    assert request(server, 'POST', path, token=TOKEN, body={})[0] == 409
+    err = capsys.readouterr().err
+    assert 'stage=VERIFY category=AUTHENTICATION' in err and secret not in err
+    result.update(stage=secret, failure_class=secret)
+    assert request(server, 'POST', path, token=TOKEN, body={})[0] == 409
+    err = capsys.readouterr().err
+    assert 'stage=HOST category=UNCONFIRMED' in err and secret not in err
+    result.update(ok=True)
+    assert request(server, 'POST', path, token=TOKEN, body={})[0] == 200
+    assert 'Service Mode activation failed' not in capsys.readouterr().err

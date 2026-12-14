@@ -474,6 +474,27 @@ def _service_mode_modification(res, captured, smo):
     return 'unknown', True
 
 
+def _log_service_failure(result):
+    """Host log gets fixed categories only. Never log transport text or identities."""
+    if result.get('ok') is True:
+        return
+    stage = result.get('stage')
+    if stage not in ('TRANSPORT', 'IDENTIFY', 'FIRMWARE', 'INITIAL_ACCESS', 'ENROLL', 'VERIFY'):
+        stage = 'HOST'
+    category = result.get('failure_class') or result.get('error')
+    if category not in ('NO_DEVICE', 'HOST_NETWORK', 'OPERATOR_DECLINED',
+                        'FIRMWARE_INCOMPATIBLE', 'INITIAL_ACCESS_UNAVAILABLE',
+                        'INITIAL_ACCESS_FAILED', 'INCOMPLETE_ENROLLMENT',
+                        'ENROLLMENT_FAILED', 'AUTHENTICATION', 'DEVICE_BUSY',
+                        'INVALID_SERVICE_REQUEST', 'SERVICE_ACTIVATE_UNAVAILABLE',
+                        'SERVICE_ACTIVATE_ERROR'):
+        category = 'UNCONFIRMED'
+    try:
+        print(f'Service Mode activation failed stage={stage} category={category}', file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
 def local_service_activate(body=None):
     """One-button Service Mode, via the bench-proven orchestrator.
 
@@ -7327,8 +7348,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if (p == '/api/service-mode/local/status' and
                 parse_qs(urlparse(self.path).query).get('view') == ['enrollment']):
-            # Read-only enrollment status for the selected receiver: ENROLLED (ACTIVE)
-            # vs not (INACTIVE). Uses the existing trust binding; changes no receiver
+            # Saved enrollment is local evidence, never proof of live authentication.
+            # Uses the existing trust binding and changes no receiver
             # state and performs no activation. Same edition + host-session gate as the
             # rest of the local Service Mode surface.
             if not self._require_service_mode() or not self._require_host_session():
@@ -7763,6 +7784,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not self._require_host_session(): return
             try: result = local_service_activate(self._read_json_body())
             except (ValueError, UnicodeError): result = {'ok': False, 'error': 'INVALID_SERVICE_REQUEST'}
+            _log_service_failure(result)
             self.json_response(result, 200 if result.get('ok') else 409)
             return
         if p == "/api/network/max/key":
