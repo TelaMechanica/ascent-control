@@ -288,7 +288,7 @@ check_system
 ordinary "$base/.tracker-install.lock"
 exec 9<"$base/.tracker-install.lock"
 flock -nx 9
-absent "$base/@OTHER_RETIREMENT@"
+absent "$base/@OTHER_RETIREMENT@"@ON_CONFLICT@
 """
 
 _LIVE = r"""
@@ -585,7 +585,9 @@ check_data "$held"
 test "$(position_digest "$held/position.conf")" = "$config"
 # Interrupted top-level moves may already have left a subset in place.
 # Never overwrite it. Verify the complete result before reactivating.
-for file in $files; do
+# Publish the settings link first so an interrupted restore retains its
+# release selector. It is still checked against the verified reference.
+for file in station-settings $files; do
     if absent "$held/$file"; then
         cp -a "$reference/$file" "$stage/$file"
         sync
@@ -631,12 +633,15 @@ def _verifier(inventory=None):
             .replace('@FILE_COUNT@', str(count)))
 
 
-def _verification_script(inventory=None):
+def _verification_script(inventory=None, *, selecting=False):
     # Even the last interrupted removal can contain only an empty folder.
     # Distinct destinations identify which archive can verify its survivors.
     legacy, packaged = '.tracker-retired', '.tracker-package-retired'
     return (_COMMON.replace('@GRID@', _GRID).replace('@ROOTS@', _ROOTS).replace('@VERIFIER@', _verifier(inventory))
             .replace('@RETIREMENT@', packaged if inventory is not None else legacy)
+            # A read-only selector must let legacy retirement recovery run.
+            # All other probes and writes still fail on a conflicting tree.
+            .replace('@ON_CONFLICT@', ' || { echo NONE; exit 0; }' if selecting else '')
             .replace('@OTHER_RETIREMENT@', legacy if inventory is not None else packaged)
             .replace('@NEW_STATION@', 'yes' if inventory is not None else 'no'))
 
@@ -692,13 +697,13 @@ def _command(boot_id, operation, payload=None, *, inventory=None, incoming=None)
     return netrunner_boot_guard(boot_id) + base + action
 
 
-def _rollback_parked(boot_id, candidate, legacy):
+def _rollback_parked(boot_id, candidate, legacy, destination=None):
     """Recover a verified stopped candidate without ever starting it again.
 
     Rehearse the retained legacy archive in RAM under the shared lock first.
     No other tree, partial or otherwise, is eligible for retirement here.
     """
-    _require(boot_id and type(candidate) is StationInventory and _bundle(legacy) == legacy)
+    _require(boot_id and type(candidate) is StationInventory and _bundle(legacy, inventory=destination) == legacy)
     check = r"""
 absent "$root"
 absent "$retired"
@@ -712,9 +717,10 @@ flock -nx 8
 config=$(position_digest "$held/position.conf")
 """
     stage = _TEMP_STAGE.replace('@ARCHIVE@', sha256(legacy).hexdigest())
-    return (netrunner_boot_guard(boot_id) + _verification_script() + check + stage
+    retirement = '.tracker-retired' if destination is None else '.tracker-package-retired'
+    return (netrunner_boot_guard(boot_id) + _verification_script(destination) + check + stage
             + _verifier(candidate) + 'retired=$base/.tracker-package-retired\n'
-            + _RETIRE + 'retired=$base/.tracker-retired\n' + _verifier()
+            + _RETIRE + f'retired=$base/{retirement}\n' + _verifier(destination)
             + _RESTORE.replace('@STAGE@', ''))
 
 
@@ -733,7 +739,7 @@ def _restore_stream(command, archive):
     return launcher, script + archive
 
 
-def run(service, reviewed_target, boot_id, operation, path, *, before_unload=None, station=None):
+def run(service, reviewed_target, boot_id, operation, path, *, before_unload=None, station=None, previous=None):
     """Private local recovery only. Use a private existing directory for backup/unload.
 
     Restore takes the content-addressed file returned by backup/unload.
@@ -748,7 +754,8 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
     if station is None:
         _require(operation in ('backup', 'unload', 'restore'))
     else:
-        _require(operation in ('seed', 'restore', 'unload', 'update', 'rollback'))
+        _require(operation in ('seed', 'restore', 'unload', 'update', 'rollback', 'switch', 'replace_parked'))
+        _require((previous is not None) == (operation in ('switch', 'replace_parked')))
         _require(type(station.inventory) is StationInventory)
         _require(before_unload is not None)
     transport = service._transport
@@ -761,7 +768,8 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
             if action == 'seed':
                 command = _seed_command(boot_id, station.inventory, data)
             elif action == 'rollback':
-                command = _rollback_parked(boot_id, station.inventory, data)
+                command = (_rollback_parked(boot_id, station.inventory, data) if previous is None else
+                           _rollback_parked(boot_id, previous.inventory, data, station.inventory))
             elif inventory is not None or incoming is not None:
                 command = _command(boot_id, action, data, inventory=inventory, incoming=incoming)
             else:
@@ -802,7 +810,18 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
             data = station.application
             check()
             _require(_bundle(data, inventory=inventory) == data)
-            if operation == 'update':
+            if previous is not None:
+                old = previous.inventory
+                _require(old != inventory and _bundle(previous.application, inventory=old) == previous.application)
+                if operation == 'replace_parked':
+                    before_unload(None)
+                    transfer('rollback', data)
+                    return
+                transfer('rehearse', previous.application, inventory=old)
+                transfer('rehearse', data, inventory=old, incoming=inventory)
+                before_unload(None)
+                transfer('unload', inventory=old)
+            elif operation == 'update':
                 receipt = _persist(path, _bundle(transfer('backup')))
                 transfer('rehearse', _load(receipt))
                 transfer('rehearse', data, incoming=inventory)

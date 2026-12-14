@@ -110,6 +110,10 @@ def configure_picker_updates(directory):
     _configure_updates(directory, 'picker')
 
 
+def configure_tracker_updates(directory):
+    _configure_updates(directory, 'tracker')
+
+
 def configure_netrunner_updates(directory):
     _configure_updates(directory, 'netrunner')
 
@@ -147,7 +151,50 @@ def _configure_updates(directory, widget):
                 if os.name == 'nt' else Path('/usr/bin/ssh-keygen'))
     store = UpdateStore(directory, baseline=station_catalog(),
                         fingerprint=settings['fingerprint'], keygen=verifier)
-    _activate(store, settings['packages'], widget)
+    if widget == 'tracker':
+        _activate_tracker(store, settings['packages'])
+    else:
+        _activate(store, settings['packages'], widget)
+
+
+def _activate_tracker(store, approved):
+    # Accept independently versioned station payloads for the existing Home adapter.
+    from . import tracker_bench as bench, tracker_payload, tracker_station as station
+    if (type(approved) is not dict or not 1 <= len(approved) <= 32
+            or store.baseline != bench.station_catalog() or station.EXTRA_INVENTORIES):
+        raise PackageInvalid('Invalid Tracker activation request')
+    catalog = bench._active_catalog
+    inventories, packages, pins = {}, {}, {}
+    settings = {station.PACKAGED.current, station.recovery._CURRENT}
+    trees = {station.PACKAGED.tree, station.recovery._TREE}
+    for name, digest in approved.items():
+        raw, data = store.snapshot(name, digest)
+        if catalog is not None and catalog != raw:
+            raise PackageInvalid('Catalog changed during startup')
+        catalog = raw
+        entry = verify_package(raw, name, data, previous=store.baseline)
+        version = entry['version']
+        provider = entry['provider']
+        if (entry['widget'] != 'tracker' or name in bench.BUNDLES
+                or bench.station_version_key(version) <= bench.station_version_key(bench.STATION_VERSION)
+                or provider['name'] != bench.STATUS_DESKTOP_BUNDLE
+                or provider['sha256'] != bench.BUNDLES[bench.STATUS_DESKTOP_BUNDLE][1]):
+            raise PackageInvalid('Incompatible Tracker Home adapter')
+        package = tracker_payload.prepare(raw, name, data, profile='vrx.max.wf')
+        inventory = package.inventory
+        if inventory.current in settings or inventory.tree in trees:
+            raise PackageInvalid('Ambiguous Tracker station identity')
+        settings.add(inventory.current)
+        trees.add(inventory.tree)
+        inventories[version] = inventory
+        packages[version] = name
+        pins[name] = (version, digest)
+    # Server has not started. Publish only once every reviewed ZIP passes.
+    bench.BUNDLES = {**bench.BUNDLES, **pins}
+    bench.STATION_PACKAGES = {**bench.STATION_PACKAGES, **packages}
+    bench.HOME_PROVIDERS = (*bench.HOME_PROVIDERS, *pins)
+    station.EXTRA_INVENTORIES = inventories
+    bench._active_catalog = catalog
 
 
 def activate_mapster_updates(store, approved):

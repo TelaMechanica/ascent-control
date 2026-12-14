@@ -56,11 +56,11 @@ def _retained(directory):
 
 
 def _desktop(library):
-    for name in (tracker_bench.STATION_PACKAGE, tracker_bench.STATUS_DESKTOP_BUNDLE):
+    for name in (*tracker_bench.STATION_PACKAGES.values(), tracker_bench.STATUS_DESKTOP_BUNDLE):
         try:
             data = tracker_bench._read(library, name)
-            if name == tracker_bench.STATION_PACKAGE:
-                tracker_bench._station_home(data)
+            if name in tracker_bench.STATION_PACKAGES.values():
+                tracker_bench._station_home(data, name)
             if sha256(data).hexdigest() == tracker_bench.BUNDLES[name][1]:
                 return True
         except (OSError, ValueError):
@@ -183,17 +183,29 @@ PACKAGED = recovery.StationInventory(
     '7ecbb80a9473cf2e31f9764c2b04a5deb88081a8e37ed9723493b242c5a1ddd4', 658)
 
 
-def _imported(library):
+EXTRA_INVENTORIES = {}
+
+
+def _inventory(version):
+    if version == tracker_bench.STATION_VERSION:
+        return PACKAGED
+    if version not in EXTRA_INVENTORIES:
+        raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
+    return EXTRA_INVENTORIES[version]
+
+
+def _imported(library, version=tracker_bench.STATION_VERSION):
     try:
-        data = tracker_bench._read(library, tracker_bench.STATION_PACKAGE)
-        tracker_bench._station_home(data)
+        name = tracker_bench.STATION_PACKAGES[version]
+        data = tracker_bench._read(library, name)
+        tracker_bench._station_home(data, name)
         return data
     except (OSError, ValueError):
         return None
 
 
-def _package_probe(boot_id):
-    base = recovery.netrunner_boot_guard(boot_id) + recovery._verification_script(PACKAGED)
+def _package_probe(boot_id, version=tracker_bench.STATION_VERSION):
+    base = recovery.netrunner_boot_guard(boot_id) + recovery._verification_script(_inventory(version))
     # The previous release may be parked before its first retirement move.
     # Let the retained archive verify and restore that generation.
     return base + f'''
@@ -228,8 +240,8 @@ fi
 """
 
 
-def _package_state(service, reviewed_target, boot_id):
-    reply = _probe(service, reviewed_target, boot_id, _package_probe(boot_id))
+def _package_state(service, reviewed_target, boot_id, version=tracker_bench.STATION_VERSION):
+    reply = _probe(service, reviewed_target, boot_id, _package_probe(boot_id, version))
     if reply.get('rc') != 0:
         return None
     return {'TRACKER_BLANK\n': 'seed', 'TRACKER_PRESERVED\n': 'restore',
@@ -237,31 +249,67 @@ def _package_state(service, reviewed_target, boot_id):
             'TRACKER_PARKED\n': 'parked'}.get(reply.get('stdout'))
 
 
+def _selected_version(service, reviewed_target, boot_id):
+    # This read selects a verifier only. The full tree is independently checked
+    # under the installation lock before it can be reported or replaced.
+    if not EXTRA_INVENTORIES:
+        return tracker_bench.STATION_VERSION
+    script = recovery.netrunner_boot_guard(boot_id) + recovery._verification_script(PACKAGED, selecting=True) + """
+for path in "$root" "$held" "$retired"; do
+    if [ -L "$path/station-settings/current" ]; then
+        readlink "$path/station-settings/current"
+        exit 0
+    fi
+done
+echo NONE
+"""
+    reply = _probe(service, reviewed_target, boot_id, script)
+    if reply.get('rc') == 0:
+        link = reply.get('stdout')
+        if link in ('NONE\n', PACKAGED.current + '\n', recovery._CURRENT + '\n'):
+            return tracker_bench.STATION_VERSION
+        for version, inventory in EXTRA_INVENTORIES.items():
+            if link == inventory.current + '\n':
+                return version
+    raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
+
+
+def _available(library):
+    versions = [v for v in EXTRA_INVENTORIES if _imported(library, v) is not None]
+    if _imported(library) is not None:
+        versions.append(tracker_bench.STATION_VERSION)
+    return sorted(versions, key=tracker_bench.station_version_key, reverse=True)
+
+
 def _package_observation(service, reviewed_target, boot_id, inventory, library, config):
-    imported = _imported(library) is not None
+    versions = _available(library)
     live = (inventory.get('state') == 'running' and inventory.get('legacy') is True
             and inventory.get('startup') is True)
     if live:
-        if imported and _inspect(service, reviewed_target, boot_id, 'unload') == 'unload':
-            return dict(inventory, station_action='unload', package_action='update', package_eligible=True)
+        if versions and _inspect(service, reviewed_target, boot_id, 'unload') == 'unload':
+            return dict(inventory, station_action='unload', package_action='update',
+                        package_version=versions[0], package_eligible=True)
         return None
     if inventory.get('state') not in ('unknown', 'absent', 'runtime_unavailable'):
         return None
-    if not imported and inventory.get('state') != 'unknown':
+    if not versions and inventory.get('state') != 'unknown':
         return None
-    state = _package_state(service, reviewed_target, boot_id)
+    selected = _selected_version(service, reviewed_target, boot_id)
+    state = _package_state(service, reviewed_target, boot_id, selected)
     if state == 'unload':
-        row = dict(state='running', startup=True, version=tracker_bench.STATION_VERSION)
-        if imported:
-            return dict(row, package_action='unload')
+        row = dict(state='running', startup=True, version=selected, package_version=selected)
+        if selected in versions:
+            return dict(row, package_action='unload', alternatives=versions)
         return dict(row, station_reason='tracker_package_required')
-    if not imported:
+    if not versions:
         return None
     if state in ('seed', 'restore') and inventory.get('state') == 'absent':
-        return dict(state='absent', package_action='install', station_action='install')
-    if state in ('recover', 'parked'):
-        row = dict(state='interrupted', package_action='recover')
+        return dict(state='absent', package_action='install', station_action='install',
+                    package_version=versions[0])
+    if state in ('recover', 'parked') and selected in versions:
+        row = dict(state='interrupted', package_action='recover', package_version=selected)
         if state == 'parked':
+            row.update(parked=True, alternatives=versions)
             try:
                 _retained(_private(config, reviewed_target[1]))
                 row['rollback_available'] = True
@@ -271,42 +319,61 @@ def _package_observation(service, reviewed_target, boot_id, inventory, library, 
     return None
 
 
-def apply_package(service, reviewed_target, boot_id, action, library, config):
+def _prepared(library, version):
     from .tracker_payload import prepare
+    inventory = _inventory(version)
+    data = (_imported(library) if version == tracker_bench.STATION_VERSION
+            else _imported(library, version))
+    if data is None:
+        raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
+    name = tracker_bench.STATION_PACKAGES[version]
+    package = prepare(tracker_bench.manager_catalog(), name, data, profile='vrx.max.wf')
+    if package.inventory != inventory or package.version != version:
+        raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
+    return data, package
+
+
+def apply_package(service, reviewed_target, boot_id, action, library, config,
+                  version=tracker_bench.STATION_VERSION):
     receiver = reviewed_target[1]
     if not _supported(receiver) or not boot_id:
         raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
     try:
-        data = _imported(library)
-        if data is None:
-            raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
-        station = prepare(tracker_bench.station_catalog(), tracker_bench.STATION_PACKAGE,
-                          data, profile='vrx.max.wf')
-        if station.inventory != PACKAGED or station.version != tracker_bench.STATION_VERSION:
-            raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
-        path = None
-        if action == 'update':
-            if _inspect(service, reviewed_target, boot_id, 'unload') != 'unload':
-                raise AccessDenied('TRACKER_PREFLIGHT_UNCONFIRMED')
+        data, station = _prepared(library, version)
+        path = previous = None
+        required = {version: data}
+        selected = _selected_version(service, reviewed_target, boot_id)
+        if action == 'update' and _inspect(service, reviewed_target, boot_id, 'unload') == 'unload':
             path = _private(config, receiver, create=True)
             operation = 'update'
         else:
-            state = _package_state(service, reviewed_target, boot_id)
-            operation = {('install', 'seed'): 'seed', ('install', 'restore'): 'restore',
-                         ('recover', 'recover'): 'restore', ('recover', 'parked'): 'restore',
-                         ('rollback', 'parked'): 'rollback', ('unload', 'unload'): 'unload'}.get((action, state))
-            if operation is None:
-                raise AccessDenied('TRACKER_PREFLIGHT_UNCONFIRMED')
-            if operation == 'rollback':
-                path = _retained(_private(config, receiver))
+            state = _package_state(service, reviewed_target, boot_id, selected)
+            if action in ('update', 'rollback') and selected != version:
+                newer = tracker_bench.station_version_key(version) > tracker_bench.station_version_key(selected)
+                if ((action == 'update') != newer or state not in ('unload', 'parked')
+                        or (state == 'parked' and newer)):
+                    raise AccessDenied('TRACKER_PREFLIGHT_UNCONFIRMED')
+                required[selected], previous = _prepared(library, selected)
+                operation = 'switch' if state == 'unload' else 'replace_parked'
+            else:
+                operation = {('install', 'seed'): 'seed', ('install', 'restore'): 'restore',
+                             ('recover', 'recover'): 'restore', ('recover', 'parked'): 'restore',
+                             ('rollback', 'parked'): 'rollback', ('unload', 'unload'): 'unload'}.get((action, state))
+                if operation is None or (action != 'install' and version != selected):
+                    raise AccessDenied('TRACKER_PREFLIGHT_UNCONFIRMED')
+                if operation == 'rollback':
+                    path = _retained(_private(config, receiver))
 
         def confirmed(receipt):
-            if _imported(library) != data:
-                raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
+            for release, original in required.items():
+                fresh = (_imported(library) if release == tracker_bench.STATION_VERSION
+                         else _imported(library, release))
+                if fresh != original:
+                    raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
             if receipt is not None and _retained(_private(config, receiver)) != receipt:
                 raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
 
         recovery.run(service, reviewed_target, boot_id, operation, path,
-                     before_unload=confirmed, station=station)
+                     before_unload=confirmed, station=station, previous=previous)
     except _FAILURES:
         raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED') from None

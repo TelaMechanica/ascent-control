@@ -398,7 +398,9 @@ def test_manager_observes_real_interrupted_shell_then_recovers_and_unloads(rig, 
         monkeypatch.setattr(stage, '_LINKS', tr._LINKS)
         expected, _ = _candidate(rig, _backup(rig))
         monkeypatch.setattr(station, 'PACKAGED', expected)
-        monkeypatch.setattr(station, '_imported', lambda library: b'approved')
+        # A registered newer package must not hide legacy retirement recovery.
+        monkeypatch.setattr(station, 'EXTRA_INVENTORIES', {'0.2.1': expected})
+        monkeypatch.setattr(station, '_imported', lambda library, version=None: None if version else b'approved')
     else:
         boundary = 'mv -T "$held/$file" "$retired/$file"'
     data = _interrupted_retirement(rig, boundary)

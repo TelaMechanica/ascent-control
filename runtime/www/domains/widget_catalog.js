@@ -370,7 +370,7 @@
             return entry.offers.filter(offer=>typeof offer?.release_id==='string'&&typeof offer.receiver_payload_version==='string')
               .map(offer=>({
                 action,version:offer.receiver_payload_version,
-                label:widgetId==='tracker'?labels[action]:['install','update','rollback','recover'].includes(action)?labels[action]+' '+offer.receiver_payload_version:labels[action],
+                label:widgetId==='tracker'&&offer.receiver_payload_version==='Legacy'&&action!=='rollback'?labels[action]:['install','update','rollback','recover'].includes(action)?labels[action]+' '+offer.receiver_payload_version:labels[action],
                 run:()=>refreshReceiver({widget_id:widgetId,action,confirm:true,...receiverActionTarget,
                   expected_selection_epoch:report.selection_epoch,
                   release_id:offer.release_id,version:offer.receiver_payload_version})

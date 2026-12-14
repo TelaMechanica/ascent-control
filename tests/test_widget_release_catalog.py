@@ -176,11 +176,11 @@ def test_receiver_component_version_is_verified_independently():
         catalog.verify_package(encode(doc(release)), release['package']['name'], archive)
 
 
-def tracker_fixture(change=''):
+def tracker_fixture(change='', version='0.2.0'):
     revision = 'c' * 40
-    release, _, _ = fixture('0.2.0', revision, widget='tracker')
+    release, _, _ = fixture(version, revision, widget='tracker')
     release['provider']['name'] = 'ascent-tracker-home-view-ccccccc.zip'
-    release['bundle'].update(name='ascent-tracker-0.2.0-bundle.zip', version='0.2.0')
+    release['bundle'].update(name=f'ascent-tracker-{version}-bundle.zip', version=version)
     view = {n: b'fixture' for n in ('host/aat_flash.py', 'host/aat_flash_plan.py',
                                      'host/widget_server.py', 'host/widget_status.py',
                                      'widget/index.html', 'widget/tracker.css', 'widget/tracker.js')}
@@ -189,7 +189,7 @@ def tracker_fixture(change=''):
     view_doc = {'id': 'tracker', 'source_commit': revision, 'schema': 'ascent.tracker.bench-view.v1',
                 'files': {k: digest(v) for k, v in view.items()}}
     doc = {'id': 'tracker', 'schema': 'ascent.receiver_widget_bundle.v1',
-           'version': '0.2.0', 'profiles': {'vrx.max.wf': profile}}
+           'version': version, 'profiles': {'vrx.max.wf': profile}}
     if change == 'provider':
         view['host/widget_server.py'] = b'changed'
     if change == 'station':
@@ -209,7 +209,7 @@ def tracker_fixture(change=''):
         view_doc['source_commit'] = 'd' * 40
     view['tracker-bundle.json'] = encode(view_doc)
     station['bundle.json'] = encode(doc)
-    members = {'widget-package.json': json.dumps({'id': 'tracker', 'version': '0.2.0',
+    members = {'widget-package.json': json.dumps({'id': 'tracker', 'version': version,
                                                    'schema': catalog.PACKAGE_SCHEMA}, sort_keys=True).encode()}
     for key, files in [('provider', view), ('bundle', station)]:
         payload = zipped(files)
@@ -724,3 +724,45 @@ def test_signed_mapster_snapshot_requires_approval_and_complete_import(signed_st
     (library / name).unlink()
     with pytest.raises((OSError, ValueError)):
         views.read_view(library, desktop)
+
+
+def test_signed_tracker_requires_distinct_station_and_identical_home(signed_store, monkeypatch, tmp_path):
+    from ascent_core import tracker_bench as bench, tracker_payload, tracker_station as station
+    from ascent_core import widget_update_store as updates
+    prior, _ = tracker_fixture()
+    new, data = tracker_fixture(version='0.2.1')
+    base = encode(doc(prior))
+    raw = encode(doc(prior, new, sequence=2))
+    name = new['package']['name']
+    home = new['provider']['name']
+    approved = {name: digest(data)}
+    store = signed_store.open(base)
+    store.retain(*signed_store.inputs(raw, new, data))
+    monkeypatch.setattr(bench, 'station_catalog', lambda: base)
+    monkeypatch.setattr(bench, '_active_catalog', None)
+    monkeypatch.setattr(bench, 'STATION_PACKAGES', dict(bench.STATION_PACKAGES))
+    monkeypatch.setattr(bench, 'HOME_PROVIDERS', bench.HOME_PROVIDERS)
+    monkeypatch.setattr(bench, 'STATUS_DESKTOP_BUNDLE', home)
+    monkeypatch.setattr(bench, 'BUNDLES', {**bench.BUNDLES, home: ('test', '0' * 64)})
+    monkeypatch.setattr(station, 'EXTRA_INVENTORIES', {})
+    # Only the archive expansion boundary is simulated here.
+    inventory = SimpleNamespace(current=station.PACKAGED.current, tree='new')
+    monkeypatch.setattr(tracker_payload, 'prepare', lambda *a, **k: SimpleNamespace(inventory=inventory))
+    with pytest.raises(PackageInvalid, match='Home adapter'):
+        updates._activate_tracker(store, approved)
+    bench.BUNDLES[home] = ('test', new['provider']['sha256'])
+    with pytest.raises(PackageInvalid, match='Ambiguous'):
+        updates._activate_tracker(store, approved)
+    inventory.current, inventory.tree = 'distinct', station.PACKAGED.tree
+    with pytest.raises(PackageInvalid, match='Ambiguous'):
+        updates._activate_tracker(store, approved)
+    assert not station.EXTRA_INVENTORIES and name not in bench.BUNDLES
+    assert not bench.manager_release_supported('tracker', 'update', 'tracker-max-wf-0.2.1')
+    inventory.tree = 'new'
+    updates._activate_tracker(store, approved)
+    assert bench.manager_release_supported('tracker', 'update', 'tracker-max-wf-0.2.1')
+    assert not bench.manager_release_supported('tracker', 'update', 'tracker-max-wf-0.2.2')
+    (tmp_path / name).write_bytes(data)
+    assert station._desktop(tmp_path)
+    (tmp_path / name).write_bytes(data + b'changed')
+    assert not station._desktop(tmp_path)

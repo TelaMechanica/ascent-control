@@ -66,8 +66,17 @@ MAX_CONSOLIDATED_BYTES = 10 * 1024 * 1024
 
 
 def _reviewed_limit(name):
-    return (widget_release_catalog.MAX_TRACKER_BYTES if name == STATION_PACKAGE
+    return (widget_release_catalog.MAX_TRACKER_BYTES if name in STATION_PACKAGES.values()
             else MAX_CONSOLIDATED_BYTES)
+
+
+# Registered once at startup after checking the signed snapshots. A release
+# must have a distinct receiver tree. A newer ZIP alone never changes status.
+STATION_PACKAGES = {STATION_VERSION: STATION_PACKAGE}
+
+
+def station_version_key(version):
+    return tuple(map(int, version.split('.')))
 
 
 _active_catalog = None
@@ -128,8 +137,8 @@ def manager_release_supported(widget, action, release_id):
             continue
         version = row['version']
         if widget == 'tracker':
-            if (row['package']['name'] == STATION_PACKAGE and version == STATION_VERSION
-                    and release_id == STATION_RELEASE):
+            if (STATION_PACKAGES.get(version) == row['package']['name']
+                    and release_id == 'tracker-max-wf-' + version):
                 return action in ('install', 'update', 'unload', 'recover', 'rollback')
             continue
         identity = UNIFIED_WIDGET_SPECS.get(row['package']['name'])
@@ -179,9 +188,10 @@ def manager_release_supported(widget, action, release_id):
     return False
 
 
-def _station_home(data):
-    entry = widget_release_catalog.verify_package(station_catalog(), STATION_PACKAGE, data)
-    if ((entry['version'], entry['package']['sha256']) != BUNDLES[STATION_PACKAGE]
+def _station_home(data, name=STATION_PACKAGE):
+    entry = widget_release_catalog.verify_package(manager_catalog(), name, data)
+    if (STATION_PACKAGES.get(entry['version']) != name
+            or (entry['version'], entry['package']['sha256']) != BUNDLES[name]
             or entry['provider']['name'] != STATUS_DESKTOP_BUNDLE
             or entry['provider']['sha256'] != BUNDLES[STATUS_DESKTOP_BUNDLE][1]):
         raise PackageInvalid('Tracker Home provider differs')
@@ -192,7 +202,7 @@ def _station_home(data):
 def _read(folder, filename):
     if filename not in BUNDLES:
         raise ValueError('Unknown Tracker bundle')
-    limit = _reviewed_limit(filename) if filename in (MAX_BUNDLE, STATION_PACKAGE) else MAX_BYTES
+    limit = _reviewed_limit(filename) if filename == MAX_BUNDLE or filename in STATION_PACKAGES.values() else MAX_BYTES
     with open_folder(folder) as opened:
         return opened.read(filename, opened.stat(filename), limit)
 
@@ -412,7 +422,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
     release = pins.get(name[:-4])
     monitor = reviewed_views.REVIEWS.get(name)
     pin = BUNDLES.get(name)
-    limit = _reviewed_limit(name) if name in (MAX_BUNDLE, STATION_PACKAGE) else MAX_ARCHIVE_BYTES
+    limit = _reviewed_limit(name) if name == MAX_BUNDLE or name in STATION_PACKAGES.values() else MAX_ARCHIVE_BYTES
     if name in UNIFIED_WIDGETS:
         data = folder.read(name, folder.stat(name), min(MAX_CONSOLIDATED_BYTES, budget))
         item, components = _unified_widget(data, name, pins, prepare_netrunner=prepare_netrunner)
@@ -463,11 +473,11 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
         expected = pin[1] if pin else release['sha256']
         if sha256(data).hexdigest() != expected:
             raise ValueError('Widget ZIP digest differs')
-        if name == STATION_PACKAGE:
-            _station_home(data)
+        if name in STATION_PACKAGES.values():
+            _station_home(data, name)
         item = {'id': 'tracker' if pin else release['widget_id'],
                 'version': pin[0] if pin else release['version'],
-                'kind': 'unified' if name == STATION_PACKAGE else 'host' if pin else 'receiver'}
+                'kind': 'unified' if name in STATION_PACKAGES.values() else 'host' if pin else 'receiver'}
         if not pin:
             # A reviewed per-target payload is distinct from a multi-target bundle.
             item['variant'] = name[:-4].removesuffix('-' + item['version'])
@@ -624,7 +634,9 @@ def receiver_lifecycle(report, packages):
         action = tracker.get('station_action')
         interrupted = observed == 'interrupted' and action == 'recover'
         package_action = tracker.get('package_action')
-        current = (observed == 'running' and tracker.get('version') == STATION_VERSION
+        version = tracker.get('version')
+        selected = tracker.get('package_version', STATION_VERSION)
+        current = (observed == 'running' and version in STATION_PACKAGES
                    and tracker.get('startup') is True and not legacy)
         interrupted = interrupted or (observed == 'interrupted' and package_action == 'recover')
         offers = []
@@ -635,17 +647,29 @@ def receiver_lifecycle(report, packages):
                 or (package_action == 'update' and legacy and observed == 'running' and tracker['startup'])
                 or (package_action == 'unload' and current)
                 or (package_action == 'recover' and interrupted)):
-            offers.append(dict(action=package_action, id=STATION_RELEASE, version=STATION_VERSION))
-            if interrupted and tracker.get('rollback_available') is True:
-                offers.append(dict(action='rollback', id=STATION_RELEASE, version='Legacy'))
+            if selected in STATION_PACKAGES:
+                offers.append(dict(action=package_action, id='tracker-max-wf-' + selected, version=selected))
+                if interrupted and tracker.get('rollback_available') is True:
+                    offers.append(dict(action='rollback', id='tracker-max-wf-' + selected, version='Legacy'))
+            if current or (interrupted and tracker.get('parked')):
+                for other in tracker.get('alternatives', ()):
+                    if other not in STATION_PACKAGES or other == selected:
+                        continue
+                    newer = station_version_key(other) > station_version_key(selected)
+                    if current or not newer:
+                        offers.append(dict(action='update' if newer else 'rollback',
+                                           id='tracker-max-wf-' + other, version=other))
         widget('tracker', observed if legacy or current or interrupted or observed == 'absent' else 'unknown',
-               STATION_VERSION if current else None, offers, ('recover',) if interrupted else ())
+               version if current else None, offers, ('recover',) if interrupted else ())
         if current:
             widgets['tracker']['startup'] = True
         if (legacy or current) and tracker.get('station_reason') == 'tracker_package_required':
             widgets['tracker']['operations']['unload']['reason'] = 'tracker_package_required'
         if legacy and observed == 'running' and tracker['startup'] and tracker.get('package_eligible'):
-            widgets['tracker']['importable_upgrades'] = [STATION_VERSION]
+            widgets['tracker']['importable_upgrades'] = list(STATION_PACKAGES)
+        if current:
+            widgets['tracker']['importable_upgrades'] = [
+                v for v in STATION_PACKAGES if station_version_key(v) > station_version_key(version)]
         if legacy:
             widgets['tracker'].update(legacy=True, startup=tracker['startup'])
 
@@ -794,7 +818,7 @@ def discover(roots, pins, *, rejected=None):
                     except (ValueError, PackageInvalid):
                         # Keep invalid packages out of the sidebar and all executable offers.
                         # Report only filenames from the fixed host release catalog.
-                        if rejected is not None and name == STATION_PACKAGE:
+                        if rejected is not None and name in STATION_PACKAGES.values():
                             rejected.append(dict(id='tracker', name=name, version=BUNDLES[name][0],
                                                  source=source, reason='package_verification_failed'))
                         elif rejected is not None and name in UNIFIED_WIDGET_SPECS:
@@ -1010,8 +1034,8 @@ def import_candidate(roots, library, source, name, pins, *, expected_sha256=None
 def import_retained(store, library, name, expected_sha256, pins):
     """Restore through the same adapter and component checks as a local import."""
     _, data = store.snapshot(name, expected_sha256)
-    if name == STATION_PACKAGE:
-        _station_home(data)
+    if name in STATION_PACKAGES.values():
+        _station_home(data, name)
         derived = None
     elif name in UNIFIED_WIDGETS:
         _, derived = _unified_widget(data, name, pins)
@@ -1143,8 +1167,8 @@ class TrackerView:
         data = _read(library, filename)
         if sha256(data).hexdigest() != BUNDLES[filename][1]:
             raise ValueError('Tracker bundle digest differs')
-        if filename == STATION_PACKAGE:
-            data = _station_home(data)
+        if filename in STATION_PACKAGES.values():
+            data = _station_home(data, filename)
         status_file = status_file.resolve()
         supports_flash = filename in (FLASH_BUNDLE, MAX_BUNDLE, HOME_DESKTOP_BUNDLE, *HOME_PROVIDERS)
         image = (_flash_image(library, consolidated_bundle=data if filename == MAX_BUNDLE else None)

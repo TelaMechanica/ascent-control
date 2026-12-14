@@ -592,7 +592,7 @@ function mount(request, options={}){
    assert.equal(reads,['close','denied','lost','unconfirmed'].includes(outcome)?1:outcome==='busy'?3:2,id+' '+outcome);
    assert.equal(view.timers.size,0);
    if(outcome==='unconfirmed'&&id==='tracker')assert(view.root.textContent.includes('No change was sent.'));
-   if(outcome==='ready')assert(button(view.root,id==='tracker'?'Load':'Load 1.2.3'),id);
+   if(outcome==='ready')assert(button(view.root,'Load 1.2.3'),id);
    if(outcome==='reselect'||outcome==='reboot'){
     assert(view.root.textContent.includes('Receiver session changed.'));
     assert(!button(view.root,'Load')&&!button(view.root,'Load 1.2.3'));
@@ -787,6 +787,24 @@ function mount(request, options={}){
   await button(view.root,'Import and upgrade to 0.2.0').onclick();await flush();
   assert.equal(posts,mode==='stale'?0:1);
   assert(view.root.textContent.includes(mode==='verified'?'Widget status verified.':mode==='stale'?'VRX unchanged':'could not be verified'));
+  view.page.close();
+ }
+ {
+  let sent;
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/action')){sent=body;return {ok:true};}
+   const rollback={available:true,offers:['0.2.1','0.2.0'].map(version=>({
+    release_id:'tracker-max-wf-'+version,receiver_payload_version:version
+   }))};
+   return {...verified,selection_epoch:12,lifecycle:{...bound,widgets:{tracker:{
+    receiver_state:'running',startup:true,receiver_payload_version:sent?'0.2.0':'0.2.2',
+    operations:sent?{}:{rollback}}}}};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(button(view.root,'Roll back 0.2.1'));
+  await button(view.root,'Roll back 0.2.0').onclick();await flush();
+  assert.equal(sent.release_id,'tracker-max-wf-0.2.0');
+  assert(view.root.textContent.includes('Widget status verified.'));
   view.page.close();
  }
  const legacy=mount(async()=>({...verified,lifecycle:{...bound,widgets:{tracker:{

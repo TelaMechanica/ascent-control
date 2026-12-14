@@ -1,5 +1,18 @@
 # Current status
 
+## Tracker station updates
+
+Widget Manager accepts compatible signed Tracker station updates for
+Ascent VRX Max WF without a desktop rebuild. At startup it checks
+`OfficialWidgetUpdates/reviewed-tracker-v1.json` against the signed store.
+The approved ZIP must keep the existing Tracker Home provider and supply
+a distinct station tree and settings identity. Keep both verified packages
+imported for upgrades and rollback. Receiver status requires verification
+of the installed tree. Import alone does not change the reported version.
+
+The offline tests exercise upgrade, rollback and startup failure with
+simulated receiver services. Physical qualification remains open.
+
 ## AC+ Service Mode feedback
 
 ACTIVATE SERVICE MODE displays the setup disclosure inline. A saved

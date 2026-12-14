@@ -1093,10 +1093,12 @@ def netrunner_widget_action(body):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if body['widget_id'] == 'tracker':
             from ascent_core import tracker_station
-            apply = (tracker_station.apply_package if body['release_id'] == tracker_bench.STATION_RELEASE
-                     else tracker_station.apply)
-            apply(service, (binding, body['expected_target']), session['boot_id'],
-                  body['action'], local_settings.widget_library_root(), local_settings.config_root())
+            args = (service, (binding, body['expected_target']), session['boot_id'],
+                    body['action'], local_settings.widget_library_root(), local_settings.config_root())
+            if body['release_id'] == tracker_station.RELEASE:
+                tracker_station.apply(*args)
+            else:
+                tracker_station.apply_package(*args, body['release_id'].removeprefix('tracker-max-wf-'))
             return {'ok': True, 'widget_id': 'tracker', 'action': body['action']}
         if body['widget_id'] == 'mapster':
             from ascent_core.mapster_status import CLASSIC_RELEASES, INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE
@@ -8860,6 +8862,7 @@ def main():
     from ascent_core import widget_update_store as updates
     for title, configure in (('Mapster', updates.configure_mapster_updates),
                              ('Picker', updates.configure_picker_updates),
+                             ('Tracker', updates.configure_tracker_updates),
                              ('NetRunner', updates.configure_netrunner_updates)):
         try:
             configure(local_settings.config_root() / 'OfficialWidgetUpdates')

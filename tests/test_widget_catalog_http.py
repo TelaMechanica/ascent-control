@@ -572,7 +572,7 @@ def test_unified_tracker_requires_matching_boot_and_generation(server, monkeypat
         assert request(server, 'POST', endpoint, token=TOKEN, body=body | invalid)[0] == 409
     assert not calls
     assert request(server, 'POST', endpoint, token=TOKEN, body=body)[0] == 200
-    assert calls == [(service, (binding, target), boot, action, tmp_path/'widgets', tmp_path)]
+    assert calls == [(service, (binding, target), boot, action, tmp_path/'widgets', tmp_path, tracker_bench.STATION_VERSION)]
 
 
 @pytest.mark.parametrize('path,detail', [
