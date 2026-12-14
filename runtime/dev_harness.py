@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.50.15'
+APP_VERSION = '0.51.0'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -643,6 +643,78 @@ def _current_receiver_service():
             rtsp_baseline_db=local_settings.config_root() / 'netrunner-rtsp-baselines.sqlite3')
         _RECEIVER_SERVICE = service
     return _RECEIVER_SERVICE
+
+
+_CLOCK_SYNC_LOCK = threading.Lock()
+_CLOCK_SYNC = {'target': None, 'state': 'not_connected', 'retry_at': 0.0}
+
+
+def _clock_sync_tick():
+    from ascent_core.service_access import AccessDenied
+    if not SERVICE_MODE_AVAILABLE or not _SERVICE_MODE_ENABLED:
+        return
+    target, generation = SESSION.device, SESSION.generation
+    identity = (getattr(target, 'identity', None) or {}) if target else {}
+    name = str(identity.get('device_name') or '').lower()
+    with _CLOCK_SYNC_LOCK:
+        if target is not _CLOCK_SYNC['target'] or generation != _CLOCK_SYNC.get('generation'):
+            _CLOCK_SYNC.update(target=target, generation=generation, state='pending' if target else 'not_connected', retry_at=0.0)
+        if target is None:
+            return
+        if getattr(target, 'network_target', None) is not None or name not in (
+                'ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            _CLOCK_SYNC.update(state='not_supported', retry_at=0.0)
+            return
+        if _CLOCK_SYNC['state'] in ('syncing', 'synchronized', 'write_unconfirmed') or time.monotonic() < _CLOCK_SYNC['retry_at']:
+            return
+        _CLOCK_SYNC.update(state='syncing', retry_at=0.0)
+
+    def work():
+        state = 'unavailable'
+        if DEVICE_MUTATION_LOCK.acquire(blocking=False):
+            try:
+                if DEVICE_OPERATION_STATE.get('active') or HOST_STATE.get('shutting_down'):
+                    state = 'busy'
+                else:
+                    def check_selection():
+                        if (SESSION.device is not target or SESSION.generation != generation
+                                or HOST_STATE.get('shutting_down')):
+                            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+                    result = _receiver_service().sync_max_clock(selection_check=check_selection)
+                    state = 'synchronized' if result.get('state') == 'synchronized' else 'unavailable'
+            except AccessDenied as error:
+                code = str(error)
+                if code in ('RECEIVER_CLOCK_WRITE_UNCONFIRMED', 'RECEIVER_CLOCK_READBACK_UNCONFIRMED'):
+                    state = 'write_unconfirmed'
+                elif code in ('RECEIVER_ENROLLMENT_REQUIRED', 'ENROLLMENT_CREDENTIAL_CHANGED'):
+                    state = 'needs_enrollment'
+                elif code == 'RECEIVER_CLOCK_PROFILE_UNSUPPORTED':
+                    state = 'not_supported'
+                elif code == 'PC_CLOCK_UNTRUSTED':
+                    state = 'pc_clock_invalid'
+                else:
+                    state = 'unavailable'
+            except Exception:
+                # Background status must settle even on an unexpected transport
+                # failure. Do not expose raw exceptions or device identifiers.
+                state = 'unavailable'
+            finally:
+                DEVICE_MUTATION_LOCK.release()
+        else:
+            state = 'busy'
+        with _CLOCK_SYNC_LOCK:
+            if _CLOCK_SYNC['target'] is target and _CLOCK_SYNC.get('generation') == generation:
+                _CLOCK_SYNC.update(state=state, retry_at=time.monotonic() + (2 if state == 'busy' else 30))
+    threading.Thread(target=work, daemon=True, name='AscentReceiverClock').start()
+
+
+def _clock_sync_status():
+    if not SERVICE_MODE_AVAILABLE or not _SERVICE_MODE_ENABLED:
+        return {'state': 'not_supported'}
+    with _CLOCK_SYNC_LOCK:
+        if SESSION.device is not _CLOCK_SYNC['target'] or SESSION.generation != _CLOCK_SYNC.get('generation'):
+            return {'state': 'pending' if SESSION.device else 'not_connected'}
+        return {'state': _CLOCK_SYNC['state'], 'rtc_retention': 'unverified'}
 
 
 def _selected_service_credential(kind):
@@ -1842,10 +1914,16 @@ def _mapster_receiver_reads(service, config_root=None):
 
     boot = locked(session)['boot_id']
 
+    release = None
+
     def verified():
+        nonlocal release
         inventory = service.mapster_inventory(reviewed_target=selected, boot_id=boot)
         if inventory.get('ok') is not True or inventory.get('runtime_verified') is not True:
             raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
+        if release is not None and release != inventory.get('installed_version'):
+            raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
+        release = inventory.get('installed_version')
         observed = session()
         if observed['boot_id'] != boot:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
@@ -1898,8 +1976,20 @@ def _mapster_receiver_reads(service, config_root=None):
             reviewed_target=selected, library=config_root / 'Mapster' / 'maps',
             check_view=check, **body), check_view)
 
+    def rc_read(check_view):
+        return perform(lambda check: service.mapster_rc_control(
+            reviewed_target=selected, check_view=check), check_view)
+
+    def rc_apply(body, check_view):
+        if not isinstance(body, dict) or set(body) != {'revision', 'values'}:
+            raise AccessDenied('MAP_RC_BAD_CONFIG')
+        return perform(lambda check: service.mapster_rc_control(
+            reviewed_target=selected, check_view=check, configuration=body), check_view)
+
     locked(status)
     operations = dict(mapster_catalog=catalog, mapster_select=select, mapster_visibility=visibility)
+    if release == '1.2.3':
+        operations.update(mapster_rc_read=rc_read, mapster_rc_apply=rc_apply)
     if config_root is not None:
         operations['mapster_deploy'] = deploy
     return dict(binding=(binding, target, boot), mapster_operations=operations,
@@ -3639,6 +3729,7 @@ def connect_network_profile(profile_id: str) -> dict:
     return {**SESSION.state_document()['active'], 'identity_proven': False, 'rpc_connected': bool((observed.get('qos') or {}).get('connected') or observed.get('status')), 'captured_at': utc_now()}
 
 def connection_inventory() -> dict:
+    _clock_sync_tick()
     # One shared short-TTL refresh feeds the 1 Hz discovery poll and every live
     # transport resolution, instead of each paying for its own PowerShell pair.
     snap = INVENTORY_CACHE.get()
@@ -3646,6 +3737,7 @@ def connection_inventory() -> dict:
         if SESSION.device and SESSION.device.network_target is not None:
             return {"candidates": [], "network_profiles": list(NETWORK_CONNECTION_PROFILES.values()),
                     "active_candidate_id": SESSION.device.candidate_id,
+                    "clock_sync": _clock_sync_status(),
                     "inventory": snap.meta(), "usb_inventory_error": snap.error,
                     "captured_at": utc_now()}
         raise RuntimeError(snap.error or "Windows USB/RNDIS inventory is unavailable")
@@ -3673,6 +3765,7 @@ def connection_inventory() -> dict:
             "target_prefix": HOST_CFG["host_rndis_prefix"], "candidates": candidates,
             "network_profiles": list(NETWORK_CONNECTION_PROFILES.values()),
             "detected": bool(candidates), "active_candidate_id": SESSION.device.candidate_id if SESSION.connected else None,
+            "clock_sync": _clock_sync_status(),
             "inventory": snap.meta(),
             "serial_gate": SERIAL_GATE.status(),
             "captured_at": utc_now()}
@@ -3955,6 +4048,7 @@ def connect_host(candidate_id: str | None) -> dict:
             SESSION.record_rf_success(bands)
         elif isinstance(bands, dict):
             SESSION.record_rf_failure(bands)
+        _clock_sync_tick()
         c = SESSION.live_candidate() or c
     else:
         SESSION.clear()
@@ -6245,6 +6339,27 @@ def _try_attach_runtime():
     return None
 
 
+def widget_layout_discovery():
+    """Observe loaded layout widgets without depending on NetRunner."""
+    from ascent_core.service_access import AccessDenied
+    from ascent_core.widget_layout_discovery import discover_layout
+
+    if DEVICE_OPERATION_STATE.get('active') or not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+        return {'ok': False, 'error': 'DEVICE_BUSY'}
+    try:
+        if DEVICE_OPERATION_STATE.get('active'):
+            return {'ok': False, 'error': 'DEVICE_BUSY'}
+        library = local_settings.widget_library_root()
+        result = discover_layout(_receiver_service(), library=library)
+        return {'ok': True, **result}
+    except (AccessDenied, CredentialError) as exc:
+        return {'ok': False, 'error': str(exc)}
+    except (OSError, subprocess.TimeoutExpired):
+        return {'ok': False, 'error': 'LAYOUT_DISCOVERY_UNAVAILABLE'}
+    finally:
+        DEVICE_MUTATION_LOCK.release()
+
+
 def widget_layout_map_status():
     """Read the selected receiver's map status without changing its layout."""
     from ascent_core.service_access import AccessDenied
@@ -6283,21 +6398,8 @@ def _layout_profile(layout, customs):
 
 
 def _deployment_note() -> str:
-    """What saving does, and whether applying can reach a unit right now.
-
-    Keyed on the adapter actually installed, not on an assumption. The
-    NullAdapter case is the one the original constant described; the connected
-    case is the one it got wrong.
-    """
-    adapter = widgetcfg.ACTIVE_ADAPTER
-    if isinstance(adapter, widgetcfg.NullAdapter):
-        return ("Saving writes this layout to this computer only. Applying it to a "
-                "VRX needs a runtime configuration transport, and none is connected.")
-    return (f"Saving writes this layout to this computer. Applying it sends the "
-            f"supported parts to the connected unit through {adapter.name}; what "
-            f"each widget can actually apply is on its own row.")
-
-
+    return ("Saving writes this layout to this computer. Applying checks "
+            "the selected receiver, boot and current runtime capabilities before sending.")
 
 
 def _layout_response(state: dict) -> dict:
@@ -6445,120 +6547,52 @@ def widget_layout_migrate(body: dict) -> dict:
 
 
 def widget_layout_apply(body: dict) -> dict:
-    """
-    Apply the saved layout to the connected unit.
+    """Apply one confirmed, receiver-bound widget layout."""
+    if not isinstance(body, dict) or body.get("confirm") is not True:
+        raise layoutstore.LayoutStoreError("CONFIRMATION_REQUIRED", "Confirm the selected receiver before applying.")
+    return _widget_layout_apply_confirmed(body)
 
-    This is a real call into the runtime adapter. The docstring here used to say
-    it was "expected to fail today: NullAdapter refuses every operation" -- true
-    when it was written, and not since the bridge existed. It never called
-    ensure_vrx_runtime(), so it refused with NO_RUNTIME_ADAPTER against a
-    receiver that was answering on 50140, and APPLY did nothing on hardware.
 
-    It connects the same way every other operation does: on demand, and
-    silently if it cannot, so a unit with no correlated binding still gets the
-    honest refusal from the transport boundary rather than one this page made
-    up.
-    """
+def _widget_layout_apply_confirmed(body):
+    from ascent_core.service_access import AccessDenied
+
+    if (set(body) != {'confirm', 'expected_target', 'expected_boot_id', 'widget_id'}
+            or not isinstance(body['expected_target'], dict)
+            or body['widget_id'] not in ('map-main', 'picker')):
+        raise layoutstore.LayoutStoreError('LAYOUT_REQUEST_INVALID', 'Select a widget and review the receiver before applying.')
     state = layoutstore.load()
-    if (state.get("migration") or {}).get("required"):
-        raise layoutstore.LayoutStoreError("LAYOUT_MIGRATION_REQUIRED",
-            "Review and save the shared layout before applying it.")
-    if 'expected_target' in body:
-        current = {k: (_service_mode_target() or {}).get(k) for k in _RESTORE_TARGET_FIELDS}
-        if not current.get('device_id') or body['expected_target'] != current:
-            raise layoutstore.LayoutStoreError('LAYOUT_RECEIVER_CHANGED',
-                'Receiver changed since this layout was reviewed. Reopen Widget Layout before APPLY. No layout changes were sent.')
-    _try_attach_runtime()
-    adapter = widgetcfg.ACTIVE_ADAPTER
-    caps = adapter.get_capabilities()
-    guard = getattr(adapter, 'readiness_guard', None)
-    if guard is not None and runtime_readiness.native_display_target(guard.target):
-        # Native Qt coordinates describe its drawing surface, which can differ
-        # from the host's authored HDMI profile. Never silently send a 1080p
-        # rectangle into a 720p surface or implicitly scale the saved layout.
-        authored = _layout_profile(state['layout'], state['custom_profiles'])
-        detected = adapter.get_display_profile()
-        if authored is None or not authored.usable:
-            raise layoutstore.LayoutStoreError('LAYOUT_PROFILE_UNKNOWN',
-                'The saved layout resolution is unknown. Choose a display profile before applying.')
-        if (authored.width, authored.height) != (detected.width, detected.height):
-            raise layoutstore.LayoutStoreError('LAYOUT_DISPLAY_MISMATCH',
-                f'The saved layout is {authored.width}×{authored.height}; the receiver widget surface is '
-                f'{detected.width}×{detected.height}. Review layout adaptation to that surface, then save and apply. '
-                'No widget changes were sent.')
-    widget_id = body.get("widget_id")
-    targets = [w for w in state["layout"].widgets
-               if widget_id is None or w.id == widget_id]
-    if not targets:
-        raise layoutstore.LayoutStoreError("WIDGET_NOT_FOUND",
-                                           "no saved widget by that id")
-    results = []
-    identity_lost = False
-    for w in targets:
-        if identity_lost:
-            results.append({"widget":w.id,"applied":[],"refused":[{"action":"geometry",
-                "error":"RUNTIME_TARGET_CHANGED","message":"Target changed; remaining widgets were not sent."}],
-                "observations":[],"plan":{"allowed":[],"blocked":[]}})
-            continue
-        plan = widgetcfg.apply_plan(w, caps, operation_readiness=(getattr(adapter, "layout_readiness", lambda: None)()))
-        applied, refused, observations = [], [], []
-        geometry_sent = False
-        for action in plan["allowed"]:
-            try:
-                if action["action"] in ("move", "resize"):
-                    # ONE atomic call covers both. set_widget_geometry carries the
-                    # whole rectangle, so sending it per-action would issue the same
-                    # command twice and let the unit sit briefly in a rectangle
-                    # nobody asked for. Both actions are still reported applied,
-                    # because both were.
-                    if not geometry_sent:
-                        observations.append(adapter.set_widget_geometry(w.id, w.geometry))
-                        geometry_sent = True
-                elif action["action"] == "opacity":
-                    # 100% must also be sent: the receiver may still hold a
-                    # previous non-opaque request in its persistent control file.
-                    adapter.set_widget_opacity(w.id, w.display.opacity)
-                elif action["action"] == "zoom":
-                    # A widget with no default zoom has nothing to send. Skipping is
-                    # not a failure and must not be reported as one.
-                    if w.map.default_zoom is None:
-                        continue
-                    adapter.set_map_zoom(w.id, w.map.default_zoom)
-                elif action["action"] == "dataset":
-                    adapter.set_map_dataset(w.id, w.map.dataset)
-                else:
-                    continue
-                applied.append(action["action"])
-            except widgetcfg.WidgetConfigError as e:
-                # VrxRuntimeError subclasses this, so a transport failure is reported
-                # against the action that caused it rather than failing the whole apply.
-                refused.append({"action": action["action"], "error": e.code,
-                                "message": sanitize_error(str(e)),
-                                "effects": "unknown", "evidence": e.evidence})
-                if e.code in ("RUNTIME_TARGET_CHANGED", "IDENTITY_CHANGED", "IDENTITY_MISMATCH"):
-                    identity_lost = True
-                    break
-        results.append({"widget": w.id, "applied": applied, "refused": refused,
-                        "observations": observations, "plan": plan})
-    any_applied = any(r["applied"] for r in results)
-    # Persist to the receiver's widget store so the layout survives a reboot --
-    # the live set_widget_geometry above is tmpfs-only. Only when something
-    # actually reached the device; best effort, never fatal to APPLY.
-    store_targets = [w for w in targets if any(r["widget"] == w.id and
-        ("move" in r["applied"] or "resize" in r["applied"]) for r in results)]
-    store_sync = (_persist_layout_to_receiver_store(store_targets, adapter=adapter) if any_applied and not identity_lost
-                  else {"attempted": False, "reason": "NOTHING_APPLIED"})
-    guard = getattr(adapter,"readiness_guard",None)
-    return {"ok": True, "applied": any_applied,
-            "receiver_context": dict(guard.target) if guard else None,
-            "adapter": adapter.name,
-            "results": results,
-            "store_sync": store_sync,
-            "blocker": (widgetcfg.NullAdapter.REASON
-                        if isinstance(widgetcfg.ACTIVE_ADAPTER, widgetcfg.NullAdapter)
-                        else None),
-            "note": ("Nothing was sent to a device." if not any_applied
-                     else "Applied through the connected runtime adapter.")}
+    if (state.get('migration') or {}).get('required'):
+        raise layoutstore.LayoutStoreError('LAYOUT_MIGRATION_REQUIRED', 'Review and save the shared layout before applying it.')
+    widget_id = body['widget_id']
+    widget_type = 'map' if widget_id == 'map-main' else 'picker'
+    widgets = [w for w in state['layout'].widgets if w.id == widget_id and w.type == widget_type and w.enabled]
+    if len(widgets) != 1:
+        raise layoutstore.LayoutStoreError('WIDGET_NOT_FOUND', 'No enabled saved layout for that widget was found.')
+    profile = _layout_profile(state['layout'], state['custom_profiles'])
+    if profile is None or not profile.usable:
+        raise layoutstore.LayoutStoreError('LAYOUT_PROFILE_UNKNOWN', 'Choose a known display profile before applying.')
+    dispprof.validate_geometry(widgets[0].geometry, profile)
+    try:
+        service = _receiver_service()
+        common = {'reviewed_target': body['expected_target'], 'expected_boot_id': body['expected_boot_id'],
+                  'geometry': widgets[0].geometry.as_dict()}
+        receipt = (service.apply_mapster_layout(**common, opacity=widgets[0].display.opacity)
+                   if widget_id == 'map-main' else service.apply_picker_layout(**common))
+    except (AccessDenied, CredentialError) as error:
+        raise layoutstore.LayoutStoreError(str(error), 'The selected receiver could not accept this layout.') from error
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise layoutstore.LayoutStoreError('LAYOUT_TRANSPORT_FAILED',
+            'The receiver did not confirm this request. Its current state is unknown.') from error
+    acknowledged = receipt['acknowledged']
+    actions = (['move', 'resize'] if 'geometry' in acknowledged else []) + (['opacity'] if 'opacity' in acknowledged else [])
+    refused = ([{'action': receipt['failed_action'], 'error': receipt['error'],
+                 'message': 'The receiver did not confirm this action; its effects are unknown.'}]
+               if receipt.get('failed_action') else [])
+    return {'ok': True, 'applied': bool(actions), 'adapter': 'selected-receiver-bridge',
+            'results': [{'widget': widget_id, 'applied': actions, 'refused': refused,
+                         'observations': [acknowledged['geometry']] if 'geometry' in acknowledged else []}],
+            'store_sync': {'persisted': False},
+            'note': 'Receiver acknowledgement does not confirm visible output or persistence.'}
 
 
 # --------------------------------------------------------------------------------------
@@ -7181,6 +7215,15 @@ class Handler(SimpleHTTPRequestHandler):
             result = netrunner_widget_status()
             self.json_response(result, 200 if result.get('ok') else 409)
             return
+        if p == "/api/widgets/layout/discovery":
+            if not self._require_service_mode() or not self._require_host_session():
+                return
+            if not self._catalog_request_is_empty():
+                self.json_response({'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}, 400)
+                return
+            result = widget_layout_discovery()
+            self.json_response(result, 200 if result.get('ok') else 409)
+            return
         if p == "/api/widgets/layout/map-status":
             if not self._require_service_mode() or not self._require_host_session():
                 return
@@ -7298,7 +7341,11 @@ class Handler(SimpleHTTPRequestHandler):
             # The authoritative device/session document. Stable identity is stored;
             # ifIndex, IPv4, adapter status and the COM number in `candidate` are
             # re-resolved by ContainerId against current Windows state on this request.
-            self.json_response(SESSION.state_document())
+            _clock_sync_tick()
+            document = SESSION.state_document()
+            if isinstance(document.get('active'), dict):
+                document['active']['clock_sync'] = _clock_sync_status()
+            self.json_response(document)
             return
         if p == "/api/rf-bands":
             self.json_response(rf_band_table())
@@ -7553,7 +7600,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if p == "/api/widgets/layout" or p.startswith("/api/widgets/layout/"):
             # Host-local authoring. Save and migrate touch a file on this computer;
-            # apply goes to the runtime adapter, which refuses in this build and says why.
+            # apply verifies an enrolled receiver and its current boot.
             action = "save" if p == "/api/widgets/layout" else p[len("/api/widgets/layout/"):]
             handler = {"save": widget_layout_save, "migrate": widget_layout_migrate,
                        "apply": widget_layout_apply}.get(action)
@@ -7561,8 +7608,17 @@ class Handler(SimpleHTTPRequestHandler):
                 self.json_response({"ok": False, "error": "UNKNOWN_LAYOUT_ACTION",
                                     "message": "No such layout action."}, 404)
                 return
+            if action == 'apply':
+                if not self._require_service_mode() or not self._require_host_session():
+                    return
+                if HOST_STATE.get('shutting_down') or DEVICE_OPERATION_STATE.get('active') or not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+                    self.json_response({'ok': False, 'error': 'DEVICE_BUSY'}, 409)
+                    return
             try:
-                self.json_response(handler(self._read_json_body()))
+                body = self._read_json_body()
+                if action == 'apply' and body.get('confirm') is not True:
+                    raise layoutstore.LayoutStoreError('CONFIRMATION_REQUIRED', 'Confirm the selected receiver before applying.')
+                self.json_response(handler(body))
             except (layoutstore.LayoutStoreError, widgetcfg.WidgetConfigError,
                     dispprof.ProfileError) as e:
                 status = 409 if e.code in {"NO_RUNTIME_ADAPTER", "WIDGET_NOT_FOUND",
@@ -7576,6 +7632,9 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self.json_response({"ok": False, "error": "LAYOUT_OPERATION_FAILED",
                                     "message": sanitize_error(f"{type(e).__name__}: {e}")}, 400)
+            finally:
+                if action == 'apply':
+                    DEVICE_MUTATION_LOCK.release()
             return
         if p == '/api/service-mode/local/credential':
             if not self._require_service_mode(): return

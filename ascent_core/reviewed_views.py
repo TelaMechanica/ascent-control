@@ -219,6 +219,7 @@ def mapster_capabilities(bound):
         'mapster.storage': operation(catalog_url),
         'mapster.deploy': operation(deploy_url),
         'mapster.visibility': operation(show_url and hide_url),
+        'mapster.rc-zoom': operation(rc_url),
     })
 
 def map_document(query):
@@ -231,7 +232,7 @@ def map_document(query):
     report['embedded_receiver_actions'] = [
         name for name, available in (
             ('status', status_url), ('storage', catalog_url), ('deploy', deploy_url),
-            ('visibility', show_url and hide_url),
+            ('visibility', show_url and hide_url), ('rc-zoom', rc_url),
         ) if bound and available
     ]
     if cot_forward_bound():

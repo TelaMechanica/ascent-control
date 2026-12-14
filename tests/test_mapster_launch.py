@@ -154,3 +154,49 @@ def test_invalid_deploy_filename_never_reaches_receiver(tmp_path, filename):
     with pytest.raises(AccessDenied, match='MAPSTER_DATASET_INVALID'):
         ReceiverService.mapster_deploy_package(None, reviewed_target=None, library=tmp_path, filename=filename,
                                                digest='', projection='', tile_count=0, centre=None, check_view=None)
+
+
+def test_mapster_zoom_session_callbacks_and_replacement():
+    from unittest.mock import Mock
+
+    service = Service()
+    service.mapster_rc_control = Mock(return_value={'config': None})
+    actions = app._mapster_receiver_reads(service)['mapster_operations']
+    view = Mock()
+    assert actions['mapster_rc_read'](view) == {'config': None}
+    assert view.called
+    config = {'revision': 1, 'values': [1, 2] + [0] * 33}
+    actions['mapster_rc_apply'](config, view)
+    args = service.mapster_rc_control.call_args.kwargs
+    assert args['configuration'] == config
+    assert args['reviewed_target'] == service.capture_mapster_view()
+    service.mapster_inventory = Mock(return_value=dict(ok=True, installed_version='1.2.2', runtime_verified=True))
+    with pytest.raises(AccessDenied, match='MAPSTER_RUNTIME_UNAVAILABLE'):
+        actions['mapster_rc_apply'](config, view)
+    assert service.mapster_rc_control.call_count == 2
+    legacy = app._mapster_receiver_reads(service)['mapster_operations']
+    assert not {'mapster_rc_read', 'mapster_rc_apply'}.intersection(legacy)
+
+
+@pytest.mark.parametrize('change', ['generation', 'boot', 'runtime', 'closed', 'invalid'])
+def test_mapster_zoom_rejects_stale_write(change):
+    from unittest.mock import Mock
+
+    service = Service()
+    service.mapster_rc_control = Mock()
+    apply = app._mapster_receiver_reads(service)['mapster_operations']['mapster_rc_apply']
+    view = Mock()
+    config = {'revision': 1, 'values': [1, 2] + [0] * 33}
+    if change == 'generation':
+        service.generation += 2
+    elif change == 'boot':
+        service.boot = 'other'
+    elif change == 'runtime':
+        service.running = False
+    elif change == 'closed':
+        view.side_effect = AccessDenied('VIEW_CLOSED')
+    else:
+        config = None
+    with pytest.raises(AccessDenied):
+        apply(config, view)
+    service.mapster_rc_control.assert_not_called()

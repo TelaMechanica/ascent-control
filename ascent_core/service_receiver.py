@@ -712,6 +712,30 @@ class ReceiverService:
     def _require(self):
         if self._enabled() is not True: raise AccessDenied('SERVICE_MODE_PROVIDER_UNAVAILABLE')
 
+    def sync_max_clock(self, *, selection_check):
+        """Set selected enrolled MAX UTC/RTC from this PC and verify readback."""
+        from .receiver_clock import sync_max_clock
+        self._require()
+        selection_check()
+        target = self._selector.capture()
+        if (not target.serial_number or target.device_name.lower() not in
+                ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
+            raise AccessDenied('RECEIVER_CLOCK_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                selection_check()
+                enrollment.check()
+            def execute(command, timeout):
+                return self._transport._run_reviewed_widget_command(enrollment, command, timeout)
+            from . import max_wf_rtc
+            if target.device_name.lower() == max_wf_rtc.MODEL and target.firmware == max_wf_rtc.FIRMWARE:
+                def rtc_execute(command, timeout, *, source_data=None):
+                    check()
+                    return self._transport._run_reviewed_widget_command(
+                        enrollment, command, timeout, source_data=source_data)
+                return max_wf_rtc.recover(enrollment, rtc_execute)
+            return sync_max_clock(execute, check)
+
     def _unit_identity(self, target):
         facts = (getattr(target, 'device_name', None), getattr(target, 'serial_number', None),
                  getattr(target, 'hardware', None))
@@ -1035,6 +1059,22 @@ class ReceiverService:
             return {'ok': True, 'overlay_attached': True,
                     'message': 'The receiver confirmed the Mapster overlay is attached to GlassesUI.'}
         return {'ok': True, 'requested_visibility': 'hide'}
+
+    def layout_bridge_capabilities(self, *, reviewed_target):
+        """Observe layout commands using the selected, enrolled receiver binding."""
+        from .mapster_status import _bridge_request
+
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            reply = _bridge_request(target, enrollment.check, {'cmd': 'get_capabilities'}, timeout=4)
+            enrollment.check()
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return reply
 
     def mapster_renderer_status(self, *, reviewed_target):
         from .mapster_status import CLASSIC_OVERLAY_STATUS_COMMAND, read_mapster_renderer
@@ -1564,6 +1604,59 @@ class ReceiverService:
             if session['boot_id'] and reply.get('rc') == 0:
                 status = outcomes.get(reply.get('stdout', '').strip(), status)
             return {**plan, 'status': status}
+
+    def apply_picker_layout(self, *, reviewed_target, expected_boot_id, geometry):
+        """Send Picker geometry only; an acknowledgement is not visual readback."""
+        from .mapster_status import _bridge_request
+
+        if (not isinstance(expected_boot_id, str)
+                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)
+                or not isinstance(geometry, dict) or set(geometry) != {'x', 'y', 'w', 'h'}
+                or any(type(geometry[k]) is not int for k in geometry)
+                or not 160 <= geometry['w'] <= 1920 or not 90 <= geometry['h'] <= 1080):
+            raise AccessDenied('LAYOUT_REQUEST_INVALID')
+        binding = self.capture_mapster_view()
+        if binding[1] != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if binding != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            raise AccessDenied('LAYOUT_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            def boot_check():
+                reply, session = self._read_widget_session(enrollment, target, ':', 5)
+                if reply.get('rc') != 0 or session.get('boot_id') != expected_boot_id:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+            boot_check()
+            inventory = self._picker_max_inventory(enrollment)
+            if not isinstance(inventory, dict) or inventory.get('state') != 'Loaded':
+                raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
+            caps = _bridge_request(target, enrollment.check, {'cmd': 'get_capabilities'}, timeout=4)
+            if caps.get('version') != '0.2.0' or caps.get('supports_custom_widgets') is not True:
+                raise AccessDenied('LAYOUT_RUNTIME_UNQUALIFIED')
+            targets = caps.get('widget_geometry_targets')
+            if (caps.get('supports_widget_position') is not True
+                    or caps.get('supports_widget_resize') is not True
+                    or not isinstance(targets, list) or 'picker' not in targets):
+                raise AccessDenied('PICKER_GEOMETRY_UNAVAILABLE')
+            boot_check()
+            replies = {}
+            try:
+                reply = _bridge_request(target, enrollment.check,
+                    {'cmd': 'set_widget_geometry', 'widget_id': 'picker',
+                     'x': geometry['x'], 'y': geometry['y'],
+                     'width': geometry['w'], 'height': geometry['h']}, timeout=4)
+                if reply.get('widget_id') != 'picker':
+                    raise AccessDenied('LAYOUT_ACK_INVALID')
+                replies['geometry'] = reply
+                enrollment.check()
+                boot_check()
+            except (AccessDenied, OSError, TimeoutError, TimeoutExpired) as exc:
+                return {'acknowledged': replies, 'failed_action': 'geometry' if not replies else 'session',
+                        'error': str(exc) if isinstance(exc, AccessDenied) else 'LAYOUT_TRANSPORT_FAILED',
+                        'effects': 'unknown'}
+        return {'acknowledged': replies}
 
     def picker_max_inventory(self, *, reviewed_target):
         self._require()

@@ -104,7 +104,7 @@ def test_pc_forward_capability_does_not_enable_receiver_page():
     context = {'receiver_bound': lambda: False, 'cot_forward_bound': lambda: True,
                'map_service': SimpleNamespace(maps_document=lambda **kwargs: {'host_only': kwargs['host_only']}),
                'mapster_capabilities': lambda _: {}, 'status_url': '', 'catalog_url': '',
-               'deploy_url': '', 'show_url': '', 'hide_url': ''}
+               'deploy_url': '', 'show_url': '', 'hide_url': '', 'rc_url': 'fixture'}
     exec(code, context)
     report = context['map_document']({'host_only': ['1']})
     assert report['receiver_bound'] is False
