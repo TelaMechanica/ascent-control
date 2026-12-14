@@ -165,7 +165,7 @@ def _activate(store, approved, widget):
     from . import picker_unload as picker
 
     if widget == 'mapster':
-        current = life.SETTINGS_VERSION
+        current = life.VRX_VERSION
         receiver = dict(name=life.MAPSTER_MAX_RECEIVER_ARCHIVE,
                         version=life.VERSION, sha256=life._RECEIVER)
         template = views.SETTINGS_MAPSTER

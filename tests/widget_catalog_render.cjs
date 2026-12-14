@@ -567,7 +567,29 @@ function mount(request, options={}){
    view.page.close();
   }
  }
- for(const version of ['1.2.3','1.2.4','1.3.0'])for(const loaded of [true,false]){
+ for(const stock of [true,false])for(const loaded of [true,false]){
+  let action;
+  const release_id=stock?'mapster-classic-stock-1.2.5':'mapster-classic-1.2.5';
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    assert(!action);action=body;return {ok:true,reboot_required:stock};
+   }
+   const present=action?!loaded:loaded;
+   const offer={available:true,offers:[{release_id,receiver_payload_version:'1.2.5'}]};
+   return {...verified,receiver:classic,selection_epoch:17,
+    mapster_inventory:{files_present:present,runtime_verified:present,stock},
+    lifecycle:{...bound,receiver:classic,widgets:{mapster:{receiver_state:present?'running':'absent',
+     receiver_payload_version:present?'1.2.5':null,operations:{[present?'unload':'load']:offer}}}}};
+  },{advanced:false,selectedTarget:classic});
+  await flush();
+  await button(view.root,loaded?'Unload':'Load 1.2.5').onclick();await flush();
+  assert.equal(action.release_id,release_id);
+  assert.equal(action.expected_selection_epoch,17);
+  assert.equal(action.expected_boot_id,bootId);
+  assert(view.root.textContent.includes(stock?'Restart the receiver':'Widget status verified.'));
+  view.page.close();
+ }
+ for(const version of ['1.2.3','1.2.4','1.2.5','1.3.0'])for(const loaded of [true,false]){
   let action;
   const view=mount(async(path,method,body)=>{
    if(path.endsWith('/manager/action')){

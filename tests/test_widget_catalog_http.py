@@ -34,7 +34,7 @@ def test_manager_status_requires_one_verified_receiver_boot(path, server, monkey
     last = SimpleNamespace(**vars(first)) if change == 'binding' else first
     if change == 'binding':
         last.binding = ReceiverBinding(2, 'fixture', 'attached')
-    targets = iter((first, last))
+    targets = iter((first, first, last) if provider == 'classic' else (first, last))
     replies = iter((boot, {'boot': other, 'missing': 'unavailable'}.get(change, boot)))
     commands = []
 
@@ -479,7 +479,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler) as server:
 
 
 @pytest.mark.parametrize('action,version', [('install', '1.2.3'), ('unload', '1.2.3'),
-                                            ('install', '1.2.4'), ('unload', '1.2.4'), ('update', '1.2.4')])
+                                            ('install', '1.2.4'), ('unload', '1.2.4'), ('update', '1.2.4'),
+                                            ('rollback', '1.2.4'), ('update', '1.2.5')])
 def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action, version):
     from types import SimpleNamespace
 
@@ -494,7 +495,8 @@ def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action, v
     body = dict(widget_id='mapster', action=action, release_id='mapster-max-' + version,
                 expected_target=target, expected_boot_id=boot, expected_selection_epoch=7, confirm=True)
     endpoint = '/api/widgets/manager/action'
-    for invalid in [dict(expected_selection_epoch=6), dict(expected_selection_epoch=True), dict(action='rollback'), dict(release_id='mapster-max-1.2.2'),
+    for invalid in [dict(expected_selection_epoch=6), dict(expected_selection_epoch=True),
+                    dict(action='rollback', release_id='mapster-max-1.2.5'), dict(release_id='mapster-max-1.2.2'),
                     dict(expected_boot_id='22345678-1234-1234-1234-123456789abc'), dict(confirm=False)]:
         assert request(server, 'POST', endpoint, token=TOKEN, body=body | invalid)[0] == 409
     assert not calls

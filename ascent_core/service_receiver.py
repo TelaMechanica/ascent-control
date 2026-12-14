@@ -3536,6 +3536,78 @@ echo NETRUNNER_STARTUP_SAVED
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         return classify(receiver, reply)
 
+    def mapster_classic_inventory(self, *, reviewed_target, boot_id, library, action='status', stock=False):
+        from .mapster_status import (
+            CLASSIC_LOAD_ARCHIVE, CLASSIC_RESTORE_ARCHIVE, CLASSIC_STATUS_ARCHIVE, CLASSIC_UNLOAD_ARCHIVE,
+            CLASSIC_STOCK_ABSENCE_COMMAND, classic_boot_guard, run_mapster_classic_stock_action,
+            run_mapster_classic_industrial_reload, run_mapster_classic_industrial_unload, run_mapster_classic_inventory,
+        )
+        from .tracker_bench import verified_support_files
+        from .mapster_status import CLASSIC_PACKAGE
+
+        guard = classic_boot_guard(boot_id)
+        if reviewed_target != self.capture_mapster_view():
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        from .receiver_profiles import widget_dependency_plan
+        plan = widget_dependency_plan(target.device_name, target.hardware, target.firmware)
+        if not plan or plan['definition_id'] != 'vrx.classic':
+            raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
+        if action not in ('status', 'install', 'unload'):
+            raise AccessDenied('MAPSTER_ACTION_INVALID')
+        try:
+            archives = verified_support_files(library, CLASSIC_PACKAGE)
+        except (OSError, ValueError):
+            raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED') from None
+        with self.enrolled(target, key_type=None) as enrollment:
+            def check():
+                enrollment.check()
+                if target.binding != self._selector.capture().binding:
+                    raise AccessDenied('RECEIVER_BINDING_CHANGED')
+
+            def execute(command, timeout):
+                check()
+                reply = self._transport._run_reviewed_widget_command(enrollment, guard + command, timeout)
+                if reply.get("rc") == 87:
+                    raise AccessDenied("WIDGET_BOOT_CHANGED")
+                check()
+                return reply
+
+            status = archives[CLASSIC_STATUS_ARCHIVE]
+            if action == 'status':
+                report = run_mapster_classic_inventory(status, execute)
+                if report.get('ok') is True and report.get('state') in ('stock_loaded', 'stock_unloaded', 'stock_staged'):
+                    return {**report, 'stock_kit_verified': True}
+                if report.get('error') == 'MAPSTER_CLASSIC_INVENTORY_UNVERIFIED':
+                    absent = execute(CLASSIC_STOCK_ABSENCE_COMMAND, 10)
+                    if absent.get('rc') == 0 and absent.get('stdout') == 'MAPSTER_CLASSIC_RUNTIME_ABSENT\n':
+                        return {'ok': True, 'state': 'stock_absent', 'stock_kit_verified': True}
+                return report
+            if stock:
+                def stock_stage(program, transfer, command, timeout):
+                    check()
+                    reply = self._transport._stage_stock_classic_mapster(
+                        enrollment, program, transfer, command, timeout, boot_id=boot_id)
+                    check()
+                    return reply
+
+                return run_mapster_classic_stock_action(status, archives, execute, stock_stage, action=action)
+            load, restore = archives[CLASSIC_LOAD_ARCHIVE], archives[CLASSIC_RESTORE_ARCHIVE]
+            if action == 'unload':
+                return run_mapster_classic_industrial_unload(status, archives[CLASSIC_UNLOAD_ARCHIVE],
+                                                             load, restore, execute)
+
+            def stage(transfer, command, timeout):
+                check()
+                reply = self._transport._restore_reviewed_classic_mapster(
+                    enrollment, transfer, command, timeout, boot_id=boot_id)
+                check()
+                return reply
+
+            return run_mapster_classic_industrial_reload(status, load, restore, execute, stage)
+
     def mapster_max_operation(self, *, reviewed_target, boot_id, library, action=None, release_id=None):
         """Observe or change only the approved engine on the selected shared platform."""
         from .mapster_lifecycle import max_inventory, run_max_lifecycle

@@ -1066,6 +1066,75 @@ echo PICKER_TRANSFER_VERIFIED
             raise AccessDenied('PICKER_TRANSFER_UNCONFIRMED')
         return {'remote_path': path}
 
+    def _restore_reviewed_classic_mapster(self, enrollment, transfer, command, timeout, *, boot_id):
+        from .mapster_status import CLASSIC_RESTORE_TRANSFER_DIGEST, _CLASSIC_LOAD_PROGRAM, _CLASSIC_RESTORE_FILES
+
+        return self._stage_reviewed_classic_mapster(
+            enrollment, transfer, command, timeout, boot_id, _CLASSIC_LOAD_PROGRAM,
+            CLASSIC_RESTORE_TRANSFER_DIGEST, '.mapster-classic-load', _CLASSIC_RESTORE_FILES)
+
+    def _stage_stock_classic_mapster(self, enrollment, program, transfer, command, timeout, *, boot_id):
+        from .mapster_status import (
+            CLASSIC_STOCK_FILES, _CLASSIC_RESTORE_FILES,
+            _CLASSIC_STOCK_INSTALL_PROGRAM, _CLASSIC_STOCK_RELOAD_PROGRAM,
+            _CLASSIC_STOCK_TRANSFER_DIGEST, _CLASSIC_STOCK_RELOAD_TRANSFER_DIGEST,
+        )
+
+        if program is _CLASSIC_STOCK_INSTALL_PROGRAM:
+            selection = (_CLASSIC_STOCK_TRANSFER_DIGEST, '.mapster-classic-stock', CLASSIC_STOCK_FILES)
+        elif program is _CLASSIC_STOCK_RELOAD_PROGRAM:
+            selection = (_CLASSIC_STOCK_RELOAD_TRANSFER_DIGEST, '.mapster-classic-load', _CLASSIC_RESTORE_FILES)
+        else:
+            raise AccessDenied('MAPSTER_CLASSIC_TRANSFER_UNVERIFIED')
+        return self._stage_reviewed_classic_mapster(enrollment, transfer, command, timeout, boot_id, program, *selection)
+
+    def _stage_reviewed_classic_mapster(
+        self, enrollment, transfer, command, timeout, boot_id, program, digest, directory, files,
+    ):
+        from .mapster_status import classic_boot_guard
+        guard = classic_boot_guard(boot_id)
+        if (not isinstance(transfer, bytes) or not 0 < len(transfer) <= 2 * 1024 * 1024
+                or hashlib.sha256(transfer).hexdigest() != digest
+                or type(timeout) is not int or not isinstance(command, str)
+                or program.command_timeouts.get(hashlib.sha256(command.encode()).hexdigest()) != timeout):
+            raise AccessDenied('MAPSTER_CLASSIC_TRANSFER_UNVERIFIED')
+        cleanup_paths = ' '.join(f'"$stage/{name}"' for name in files)
+        prepare_parent = ''
+        if directory == '.mapster-classic-stock':
+            prepare_parent = ('test "$(readlink -f /usrdata)" = /usrdata\n'
+                              'test ! -L /usrdata/ascent\n'
+                              'mkdir -p /usrdata/ascent\n')
+        staged_command = f"""set -eu
+{guard}umask 077
+stage=/usrdata/ascent/{directory}
+{prepare_parent}test -d /usrdata/ascent
+test ! -L /usrdata/ascent
+test "$(readlink -f /usrdata/ascent)" = /usrdata/ascent
+mkdir "$stage"
+cleanup() {{
+    rm -f {cleanup_paths}
+    rmdir "$stage"
+}}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+tar -xf - -C "$stage"
+(
+{command}
+)
+"""
+        with self._authenticated_args(
+            enrollment.target, enrollment.host_public_key, enrollment.credential,
+            enrollment.check, stdin=True, channel_timeout=timeout + 5,
+        ) as (args, env), TemporaryFile() as source:
+            source.write(transfer)
+            source.seek(0)
+            enrollment.check()
+            code, reply = self._capture([*args, staged_command], env, source=source, timeout=timeout)
+        enrollment.check()
+        if code == 87:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        return {'rc': code, 'stdout': reply.decode('utf-8', errors='replace')}
+
     _WIDGET_RC_SENTINEL = '__AC_WIDGET_RC__'
 
     def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):

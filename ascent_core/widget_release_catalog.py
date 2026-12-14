@@ -185,8 +185,17 @@ def _component(entry, kind, data):
         _check(manifest['id'] == widget, 'Component widget differs')
 
 
+def support_archives(filename):
+    # The catalog authenticates the complete ZIP. Only host-reviewed archive
+    # sets can extend the standard three members of a distribution.
+    if filename == 'ascent-mapster-1.2.5.zip':
+        from .mapster_status import CLASSIC_ARCHIVES
+        return CLASSIC_ARCHIVES
+    return {}
+
+
 def verify_package(catalog, filename, package, *, previous=None):
-    """Check one exact unified ZIP and its three members without extracting or executing code."""
+    """Check one exact unified ZIP and all its members without extracting or executing code."""
     doc = validate_catalog(catalog, previous=previous)
     entry = next((r for r in doc['releases'] if r['package']['name'] == filename), None)
     _check(entry is not None, 'Unlisted package')
@@ -195,6 +204,7 @@ def verify_package(catalog, filename, package, *, previous=None):
            sha256(package).hexdigest() == entry['package']['sha256'], 'Package digest or size differs')
     manifest = {'id': entry['widget'], 'schema': PACKAGE_SCHEMA, 'version': entry['version']}
     expected = {entry[key]['name']: entry[key]['sha256'] for key in ('provider', 'bundle')}
+    expected.update(support_archives(filename))
     expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     try:
         with ZipFile(BytesIO(package)) as archive:

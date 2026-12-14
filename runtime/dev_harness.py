@@ -987,6 +987,13 @@ def netrunner_widget_status(*, include_panel=True):
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['mapster_inventory'] = {'ok': False, 'error': 'MAPSTER_STATUS_UNAVAILABLE'}
         from ascent_core import tracker_bench
+        if family == 'classic':
+            from ascent_core.mapster_status import classic_manager_status
+            try:
+                report['mapster_inventory'] = classic_manager_status(
+                    service, (binding, target), initial_session['boot_id'], local_settings.widget_library_root())
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                report['mapster_inventory'] = {'ok': False, 'error': 'MAPSTER_STATUS_UNAVAILABLE'}
         packages = tracker_bench.discover({'library': local_settings.widget_library_root()}, pins)
         current_binding, session = service.widget_manager_session()
         if current_binding != binding or report['receiver'].get('device_id') != session['receiver_id']:
@@ -1048,6 +1055,14 @@ def netrunner_widget_action(body):
                   body['action'], local_settings.widget_library_root(), local_settings.config_root())
             return {'ok': True, 'widget_id': 'tracker', 'action': body['action']}
         if body['widget_id'] == 'mapster':
+            from ascent_core.mapster_status import CLASSIC_RELEASES
+            if body['release_id'] in CLASSIC_RELEASES:
+                result = service.mapster_classic_inventory(
+                    reviewed_target=(binding, body['expected_target']), boot_id=session['boot_id'],
+                    library=local_settings.widget_library_root(), action=body['action'],
+                    stock=CLASSIC_RELEASES[body['release_id']])
+                return dict(ok=True, widget_id='mapster', action=body['action'],
+                            reboot_required=result.get('reboot_required') is True)
             service.mapster_max_operation(
                 reviewed_target=(binding, body['expected_target']), boot_id=session['boot_id'],
                 library=local_settings.widget_library_root(), action=body['action'], release_id=body['release_id'])

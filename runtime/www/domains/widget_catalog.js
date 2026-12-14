@@ -225,12 +225,13 @@
       const priorReport=verifiedReport;
       verifiedReport=null;observations.clear();renderStatus();
       receiverNotice.textContent=operation?'Applying receiver widget change…':'Reading receiver widgets…';
-      let actionProblem='';
+      let actionProblem='',restartRequired=false;
       try{
         if(operation){
           const {version,...body}=operation;
           const reply=await request('/api/widgets/manager/action','POST',body).catch(()=>null);
           if(closed)return;
+          restartRequired=reply?.ok===true&&reply.reboot_required===true;
           if(reply?.ok!==true){
             if(operation.widget_id==='mapster'&&['MAPSTER_REVIEWED_PACKAGE_REQUIRED','WIDGET_PROVIDER_ARCHIVE_UNVERIFIED','WIDGET_ARCHIVE_INVALID'].includes(reply?.error))
               actionProblem='Import the verified Mapster ZIP and retry.';
@@ -324,6 +325,9 @@
             if(operation.action==='unload'){
               if(state?.receiver_state!=='absent'||report.mapster_inventory?.files_present!==false)
                 actionProblem='The receiver did not verify Mapster removal.';
+            }else if(restartRequired&&state?.receiver_state==='runtime_unavailable'&&
+                     state.receiver_payload_version===operation.version){
+              actionProblem='Restart the receiver to finish Mapster setup. Runtime unconfirmed.';
             }else if(state?.receiver_state!=='running'||state.receiver_payload_version!==operation.version||
                      report.mapster_inventory?.runtime_verified!==true)
               actionProblem='The receiver did not verify the Mapster runtime.';
@@ -419,13 +423,14 @@
           if(typeof version==='string'&&version)
             observe('mapster',version,mapster.receiver_state==='running'?'Loaded':'Runtime unavailable',
               lifecycleActions('mapster').filter(entry=>entry.action==='unload'?
-                entry.version===version:['update','rollback'].includes(entry.action)));
+                entry.version===version:['install','update','rollback'].includes(entry.action)));
         }else if(mapster?.receiver_state==='absent'){
           const actions=lifecycleActions('mapster').filter(entry=>entry.action==='install');
           observe('mapster','—','Unloaded',actions,!actions.length);
         }
         renderStatus();
-        receiverNotice.textContent=actionProblem||(operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
+        receiverNotice.textContent=actionProblem||(restartRequired?'Restart the receiver to finish applying Mapster changes.':
+          operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){
         if(!closed){
           onReceiverReport?.(null);

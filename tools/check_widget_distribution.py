@@ -16,7 +16,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ascent_core import tracker_bench
 
-PACKAGES = ('ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.3.zip', 'ascent-picker-1.2.9.zip', 'ascent-netrunner-2.10.11.zip', 'ascent-netrunner-2.10.12.zip')
+PACKAGES = ('ascent-mapster-1.2.5.zip', 'ascent-mapster-1.2.4.zip', 'ascent-mapster-1.2.3.zip', 'ascent-picker-1.2.9.zip', 'ascent-netrunner-2.10.11.zip', 'ascent-netrunner-2.10.12.zip')
 
 
 def check_picker_provider(library, desktop):
@@ -202,6 +202,12 @@ def check(package, source, receiver_bundle, *, output_directory=None):
             desktop: desktop_archive.read_bytes(),
             receiver: receiver_bundle.read_bytes(),
         }
+        support = tracker_bench.widget_release_catalog.support_archives(package)
+        for filename, expected in support.items():
+            data = _read_local(receiver_bundle.parent / filename, tracker_bench.MAX_CONSOLIDATED_BYTES)
+            if sha256(data).hexdigest() != expected:
+                raise ValueError('Receiver support archive differs')
+            components[filename] = data
         with ZipFile(downloads / package, 'w') as archive:
             for name, data in sorted(components.items()):
                 archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
@@ -217,6 +223,8 @@ def check(package, source, receiver_bundle, *, output_directory=None):
         for name in (desktop, receiver):
             if (library / name).read_bytes() != components[name]:
                 raise ValueError(f'Imported component differs from {name}')
+        if support:
+            tracker_bench.verified_support_files(library, package)
         if widget == 'mapster':
             check_mapster(library, desktop, root)
         if widget == 'picker':

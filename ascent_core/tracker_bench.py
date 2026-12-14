@@ -24,7 +24,7 @@ MAX_BUNDLE = 'ascent-tracker-widget-max-9e10d47.zip'
 STATUS_DESKTOP_BUNDLE = 'ascent-tracker-home-view-46c5e91.zip'
 PREVIOUS_STATUS_BUNDLE = 'ascent-tracker-home-view-3e35958.zip'
 STATION_PACKAGE = 'ascent-tracker-0.2.0.zip'
-STATION_CATALOG_SHA256 = '29440957d997ec8b258c515558ca4b1c1ef72fe79b403aab8c1ed490f1fca14e'
+STATION_CATALOG_SHA256 = 'e57b38fb1e6d8b65399134c6d01770ba3148eb47ebd0132c820e34b3aecc9c37'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -99,6 +99,12 @@ def manager_release_supported(widget, action, release_id):
     A catalog entry alone does not add a transport, platform variant or grant.
     Retained pre-catalog generations have explicitly bounded recovery operations.
     """
+    if widget == 'mapster' and isinstance(release_id, str):
+        from .mapster_status import CLASSIC_RELEASES
+        if release_id in CLASSIC_RELEASES:
+            from .mapster_status import CLASSIC_PACKAGE
+            return action in ('install', 'unload') and any(
+                row['package']['name'] == CLASSIC_PACKAGE for row in _catalog_rows(manager_catalog()))
     if widget == 'tracker' and release_id == 'tracker-max-wf-station':
         return action in ('install', 'unload', 'recover')
     if widget == 'netrunner' and (release_id is None or isinstance(release_id, str)
@@ -132,11 +138,11 @@ def manager_release_supported(widget, action, release_id):
                 or row['bundle']['name'] != bundle):
             continue
         if widget == 'mapster':
-            from .mapster_lifecycle import VERSION, providers, _EXTRA_PROVIDERS
+            from .mapster_lifecycle import VERSION, providers
             if version != VERSION and version in providers() and release_id == "mapster-max-" + version:
                 return (action in ("install", "unload", "update")
                         or (action == 'rollback' and any(tuple(map(int, v.split('.'))) >
-                            tuple(map(int, version.split('.'))) for v in _EXTRA_PROVIDERS)))
+                            tuple(map(int, version.split('.'))) for v in providers())))
             if version == VERSION and release_id == 'mapster-max-' + version:
                 return action in ('install', 'unload')
         elif widget == 'picker':
@@ -205,6 +211,10 @@ def _store(library, filename, data):
 
 
 UNIFIED_WIDGET_SPECS = {
+    'ascent-mapster-1.2.5.zip': (
+        'mapster', '1.2.5', reviewed_views.VRX_MAPSTER,
+        'ascent-mapster-bench-545bc90.zip', 'ascent-mapster-max-1.2.3.zip',
+    ),
     'ascent-mapster-1.2.4.zip': (
         'mapster', '1.2.4', reviewed_views.SETTINGS_MAPSTER,
         'ascent-mapster-bench-b622635.zip', 'ascent-mapster-max-1.2.3.zip',
@@ -319,19 +329,34 @@ def verify_provider_import(folder, widget, version, desktop):
         raise PackageInvalid('Widget release components differ')
 
 
+def verified_support_files(library, package):
+    '''Bind the full imported release and every component to one catalog snapshot.'''
+    support = widget_release_catalog.support_archives(package)
+    if not support or package not in UNIFIED_WIDGET_SPECS:
+        raise PackageInvalid('Unsupported widget archive set')
+    with open_folder(library) as folder:
+        raw = folder.read(package, folder.stat(package), MAX_CONSOLIDATED_BYTES)
+        _, components = _unified_widget(raw, package, {})
+        for name, data in components.items():
+            if folder.read(name, folder.stat(name), MAX_CONSOLIDATED_BYTES) != data:
+                raise PackageInvalid('Widget release components differ')
+    return {name: components[name] for name in support}
+
+
 def _unified_widget(data, name, pins, *, prepare_netrunner=None):
     identity = UNIFIED_WIDGET_SPECS.get(name)
     if identity is None:
         return None
     widget, version, review, desktop, receiver = identity
-    if name in _netrunner_updates:
+    support = widget_release_catalog.support_archives(name)
+    if name in _netrunner_updates or support:
         widget_release_catalog.verify_package(manager_catalog(), name, data)
     if widget in ('mapster', 'picker') and _active_catalog is not None:
         from .mapster_lifecycle import _EXTRA_PROVIDERS
         from .picker_unload import EXTRA_RELEASES
         if version in (_EXTRA_PROVIDERS if widget == 'mapster' else EXTRA_RELEASES):
             widget_release_catalog.verify_package(manager_catalog(), name, data)
-    expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
+    expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2], **support}
     # Only the original unversioned bundles predate widget-package.json.
     if name != f'ascent-{widget}.zip':
         manifest = {'id': widget, 'schema': 'ascent.widget.package.v1', 'version': version}
@@ -601,10 +626,22 @@ def receiver_lifecycle(report, packages):
         installed = mapster.get('installed_version')
         mapster_state = 'unknown'
         offers = []
-        if reviewed_release and mapster.get('ok') is True and mapster.get('stock') is not True:
+        if family == 'classic' and mapster.get('ok') is True:
+            release, version = reviewed_release
+            if mapster.get('stock') is True:
+                release = 'mapster-classic-stock-1.2.5'
+            if mapster.get('files_present') is False and installed is None:
+                mapster_state = 'absent'
+            elif mapster.get('files_present') is True and installed == version:
+                mapster_state = 'running' if mapster.get('runtime_verified') is True else 'runtime_unavailable'
+                if mapster.get('unload_available') is True:
+                    offers.append(dict(action='unload', id=release, version=version))
+            if mapster_state in ('absent', 'runtime_unavailable') and mapster.get('load_available') is True:
+                offers.append(dict(action='install', id=release, version=version))
+        elif reviewed_release and mapster.get('ok') is True and mapster.get('stock') is not True:
             release, version = reviewed_release
             from .mapster_inventory import supported_versions
-            from .mapster_lifecycle import VERSION, providers, _EXTRA_PROVIDERS
+            from .mapster_lifecycle import VERSION, VRX_VERSION, providers, _EXTRA_PROVIDERS
             candidate = mapster.get('lifecycle_release')
             if candidate is not None:
                 if (candidate not in tuple('mapster-max-' + v for v in providers())
@@ -621,7 +658,7 @@ def receiver_lifecycle(report, packages):
                 if (mapster_state == 'running' and version in providers()
                         and tuple(map(int, installed.split('.'))) < tuple(map(int, version.split('.')))):
                     offers.append({'action': 'update', 'id': release, 'version': version})
-                if installed in _EXTRA_PROVIDERS and mapster_state == 'running':
+                if installed in (*_EXTRA_PROVIDERS, VRX_VERSION) and mapster_state == 'running':
                     retained = {item.get('version') for item in packages if item.get('id') == 'mapster'
                                 and item.get('kind') == 'unified' and item.get('source') == 'library'}
                     prior = [v for v in providers() if v != VERSION and v in retained

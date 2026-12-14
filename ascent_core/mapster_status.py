@@ -353,6 +353,14 @@ def build_mapster_classic_stock_transfer(archive, *, reload=False):
     return transfer
 
 
+def classic_boot_guard(boot_id):
+    """Pin each request to the boot observed by Widget Manager."""
+    from .mapster_lifecycle import _BOOT
+    if not isinstance(boot_id, str) or not _BOOT.fullmatch(boot_id):
+        raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+    return f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 87\n'
+
+
 CLASSIC_STOCK_ABSENCE_COMMAND = """set -eu
 parent=/usrdata/ascent
 root="$parent/native-widgets-v1"
@@ -382,6 +390,44 @@ _CLASSIC_STOCK_WORKERS = {
     CLASSIC_STOCK_LIFECYCLE_ARCHIVE: _CLASSIC_STOCK_UNLOAD_PROGRAM,
     CLASSIC_STOCK_DETACH_ARCHIVE: _CLASSIC_STOCK_DETACH_PROGRAM,
 }
+
+
+CLASSIC_PACKAGE = 'ascent-mapster-1.2.5.zip'
+CLASSIC_ARCHIVES = {
+    CLASSIC_STATUS_ARCHIVE: _CLASSIC_STATUS_PROGRAM.archive_digest,
+    CLASSIC_LOAD_ARCHIVE: _CLASSIC_LOAD_PROGRAM.archive_digest,
+    CLASSIC_UNLOAD_ARCHIVE: _CLASSIC_UNLOAD_PROGRAM.archive_digest,
+    CLASSIC_RESTORE_ARCHIVE: _CLASSIC_RESTORE_DIGEST,
+    CLASSIC_STOCK_PAYLOAD: _CLASSIC_STOCK_PAYLOAD_DIGEST,
+    **{name: program.archive_digest for name, program in _CLASSIC_STOCK_WORKERS.items()},
+}
+CLASSIC_RELEASES = {'mapster-classic-1.2.5': False, 'mapster-classic-stock-1.2.5': True}
+
+
+def classic_manager_status(service, reviewed_target, boot_id, library):
+    inventory = service.mapster_classic_inventory(
+        reviewed_target=reviewed_target, boot_id=boot_id, library=library)
+    state = inventory.get('state')
+    if inventory.get('ok') is not True or state not in (
+            'stock_absent', 'stock_staged', 'stock_unloaded', 'stock_loaded', 'unloaded', 'loaded'):
+        return {'ok': False, 'error': 'MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED'}
+    stock = state.startswith('stock_')
+    loaded = state in ('loaded', 'stock_loaded')
+    staged = state == 'stock_staged'
+    verified = (inventory.get('stock_kit_verified') is True if stock
+                else mapster_classic_packages_available(library, unloading=loaded))
+    active = False
+    if loaded and inventory.get('runtime_active') is True:
+        try:
+            renderer = service.mapster_renderer_status(reviewed_target=reviewed_target)
+            active = renderer.get('connected') is True and renderer.get('engine_publishing') is True
+        except (AccessDenied, OSError):
+            # Preserve verified file evidence even if the renderer is down.
+            pass
+    return dict(ok=True, stock=stock, files_present=loaded or staged,
+                installed_version='1.2.5' if loaded or staged else None,
+                runtime_verified=active, load_available=verified and not loaded,
+                unload_available=verified and loaded)
 
 
 def verify_mapster_classic_stock_kit(archives):
