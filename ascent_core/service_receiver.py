@@ -3824,7 +3824,7 @@ echo NETRUNNER_STARTUP_SAVED
         from .tracker_bench import verified_support_files
         from .mapster_status import (
             CLASSIC_PACKAGE, INDUSTRIAL_PACKAGE, INDUSTRIAL_START, INDUSTRIAL_RELEASE,
-            industrial_ready, industrial_paired, run_industrial_start,
+            industrial_ready, industrial_paired, industrial_upgrade_ready, run_industrial_start,
         )
 
         guard = classic_boot_guard(boot_id)
@@ -3837,12 +3837,12 @@ echo NETRUNNER_STARTUP_SAVED
         plan = widget_dependency_plan(target.device_name, target.hardware, target.firmware)
         if not plan or plan['definition_id'] != 'vrx.classic':
             raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
-        if action not in ('status', 'install', 'unload'):
-            raise AccessDenied('MAPSTER_ACTION_INVALID')
         industrial_start = industrial_release == INDUSTRIAL_START
+        if action not in ('status', 'install', 'unload') and not (industrial_start and action == 'update'):
+            raise AccessDenied('MAPSTER_ACTION_INVALID')
         if (industrial_release not in (None, INDUSTRIAL_START, INDUSTRIAL_RELEASE)
                 or industrial_release and (stock or action == 'status')
-                or industrial_start and action != 'install'):
+                or industrial_start and action not in ('install', 'update')):
             raise AccessDenied('MAPSTER_ACTION_INVALID')
         try:
             from pathlib import Path
@@ -3929,7 +3929,7 @@ echo NETRUNNER_STARTUP_SAVED
                         enrollment, transfer, command, timeout, boot_id=boot_id)
                     check()
                     return reply
-                return run_industrial_start(archives, execute, migration_stage)
+                return run_industrial_start(archives, execute, migration_stage, upgrade=action == 'update')
             if action == 'status':
                 report = run_mapster_classic_inventory(status, execute)
                 if report.get('ok') is True and report.get('state') in ('loaded', 'unloaded'):
@@ -3938,6 +3938,10 @@ echo NETRUNNER_STARTUP_SAVED
                         return {**report, 'industrial_paired': True,
                                 'installed_version': '1.2.6' if report['state'] == 'loaded' else None,
                                 'missing_pair': package != INDUSTRIAL_PACKAGE}
+                if (package == INDUSTRIAL_PACKAGE and report.get('ok') is True
+                        and report.get('state') == 'legacy_running'):
+                    return {**report, 'industrial_upgrade_ready': (
+                        not industrial_paired(execute, loaded=False) and industrial_upgrade_ready(execute))}
                 if (package == INDUSTRIAL_PACKAGE and report.get('ok') is True
                         and report.get('state') in ('legacy_stopped', 'migrated_stopped')):
                     industrial_paired(execute, loaded=False)

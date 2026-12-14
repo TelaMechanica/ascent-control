@@ -427,7 +427,10 @@
         }
         const mapster=widgets?.mapster;
         if(mapster?.legacy===true&&mapster.receiver_state==='running'){
-          observe('mapster','Legacy','Engine running · Industrial AC migration required',[]);
+          const upgrades=lifecycleActions('mapster').filter(entry=>entry.action==='update'&&
+            Number.isInteger(report.selection_epoch));
+          observe('mapster','Legacy',upgrades.length?'Upgrade restarts Mapster and Picker':
+            'Engine running · Industrial AC migration required',upgrades);
         }else if(mapster?.receiver_state==='runtime_unavailable'&&mapster.receiver_payload_version===null){
           const entries=lifecycleActions('mapster').filter(entry=>entry.action==='install');
           observe('mapster','—','Industrial AC stopped · Load starts Mapster and Picker',entries,!entries.length);

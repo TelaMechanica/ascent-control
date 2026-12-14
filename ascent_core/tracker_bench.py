@@ -102,7 +102,7 @@ def manager_release_supported(widget, action, release_id):
     if widget == 'mapster' and isinstance(release_id, str):
         from .mapster_status import CLASSIC_RELEASES, INDUSTRIAL_PACKAGE, INDUSTRIAL_START, INDUSTRIAL_RELEASE
         if release_id in (INDUSTRIAL_START, INDUSTRIAL_RELEASE):
-            allowed = ('install',) if release_id == INDUSTRIAL_START else ('install', 'unload')
+            allowed = ('install', 'update') if release_id == INDUSTRIAL_START else ('install', 'unload')
             return action in allowed and any(
                 row['package']['name'] == INDUSTRIAL_PACKAGE for row in _catalog_rows(manager_catalog()))
         if release_id in CLASSIC_RELEASES:
@@ -657,7 +657,10 @@ def receiver_lifecycle(report, packages):
             if mapster.get('legacy') is True:
                 running = (mapster.get('engine_running') is True and mapster.get('files_present') is True
                            and installed is None and mapster.get('lifecycle_release') is None)
-                widget('mapster', 'running' if running else 'unknown', None, ())
+                if running and mapster.get('upgrade_available') is True:
+                    from .mapster_status import INDUSTRIAL_START
+                    offers.append(dict(action='update', id=INDUSTRIAL_START, version='1.2.6'))
+                widget('mapster', 'running' if running else 'unknown', None, offers)
                 if running:
                     widgets['mapster']['legacy'] = True
                 return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],

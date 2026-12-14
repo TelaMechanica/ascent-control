@@ -191,6 +191,13 @@ def test_migration_verifies_before_write_and_stops_on_lost_reply(monkeypatch):
     with pytest.raises(AccessDenied, match='OWNERSHIP_UNVERIFIED'):
         ms.run_industrial_start(archives, execute, stage)
     stage.assert_not_called()
+    stop = Mock(return_value=dict(rc=255, stdout=''))
+    def lose_stop(command, timeout):
+        return stop() if command == ms._INDUSTRIAL_STOP else execute(command, timeout)
+    with pytest.raises(AccessDenied, match='STOP_UNCONFIRMED'):
+        ms.run_industrial_start(archives, lose_stop, stage, upgrade=True)
+    stop.assert_called_once()
+    stage.assert_not_called()
     state = 'legacy_stopped'
     with pytest.raises(AccessDenied, match='MIGRATION_UNCONFIRMED'):
         ms.run_industrial_start(archives, execute, stage)
@@ -226,3 +233,39 @@ def test_industrial_migration_transport_pins_every_input():
     with pytest.raises(AccessDenied, match='TRANSFER_UNVERIFIED'):
         ssh._migrate_classic_mapster(None, b'unreviewed', 'switch', 35, boot_id=BOOT)
     ssh._capture.assert_not_called()
+
+
+def test_legacy_running_requires_idle_proof_for_explicit_upgrade(tmp_path):
+    service = Mock()
+    for ready in (None, False, True):
+        service.mapster_classic_inventory.return_value = dict(
+            ok=True, state='legacy_running', runtime_active=True, industrial_upgrade_ready=ready)
+        inventory = ms.classic_manager_status(service, TARGET, BOOT, tmp_path)
+        report = dict(receiver=TARGET, receiver_session=SESSION, mapster_inventory=inventory)
+        row = tracker_bench.receiver_lifecycle(report, [])['widgets']['mapster']
+        assert row['legacy'] and row['receiver_payload_version'] is None
+        assert not row['operations']['load']['available']
+        assert not row['operations']['unload']['available']
+        assert row['operations']['update']['available'] == (ready is True)
+
+
+@pytest.mark.parametrize('change', ['', 'busy=1', 'faulted=1', 'lifecycle=0', 'loaded=0', 'result=busy',
+                                    'busy=0 busy=0', 'busy=', 'bad'])
+def test_industrial_picker_pause_fence(tmp_path, change):
+    import subprocess
+    # Exercise the actual parser without using any device or issuer credentials.
+    reply = 'STATUS busy=0 faulted=0 lifecycle=1 loaded=1 result=status'
+    if change:
+        key = change.split('=')[0]
+        reply = ' '.join(change if token.startswith(key + '=') else token for token in reply.split())
+        if change == 'bad':
+            reply += ' bad'
+    client = tmp_path / 'ascent_picker_ipc_client'
+    client.write_text('#!/bin/sh\nread cmd\necho "$cmd" >> calls\n'
+                      'if [ "$cmd" = STATUS ]; then echo "' + reply + '"; else\n'
+                      'echo "STATUS busy=0 faulted=0 lifecycle=1 loaded=0 result=quiesced"; fi\n')
+    client.chmod(0o700)
+    script = 'set -eu\n' + ms._INDUSTRIAL_STOP[ms._INDUSTRIAL_STOP.index('picker_check()'):].split('/bin/sh')[0]
+    code = subprocess.run(['sh','-c',script], cwd=tmp_path).returncode
+    assert (code == 0) == (change == '')
+    assert (tmp_path / 'calls').read_text().splitlines() == (['STATUS'] if change else ['STATUS','QUIESCE'])

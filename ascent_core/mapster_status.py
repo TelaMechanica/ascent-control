@@ -492,8 +492,62 @@ def industrial_ready(execute):
     return reply.get('rc') == 0 and reply.get('stdout') == 'MAPSTER_INDUSTRIAL_STOPPED\n'
 
 
-def run_industrial_start(archives, execute, stage):
-    """Resume a stopped Industrial pair. Never stop an active shared supervisor."""
+# The pre-split installation has one owner for both applications. Prove
+# ownership and an idle lifecycle-aware Picker immediately before pausing it.
+_INDUSTRIAL_ACTIVE = r"""set -eu
+root=/usrdata/ascent/native-widgets-v1
+owner=/tmp/ascent-native-supervisor
+cd "$root"
+test "$(pwd -P)" = "$root"
+for f in manifest.json payload.sha256 .enabled "$owner/pid" /tmp/ascent_native_widgets.enable; do
+    test -f "$f" && test ! -L "$f" || exit 1
+done
+for f in "$root/.mapster-classic-unload" /tmp/ascent-native-supervisor.mapster-migration \
+    /usrdata/ascent/widgets/picker/.config-lock /usrdata/ascent/widget_state/mapster.unloaded; do
+    test ! -e "$f" && test ! -L "$f" || exit 1
+done
+test "$(readlink -f "$owner")" = "$owner"
+pid=$(cat "$owner/pid")
+case "$pid" in ''|*[!0-9]*) exit 1;; esac
+test "$(tr '\000' ' ' < "/proc/$pid/cmdline")" = "/bin/sh $root/native-start.sh supervise "
+test "$(sha256sum payload.sha256 | cut -d' ' -f1)" = 3d5929425c601b5ea8096051a985effcaf991a43ff282b539f9d88574f67b232
+test "$(sha256sum manifest.json | cut -d' ' -f1)" = 1ebf316e1b2c75683ed8cbf74a25cc0d929f58966fde4922c68ae088e6aab1b2
+test "$(sha256sum /tmp/fpvdata/bin/GlassesUI | cut -d' ' -f1)" = 4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06
+while read -r digest name; do test -f "$name" && test ! -L "$name" || exit 1; done < payload.sha256
+sha256sum -c payload.sha256 >/dev/null 2>&1
+space=$(df -k /usrdata | awk 'END {print $4}')
+test "$space" -ge 512
+picker_check() {
+    answer=$(printf '%s\n' "$1" | ./ascent_picker_ipc_client) || return 1
+    printf '%s\n' "$answer" | awk -v result="$2" -v loaded="$3" '
+        NR != 1 || $1 != "STATUS" {bad=1}
+        {for (i=2;i<=NF;i++) {
+            if(split($i,p,"=")!=2 || seen[p[1]]++) bad=1
+            fields[p[1]]=p[2]
+        }}
+        END {exit !(NR==1 && !bad && fields["result"]==result &&
+            fields["busy"]=="0" && fields["faulted"]=="0" &&
+            fields["lifecycle"]=="1" && fields["loaded"]==loaded)}'
+}
+picker_check STATUS status 1
+"""
+_INDUSTRIAL_STOP = _INDUSTRIAL_ACTIVE + """
+picker_check QUIESCE quiesced 0
+/bin/sh "$root/native-start.sh" stop
+test ! -e "$owner"
+test ! -e "$root/.enabled"
+test ! -e /tmp/ascent_native_widgets.enable
+echo INDUSTRIAL_PAIR_STOPPED
+"""
+
+
+def industrial_upgrade_ready(execute):
+    reply = execute(_INDUSTRIAL_ACTIVE + 'echo INDUSTRIAL_PAIR_IDLE\n', 15)
+    return reply.get('rc') == 0 and reply.get('stdout') == 'INDUSTRIAL_PAIR_IDLE\n'
+
+
+def run_industrial_start(archives, execute, stage, *, upgrade=False):
+    """Only explicit upgrade may pause a running pair. LOAD requires stopped state."""
     for name, expected in INDUSTRIAL_ARCHIVES.items():
         if sha256(archives.get(name, b'')).hexdigest() != expected:
             raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED')
@@ -510,6 +564,13 @@ def run_industrial_start(archives, execute, stage):
             raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
         return report
 
+    if upgrade:
+        observe('legacy_running')
+        if industrial_paired(execute, loaded=False):
+            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+        reply = execute(_INDUSTRIAL_STOP, 35)
+        if reply.get('rc') != 0 or reply.get('stdout') != 'INDUSTRIAL_PAIR_STOPPED\n':
+            raise AccessDenied('MAPSTER_CLASSIC_STOP_UNCONFIRMED')
     observe('legacy_stopped', 'migrated_stopped')
     industrial_paired(execute, loaded=False)
     if not industrial_ready(execute):
@@ -541,6 +602,7 @@ def classic_manager_status(service, reviewed_target, boot_id, library):
     state = inventory.get('state')
     if inventory.get('ok') is True and state == 'legacy_running' and inventory.get('runtime_active') is True:
         return dict(ok=True, legacy=True, files_present=True, engine_running=True, installed_version=None,
+                    upgrade_available=inventory.get("industrial_upgrade_ready") is True,
                     load_available=False, unload_available=False)
     if (inventory.get('ok') is True and state in ('legacy_stopped', 'migrated_stopped')
             and inventory.get('runtime_active') is False and inventory.get('industrial_ready') is True):
