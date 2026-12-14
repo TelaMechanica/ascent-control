@@ -166,3 +166,53 @@ def test_legacy_adoption_verifies_pair_before_protecting(tmp_path, monkeypatch, 
     else:
         status = service_credentials.adopt_windows_credential(store, key, device_name='Ascent_VRX_Max')
         assert store.load() == key and status['receiver_access'] is False
+
+
+def test_portable_creation_preserves_untrusted_sidecar(tmp_path):
+    private, public = _real_ed25519_key(tmp_path)
+    store = PortableKeyStore(tmp_path)
+    existing = tmp_path / 'receiver_access.pub'
+    existing.write_bytes(b'untrusted prior metadata')
+    store.create(ManagedCredential(public, private))
+    assert existing.read_bytes() == b'untrusted prior metadata'
+    assert store.load().public_key.split()[:2] == public.split()[:2]
+
+
+def test_windows_portable_stages_and_verifies_before_no_replace(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    import os
+    from ascent_core import windows_key_material
+    store = PortableKeyStore(tmp_path)
+    private, public = _real_ed25519_key(tmp_path)
+    candidate = ManagedCredential(public, private)
+    destination = tmp_path / 'receiver_access'
+
+    @contextmanager
+    def staged(credential, *, parent):
+        assert parent == tmp_path
+        path = parent / 'staged'
+        path.write_bytes(credential.private_key)
+        path.chmod(0o600)
+        try:
+            yield path, {}, None
+        finally:
+            path.unlink(missing_ok=True)
+
+    monkeypatch.setattr(windows_key_material, 'materialized_credential', staged)
+    with pytest.raises(CredentialError, match='KEY_PAIR_MISMATCH'):
+        store._create_windows(ManagedCredential(synthetic().public_key, private))
+    assert not destination.exists()
+    calls = []
+
+    def collision(source, target):
+        calls.append(target)
+        assert source.read_bytes() == private
+        target.write_bytes(b'concurrent writer')
+        raise FileExistsError
+
+    monkeypatch.setattr(os, 'rename', collision)
+    with pytest.raises(CredentialError, match='ALREADY_PRESENT'):
+        store._create_windows(candidate)
+    assert calls == [destination]
+    assert destination.read_bytes() == b'concurrent writer'
+    assert not (tmp_path / 'staged').exists()

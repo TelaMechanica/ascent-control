@@ -1106,8 +1106,8 @@
       "target": "ascent_core/service_records.py"
     },
     {
-      "bytes": 16067,
-      "sha256": "aefa8092d90e2eee7ec8773b6d21c03a8d4accb1eea3ec576a8acef644692c3e",
+      "bytes": 17014,
+      "sha256": "57f81646dd32e2ccba20173d211019909b66c5626c3d4f85bd534e8364947d86",
       "source": "ascent_core/service_credentials.py",
       "target": "ascent_core/service_credentials.py"
     },
@@ -1118,8 +1118,8 @@
       "target": "ascent_core/windows_tools.py"
     },
     {
-      "bytes": 3111,
-      "sha256": "b6e828d7bfa7bb02eef7df4216ecaa10f1b8f9bc7d9a3cfec5c6f2f12859399d",
+      "bytes": 3286,
+      "sha256": "37395209438bde4dd3369850f46a542df99e1962ab85a9c0cd9c8b6608db433b",
       "source": "ascent_core/windows_key_material.py",
       "target": "ascent_core/windows_key_material.py"
     },
@@ -1477,7 +1477,7 @@
     "ascent_core/reviewed_views.py": "8dbe43ee3b16f7e94e6e492f47c494b1eeb691c92b116752c40c593e18b25d58",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
     "ascent_core/service_channel.py": "39c3d72aefbafd5729048a24ff9120063d5de68b3c7dbd212bb8d1622fea1669",
-    "ascent_core/service_credentials.py": "aefa8092d90e2eee7ec8773b6d21c03a8d4accb1eea3ec576a8acef644692c3e",
+    "ascent_core/service_credentials.py": "57f81646dd32e2ccba20173d211019909b66c5626c3d4f85bd534e8364947d86",
     "ascent_core/service_dependencies.py": "ef5b8f1a3ebc07268dfa944f853b1acc302824ee5253fd4cd12209cff54b2e21",
     "ascent_core/service_enrollment.py": "ed2a7c5800f05a0ef1caaf5e32c166761f0d09c3e50f0004f7e66f5ae83c1485",
     "ascent_core/service_firmware.py": "c37b21bcda5bb9e53ea00fd82a1341fa8401226322dc05a3f1ae14b09e63033a",
@@ -1502,7 +1502,7 @@
     "ascent_core/widget_release.py": "950e23bf69b46e9bc69ff84b2cf1000d3c312e667f5a5e577b0b9e09de1722f6",
     "ascent_core/widget_release_catalog.py": "47a34640346a104b12bc01b00576d873a800bad77e57737a9f7e69e3fe48b244",
     "ascent_core/widget_sdk.py": "e4bb5d5664b696c985549f26f203a1b3c2ea371964bf28c21b958e4d77ba99c7",
-    "ascent_core/windows_key_material.py": "b6e828d7bfa7bb02eef7df4216ecaa10f1b8f9bc7d9a3cfec5c6f2f12859399d",
+    "ascent_core/windows_key_material.py": "37395209438bde4dd3369850f46a542df99e1962ab85a9c0cd9c8b6608db433b",
     "ascent_core/windows_tools.py": "ad398d48e036aac7cff2fdd49d95cbeecde9d69a490245b858a38480be45d969",
     "docs/ACPLUS_SERVICE_MODE_REVIEW.md": "171b67a7afc4b706a21629e38bd86a91e11090dbb2729836d29fb0690885c938",
     "docs/ARCHITECTURE.md": "5d04934a1cc4ca32b50fca1808801569a8287ceaf41312bfa07555b016aad2d3",
@@ -1605,7 +1605,7 @@
     "release/gstreamer-metadata/licenses/LGPL-2.1.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
     "release/gstreamer-metadata/licenses/NOTICE-GStreamer.txt": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
     "release/gstreamer-metadata/licenses/plugin-licenses.json": "ad6a3c526ab3481ecee5499a2d6fc576a3533b68d0a6a8b70c6516c29136aa13",
-    "release/privacy-findings.json": "e0a4ca456e6962983eec4b3a7bf86b158a70cd70e0fc75e6430cd075db647072",
+    "release/privacy-findings.json": "e5b4de34160d4456c8253f557e74c0fa039d2f329f733d5a77dfa6eaf2a325fd",
     "release/product-bases.json": "387c7079da8c8a93a19cafaad859d791a161375e2deea3997cbfd81ef38d3816",
     "requirements-dev.txt": "fa19d50fe5f84c4f365dea3ad6fddc850e1350ccd7b4c5eb753e379f8243129d",
     "runtime/Configure-AscentRNDIS.ps1": "7d966358e078213ed1ea4c6f964f78f24ecca59620af98c505c31584affc905e",
@@ -1820,7 +1820,7 @@
     "tests/test_rf_band_plans.py": "7d8675cc25eff9275a14ef8cdd2e2524d9453c9e4719f576edfd3245e60e2af4",
     "tests/test_sdk_receiver_profile.py": "fae0b38cf158d8ffe45370ea6b5fc1a5f0eada190fe6120de00b60aa3e97d0fa",
     "tests/test_service_channel.py": "ea60b8dc0db626aa5665e4c06ddb8dec2350c62ab3a8a7efa628a7c91b093ea0",
-    "tests/test_service_credentials.py": "be03d1b9048009579f407b1dd17ea977a6c602a172c11eb010cfe5e3723a2929",
+    "tests/test_service_credentials.py": "5db52ca9532df0d2e7a86b9d3abf6acef7a6c543f74d830b85478d3b49519468",
     "tests/test_service_dependency_pack.py": "4e0b897b03364d32996656ccef2f986606dc93e64588274b42abe1fb52711f6d",
     "tests/test_service_enrollment.py": "a2c731afaaafd9bd586c191b722baa275f13f56479c2802cb27d6b8c67c8fe85",
     "tests/test_service_key_policy.py": "9a3c81a0048d5f0ea1cb3955bf31e9f427fdbe77c87464c98895d9342d2950fb",

@@ -206,7 +206,7 @@ class PortableKeyStore:
         self._pub = self._root / (self.KEY_NAME + '.pub')
         self._lock = RLock()
 
-    def _derive_public(self):
+    def _derive_public(self, path=None):
         executable = 'ssh-keygen'
         if os.name == 'nt':
             system = os.environ.get('SystemRoot')
@@ -216,7 +216,7 @@ class PortableKeyStore:
                     executable = str(candidate)
         try:
             result = subprocess.run(
-                [executable, '-y', '-P', '', '-f', str(self._path)],
+                [executable, '-y', '-P', '', '-f', str(self._path if path is None else path)],
                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -241,6 +241,18 @@ class PortableKeyStore:
             credential.encode()
             return credential
 
+    def _create_windows(self, credential):
+        # Stage on the same volume so the owner-only file ACL survives the move.
+        # Windows rename refuses an existing destination. Never use replace here.
+        from .windows_key_material import materialized_credential
+        with materialized_credential(credential, parent=self._root) as (path, _, _):
+            if host_key_fingerprint(self._derive_public(path)) != host_key_fingerprint(credential.public_key):
+                raise CredentialError('CREDENTIAL_KEY_PAIR_MISMATCH')
+            try:
+                os.rename(path, self._path)
+            except FileExistsError:
+                raise CredentialError('CREDENTIAL_ALREADY_PRESENT') from None
+
     def create(self, credential):
         with self._lock:
             if not isinstance(credential, ManagedCredential):
@@ -248,17 +260,20 @@ class PortableKeyStore:
             credential.encode()
             try:
                 self._root.mkdir(parents=True, exist_ok=True)
-                if self._root.is_symlink():
+                if self._root.is_symlink() or getattr(self._root.lstat(), 'st_file_attributes', 0) & 0x400:
                     raise CredentialError('CREDENTIAL_FILE_INVALID')
-                # Create-only: never replace an existing portable key.
-                descriptor = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                with os.fdopen(descriptor, 'wb') as target:
-                    target.write(credential.private_key)
-                    target.flush()
-                    os.fsync(target.fileno())
+                if os.name == 'nt':
+                    self._create_windows(credential)
+                else:
+                    descriptor = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(descriptor, 'wb') as target:
+                        target.write(credential.private_key)
+                        target.flush()
+                        os.fsync(target.fileno())
                 # Public sidecar is compatibility metadata only; load() re-derives it.
                 try:
-                    self._pub.write_text(credential.public_key.strip() + '\n')
+                    with self._pub.open('x', encoding='utf-8') as sidecar:
+                        sidecar.write(credential.public_key.strip() + '\n')
                 except OSError:
                     pass
             except FileExistsError:

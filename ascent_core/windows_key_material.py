@@ -24,11 +24,11 @@ def _current_sid(tools, env):
 
 
 @contextmanager
-def private_key_directory():
+def private_key_directory(*, parent=None):
     if os.name != 'nt': raise CredentialError('WINDOWS_PROTECTION_REQUIRED')
     system = os.environ.get('SystemRoot')
     if not system: raise CredentialError('WINDOWS_PROTECTION_REQUIRED')
-    with tempfile.TemporaryDirectory(prefix='ascent-private-key-') as folder:
+    with tempfile.TemporaryDirectory(prefix='ascent-private-key-', dir=parent) as folder:
         root = Path(folder)
         tools = Path(system)/'System32'
         env = _environment(root, windows=True, system_root=system)
@@ -45,11 +45,11 @@ def private_key_directory():
 
 
 @contextmanager
-def materialized_credential(credential):
+def materialized_credential(credential, *, parent=None):
     if not isinstance(credential, ManagedCredential): raise CredentialError('CREDENTIAL_DATA_INVALID')
     credential.encode()
     try:
-        with private_key_directory() as (root, env, tools):
+        with private_key_directory(parent=parent) as (root, env, tools):
             path = root/'identity'
             path.touch(exist_ok=False)
             try:
@@ -62,6 +62,9 @@ def materialized_credential(credential):
                 raise CredentialError('KEY_FILE_PROTECTION_FAILED') from None
             with path.open('wb') as output:
                 output.write(credential.private_key)
+                if parent is not None:
+                    output.flush()
+                    os.fsync(output.fileno())
             yield path, env, tools
     except OSError:
         raise CredentialError('CREDENTIAL_MATERIALIZATION_FAILED') from None
