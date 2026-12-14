@@ -3919,12 +3919,12 @@ echo NETRUNNER_STARTUP_SAVED
                     raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
                 if package == INDUSTRIAL_PACKAGE or action != 'status':
                     pair = shared.shared_pair()
-                    proof = shared_step(pair.probe())
+                    proof = shared_step(guard + pair.probe())
                     paired = proof.get('stdout') == f'release {pair.digest}\n'
                     if proof.get('rc') != 0 or not (paired or proof.get('stdout') == 'release absent\n'):
                         raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                     if paired and action == 'status':
-                        proof = shared_step(pair.verify(shared.ROOT))
+                        proof = shared_step(guard + pair.verify(shared.ROOT))
                         if proof.get('rc') != 0 or proof.get('stdout') != 'RELEASE_VERIFIED\n':
                             raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                     if action != 'status' and paired != (shared_release and action == 'unload'):
@@ -3936,7 +3936,7 @@ echo NETRUNNER_STARTUP_SAVED
                 if shared_release:
                     pair = shared.shared_pair()
                     if action == 'unload':
-                        verified = shared_step(pair.verify(shared.ROOT))
+                        verified = shared_step(guard + pair.verify(shared.ROOT))
                         if verified.get('rc') != 0 or verified.get('stdout') != 'RELEASE_VERIFIED\n':
                             raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                     elif state != 'stock_unloaded':
@@ -3944,7 +3944,7 @@ echo NETRUNNER_STARTUP_SAVED
                 result = shared_action()
                 if shared_release:
                     cmd = pair.remove(shared.ROOT) if action == 'unload' else pair.commit(shared.ROOT, create_only=True)
-                    done = shared_step(cmd)
+                    done = shared_step(guard + cmd)
                     if done.get('rc') != 0:
                         raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                 return result

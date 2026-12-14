@@ -97,6 +97,8 @@ def test_selected_generation_and_boot_guard_each_worker_step(monkeypatch, tmp_pa
     elif step == 'unload':
         probe.update(action='unload', stock=True)
         responses.append(dict(rc=0, stdout='MAPSTER_SHARED_RUNNING\n'))
+        commands.append(ms.classic_boot_guard(BOOT) + mapster_shared.shared_pair().probe())
+        responses.append(dict(rc=0, stdout='release absent\n'))
         commands.append(mapster_shared.action_command(BOOT, 'unload'))
     run = transport._run_reviewed_widget_command
     run.side_effect = [*responses, dict(rc=87)]
