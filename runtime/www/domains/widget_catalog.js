@@ -236,6 +236,8 @@
               actionProblem='Import the verified Mapster ZIP and retry.';
             else if(reply?.error==='TRACKER_PACKAGE_REQUIRED')
               actionProblem='Import the reviewed Tracker package before unloading.';
+            else if(reply?.error==='TRACKER_PREFLIGHT_UNCONFIRMED')
+              actionProblem='Tracker did not confirm readiness. No change was sent. Check the refreshed receiver status.';
             else if(reply?.error==='TRACKER_RECOVERY_UNVERIFIED')
               actionProblem='Tracker recovery could not be verified. Keep the saved copy and refresh this receiver.';
             else if(reply?.error==='PICKER_REVIEWED_PACKAGE_REQUIRED'||reply?.error==='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')

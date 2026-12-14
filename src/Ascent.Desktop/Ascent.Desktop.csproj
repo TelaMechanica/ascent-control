@@ -1128,6 +1128,16 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\tracker_payload.py">
+      <Link>ascent_core\tracker_payload.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\ascent_core\widget_catalog_signature.py">
+      <Link>ascent_core\widget_catalog_signature.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\service_dependencies.py">
       <Link>ascent_core\service_dependencies.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

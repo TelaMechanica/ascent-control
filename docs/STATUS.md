@@ -1,5 +1,14 @@
 # Current status
 
+## Tracker packages and catalog verification
+
+The [SDK checker](sdk/RELEASE_CATALOG.md) verifies catalog signatures offline
+when supplied an independently trusted fingerprint. Tracker staging separates
+application files from the elevation grid and operator settings. Synthetic
+tests exercise first setup, migration, interruption and rollback. Widget Manager
+still requires a retained archive for Tracker restoration. Neither a test
+catalog nor a verified signature grants receiver access.
+
 ## Picker operation recovery
 
 Picker configuration, dependency adoption and managed installation share an expiring receiver lock.

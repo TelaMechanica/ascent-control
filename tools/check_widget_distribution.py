@@ -1,6 +1,7 @@
 """Rebuild a reviewed widget and verify its import into a fresh AC library."""
 
 import argparse
+import os
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -279,6 +280,60 @@ def build_catalog(packages, sequence, *, previous=None):
     return raw
 
 
+def _read_local(path, limit):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError('Expected a regular local file')
+    with path.open('rb') as handle:
+        return handle.read(limit + 1)
+
+
+def _verify_catalog_cli(args, parser):
+    from ascent_core import widget_release_catalog as catalog
+
+    if (args.package or args.pin or args.source or args.receiver_bundle or args.output_directory
+            or args.catalog or args.sequence is not None):
+        parser.error('use --verify-catalog CATALOG ZIP separately from build options')
+    catalog_path, package_path = args.verify_catalog
+    try:
+        raw = _read_local(catalog_path, catalog.MAX_CATALOG_BYTES)
+        prior = _read_local(args.previous, catalog.MAX_CATALOG_BYTES) if args.previous else None
+        package = _read_local(package_path, catalog.MAX_TRACKER_BYTES)
+        publisher = None
+        if args.authenticate:
+            from ascent_core.widget_catalog_signature import authenticate
+            verifier = (Path(os.environ.get('SystemRoot', '')) / 'System32/OpenSSH/ssh-keygen.exe'
+                        if os.name == 'nt' else Path('/usr/bin/ssh-keygen'))
+            public, fingerprint, signature = args.authenticate
+            authenticate(raw, _read_local(Path(signature), 4096), _read_local(Path(public), 4096),
+                         fingerprint=fingerprint, keygen=verifier, previous=prior)
+            publisher = fingerprint
+        if args.stage_station:
+            from ascent_core.tracker_payload import prepare
+            station = prepare(raw, package_path.name, package, profile='vrx.max.wf', previous=prior)
+            print(json.dumps({'scope': 'offline-staging', 'publisher': publisher,
+                              'application_sha256': sha256(station.application).hexdigest(),
+                              'application_files': station.inventory.count,
+                              'paired_release_sha256': station.release.digest,
+                              'application_tree_sha256': station.inventory.tree,
+                              'application_directories_sha256': station.inventory.directories,
+                              'version': station.version,
+                              'package_sha256': station.package_digest,
+                              'archive_sha256': sha256(station.archive).hexdigest(),
+                              'file_tree_sha256': station.tree_digest,
+                              'regular_files': station.regular_files,
+                              'omitted_caches': station.omitted_caches,
+                              'expanded_bytes': station.expanded_bytes}, sort_keys=True))
+            return
+        record = catalog.verify_package(raw, package_path.name, package, previous=prior)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    result = {'widget': record['widget'], 'version': record['version'],
+              'sha256': record['package']['sha256'], 'scope': 'integrity-only'}
+    if publisher:
+        result.update(scope='publisher-authenticated', publisher=publisher)
+    print(json.dumps(result, sort_keys=True))
+
+
 def _catalog_cli(args, parser):
     from ascent_core import widget_release_catalog as catalog
 
@@ -286,19 +341,13 @@ def _catalog_cli(args, parser):
             or not args.sequence or len(args.catalog) > len(PACKAGES)):
         parser.error('use --catalog ZIP ... --sequence N [--previous FILE] separately from build options')
 
-    def read(path, limit):
-        if path.is_symlink() or not path.is_file():
-            raise ValueError('Expected a regular local file')
-        with path.open('rb') as handle:
-            return handle.read(limit + 1)
-
     try:
         packages = {}
         for path in args.catalog:
             if path.name in packages or path.name not in PACKAGES:
                 raise ValueError('Duplicate or unreviewed widget package')
-            packages[path.name] = read(path, catalog.MAX_PACKAGE_BYTES)
-        prior = read(args.previous, catalog.MAX_CATALOG_BYTES) if args.previous else None
+            packages[path.name] = _read_local(path, catalog.MAX_PACKAGE_BYTES)
+        prior = _read_local(args.previous, catalog.MAX_CATALOG_BYTES) if args.previous else None
         raw = build_catalog(packages, args.sequence, previous=prior)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
@@ -312,6 +361,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('package', choices=PACKAGES, nargs='?')
     parser.add_argument('--catalog', nargs='+', type=Path, help='Emit data-only JSON from reviewed local ZIPs')
+    parser.add_argument('--verify-catalog', nargs=2, type=Path, metavar=('CATALOG', 'ZIP'),
+                        help='Check a local package against supplied catalog bytes without installing it')
+    parser.add_argument('--authenticate', nargs=3, metavar=('PUBLIC_KEY', 'FINGERPRINT', 'SIGNATURE'),
+                        help='Verify exact catalog bytes against an independently approved OpenSSH key')
+    parser.add_argument('--stage-station', action='store_true',
+                        help='Check Tracker deployment inventory in memory without execution')
     parser.add_argument('--sequence', type=int)
     parser.add_argument('--previous', type=Path)
     parser.add_argument('--source', type=Path)
@@ -319,6 +374,12 @@ def main():
     parser.add_argument('--output-directory', type=Path)
     parser.add_argument('--pin', action='store_true')
     args = parser.parse_args()
+    if args.verify_catalog:
+        return _verify_catalog_cli(args, parser)
+    if args.authenticate:
+        parser.error('--authenticate requires --verify-catalog')
+    if args.stage_station:
+        parser.error('--stage-station requires --verify-catalog')
     if args.catalog:
         return _catalog_cli(args, parser)
     if not args.package or args.previous is not None or args.sequence is not None:

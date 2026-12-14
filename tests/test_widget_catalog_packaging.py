@@ -13,7 +13,7 @@ def test_only_curated_widget_modules_are_shipped():
     targets = {r['target'] for r in profile['files'] if r['target'].startswith('ascent_core/widget_')}
     expected = {'ascent_core/' + n + '.py' for n in
                 ('widget_sdk', 'widget_catalog', 'widget_catalog_io', 'widget_catalog_host', 'widget_release',
-                 'widget_release_catalog')}
+                 'widget_release_catalog', 'widget_catalog_signature')}
     assert targets == expected
     links = {n.text.replace(chr(92), '/') for n in ET.parse(ROOT / 'src/Ascent.Desktop/Ascent.Desktop.csproj').iter('Link')}
     assert targets <= links

@@ -23,6 +23,7 @@ PACKAGE_SCHEMA = 'ascent.widget.package.v1'
 RUNTIME_SCHEMA = 'ascent.widget.runtime-capabilities.v1'
 MAX_CATALOG_BYTES = 1024 * 1024
 MAX_PACKAGE_BYTES = 10 * 1024 * 1024
+MAX_TRACKER_BYTES = 16 * 1024 * 1024
 MAX_RELEASES = 1024
 
 
@@ -53,7 +54,6 @@ def _release(entry):
     widget = entry['widget']
     _check(widget in WIDGETS and entry['repository'] == 'TelaMechanica/ascent-' + widget,
            'Unknown official widget repository')
-    _check(widget != 'tracker', 'Tracker has no reviewed unified package adapter')
     _check(entry['sdk'] == RUNTIME_SCHEMA and entry['package_schema'] == PACKAGE_SCHEMA,
            'Incompatible widget contract')
     _check(entry['additional_permissions'] == [], 'Catalog cannot extend permissions')
@@ -65,10 +65,13 @@ def _release(entry):
     revision = provider['revision']
     _check(isinstance(revision, str) and re.fullmatch('[a-f0-9]{40}', revision),
            'Invalid provider revision')
-    _artifact(provider, prefix + 'bench-' + revision[:7] + '.zip', 'revision')
+    kind = 'home-view-' if widget == 'tracker' else 'bench-'
+    _artifact(provider, prefix + kind + revision[:7] + '.zip', 'revision')
     bundle = entry['bundle']
     _fields(bundle, 'name sha256 version')
     _version(bundle['version'])
+    if widget == 'tracker':
+        _check(bundle['version'] == entry['version'], 'Tracker station version differs')
     suffix = ('max-' + bundle['version'] + '.zip' if widget == 'mapster'
               else bundle['version'] + '-bundle.zip')
     _artifact(bundle, prefix + suffix, 'version')
@@ -113,6 +116,42 @@ def validate_catalog(data, *, previous=None):
     return doc
 
 
+def _tracker_component(archive, manifest, entry, provider, manifest_name):
+    """Validate the Home provider and station inputs without extracting tar files."""
+    if provider:
+        _fields(manifest, 'id schema source_commit files')
+        _check(manifest['schema'] == 'ascent.tracker.bench-view.v1'
+               and manifest['source_commit'] == entry['provider']['revision'],
+               'Tracker provider source differs')
+        files = manifest['files']
+        expected = {'host/aat_flash.py', 'host/aat_flash_plan.py', 'host/widget_server.py',
+                    'host/widget_status.py', 'widget/index.html', 'widget/tracker.css',
+                    'widget/tracker.js'}
+        limit = 4 * 1024 * 1024
+    else:
+        _fields(manifest, 'id schema version profiles')
+        _check(manifest['schema'] == 'ascent.receiver_widget_bundle.v1'
+               and manifest['version'] == entry['version'], 'Tracker station version differs')
+        _fields(manifest['profiles'], 'vrx.max.wf')
+        profile = manifest['profiles']['vrx.max.wf']
+        _fields(profile, 'source_commit files')
+        _check(isinstance(profile['source_commit'], str)
+               and re.fullmatch('[0-9a-f]{40}', profile['source_commit']),
+               'Invalid Tracker station source')
+        files = profile['files']
+        expected = {'tracker-max-payload.tgz', 'settings.tgz'}
+        limit = MAX_TRACKER_BYTES
+    names = _archive_names(archive, max_expanded_bytes=limit)
+    _check(isinstance(files, dict) and files.keys() == expected
+           and set(names) == expected | {manifest_name}, 'Tracker component inventory differs')
+    for info in archive.infolist():
+        _check(info.file_size > 0 and info.orig_filename == info.filename,
+               'Invalid Tracker component member')
+        if info.filename != manifest_name:
+            _check(sha256(archive.read(info)).hexdigest() == files[info.filename],
+                   'Tracker component file digest differs')
+
+
 def _component(entry, kind, data):
     """Bind the full commit and supplied bundle version to their internal records."""
     widget = entry['widget']
@@ -127,7 +166,9 @@ def _component(entry, kind, data):
         _check(len(records) <= 128 and len(matches) == 1 and matches[0].orig_filename == name
                and matches[0].file_size <= 64 * 1024, 'Invalid component manifest')
         manifest = _json(archive.read(matches[0]))
-        if provider:
+        if widget == 'tracker':
+            _tracker_component(archive, manifest, entry, provider, name)
+        elif provider:
             source = 'source' if widget == 'picker' else 'source_commit'
             _fields(manifest, 'id schema files ' + source)
             _check(manifest['schema'] == f'ascent.{widget}.bench-bundle.v1'
@@ -149,14 +190,15 @@ def verify_package(catalog, filename, package, *, previous=None):
     doc = validate_catalog(catalog, previous=previous)
     entry = next((r for r in doc['releases'] if r['package']['name'] == filename), None)
     _check(entry is not None, 'Unlisted package')
-    _check(isinstance(package, bytes) and 0 < len(package) <= MAX_PACKAGE_BYTES and
+    limit = MAX_TRACKER_BYTES if entry['widget'] == 'tracker' else MAX_PACKAGE_BYTES
+    _check(isinstance(package, bytes) and 0 < len(package) <= limit and
            sha256(package).hexdigest() == entry['package']['sha256'], 'Package digest or size differs')
     manifest = {'id': entry['widget'], 'schema': PACKAGE_SCHEMA, 'version': entry['version']}
     expected = {entry[key]['name']: entry[key]['sha256'] for key in ('provider', 'bundle')}
     expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     try:
         with ZipFile(BytesIO(package)) as archive:
-            names = _archive_names(archive, max_expanded_bytes=MAX_PACKAGE_BYTES)
+            names = _archive_names(archive, max_expanded_bytes=limit)
             _check(set(names) == expected.keys(), 'Package inventory differs')
             for info in archive.infolist():
                 content = archive.read(info)

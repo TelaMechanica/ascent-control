@@ -506,3 +506,137 @@ def test_compressed_volume_restore_checks_mount_and_actual_free_space(rig):
     assert not rig.root.exists() and not (rig.held/'S99ztracker').exists()
     assert attempt(script).returncode == 0
     assert rig.root.exists()
+
+
+def _candidate(rig, legacy):
+    """A changed settings release plus changed runtime, with no operator data."""
+    from ascent_core import tracker_payload as stage
+    current = 'c' * 64
+    files = {}
+    with tr.tarfile.open(fileobj=tr.io.BytesIO(legacy), mode='r:gz') as tar:
+        for info in tar:
+            if info.isfile():
+                files[info.name.replace(tr._CURRENT, current)] = tar.extractfile(info).read(), info.mode
+    files['host/b.py'] = b'changed runtime', 0o600
+    files['host/new.py'] = b'new file', 0o600
+    links = {'station-settings/current': current}
+    return stage._inventory(files, links, current), stage._encode(files, links)
+
+
+def _candidate_step(rig, action, candidate, *, interrupt=None):
+    inventory, archive = candidate
+    if action == 'rehearse':
+        script = tr._command(BOOT, action, archive, incoming=inventory)
+    else:
+        if action != 'restore':
+            archive = None
+        script = tr._command(BOOT, action, archive, inventory=inventory)
+    if interrupt:
+        assert script.count(interrupt) == 1
+        script = script.replace(interrupt, interrupt + '\nexit 91')
+    return subprocess.run(['sh', '-ec', rig.adapt(script)], input=archive, capture_output=True, timeout=10)
+
+
+def test_migration_rehearsal_preservation_and_rollback(rig, monkeypatch):
+    from ascent_core import tracker_payload as stage
+    monkeypatch.setattr(stage, '_LINKS', tr._LINKS)
+    original = _backup(rig)
+    candidate = _candidate(rig, original)
+    neighbours = [rig.base / name for name in ('netrunner', 'picker', 'mapster', 'widget-deps', 'panel-provider')]
+    for neighbour in neighbours:
+        neighbour.write_bytes(b'neighbour')
+    assert _candidate_step(rig, 'rehearse', candidate).returncode == 0
+    assert not (rig.tmp_path / 'log').exists()
+    assert rig.execute('unload').returncode == 0
+    assert _candidate_step(rig, 'restore', candidate).returncode == 0
+    assert (rig.root / 'position.conf').read_bytes() == b'never transfer'
+    assert (rig.root / 'data/egm96_15.gtx').read_bytes() == b'grid'
+    assert (rig.root / 'host/b.py').read_bytes() == b'changed runtime'
+    assert (rig.root / 'station-settings/current').readlink().name == candidate[0].current
+    assert rig.execute('unload').returncode != 0
+    assert _candidate_step(rig, 'unload', candidate).returncode == 0
+    assert rig.execute('restore', original).returncode == 0
+    assert (rig.root / 'position.conf').read_bytes() == b'never transfer'
+    assert (rig.root / 'host/b.py').read_bytes() == b'synthetic'
+    assert not (rig.root / 'host/new.py').exists()
+    assert all(n.read_bytes() == b'neighbour' for n in neighbours)
+
+
+@pytest.mark.parametrize('boundary', ['mv -T "$stage/$file" "$held/$file"', 'mv -T "$held" "$root"',
+                                     'ln -s "$root/S99ztracker" "$main"\nln -s "$target" "$settings"\nsync',
+                                     'mv -T "$held" "$root"\nln -s "$root/S99ztracker" "$main"'])
+def test_candidate_interruption_recovers_only_matching_tree(rig, monkeypatch, boundary):
+    from ascent_core import tracker_payload as stage
+    monkeypatch.setattr(stage, '_LINKS', tr._LINKS)
+    original = _backup(rig)
+    candidate = _candidate(rig, original)
+    assert rig.execute('unload').returncode == 0
+    assert _candidate_step(rig, 'restore', candidate, interrupt=boundary).returncode == 91
+    assert not (rig.runtime / 'bridge').exists()
+    assert _candidate_step(rig, 'restore', candidate).returncode == 0
+    assert (rig.root / 'position.conf').read_bytes() == b'never transfer'
+    assert (rig.root / 'host/new.py').read_bytes() == b'new file'
+
+
+def test_empty_station_seed_and_install_keeps_elevation_unset(rig, monkeypatch):
+    from ascent_core import tracker_payload as stage
+    monkeypatch.setattr(stage, '_LINKS', tr._LINKS)
+    monkeypatch.setattr(tr, '_GRID', sha256(b'grid').hexdigest())
+    candidate = _candidate(rig, _backup(rig))
+    assert rig.execute('unload').returncode == 0
+    # Retain the fixture outside the simulated target to model a clean install.
+    rig.held.rename(rig.tmp_path / 'original')
+
+    def fresh(script, data):
+        check = script[script.index('check_data()'):script.index('links()')]
+        adapted = rig.adapt(script)
+        adapted = adapted[:adapted.index('check_data()')] + check + adapted[adapted.index('links()'):]
+        return subprocess.run(['sh', '-ec', adapted], input=data, capture_output=True, timeout=10)
+
+    seed = tr._seed_command(BOOT, candidate[0], b'grid')
+    assert fresh(seed.replace('-ge 45056', '-ge 999999999999'), b'grid').returncode
+    assert fresh(seed, b'wrong grid').returncode
+    assert not rig.held.exists()
+    assert fresh(seed, b'grid').returncode == 0
+    assert fresh(seed, b'grid').returncode
+    assert not (rig.held / 'position.conf').exists()
+    install = tr._command(BOOT, 'restore', candidate[1], inventory=candidate[0])
+    result = fresh(install, candidate[1])
+    assert result.returncode == 0, result.stderr
+    assert not (rig.root / 'position.conf').exists()
+    assert (rig.root / 'data/egm96_15.gtx').read_bytes() == b'grid'
+    assert (rig.runtime / 'bridge').exists() and (rig.runtime / 'settings').exists()
+    assert fresh(seed, b'grid').returncode
+
+
+def test_candidate_space_and_failed_start_preserve_the_original(rig, monkeypatch):
+    from ascent_core import tracker_payload as stage
+    monkeypatch.setattr(stage, '_LINKS', tr._LINKS)
+    original = _backup(rig)
+    inventory, archive = candidate = _candidate(rig, original)
+    cmd = tr._command(BOOT, 'rehearse', archive, incoming=inventory)
+    low = rig.adapt(cmd).replace('available=$(free_kib "$base")', 'available=4095')
+    assert subprocess.run(['sh', '-ec', low], input=archive, capture_output=True).returncode
+    assert not (rig.tmp_path / 'log').exists()
+    assert _backup(rig) == original
+    assert rig.execute('unload').returncode == 0
+    failure = rig.tmp_path / 'settings-fail-start'
+    failure.touch()
+    assert _candidate_step(rig, 'restore', candidate).returncode != 0
+    assert (rig.held / 'position.conf').read_bytes() == b'never transfer'
+    assert not rig.root.exists()
+    assert rig.execute('restore', original).returncode != 0
+    assert (rig.held / 'host/new.py').read_bytes() == b'new file'
+    rollback = rig.adapt(tr._rollback_parked(BOOT, inventory, original))
+    assert subprocess.run(['sh', '-ec', rollback], input=original[:-30], capture_output=True).returncode
+    assert (rig.held / 'host/new.py').read_bytes() == b'new file'
+    (rig.held / 'host/foreign').touch()
+    assert subprocess.run(['sh', '-ec', rollback], input=original, capture_output=True).returncode
+    assert (rig.held / 'host/foreign').exists()
+    (rig.held / 'host/foreign').unlink()
+    failure.unlink()
+    result = subprocess.run(['sh', '-ec', rollback], input=original, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == b'TRACKER_RESTORED\n'
+    assert _backup(rig) == original
+    assert (rig.root / 'position.conf').read_bytes() == b'never transfer'

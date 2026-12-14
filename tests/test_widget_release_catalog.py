@@ -174,3 +174,140 @@ def test_receiver_component_version_is_verified_independently():
     release['package']['sha256'] = digest(archive)
     with pytest.raises(PackageInvalid, match='Bundle version differs'):
         catalog.verify_package(encode(doc(release)), release['package']['name'], archive)
+
+
+def tracker_fixture(change=''):
+    revision = 'c' * 40
+    release, _, _ = fixture('0.2.0', revision, widget='tracker')
+    release['provider']['name'] = 'ascent-tracker-home-view-ccccccc.zip'
+    release['bundle'].update(name='ascent-tracker-0.2.0-bundle.zip', version='0.2.0')
+    view = {n: b'fixture' for n in ('host/aat_flash.py', 'host/aat_flash_plan.py',
+                                     'host/widget_server.py', 'host/widget_status.py',
+                                     'widget/index.html', 'widget/tracker.css', 'widget/tracker.js')}
+    station = {'tracker-max-payload.tgz': b'runtime', 'settings.tgz': b'settings'}
+    profile = {'source_commit': 'd' * 40, 'files': {k: digest(v) for k, v in station.items()}}
+    view_doc = {'id': 'tracker', 'source_commit': revision, 'schema': 'ascent.tracker.bench-view.v1',
+                'files': {k: digest(v) for k, v in view.items()}}
+    doc = {'id': 'tracker', 'schema': 'ascent.receiver_widget_bundle.v1',
+           'version': '0.2.0', 'profiles': {'vrx.max.wf': profile}}
+    if change == 'provider':
+        view['host/widget_server.py'] = b'changed'
+    if change == 'station':
+        station['settings.tgz'] = b'changed'
+    if change == 'firmware':
+        station['flash.bin'] = b'extra'
+        profile['files']['flash.bin'] = digest(b'extra')
+    if change == 'profile':
+        doc['profiles']['vrx.max.hf'] = profile
+    if change == 'unknown':
+        profile['source_commit'] = 'partial'
+    if change == 'missing':
+        del station['tracker-max-payload.tgz']
+    if change == 'version':
+        doc['version'] = '0.2.1'
+    if change == 'source':
+        view_doc['source_commit'] = 'd' * 40
+    view['tracker-bundle.json'] = encode(view_doc)
+    station['bundle.json'] = encode(doc)
+    members = {'widget-package.json': json.dumps({'id': 'tracker', 'version': '0.2.0',
+                                                   'schema': catalog.PACKAGE_SCHEMA}, sort_keys=True).encode()}
+    for key, files in [('provider', view), ('bundle', station)]:
+        payload = zipped(files)
+        release[key]['sha256'] = digest(payload)
+        members[release[key]['name']] = payload
+    data = zipped(members)
+    release['package']['sha256'] = digest(data)
+    return release, data
+
+
+def test_tracker_home_and_station_have_one_release():
+    release, data = tracker_fixture()
+    assert catalog.verify_package(encode(doc(release)), release['package']['name'], data) == release
+
+
+@pytest.mark.parametrize('change', ['provider', 'station', 'firmware', 'profile', 'unknown',
+                                    'missing', 'version', 'source'])
+def test_tracker_rejects_bad_inner_contents_even_with_matching_outer_digests(change):
+    release, data = tracker_fixture(change)
+    with pytest.raises(PackageInvalid):
+        catalog.verify_package(encode(doc(release)), release['package']['name'], data)
+
+
+def test_verify_catalog_cli_does_not_install_or_run_code(tmp_path, monkeypatch, capsys):
+    release, data = tracker_fixture()
+    package = tmp_path / release['package']['name']
+    package.write_bytes(data)
+    path = tmp_path / 'catalog.json'
+    path.write_bytes(encode(doc(release)))
+    args = ['check_widget_distribution.py', '--verify-catalog', str(path), str(package)]
+    monkeypatch.setattr(distribution.sys, 'argv', args)
+    distribution.main()
+    assert json.loads(capsys.readouterr().out) == {
+        'widget': 'tracker', 'version': '0.2.0', 'sha256': digest(data), 'scope': 'integrity-only'}
+    assert set(tmp_path.iterdir()) == {package, path}
+    package.write_bytes(data + b'corruption')
+    with pytest.raises(SystemExit) as error:
+        distribution.main()
+    assert error.value.code == 2
+    assert not capsys.readouterr().out
+    package.write_bytes(data)
+    prior = tmp_path / 'previous.json'
+    prior.write_bytes(encode(doc(release, sequence=2)))
+    monkeypatch.setattr(distribution.sys, 'argv', args + ['--previous', str(prior)])
+    with pytest.raises(SystemExit) as error:
+        distribution.main()
+    assert error.value.code == 2
+    assert not capsys.readouterr().out
+
+
+def test_openssh_signed_catalog_and_independent_upgrade(tmp_path, monkeypatch, capsys):
+    import shutil
+    import subprocess
+    import sys
+    from ascent_core.widget_catalog_signature import authenticate
+
+    verifier = shutil.which('ssh-keygen')
+    if not verifier:
+        pytest.skip('OpenSSH verifier unavailable')
+    key = tmp_path / 'fixture'
+    public = tmp_path / 'fixture.pub'
+    subprocess.run([verifier, '-q', '-t', 'ed25519', '-C', 'fixture', '-N', '', '-f', str(key)], check=True)
+    fingerprint = subprocess.check_output([verifier, '-lf', str(public)]).decode().split()[1]
+    pub = public.read_bytes()
+
+    def sign(data, namespace='ascent.widget.release-catalog.v1'):
+        return subprocess.run([verifier, '-Y', 'sign', '-q', '-f', str(key), '-n', namespace],
+                              input=data, capture_output=True, check=True).stdout
+
+    old, _, _ = fixture('1.2.8', 'b' * 40)
+    prior = encode(doc(old))
+    new, package, _ = fixture('1.2.10')
+    data = encode(doc(old, new, sequence=2))
+    signature = sign(data)
+    args = dict(fingerprint=fingerprint, keygen=verifier)
+    assert authenticate(data, signature, pub, previous=prior, **args)['sequence'] == 2
+    for payload, detached, publisher in (
+        (data + b' ', signature, pub), (data, signature + signature, pub),
+        (data, sign(data, 'other'), pub), (data, signature, pub + pub),
+        (data, b'', pub), (data, signature, b'ssh-ed25519 ' + b'A' * 68),
+    ):
+        with pytest.raises(PackageInvalid):
+            authenticate(payload, detached, publisher, **args)
+    with pytest.raises(PackageInvalid):
+        authenticate(data, signature, pub, fingerprint='unapproved', keygen=verifier)
+    with pytest.raises(PackageInvalid):
+        authenticate(prior, sign(prior), pub, previous=data, **args)
+    catalog_path, sig_path = tmp_path / 'catalog.json', tmp_path / 'catalog.sig'
+    candidate = tmp_path / new['package']['name']
+    candidate.write_bytes(package)
+    catalog_path.write_bytes(data)
+    sig_path.write_bytes(signature)
+    monkeypatch.setattr(sys, 'argv', ['distribution', '--verify-catalog', str(catalog_path), str(candidate),
+                                     '--authenticate', str(public), fingerprint, str(sig_path)])
+    distribution.main()
+    result = json.loads(capsys.readouterr().out)
+    assert result['scope'] == 'publisher-authenticated' and result['publisher'] == fingerprint
+    assert result['version'] == '1.2.10'
+    catalog_path.write_bytes(data + b' ')
+    with pytest.raises(SystemExit):
+        distribution.main()

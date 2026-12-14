@@ -12,8 +12,8 @@ python tools/check_widget_distribution.py --sequence 2 --previous catalog-1.json
 
 Check the exit status before using the output. Missing widget inputs appear on
 standard error. Earlier releases stay in the catalog. Mapster, NetRunner and
-Picker have reviewed unified packages. Tracker still needs a reviewed unified
-package adapter. Standalone desktop ZIPs are ineligible.
+Picker have reviewed unified packages. The offline Tracker verifier takes a supplied catalog.
+The generator does not issue Tracker release records. Standalone desktop ZIPs are ineligible.
 
 The catalog records the official source repository, three-part release version,
 outer ZIP name and digest, provider commit and digest, receiver bundle version
@@ -36,3 +36,70 @@ accepted bytes in protected storage and supply them on subsequent validations.
 Without that history a first observation cannot detect replay. No automatic
 download, trust decision, permission expansion, execution, receiver operation
 or change to installed host admission is included. See [publisher trust](PUBLISHER_TRUST.md).
+
+## Check an independently supplied release
+
+```sh
+python tools/check_widget_distribution.py --verify-catalog catalog.json ascent-tracker-0.2.0.zip
+```
+
+Supply `--previous FILE` to check an existing catalog history. Authenticate
+the catalog through a trusted channel before using the result. A successful
+integrity check grants no installation rights and does not run package code.
+
+The Tracker adapter checks the Home view inventory, provider revision and
+per-file hashes. The station bundle must carry the same release version as
+the outer package. Only the `vrx.max.wf` profile is currently accepted.
+The station source and both opaque archives are bound to that bundle.
+The verifier checks their digests without unpacking or executing them.
+Tracker packages have a 16 MiB limit to accommodate the runtime, grid and
+station services. Other unified packages retain the 10 MiB limit.
+
+### Offline station staging
+
+After separate publisher and package review, use the following check on
+the station package. It runs in memory and does not write any receiver files.
+
+```sh
+python tools/check_widget_distribution.py --verify-catalog catalog.json ascent-tracker-0.2.0.zip --stage-station
+```
+
+Staging bounds both archives before processing files. It checks the station
+source and checksums, preserves only known relative library links and skips
+dependency bytecode only when its matching source is present. The station
+settings directory uses its payload digest. The operator's position file
+stays outside the package. The reported tree hash covers regular file
+contents and relative names. The staging archive hash also covers modes
+and links. Neither proves that the receiver has enough space or that either
+service can start. A caller must verify hardware, session, authorization and
+rollback independently before deployment.
+
+The staged file count includes the elevation grid. The separate application
+inventory excludes the grid and any saved position. Its paired release digest
+binds the desktop provider, bundle, version and installed program files.
+Recovery also verifies the expected directories and relative links. The grid
+is checked independently and retained across unload. A clean installation
+starts without a configured elevation. The shell tests use a synthetic
+receiver with shared RTC and lock prerequisites already present.
+
+### Optional offline publisher verification
+
+Use the system OpenSSH verifier with a detached SSHSIG signature over the
+exact catalog bytes. The namespace is `ascent.widget.release-catalog.v1`.
+The key must be an Ed25519 OpenSSH public key. Obtain its SHA256 fingerprint
+through a separate trusted channel. A fingerprint copied from the same
+download cannot establish publisher identity.
+
+```sh
+python tools/check_widget_distribution.py --verify-catalog catalog.json widget-package.zip \
+  --authenticate publisher.pub "$APPROVED_FINGERPRINT" catalog.json.sig \
+  --previous previously-accepted.json
+```
+
+Substitute the release ZIP filename listed in the catalog. Retain the last
+accepted catalog independently for sequence and rollback checks. On first
+use the caller must establish which catalog is current. The command does
+not store trust, change a receiver, enable executable plugins or enroll a
+Service Mode key. A result of `integrity-only` means publisher verification
+was omitted. For offline station staging the publisher field is null unless
+the check succeeded. See [publisher trust](PUBLISHER_TRUST.md).

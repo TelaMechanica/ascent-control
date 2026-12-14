@@ -5,8 +5,9 @@ publisher or requesting vendor approval. SDK 0.2 local forms run without
 receiver access. SDK 0.3 can request a read-only hardware profile. A grant
 is specific to the package and current receiver session.
 
-The following proposal covers future executable packages and authenticated
-release catalogs. It does not add a signing requirement to declarative widgets.
+The [offline release checker](RELEASE_CATALOG.md) can verify detached
+OpenSSH signatures against an independently approved fingerprint. The
+following proposal covers runtime trust and future executable packages. It does not add a signing requirement to declarative widgets.
 
 The open framework separates four independent decisions:
 
@@ -29,9 +30,8 @@ identity, raw commands, Service Mode session or credentials are ambient widget
 permissions. Runtime calls must enforce revocation and selected-target identity.
 
 Development trust is visibly separate from production trust and cannot migrate
-silently. Storage protection, revocation, key rotation, recovery, signature format,
-canonical package bytes and audit-record minimization need further review before
-signing code. Do not invent an ad hoc cryptographic format here.
+silently. Storage protection, revocation, key rotation, recovery, canonical package bytes and audit-record minimization need
+further review before runtime admission. Do not invent an ad hoc cryptographic format here.
 
 This framework introduces no payment enforcement, licensing server, account
 requirement or telemetry. Distribution/release approval remains the operator's

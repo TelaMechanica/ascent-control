@@ -4,6 +4,7 @@ Host-only entry points. The receiver shell never runs a Python recovery agent.
 Only reviewed application files cross the wire. Position, grid, old rollback
 records and settings stay on the same receiver throughout.
 """
+from dataclasses import dataclass
 from hashlib import sha256
 import gzip
 import io
@@ -39,12 +40,31 @@ def _require(ok):
         raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
 
 
-def _bundle(source):
+@dataclass(frozen=True)
+class StationInventory:
+    """Derived from a verified package, never supplied by a widget request."""
+    tree: str
+    directories: str
+    current: str
+    count: int
+
+    def __post_init__(self):
+        _require(type(self.count) is int and 0 < self.count <= 1024)
+        for value in (self.tree, self.directories, self.current):
+            _require(type(value) is str and re.fullmatch(r'[0-9a-f]{64}', value))
+
+    def links(self):
+        return {**_LINKS, 'station-settings/current': self.current}
+
+
+def _bundle(source, *, inventory=None):
     """Rebuild a bounded archive in memory, never extract untrusted paths."""
     _require(isinstance(source, bytes) and 0 < len(source) <= _MAX)
     with gzip.GzipFile(fileobj=io.BytesIO(source)) as compressed:
         raw = compressed.read(64 * 1024 * 1024 + 1)
     _require(len(raw) <= 64 * 1024 * 1024)
+    expected_links = _LINKS if inventory is None else inventory.links()
+    expected_tree = _TREE if inventory is None else inventory.tree
     entries, links, seen = {}, {}, set()
     with tarfile.open(fileobj=io.BytesIO(raw), mode='r:') as archive:
         for item in archive:
@@ -58,7 +78,7 @@ def _bundle(source):
             if item.isdir():
                 continue
             if item.issym():
-                _require(_LINKS.get(name) == item.linkname)
+                _require(expected_links.get(name) == item.linkname)
                 links[name] = item.linkname
                 continue
             _require(item.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and item.size <= _MAX)
@@ -67,7 +87,9 @@ def _bundle(source):
                 continue
             entries[name] = (archive.extractfile(item).read(), item.mode)
     manifest = ''.join(sha256(entries[k][0]).hexdigest() + '  ' + k + '\n' for k in sorted(entries))
-    _require(sha256(manifest.encode()).hexdigest() == _TREE and links == _LINKS)
+    _require(sha256(manifest.encode()).hexdigest() == expected_tree and links == expected_links)
+    if inventory is not None:
+        _require(len(entries) == inventory.count)
     out = io.BytesIO()
     with gzip.GzipFile(fileobj=out, mode='wb', mtime=0, compresslevel=3) as stream:
         with tarfile.open(fileobj=stream, mode='w', format=tarfile.GNU_FORMAT) as package:
@@ -79,6 +101,8 @@ def _bundle(source):
             for name, dest in sorted(links.items()):
                 info = tarfile.TarInfo(name)
                 info.type, info.linkname = tarfile.SYMTYPE, dest
+                if inventory is not None:
+                    info.mode = 0o777
                 package.addfile(info)
     return out.getvalue()
 
@@ -116,6 +140,27 @@ def _load(path):
     return payload
 
 
+_VERIFY = r"""verify() (
+    set -eu
+    cd "$1"
+    for n in python deps host station-settings; do test -d "$n"; test ! -L "$n"; done
+    for n in S99ztracker tracker-ingress uart-session python/bin/python3.11 station-settings/current/receiver/S99ztracker-settings; do
+        ordinary "$n"; test -x "$n"
+    done
+    test -z "$(find $files ! -type f ! -type d ! -type l -print)"
+    test -z "$(find $files | grep -E '[^a-zA-Z0-9_./-]' || :)"
+    dirs=$(find $files -type d | sed '/^python.*[/]__pycache__$/d' | sort | sha256sum)
+    test "${dirs%% *}" = @DIRECTORIES@
+    test "$(find $files -type l | wc -l)" -eq 6
+    @LINKS@
+    test "$(find $files -type f | xargs ls -ldn | awk '$2!=1 || $3!=0 {n++} END {print n+0}')" -eq 0
+    test "$(find $files -type f | sed '/^python.*[.]pyc$/d' | wc -l)" -eq @FILE_COUNT@
+    test "$(find python -type f -name '*.pyc' | grep -Evc '/__pycache__/[^/]+[.]cpython-311[.]pyc$' || :)" -eq 0
+    hashes=$(find $files -type f | sed '/^python.*[.]pyc$/d' | sort | xargs sha256sum | sha256sum)
+    test "${hashes%% *}" = @TREE@
+)
+"""
+
 _COMMON = r"""
 set -eu
 umask 077
@@ -135,6 +180,11 @@ die() { exit 76; }
 absent() { test ! -e "$1" && test ! -L "$1"; }
 ordinary() { test -f "$1" && test ! -L "$1"; }
 digest() { v=$(sha256sum "$1") || die; echo "${v%% *}"; }
+position_digest() {
+    if absent "$1" && [ "@NEW_STATION@" = yes ]; then echo unset; return; fi
+    ordinary "$1" || die
+    digest "$1"
+}
 check_system() {
     test "$(readlink -f "$base")" = "$base"
     test "$(readlink -f "$init")" = "$init"
@@ -145,35 +195,19 @@ check_system() {
 }
 check_data() {
     test "$(readlink -f "$1")" = "$1"
-    ordinary "$1/position.conf"
-    test "$(wc -c < "$1/position.conf")" -le 256
+    if ! absent "$1/position.conf" || [ "@NEW_STATION@" != yes ]; then
+        ordinary "$1/position.conf"
+        test "$(wc -c < "$1/position.conf")" -le 256
+    fi
     test "$(readlink -f "$1/data")" = "$1/data"
     ordinary "$1/data/egm96_15.gtx"
-    test "$(digest "$1/data/egm96_15.gtx")" = c02a6eb70a7a78efebe5adf3ade626eb75390e170bb8b3f36136a2c28f5326a0
+    test "$(digest "$1/data/egm96_15.gtx")" = @GRID@
 }
 links() {
     test "$(readlink "$main")" = "$root/S99ztracker" &&
     test "$(readlink "$settings")" = "$target"
 }
-verify() (
-    set -eu
-    cd "$1"
-    for n in python deps host station-settings; do test -d "$n"; test ! -L "$n"; done
-    for n in S99ztracker tracker-ingress uart-session python/bin/python3.11 station-settings/current/receiver/S99ztracker-settings; do
-        ordinary "$n"; test -x "$n"
-    done
-    test -z "$(find $files ! -type f ! -type d ! -type l -print)"
-    test -z "$(find $files | grep -E '[^a-zA-Z0-9_./-]' || :)"
-    dirs=$(find $files -type d | sed '/^python.*[/]__pycache__$/d' | sort | sha256sum)
-    test "${dirs%% *}" = @DIRECTORIES@
-    test "$(find $files -type l | wc -l)" -eq 6
-    @LINKS@
-    test "$(find $files -type f | xargs ls -ldn | awk '$2!=1 || $3!=0 {n++} END {print n+0}')" -eq 0
-    test "$(find $files -type f | sed '/^python.*[.]pyc$/d' | wc -l)" -eq 701
-    test "$(find python -type f -name '*.pyc' | grep -Evc '/__pycache__/[^/]+[.]cpython-311[.]pyc$' || :)" -eq 0
-    hashes=$(find $files -type f | sed '/^python.*[.]pyc$/d' | sort | xargs sha256sum | sha256sum)
-    test "${hashes%% *}" = @TREE@
-)
+@VERIFIER@
 healthy() {
     ordinary "$run/bridge.pid" && ordinary "$run/settings.pid" && ordinary "$port" || return 1
     bridge=$(cat "$run/bridge.pid") || return 1
@@ -275,9 +309,28 @@ cd "$root"
 tar czf - $files
 """
 
+_RETIRE = r"""
+verify "$held"
+# Only literal reviewed components. No traversal of retained user directories.
+absent "$retired"
+mkdir "$retired"
+for file in $files; do mv -T "$held/$file" "$retired/$file"; done
+verify "$retired"
+sync
+for file in $files; do rm -rf "$retired/$file"; done
+rmdir "$retired"
+for file in $files; do absent "$held/$file"; done
+sync
+check_data "$held"
+idle
+absent "$main"
+absent "$settings"
+absent "$root"
+"""
+
 _DETACH = r"""
 # Retain the original directory and all non-package content on-device.
-config=$(digest "$root/position.conf")
+config=$(position_digest "$root/position.conf")
 phase=settings
 restore() {
     trap - EXIT HUP INT TERM
@@ -318,7 +371,7 @@ phase=verify
 links
 check_system
 verify "$root"
-test "$(digest "$root/position.conf")" = "$config"
+test "$(position_digest "$root/position.conf")" = "$config"
 absent "$held"
 phase=park
 rm "$settings"
@@ -329,23 +382,8 @@ exec 5<&- 6<&-
 trap - EXIT HUP INT TERM
 idle
 check_data "$held"
-test "$(digest "$held/position.conf")" = "$config"
-verify "$held"
-# Only literal reviewed components. No traversal of retained user directories.
-absent "$retired"
-mkdir "$retired"
-for file in $files; do mv -T "$held/$file" "$retired/$file"; done
-verify "$retired"
-sync
-for file in $files; do rm -rf "$retired/$file"; done
-rmdir "$retired"
-for file in $files; do absent "$held/$file"; done
-sync
-check_data "$held"
-idle
-absent "$main"
-absent "$settings"
-absent "$root"
+test "$(position_digest "$held/position.conf")" = "$config"
+""" + _RETIRE + r"""
 echo TRACKER_UNLOADED
 """
 
@@ -516,7 +554,7 @@ absent "$main"
 absent "$settings"
 idle
 check_data "$held"
-config=$(digest "$held/position.conf")
+config=$(position_digest "$held/position.conf")
 available=$(free_kib "$base")
 present=0
 for file in $files; do
@@ -543,7 +581,7 @@ stage=$(mktemp -d "$base/.restore-tracker.XXXXXX")
 idle
 check_system
 check_data "$held"
-test "$(digest "$held/position.conf")" = "$config"
+test "$(position_digest "$held/position.conf")" = "$config"
 # Interrupted top-level moves may already have left a subset in place.
 # Never overwrite it. Verify the complete result before reactivating.
 for file in $files; do
@@ -574,24 +612,102 @@ if ! start; then
     die
 fi
 check_data "$root"
-test "$(digest "$root/position.conf")" = "$config"
+test "$(position_digest "$root/position.conf")" = "$config"
 echo TRACKER_RESTORED
 """
 
 
-def _command(boot_id, operation, payload=None):
+def _verifier(inventory=None):
+    if inventory is None:
+        tree, dirs, count, destinations = _TREE, _DIRECTORIES, 701, _LINKS
+    else:
+        _require(type(inventory) is StationInventory)
+        tree, dirs, count = inventory.tree, inventory.directories, inventory.count
+        destinations = inventory.links()
+    links = '\n    '.join(f'test "$(readlink {name})" = {dest}' for name, dest in destinations.items())
+    return (_VERIFY.replace('@TREE@', tree).replace('@LINKS@', links)
+            .replace('@ROOTS@', _ROOTS).replace('@DIRECTORIES@', dirs)
+            .replace('@FILE_COUNT@', str(count)))
+
+
+def _verification_script(inventory=None):
+    return (_COMMON.replace('@GRID@', _GRID).replace('@ROOTS@', _ROOTS).replace('@VERIFIER@', _verifier(inventory))
+            .replace('@NEW_STATION@', 'yes' if inventory is not None else 'no'))
+
+
+# First installation only. Use the existing shared lock and RTC dependency.
+# Stage the grid separately so resume and subsequent restore take the same path.
+_GRID = 'c02a6eb70a7a78efebe5adf3ade626eb75390e170bb8b3f36136a2c28f5326a0'
+_SEED = r"""
+for entry in "$root" "$held" "$retired" "$main" "$settings" "$init/.acplus-tracker-paused"; do
+    absent "$entry"
+done
+idle
+test "$(df -Pk "$base" | awk 'END {print $4}')" -ge 45056
+seed=$(mktemp -d "$base/.tracker-seed.XXXXXX")
+trap 'rm -rf "$seed"' EXIT
+mkdir "$seed/data"
+cat > "$seed/data/egm96_15.gtx"
+check_data "$seed"
+idle
+check_system
+absent "$held"
+absent "$root"
+mv -T "$seed" "$held"
+trap - EXIT
+sync
+check_data "$held"
+echo TRACKER_SEEDED
+"""
+
+
+def _seed_command(boot_id, inventory, grid):
+    _require(boot_id and type(inventory) is StationInventory)
+    _require(isinstance(grid, bytes) and sha256(grid).hexdigest() == _GRID)
+    return netrunner_boot_guard(boot_id) + _verification_script(inventory) + _SEED
+
+
+def _command(boot_id, operation, payload=None, *, inventory=None, incoming=None):
+    """Only a rehearsal can verify a different candidate while the original is live."""
+    _require(incoming is None or operation == 'rehearse')
     _require(boot_id and operation in ('backup', 'unload', 'restore', 'rehearse'))
-    links = '\n    '.join(f'test "$(readlink {name})" = {dest}' for name, dest in _LINKS.items())
-    base = (_COMMON.replace('@TREE@', _TREE).replace('@LINKS@', links)
-            .replace('@ROOTS@', _ROOTS).replace('@DIRECTORIES@', _DIRECTORIES))
+    base = _verification_script(inventory)
     if operation in ('restore', 'rehearse'):
-        _require(payload and _bundle(payload) == payload)
+        _require(payload and _bundle(payload, inventory=incoming or inventory) == payload)
         script = _RESTORE.replace('@STAGE@', _TEMP_STAGE) if operation == 'restore' else _REHEARSE
+        if incoming is not None:
+            # The running tree and both services must first match their old
+            # inventory. Only the two scratch trees use the candidate inventory.
+            script = _LIVE + _verifier(incoming) + script.removeprefix(_LIVE)
         action = script.replace('@ARCHIVE@', sha256(payload).hexdigest())
     else:
         _require(payload is None)
         action = _LIVE + (_CAPTURE if operation == 'backup' else _DETACH)
     return netrunner_boot_guard(boot_id) + base + action
+
+
+def _rollback_parked(boot_id, candidate, legacy):
+    """Recover a verified stopped candidate without ever starting it again.
+
+    Rehearse the retained legacy archive in RAM under the shared lock first.
+    No other tree, partial or otherwise, is eligible for retirement here.
+    """
+    _require(boot_id and type(candidate) is StationInventory and _bundle(legacy) == legacy)
+    check = r"""
+absent "$root"
+absent "$retired"
+absent "$main"
+absent "$settings"
+absent "$init/.acplus-tracker-paused"
+idle
+check_data "$held"
+exec 8<"$held"
+flock -nx 8
+config=$(position_digest "$held/position.conf")
+"""
+    stage = _TEMP_STAGE.replace('@ARCHIVE@', sha256(legacy).hexdigest())
+    return (netrunner_boot_guard(boot_id) + _verification_script() + check + stage
+            + _verifier(candidate) + _RETIRE + _verifier() + _RESTORE.replace('@STAGE@', ''))
 
 
 def _restore_stream(command, archive):

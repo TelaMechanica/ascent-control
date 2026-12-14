@@ -202,3 +202,41 @@ def test_absent_station_offers_only_fresh_read_after_transient_failure(session, 
     assert 'station_action' not in result
     assert probe.call_count == 1
     assert s.calls == ['unload']
+
+
+@pytest.mark.parametrize('outcome', ['ready', 'busy', 'selection', 'reboot', 'resume', 'denied', 'slow'])
+def test_install_rechecks_only_a_short_inconclusive_preflight(session, monkeypatch, outcome):
+    s = session
+    s.package.write_bytes(s.data)
+    s.apply('unload')
+    probe = s.service._read_widget_session
+    probe.reset_mock()
+    pending = ({'rc': 1, 'stdout': ''}, {'boot_id': BOOT})
+    ready = ({'rc': 0, 'stdout': 'TRACKER_RESUME\n' if outcome == 'resume' else 'TRACKER_READY\n'},
+             {'boot_id': 'new' if outcome == 'reboot' else BOOT})
+    probe.side_effect = [PermissionError() if outcome == 'denied' else pending,
+                         pending if outcome == 'busy' else ready]
+    wait = Mock()
+    if outcome == 'selection':
+        wait.side_effect = lambda _: setattr(s.target, 'binding', object())
+    monkeypatch.setattr(station, 'time', SimpleNamespace(sleep=wait, monotonic=Mock(side_effect=[0, 11 if outcome == 'slow' else 1])))
+    if outcome == 'ready':
+        s.apply('install')
+        assert s.calls == ['unload', 'restore']
+    else:
+        with pytest.raises(AccessDenied):
+            s.apply('install')
+        assert s.calls == ['unload']
+    assert probe.call_count == (1 if outcome in ('selection', 'denied', 'slow') else 2)
+    assert wait.call_count == (0 if outcome in ('denied', 'slow') else 1)
+
+
+def test_uncertain_tracker_restore_never_repeats_write(session, monkeypatch):
+    s = session
+    s.package.write_bytes(s.data)
+    s.apply('unload')
+    transfer = Mock(side_effect=TimeoutError())
+    monkeypatch.setattr(station.recovery, 'run', transfer)
+    with pytest.raises(AccessDenied):
+        s.apply('install')
+    transfer.assert_called_once()

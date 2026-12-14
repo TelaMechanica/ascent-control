@@ -140,8 +140,15 @@ def apply(service, reviewed_target, boot_id, action, library, config):
     if action == 'unload' and not _desktop(library):
         raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
     try:
-        if _inspect(service, reviewed_target, boot_id, action) != action:
-            raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
+        # LOAD may follow a just-released panel UART. Repeat only an
+        # inconclusive, same-boot preflight. Never repeat a transfer.
+        started = time.monotonic()
+        observed = _inspect(service, reviewed_target, boot_id, action)
+        if action == 'install' and observed is None and time.monotonic() - started < 10:
+            time.sleep(0.35)
+            observed = _inspect(service, reviewed_target, boot_id, action)
+        if observed != action:
+            raise AccessDenied('TRACKER_PREFLIGHT_UNCONFIRMED')
         directory = _private(config, receiver, create=action == 'unload')
         if action == 'unload':
             def verified(receipt):

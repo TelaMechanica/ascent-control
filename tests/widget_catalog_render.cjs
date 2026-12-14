@@ -503,11 +503,13 @@ function mount(request, options={}){
   view.page.close();
  }
  for(const id of ['tracker','picker','mapster','netrunner']){
-  for(const outcome of ['ready','busy','close','reselect','reboot','denied']){
+  for(const outcome of ['ready','busy','close','reselect','reboot','denied','lost','unconfirmed']){
    let writes=0,reads=0;
    const view=mount(async(path,method,body)=>{
     if(path.endsWith('/manager/action')){
      writes++;assert.equal(body.widget_id,id);assert.equal(body.action,'unload');
+     if(outcome==='lost')throw new Error('lost response');
+     if(outcome==='unconfirmed')return {ok:false,error:id==='tracker'?'TRACKER_PREFLIGHT_UNCONFIRMED':'WIDGET_OPERATION_UNCONFIRMED'};
      return {ok:true};
     }
     if(writes)reads++;
@@ -533,8 +535,9 @@ function mount(request, options={}){
    }
    await done;
    assert.equal(writes,1);
-   assert.equal(reads,outcome==='close'||outcome==='denied'?1:outcome==='busy'?3:2,id+' '+outcome);
+   assert.equal(reads,['close','denied','lost','unconfirmed'].includes(outcome)?1:outcome==='busy'?3:2,id+' '+outcome);
    assert.equal(view.timers.size,0);
+   if(outcome==='unconfirmed'&&id==='tracker')assert(view.root.textContent.includes('No change was sent.'));
    if(outcome==='ready')assert(button(view.root,id==='tracker'?'Load':'Load 1.2.3'),id);
    if(outcome==='reselect'||outcome==='reboot'){
     assert(view.root.textContent.includes('Receiver session changed.'));
