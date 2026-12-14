@@ -88,10 +88,11 @@ def classify(receiver, reply):
         for version in supported_versions(receiver):
             if tuple(lines[:5]) == RELEASES[version]:
                 if len(lines) == 8:
-                    from .mapster_lifecycle import VERSION, SETTINGS_VERSION, paired_release
-                    if version != VERSION or lines[7] != paired_release().digest:
+                    from .mapster_lifecycle import VERSION, receipt_version
+                    verified = receipt_version(lines[7])
+                    if version != VERSION or not verified:
                         return dict(ok=False, error='MAPSTER_OWNERSHIP_UNVERIFIED')
-                    version = SETTINGS_VERSION
+                    version = verified
                 running = lines[5] == lines[0] and lines[6] != 'unknown'
                 return dict(ok=True, installed_version=version, files_present=True,
                             runtime_verified=running, unload_available=False,

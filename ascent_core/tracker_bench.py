@@ -70,6 +70,13 @@ def _reviewed_limit(name):
             else MAX_CONSOLIDATED_BYTES)
 
 
+_active_catalog = None
+
+
+def manager_catalog():
+    return _active_catalog if _active_catalog is not None else station_catalog()
+
+
 def station_catalog():
     # An imported ZIP cannot nominate its own provider, trust root or catalog.
     path = Path(__file__).resolve().parents[1] / 'runtime' / 'widget-release-catalog.json'
@@ -104,7 +111,7 @@ def manager_release_supported(widget, action, release_id):
     if widget == 'netrunner' and action == 'recover' and re.fullmatch(
             r'[A-Za-z0-9._-]+@[a-f0-9]{16}', release_id):
         return True
-    rows = _catalog_rows(station_catalog())
+    rows = _catalog_rows(manager_catalog())
     for row in rows:
         if row['widget'] != widget:
             continue
@@ -124,9 +131,11 @@ def manager_release_supported(widget, action, release_id):
                 or row['bundle']['name'] != bundle):
             continue
         if widget == 'mapster':
-            from .mapster_lifecycle import VERSION, SETTINGS_VERSION
-            if version == SETTINGS_VERSION and release_id == "mapster-max-" + version:
-                return action in ("install", "unload", "update")
+            from .mapster_lifecycle import VERSION, providers, _EXTRA_PROVIDERS
+            if version != VERSION and version in providers() and release_id == "mapster-max-" + version:
+                return (action in ("install", "unload", "update")
+                        or (action == 'rollback' and any(tuple(map(int, v.split('.'))) >
+                            tuple(map(int, version.split('.'))) for v in _EXTRA_PROVIDERS)))
             if version == VERSION and release_id == 'mapster-max-' + version:
                 return action in ('install', 'unload')
         elif widget == 'picker':
@@ -292,11 +301,27 @@ def netrunner_view_release(folder, review, data):
                 provider_build=review.build, release_name=package)
 
 
+def verify_mapster_import(folder, version, desktop):
+    """A loose desktop cannot substitute for a complete signed import."""
+    name = f'ascent-mapster-{version}.zip'
+    raw = folder.read(name, folder.stat(name), MAX_CONSOLIDATED_BYTES)
+    row = widget_release_catalog.verify_package(manager_catalog(), name, raw)
+    bundle = row['bundle']['name']
+    payload = folder.read(bundle, folder.stat(bundle), MAX_CONSOLIDATED_BYTES)
+    if (sha256(desktop).hexdigest() != row['provider']['sha256']
+            or sha256(payload).hexdigest() != row['bundle']['sha256']):
+        raise PackageInvalid('Mapster release components differ')
+
+
 def _unified_widget(data, name, pins, *, prepare_netrunner=None):
     identity = UNIFIED_WIDGET_SPECS.get(name)
     if identity is None:
         return None
     widget, version, review, desktop, receiver = identity
+    if widget == 'mapster' and _active_catalog is not None:
+        from .mapster_lifecycle import _EXTRA_PROVIDERS
+        if version in _EXTRA_PROVIDERS:
+            widget_release_catalog.verify_package(manager_catalog(), name, data)
     expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2]}
     # Only the original unversioned bundles predate widget-package.json.
     if name != f'ascent-{widget}.zip':
@@ -548,22 +573,31 @@ def receiver_lifecycle(report, packages):
         if reviewed_release and mapster.get('ok') is True and mapster.get('stock') is not True:
             release, version = reviewed_release
             from .mapster_inventory import supported_versions
-            from .mapster_lifecycle import VERSION, SETTINGS_VERSION
+            from .mapster_lifecycle import VERSION, providers, _EXTRA_PROVIDERS
             candidate = mapster.get('lifecycle_release')
             if candidate is not None:
-                if (candidate not in ('mapster-max-' + VERSION, 'mapster-max-' + SETTINGS_VERSION)
+                if (candidate not in tuple('mapster-max-' + v for v in providers())
                         or VERSION not in supported_versions(receiver)):
                     widget('mapster', 'unknown', None, ())
                     return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
                             'receiver_session': session, 'widgets': widgets}
                 release, version = candidate, candidate.removeprefix('mapster-max-')
-            if (installed in (VERSION, SETTINGS_VERSION) and VERSION in supported_versions(receiver)
+            if (installed in providers() and VERSION in supported_versions(receiver)
                     and mapster.get('files_present') is True):
                 mapster_state = 'running' if mapster.get('runtime_verified') is True else 'runtime_unavailable'
                 if candidate and mapster.get('unload_available') is True:
                     offers.append({'action': 'unload', 'id': 'mapster-max-' + installed, 'version': installed})
-                if installed == VERSION and version == SETTINGS_VERSION and mapster_state == 'running':
+                if (mapster_state == 'running' and version in providers()
+                        and tuple(map(int, installed.split('.'))) < tuple(map(int, version.split('.')))):
                     offers.append({'action': 'update', 'id': release, 'version': version})
+                if installed in _EXTRA_PROVIDERS and mapster_state == 'running':
+                    retained = {item.get('version') for item in packages if item.get('id') == 'mapster'
+                                and item.get('kind') == 'unified' and item.get('source') == 'library'}
+                    prior = [v for v in providers() if v != VERSION and v in retained
+                             and tuple(map(int, v.split('.'))) < tuple(map(int, installed.split('.')))]
+                    if prior:
+                        target = max(prior, key=lambda v: tuple(map(int, v.split('.'))))
+                        offers.append(dict(action='rollback', id='mapster-max-' + target, version=target))
             elif mapster.get('files_present') is False:
                 mapster_state = 'absent'
                 if mapster.get('load_available') is True:

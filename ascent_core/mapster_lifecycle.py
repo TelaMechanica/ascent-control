@@ -26,28 +26,45 @@ _FILES = {
 _BOOT = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 
 
-def paired_release():
-    return PairedRelease('mapster', 'max', SETTINGS_VERSION, VERSION, _SETTINGS_PROVIDER,
+# Additional providers are installed once, before the desktop starts serving requests.
+# The receiver component and every path it owns stay fixed for this adapter.
+_EXTRA_PROVIDERS = {}
+
+
+def providers():
+    return {VERSION: _PROVIDER, SETTINGS_VERSION: _SETTINGS_PROVIDER, **_EXTRA_PROVIDERS}
+
+
+def paired_release(version=SETTINGS_VERSION):
+    if version == VERSION or version not in providers():
+        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    return PairedRelease('mapster', 'max', version, VERSION, providers()[version],
                          _RECEIVER, {'bin/ascent_map_engine': _ENGINE, 'ascent-start.sh': _START,
                                      'bin/ascent_runtime_bridge': _BRIDGE,
                                      'bin/libascent_frame_overlay.so': _OVERLAY,
                                      'S99zascent': _HOOK})
 
 
-def provider_version(desktop):
-    digest = sha256(desktop).hexdigest()
-    if digest == _SETTINGS_PROVIDER:
-        return SETTINGS_VERSION
-    if digest == _PROVIDER:
-        return VERSION
+def receipt_version(digest):
+    return next((v for v in providers() if v != VERSION and paired_release(v).digest == digest), None)
+
+
+def version_for_digest(digest):
+    for version, expected in providers().items():
+        if digest == expected:
+            return version
     raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+
+
+def provider_version(desktop):
+    if not isinstance(desktop, bytes):
+        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    return version_for_digest(sha256(desktop).hexdigest())
 
 
 def build_mapster_max_transfer(desktop, receiver):
     """Verify both zip files. Send only the engine, never an installer or shared asset."""
-    if not isinstance(desktop, bytes) or sha256(desktop).hexdigest() not in (
-            _PROVIDER, _SETTINGS_PROVIDER):
-        raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
+    provider_version(desktop)
     try:
         return verify_release_payload(receiver, archive_digest=_RECEIVER,
                                       file_digests=_FILES)['payload/ascent_map_engine']
@@ -92,7 +109,9 @@ inspect() {
     paired=no
     if ! missing "$receipt"; then
         regular "$receipt"
-        digest "$receipt" @RECEIPT@
+        sum=$(sha256sum "$receipt")
+        current=${sum%% *}
+        @EXPECTED@
         missing "$marker"
         paired=yes
     fi
@@ -150,7 +169,7 @@ command -v pidof >/dev/null
 _READ = r"""
 missing "$lock"
 inspect
-if test "$paired" = yes; then echo PAIRED; fi
+if test "$paired" = yes; then echo "PAIRED $current"; fi
 if test "$count" = 3; then echo ABSENT
 elif test -n "$pid" && flag=$(fresh 0); then echo "RUNNING $flag"
 else echo INACTIVE; fi
@@ -275,7 +294,7 @@ digest "$receipt" @RECEIPT@
 """
 _UPDATE = r"""
 test "$count" = 4
-test "$paired" = no
+test "$paired" = @PREVIOUS@
 test -n "$pid"
 fresh 0 >/dev/null
 @PUBLISH@
@@ -285,15 +304,33 @@ echo MAPSTER_UPDATED
 """
 
 
-def _command(boot_id, action, *, paired=False):
+# The same-engine transition replaces only the authenticated pairing receipt.
+# Both files share a filesystem, so a reader never sees an unpaired interval.
+_REPLACE = r"""
+printf '%s' '@DOCUMENT@' > "$lock/publish"
+digest "$lock/publish" @RECEIPT@
+digest "$receipt" @OLD@
+mv "$lock/publish" "$receipt"
+digest "$receipt" @RECEIPT@
+"""
+
+
+def _command(boot_id, action, *, version=VERSION, previous=None):
     if not isinstance(boot_id, str) or not _BOOT.fullmatch(boot_id):
         raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
     body = {'inventory': _READ, 'load': _WRITE + _LOAD, 'unload': _WRITE + _UNLOAD,
             'update': _WRITE + _UPDATE}[action]
-    release = paired_release()
-    body = body.replace('@PUBLISH@', _PUBLISH if paired else ':').replace('@PAIRED@', 'yes' if paired else 'no')
+    paired = version != VERSION
+    release = paired_release(version if paired else SETTINGS_VERSION)
+    replacing = action == 'update' and previous not in (None, VERSION)
+    old = paired_release(previous) if replacing else release
+    publish = _REPLACE if replacing else _PUBLISH if paired else ':'
+    body = body.replace('@PUBLISH@', publish).replace('@PAIRED@', 'yes' if paired else 'no')
+    body = body.replace('@PREVIOUS@', 'yes' if replacing else 'no').replace('@OLD@', old.digest)
     body = body.replace('@DOCUMENT@', release.document)
-    script = (_CHECK + body).replace("@RECEIPT@", release.digest).replace('@ENGINE@', _ENGINE).replace('@HOOK@', _HOOK)
+    expected = ':' if action == 'inventory' else 'test "$current" = ' + old.digest
+    check = _CHECK.replace('@EXPECTED@', expected)
+    script = (check + body).replace("@RECEIPT@", release.digest).replace('@ENGINE@', _ENGINE).replace('@HOOK@', _HOOK)
     script = script.replace('@START@', _START).replace('@BRIDGE@', _BRIDGE).replace('@OVERLAY@', _OVERLAY)
     return (f'(set -eu\ntest "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || '
             '{ echo WIDGET_BOOT_CHANGED; exit 9; }\n' + script + ')')
@@ -302,9 +339,10 @@ def _command(boot_id, action, *, paired=False):
 def verified_engine_transfer(command, data):
     """The SSH input exception is bound to both the full command and payload."""
     match = _BOOT.search(command) if isinstance(command, str) else None
-    return bool(match and command in (
-                    _command(match[0], 'load'), _command(match[0], 'load', paired=True)) and isinstance(data, bytes)
-                and len(data) == 87944 and sha256(data).hexdigest() == _ENGINE)
+    return bool(match and isinstance(data, bytes) and len(data) == 87944
+                and sha256(data).hexdigest() == _ENGINE
+                and any(command == _command(match[0], 'load', version=v)
+                        for v in providers()))
 
 
 def _receipt(reply, error):
@@ -320,23 +358,24 @@ def max_inventory(receiver, execute, *, boot_id):
     if VERSION not in supported_versions(receiver):
         raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
     result = _receipt(execute(_command(boot_id, 'inventory'), 15), 'MAPSTER_OWNERSHIP_UNVERIFIED')
-    paired = result.startswith('PAIRED\n')
-    if paired:
-        result = result.removeprefix('PAIRED\n')
-        if result == 'ABSENT\n':
+    version = VERSION
+    if result.startswith('PAIRED '):
+        header, _, result = result.partition('\n')
+        version = receipt_version(header.removeprefix('PAIRED '))
+        if not version or result == 'ABSENT\n':
             raise AccessDenied('MAPSTER_OWNERSHIP_UNVERIFIED')
     if result not in ('ABSENT\n', 'INACTIVE\n', 'RUNNING 0\n', 'RUNNING 1\n'):
         raise AccessDenied('MAPSTER_OWNERSHIP_UNVERIFIED')
     present = result != 'ABSENT\n'
     running = result.startswith('RUNNING')
-    return dict(ok=True, files_present=present, installed_version=(SETTINGS_VERSION if paired else VERSION) if present else None,
+    return dict(ok=True, files_present=present, installed_version=version if present else None,
                 runtime_verified=running, map_file_missing=(result == 'RUNNING 1\n') if running else None,
                 load_available=not present, unload_available=present, startup_enabled=present,
                 state='running' if running else 'runtime_unavailable' if present else 'absent')
 
 
 def run_max_lifecycle(receiver, action, desktop, receiver_package, execute, *, boot_id, release_id=None):
-    if action not in ('load', 'unload', 'update'):
+    if action not in ('load', 'unload', 'update', 'rollback'):
         raise AccessDenied('MAPSTER_ACTION_UNSUPPORTED')
     engine = build_mapster_max_transfer(desktop, receiver_package)
     before = max_inventory(receiver, execute, boot_id=boot_id)
@@ -345,10 +384,15 @@ def run_max_lifecycle(receiver, action, desktop, receiver_package, execute, *, b
     selected = installed if action == 'unload' else version
     if release_id is not None and (not selected or release_id != 'mapster-max-' + selected):
         raise AccessDenied('MAPSTER_STATE_CHANGED')
-    if action == 'update':
-        if installed != VERSION or version != SETTINGS_VERSION or not before['runtime_verified']:
+    if action in ('update', 'rollback'):
+        if not before['runtime_verified'] or installed not in providers() or version == VERSION:
             raise AccessDenied('MAPSTER_STATE_CHANGED')
-        reply = execute(_command(boot_id, action, paired=True), 15)
+        new = tuple(map(int, version.split('.')))
+        old = tuple(map(int, installed.split('.')))
+        if ((action == 'update' and new <= old)
+                or (action == 'rollback' and (installed not in _EXTRA_PROVIDERS or new >= old))):
+            raise AccessDenied('MAPSTER_STATE_CHANGED')
+        reply = execute(_command(boot_id, 'update', version=version, previous=installed), 15)
         error = 'MAPSTER_UPDATE_UNCONFIRMED'
         if _receipt(reply, error) != 'MAPSTER_UPDATED\n':
             raise AccessDenied(error)
@@ -360,8 +404,7 @@ def run_max_lifecycle(receiver, action, desktop, receiver_package, execute, *, b
         raise AccessDenied('MAPSTER_STATE_CHANGED')
     loading = action == 'load'
     error = 'MAPSTER_LOAD_UNCONFIRMED' if loading else 'MAPSTER_REMOVAL_UNCONFIRMED'
-    paired = (version if loading else installed) == SETTINGS_VERSION
-    reply = execute(_command(boot_id, action, paired=paired), 35, **({'source_data': engine} if loading else {}))
+    reply = execute(_command(boot_id, action, version=selected), 35, **({'source_data': engine} if loading else {}))
     if _receipt(reply, error) != ('MAPSTER_LOADED\n' if loading else 'MAPSTER_UNLOADED\n'):
         raise AccessDenied(error)
     after = max_inventory(receiver, execute, boot_id=boot_id)

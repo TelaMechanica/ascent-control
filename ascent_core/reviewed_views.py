@@ -1427,6 +1427,10 @@ def read_view(library, name, release_sha256=None):
     with open_folder(library) as folder:
         data = folder.read(name, folder.stat(name), MAX_VIEW_BYTES)
         verify_view(data, review)
+        if review in MAPSTER_PROVIDERS and review not in (SETTINGS_MAPSTER, LIBRARY_ACTIONS_MAPSTER):
+            from .mapster_lifecycle import version_for_digest
+            from .tracker_bench import verify_mapster_import
+            verify_mapster_import(folder, version_for_digest(review.digest), data)
         if review in PROFILE_NETRUNNERS:
             from .tracker_bench import netrunner_view_release
             release = netrunner_view_release(folder, review, data)

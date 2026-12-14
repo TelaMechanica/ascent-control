@@ -335,6 +335,9 @@ def _restore_retained(args, parser):
                             fingerprint=fingerprint, keygen=_verifier())
         pins_path = Path(__file__).resolve().parents[1] / 'runtime' / 'netrunner-download-pins.json'
         pins = json.loads(pins_path.read_text(encoding='utf-8'))
+        if name.startswith('ascent-mapster-') and name not in tracker_bench.UNIFIED_WIDGETS:
+            from ascent_core.widget_update_store import configure_mapster_updates
+            configure_mapster_updates(Path(directory))
         changed = tracker_bench.import_retained(store, args.output_directory, name, digest, pins)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

@@ -263,3 +263,46 @@ def test_stale_release_action_rejected_before_receiver_write(bench, tmp_path):
         bench('unload', b'settings', 'mapster-max-1.2.3')
     assert (tmp_path / 'root/.mapster-release-v1').is_file()
     assert bench('unload', b'settings', 'mapster-max-1.2.4')['state'] == 'absent'
+
+
+def test_new_provider_replaces_paired_receipt_without_restarting(bench, tmp_path, monkeypatch):
+    monkeypatch.setattr(life, '_EXTRA_PROVIDERS', {'1.2.5': digest(b'next')})
+    bench('load', b'settings')
+    pid = (tmp_path / 'pid').read_bytes()
+    receipt = tmp_path / 'root/.mapster-release-v1'
+    original = life._REPLACE
+    monkeypatch.setattr(life, '_REPLACE', original.replace('mv "$lock/publish"', 'exit 73\nmv "$lock/publish"'))
+    with pytest.raises(AccessDenied, match='UPDATE_UNCONFIRMED'):
+        bench('update', b'next', 'mapster-max-1.2.5')
+    assert receipt.read_text() == life.paired_release().document
+    monkeypatch.setattr(life, '_REPLACE', original)
+    assert bench('update', b'next', 'mapster-max-1.2.5')['installed_version'] == '1.2.5'
+    assert (tmp_path / 'pid').read_bytes() == pid
+    assert receipt.read_text() == life.paired_release('1.2.5').document
+    with pytest.raises(AccessDenied, match='STATE_CHANGED'):
+        bench('update', b'settings')
+    with pytest.raises(AccessDenied, match='STATE_CHANGED'):
+        bench('unload', b'settings', 'mapster-max-1.2.4')
+    assert bench('rollback', b'settings', 'mapster-max-1.2.4')['installed_version'] == '1.2.4'
+    assert receipt.read_text() == life.paired_release().document
+    assert (tmp_path / 'pid').read_bytes() == pid
+    assert bench('update', b'next', 'mapster-max-1.2.5')['installed_version'] == '1.2.5'
+    assert bench('unload', b'next', 'mapster-max-1.2.5')['state'] == 'absent'
+    assert bench('load', b'next', 'mapster-max-1.2.5')['installed_version'] == '1.2.5'
+
+
+def test_changed_receipt_between_probe_and_lock_cannot_be_overwritten(bench, tmp_path, monkeypatch):
+    monkeypatch.setattr(life, '_EXTRA_PROVIDERS', {'1.2.5': digest(b'next'), '1.2.6': digest(b'other')})
+    bench('load', b'settings')
+    receipt = tmp_path / 'root/.mapster-release-v1'
+    original = life._command
+
+    def competing_writer(boot, action, **kw):
+        if action == 'update':
+            receipt.write_text(life.paired_release('1.2.6').document)
+        return original(boot, action, **kw)
+
+    monkeypatch.setattr(life, '_command', competing_writer)
+    with pytest.raises(AccessDenied, match='UPDATE_UNCONFIRMED'):
+        bench('update', b'next', 'mapster-max-1.2.5')
+    assert receipt.read_text() == life.paired_release('1.2.6').document

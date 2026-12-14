@@ -92,9 +92,9 @@ def inspect_package_bytes(data, *, include_view=False):
         return _inspect_archive(stream, include_view=include_view)
 
 
-def _archive_names(archive, *, max_expanded_bytes=MAX_EXPANDED_BYTES):
+def _archive_names(archive, *, max_expanded_bytes=MAX_EXPANDED_BYTES, max_files=MAX_FILES):
     entries = archive.infolist()
-    if not 1 <= len(entries) <= MAX_FILES or sum(e.file_size for e in entries) > max_expanded_bytes:
+    if not 1 <= len(entries) <= max_files or sum(e.file_size for e in entries) > max_expanded_bytes:
         raise PackageInvalid('Expanded package exceeds limit')
     names = []
     for entry in entries:

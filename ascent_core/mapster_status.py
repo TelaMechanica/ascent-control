@@ -35,12 +35,16 @@ def mapster_max_provider(library):
     """Use a standalone reviewed view or its verified combined release."""
     from .reviewed_receiver_program import read_receiver_provider
     from .widget_catalog_io import open_folder
+    from .mapster_lifecycle import _EXTRA_PROVIDERS
+    from .tracker_bench import UNIFIED_WIDGET_SPECS
+    extra = sorted(_EXTRA_PROVIDERS, key=lambda v: tuple(map(int, v.split('.'))), reverse=True)
+    names = tuple(UNIFIED_WIDGET_SPECS[f'ascent-mapster-{v}.zip'][3] for v in extra) + MAPSTER_MAX_PROVIDERS
     try:
         with open_folder(library) as folder:
-            return read_receiver_provider(folder, MAPSTER_MAX_PROVIDERS)
+            return read_receiver_provider(folder, names)
     except FileNotFoundError:
         from .tracker_bench import reviewed_unified_component
-        return reviewed_unified_component(library, 'mapster', MAPSTER_MAX_PROVIDERS)
+        return reviewed_unified_component(library, 'mapster', names)
 
 
 def mapster_max_receiver_package(library):
@@ -55,18 +59,30 @@ def mapster_max_receiver_package(library):
         return reviewed_unified_component(library, 'mapster', (MAPSTER_MAX_RECEIVER_ARCHIVE,))
 
 
-def mapster_pair(library):
+def mapster_pair(library, *, rollback_to=None):
     """Require the complete catalog release for the settings-aware provider."""
     from . import tracker_bench, widget_release_catalog
-    from .mapster_lifecycle import SETTINGS_VERSION, provider_version
+    from .mapster_lifecycle import VERSION, provider_version
     from .widget_catalog_io import open_folder
-    desktop = mapster_max_provider(library)
+    if rollback_to is None:
+        desktop = mapster_max_provider(library)
+    else:
+        from .mapster_lifecycle import providers
+        from .reviewed_views import MAX_VIEW_BYTES
+        if rollback_to not in providers() or rollback_to == VERSION:
+            raise AccessDenied('MAPSTER_STATE_CHANGED')
+        name = tracker_bench.UNIFIED_WIDGET_SPECS[f'ascent-mapster-{rollback_to}.zip'][3]
+        with open_folder(library) as folder:
+            desktop = folder.read(name, folder.stat(name), MAX_VIEW_BYTES)
+        if provider_version(desktop) != rollback_to:
+            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
     receiver = mapster_max_receiver_package(library)
-    if provider_version(desktop) == SETTINGS_VERSION:
-        package = f'ascent-mapster-{SETTINGS_VERSION}.zip'
+    version = provider_version(desktop)
+    if version != VERSION:
+        package = f'ascent-mapster-{version}.zip'
         with open_folder(library) as folder:
             data = folder.read(package, folder.stat(package), widget_release_catalog.MAX_PACKAGE_BYTES)
-        row = widget_release_catalog.verify_package(tracker_bench.station_catalog(), package, data)
+        row = widget_release_catalog.verify_package(tracker_bench.manager_catalog(), package, data)
         if (row['provider']['sha256'] != sha256(desktop).hexdigest()
                 or row['bundle']['sha256'] != sha256(receiver).hexdigest()):
             raise AccessDenied('MAPSTER_PAIR_MISMATCH')

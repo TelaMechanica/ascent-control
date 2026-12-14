@@ -3532,7 +3532,7 @@ echo NETRUNNER_STARTUP_SAVED
         receiver = self._widget_target_document(target)
         if not target.serial_number or reviewed_target != (target.binding, receiver):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        if action not in (None, 'install', 'unload', 'update'):
+        if action not in (None, 'install', 'unload', 'update', 'rollback'):
             raise AccessDenied('MAPSTER_ACTION_UNSUPPORTED')
         with self.enrolled(target, key_type=None) as enrollment:
             def check():
@@ -3550,7 +3550,12 @@ echo NETRUNNER_STARTUP_SAVED
             if action is None:
                 return max_inventory(receiver, execute, boot_id=boot_id)
             try:
-                desktop, package = mapster_pair(library)
+                if action == 'rollback':
+                    if not isinstance(release_id, str) or not release_id.startswith('mapster-max-'):
+                        raise AccessDenied('MAPSTER_STATE_CHANGED')
+                    desktop, package = mapster_pair(library, rollback_to=release_id.removeprefix('mapster-max-'))
+                else:
+                    desktop, package = mapster_pair(library)
             except (OSError, ValueError) as exc:
                 raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED') from exc
             if release_id is None:

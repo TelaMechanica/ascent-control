@@ -641,3 +641,84 @@ def test_store_independent_writers_cannot_fork_one_sequence(signed_store):
         winners = list(filter(None, workers.map(attempt, [s.upgrade, alternative])))
     assert len(winners) == 1
     assert s.open().packages() == [s.prior, winners[0]]
+
+
+def test_signed_mapster_snapshot_requires_approval_and_complete_import(signed_store, tmp_path, monkeypatch):
+    from ascent_core import mapster_lifecycle as life, mapster_status, reviewed_views as views
+    from ascent_core import tracker_bench as bench, widget_update_store as updates
+
+    # Exercise the actual signature verifier, startup policy, import, desktop
+    # selection and host dispatch. No synthetic provider code is executed.
+    for module, names in ((life, ['_EXTRA_PROVIDERS']), (views, ['REVIEWS', 'MAPSTER_PROVIDERS']),
+                          (bench, ['UNIFIED_WIDGETS', 'UNIFIED_WIDGET_SPECS', '_active_catalog'])):
+        for key in names:
+            monkeypatch.setattr(module, key, getattr(module, key))
+    base = bench.station_catalog()
+    raw = json.loads(base)
+    version = '1.2.5'
+    revision = 'd' * 40
+    row = next(r for r in raw['releases'] if r['widget'] == 'mapster' and r['version'] == '1.2.4')
+    name = f'ascent-mapster-{version}.zip'
+    desktop = 'ascent-mapster-bench-' + revision[:7] + '.zip'
+    files = {key: b'fixture' for key in (*views.SETTINGS_MAPSTER.files, 'host/requirements.txt',
+             'docs/mapster-widget.md', 'receiver/install-max.sh', 'receiver/S99zascent',
+             'receiver/ascent-start.sh')}
+    files['mapster-bundle.json'] = encode(dict(
+        id='mapster', source_commit=revision, schema='ascent.mapster.bench-bundle.v1',
+        files={key: digest(data) for key, data in files.items()}))
+    provider = zipped(files)
+    receiver = zipped({'receiver-package.json': encode(dict(
+        id='mapster', schema='ascent.mapster.receiver-qualification.v1',
+        receiver_profile='max', engine_version=life.VERSION, files={}))})
+    bundle = life.MAPSTER_MAX_RECEIVER_ARCHIVE
+    package = zipped({desktop: provider, bundle: receiver, 'widget-package.json': json.dumps(
+        dict(id='mapster', schema=catalog.PACKAGE_SCHEMA, version=version), sort_keys=True).encode()})
+    # Model a host whose immutable engine is the disposable receiver fixture.
+    for item in raw['releases']:
+        if item['bundle']['name'] == bundle:
+            item['bundle']['sha256'] = digest(receiver)
+    monkeypatch.setattr(life, '_RECEIVER', digest(receiver))
+    monkeypatch.setitem(bench.RECEIVER_BUNDLES, bundle, ('mapster', life.VERSION, digest(receiver)))
+    base = encode(raw)
+    monkeypatch.setattr(bench, 'station_catalog', lambda: base)
+    entry = dict(row, version=version, provider=dict(name=desktop, revision=revision, sha256=digest(provider)),
+                 package=dict(name=name, sha256=digest(package)))
+    raw['sequence'] += 1
+    raw['releases'].append(entry)
+    store = signed_store.open(base)
+    store.retain(*signed_store.inputs(encode(raw), entry, package))
+    release = 'mapster-max-' + version
+    assert not bench.manager_release_supported('mapster', 'update', release)
+    with pytest.raises(PackageInvalid):
+        updates.activate_mapster_updates(store, {name: '0' * 64})
+    assert desktop not in views.REVIEWS
+    approvals = {name: digest(package)}
+    (tmp_path / 'reviewed-mapster-v1.json').write_bytes(encode(
+        dict(fingerprint=signed_store.fingerprint, packages=approvals)))
+    updates.configure_mapster_updates(tmp_path)
+    assert bench.manager_release_supported('mapster', 'update', release)
+    assert not bench.manager_release_supported('mapster', 'update', 'mapster-max-1.2.6')
+    library = tmp_path / 'library'
+    bench.import_retained(store, library, name, digest(package), {})
+    assert mapster_status.mapster_pair(library) == (provider, receiver)
+    data, review, _ = views.read_view(library, desktop)
+    assert data == provider and review.revision == revision
+    assert life.provider_version(data) == version
+    receiver_info = dict(device_name='Ascent_VRX_Max_WF', firmware='Ascent_VRX_Max_19_2_17',
+                         device_id='fixture')
+    inventory = dict(ok=True, files_present=True, installed_version='1.2.4', runtime_verified=True,
+                     lifecycle_release=release, unload_available=True)
+    report = dict(receiver=receiver_info, receiver_session=dict(receiver_id='fixture', boot_id='fixture'),
+                  mapster_inventory=inventory)
+    def operations(packages):
+        return bench.receiver_lifecycle(report, packages)['widgets']['mapster']['operations']
+
+    assert operations([])['update']['offers'] == [dict(release_id=release, receiver_payload_version=version)]
+    inventory['installed_version'] = version
+    assert not operations([])['rollback']['available']
+    retained = [dict(id='mapster', source='library', kind='unified', version='1.2.4')]
+    assert operations(retained)['rollback']['offers'] == [
+        dict(release_id='mapster-max-1.2.4', receiver_payload_version='1.2.4')]
+    (library / name).unlink()
+    with pytest.raises((OSError, ValueError)):
+        views.read_view(library, desktop)

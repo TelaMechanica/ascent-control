@@ -100,3 +100,97 @@ class UpdateStore:
                 raise PackageInvalid('Selected widget package missing or changed')
             verify_package(raw, name, item[0])
             return raw, item[0]
+
+
+def configure_mapster_updates(directory):
+    """Read operator policy outside the widget library before the server starts.
+
+    Missing policy leaves bundled adapters untouched. Neither the ZIP nor the
+    retained database can opt in, supply the verifier or approve an executable.
+    """
+    import os
+    from .tracker_bench import station_catalog
+    from .widget_sdk import _json
+
+    policy = directory / 'reviewed-mapster-v1.json'
+    try:
+        with policy.open('rb') as stream:
+            raw = stream.read(16385)
+    except FileNotFoundError:
+        return
+    if len(raw) > 16384 or policy.is_symlink() or not policy.is_file():
+        raise PackageInvalid('Invalid Mapster policy file')
+    settings = _json(raw)
+    if type(settings) is not dict or set(settings) != {'fingerprint', 'packages'}:
+        raise PackageInvalid('Invalid Mapster update policy')
+    verifier = (Path(os.environ.get('SystemRoot', '')) / 'System32/OpenSSH/ssh-keygen.exe'
+                if os.name == 'nt' else Path('/usr/bin/ssh-keygen'))
+    store = UpdateStore(directory, baseline=station_catalog(),
+                        fingerprint=settings['fingerprint'], keygen=verifier)
+    activate_mapster_updates(store, settings['packages'])
+
+
+def activate_mapster_updates(store, approved):
+    """Register a fixed snapshot of reviewed first-party updates at startup only."""
+    from dataclasses import replace
+    from io import BytesIO
+    from zipfile import ZipFile
+    from . import mapster_lifecycle as life, reviewed_views as views, tracker_bench as bench
+    from .widget_sdk import _archive_names, _json
+
+    if (type(approved) is not dict or not 1 <= len(approved) <= 32
+            or store.baseline != bench.station_catalog() or bench._active_catalog is not None):
+        raise PackageInvalid('Invalid Mapster activation request')
+    additions = {}
+    reviews = {}
+    providers = {}
+    catalog = None
+    for name, digest in approved.items():
+        raw, package = store.snapshot(name, digest)
+        if catalog is not None and catalog != raw:
+            raise PackageInvalid('Catalog changed during startup')
+        catalog = raw
+        row = verify_package(raw, name, package, previous=store.baseline)
+        version = row['version']
+        provider = row['provider']
+        desktop = provider['name']
+        bundle = row['bundle']
+        if (row['widget'] != 'mapster' or name in bench.UNIFIED_WIDGETS
+                or tuple(map(int, version.split('.'))) <= tuple(map(int, life.SETTINGS_VERSION.split('.')))
+                or bundle != dict(name=life.MAPSTER_MAX_RECEIVER_ARCHIVE,
+                                  version=life.VERSION, sha256=life._RECEIVER)
+                or desktop in views.REVIEWS or desktop in reviews
+                or provider['sha256'] in life.providers().values()
+                or provider['sha256'] in providers.values()):
+            raise PackageInvalid('Incompatible Mapster release or ambiguous desktop identity')
+        review = replace(views.SETTINGS_MAPSTER, revision=provider['revision'], digest=provider['sha256'])
+        with ZipFile(BytesIO(package)) as outer:
+            data = outer.read(desktop)
+        if len(data) > views.MAX_VIEW_BYTES:
+            raise PackageInvalid('Oversize Mapster desktop')
+        with ZipFile(BytesIO(data)) as archive:
+            # Keep the ordinary SDK archive limit unchanged. This provider has
+            # a larger, exact inventory and only review.files can be launched.
+            expected = set(review.files) | {
+                'host/requirements.txt', 'docs/mapster-widget.md', 'receiver/install-max.sh',
+                'receiver/S99zascent', 'receiver/ascent-start.sh',
+            }
+            files = _archive_names(archive, max_expanded_bytes=bench.MAX_CONSOLIDATED_BYTES,
+                                   max_files=len(expected) + 1)
+            hashes = _json(archive.read('mapster-bundle.json'))['files']
+            if (type(hashes) is not dict or set(files) != set(hashes) | {'mapster-bundle.json'}
+                    or set(hashes) != expected
+                    or any(sha256(archive.read(path)).hexdigest() != expected
+                           for path, expected in hashes.items())):
+                raise PackageInvalid('Mapster desktop inventory differs')
+        additions[name] = ('mapster', version, review, desktop, bundle['name'])
+        reviews[desktop] = review
+        providers[version] = review.digest
+
+    # No server threads exist yet. Publish only after every snapshot validates.
+    bench.UNIFIED_WIDGET_SPECS = {**bench.UNIFIED_WIDGET_SPECS, **additions}
+    bench.UNIFIED_WIDGETS = frozenset(bench.UNIFIED_WIDGET_SPECS)
+    views.REVIEWS = {**views.REVIEWS, **reviews}
+    views.MAPSTER_PROVIDERS = (*reviews.values(), *views.MAPSTER_PROVIDERS)
+    life._EXTRA_PROVIDERS = providers
+    bench._active_catalog = catalog

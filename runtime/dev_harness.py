@@ -1008,7 +1008,7 @@ def netrunner_widget_action(body):
     from ascent_core.widget_sdk import PackageInvalid
 
     fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
-    if isinstance(body, dict) and body.get('widget_id') == 'tracker':
+    if isinstance(body, dict) and body.get('widget_id') in ('tracker', 'mapster'):
         fields.add('expected_selection_epoch')
         if type(body.get('expected_selection_epoch')) is not int:
             return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
@@ -1037,10 +1037,11 @@ def netrunner_widget_action(body):
         binding, session = service.widget_manager_session(reviewed_target=body['expected_target'])
         if session['boot_id'] != body['expected_boot_id']:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if (body['widget_id'] in ('tracker', 'mapster')
+                and body['expected_selection_epoch'] != binding.selection_epoch):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if body['widget_id'] == 'tracker':
             from ascent_core import tracker_station
-            if body['expected_selection_epoch'] != binding.selection_epoch:
-                raise AccessDenied('RECEIVER_BINDING_CHANGED')
             apply = (tracker_station.apply_package if body['release_id'] == tracker_bench.STATION_RELEASE
                      else tracker_station.apply)
             apply(service, (binding, body['expected_target']), session['boot_id'],
@@ -7112,8 +7113,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if review in reviewed_views.MAPSTER_PROVIDERS and SERVICE_MODE_AVAILABLE and not offline:
                     from ascent_core.service_access import AccessDenied
                     try:
-                        from ascent_core.mapster_lifecycle import SETTINGS_VERSION, VERSION
-                        version = SETTINGS_VERSION if review == reviewed_views.SETTINGS_MAPSTER else VERSION
+                        from ascent_core.mapster_lifecycle import version_for_digest
+                        version = version_for_digest(review.digest)
                         options.update(_mapster_receiver_reads(_receiver_service(), config_root,
                                                               expected_release=version))
                     except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
@@ -8782,6 +8783,11 @@ def main():
     a = ap.parse_args()
     HOST_CFG["ground"] = a.ground
 
+    from ascent_core.widget_update_store import configure_mapster_updates
+    try:
+        configure_mapster_updates(local_settings.config_root() / 'OfficialWidgetUpdates')
+    except (OSError, ValueError):
+        print('Mapster update verification failed. Using the bundled catalog.', file=sys.stderr)
     server = AscentHTTPServer((a.listen, a.port), Handler)
     SERVER_REF["server"] = server
     server.start_widget_catalog()

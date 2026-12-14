@@ -130,7 +130,7 @@ Keep the previous ZIP until upgrade and readback have succeeded.
 
 Both status offers and action requests consult the same catalog and check the host adapter before dispatch. The first-party receiver remains responsible for the exact selected target, permissions, release inventory and transaction state. A NetRunner recovery suffix identifies a pending transaction, so it is checked against the observed pending record separately from versioned updates. A retained Tracker generation uses its own verified recovery archive.
 
-The embedded catalog is authenticated by its build digest. External catalog activation and changes to the executable or receiver adapter remain separate work. A successfully verified new ZIP alone does not imply it can be deployed by this build.
+The embedded catalog is authenticated by its build digest. Reviewed Mapster desktop updates can use the same Max receiver adapter under the startup policy below. A successfully verified new ZIP alone does not imply it can be deployed by this build.
 
 ## Retain and restore signed releases
 
@@ -168,3 +168,36 @@ A local database cannot detect replacement of the entire store with an older
 backup. Before using a restored store, compare the catalog against an independent
 current receipt. Keep development publishers in separate directories. Changing
 the approved key cannot authorize an existing store signed with another key.
+
+
+## Reviewed Mapster updates on an unchanged desktop
+
+The Mapster adapter accepts a newer first-party desktop provider with the
+same reviewed file layout, SDK contract and exact Max 1.2.3 receiver bundle.
+It grants no new capabilities. A changed engine, different hardware contract
+or new host operation still needs an adapter review. Other widgets keep
+their existing admission rules.
+
+1. Verify and retain the signed package as above. Use the
+   `OfficialWidgetUpdates` directory beneath the fixed application configuration
+   directory. Keep it separate from the widget library and downloads.
+2. Review the executable provider and package independently. In that private
+   directory create `reviewed-mapster-v1.json` with a `fingerprint` string
+   and a `packages` object mapping each approved ZIP basename to its full
+   SHA-256. Keep earlier approved versions and their retained packages for
+   recovery. Never take this policy from a widget or publisher download.
+3. Restart the desktop. Startup uses the system OpenSSH verifier, checks
+   the signed catalog against the bundled history and checks every selected
+   ZIP before registering any new provider. A failed check leaves only the
+   bundled releases available and writes a diagnostic to standard error.
+4. Import the matching ZIP in Widget Manager, or use the restore command
+   above while the desktop is closed. Retention alone changes no installation.
+   Keep the previous complete import. Choose Upgrade for a verified running
+   receiver. Verify both the sidebar version and the receiver readback.
+
+A same-engine upgrade checks the old receipt under the receiver lock and
+atomically replaces it without restarting the shared engine. After a lost
+reply, refresh status before choosing another action. Roll back selects a
+retained earlier paired release without lowering the catalog sequence.
+Retain the policy, database, previous packages and catalog receipt in private
+recovery storage. No test signing key is a production trust root.

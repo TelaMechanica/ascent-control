@@ -486,20 +486,21 @@ def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action, v
     boot = '12345678-1234-1234-1234-123456789abc'
     target = {'device_id': 'fixture'}
     calls = []
-    service = SimpleNamespace(widget_manager_session=lambda **_: (7, {'boot_id': boot}),
+    binding = SimpleNamespace(selection_epoch=7)
+    service = SimpleNamespace(widget_manager_session=lambda **_: (binding, {'boot_id': boot}),
                               mapster_max_operation=lambda **kw: calls.append(kw))
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
     body = dict(widget_id='mapster', action=action, release_id='mapster-max-' + version,
-                expected_target=target, expected_boot_id=boot, confirm=True)
+                expected_target=target, expected_boot_id=boot, expected_selection_epoch=7, confirm=True)
     endpoint = '/api/widgets/manager/action'
-    for invalid in [dict(action='rollback'), dict(release_id='mapster-max-1.2.2'),
+    for invalid in [dict(expected_selection_epoch=6), dict(expected_selection_epoch=True), dict(action='rollback'), dict(release_id='mapster-max-1.2.2'),
                     dict(expected_boot_id='22345678-1234-1234-1234-123456789abc'), dict(confirm=False)]:
         assert request(server, 'POST', endpoint, token=TOKEN, body=body | invalid)[0] == 409
     assert not calls
     assert request(server, 'POST', endpoint, token=TOKEN, body=body) == (
         200, dict(ok=True, widget_id='mapster', action=action))
-    assert calls == [dict(reviewed_target=(7, target), boot_id=boot, action=action, library=tmp_path, release_id=body['release_id'])]
+    assert calls == [dict(reviewed_target=(binding, target), boot_id=boot, action=action, library=tmp_path, release_id=body['release_id'])]
 
 
 def test_known_corrupt_widget_is_reported_but_never_admitted(server, monkeypatch, tmp_path):
