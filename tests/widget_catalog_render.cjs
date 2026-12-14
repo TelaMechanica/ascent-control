@@ -62,6 +62,27 @@ function mount(request, options={}){
  return {root,timers,page};
 }
 (async()=>{
+ if(process.argv[2]==='--mapster-host'){
+  const snapshots=JSON.parse(fs.readFileSync(0,'utf8')),actions=[];
+  const version=snapshots[1].lifecycle.widgets.mapster.receiver_payload_version;
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    assert.equal(method,'POST');actions.push(body);return {ok:true};
+   }
+   assert.equal(path,'/api/widgets/manager/status');
+   return snapshots[actions.length];
+  },{advanced:false,selectedTarget:snapshots[0].receiver});
+  await flush();
+  for(const label of ['Upgrade '+version,'Unload','Load '+version]){
+   const control=button(view.root,label);
+   assert(control,'Missing host offer for Mapster '+label);
+   await control.onclick();await flush();
+   assert(view.root.textContent.includes('Widget status verified.'));
+  }
+  view.page.close();
+  process.stdout.write(JSON.stringify(actions));
+  return;
+ }
  const payload=blank();payload.entries=[{source_name:'<img src=x onerror=synthetic()>',status:'VALIDATED_PREVIEW',
   package:{id:'<script>synthetic()</script>',version:'0.1.0',validated:true,executable:false,publisher_verified:false}}];
  const calls=[];const first=mount(async(path,method)=>{calls.push([path,method]);return doc('COMPLETE',payload);});await flush();
@@ -546,7 +567,7 @@ function mount(request, options={}){
    view.page.close();
   }
  }
- for(const loaded of [true,false]){
+ for(const version of ['1.2.3','1.2.4','1.3.0'])for(const loaded of [true,false]){
   let action;
   const view=mount(async(path,method,body)=>{
    if(path.endsWith('/manager/action')){
@@ -554,19 +575,49 @@ function mount(request, options={}){
     return {ok:true};
    }
    const present=action?!loaded:loaded;
-   const offer={available:true,offers:[{release_id:'mapster-max-1.2.3',receiver_payload_version:'1.2.3'}]};
+   const offer={available:true,offers:[{release_id:'mapster-max-'+version,receiver_payload_version:version}]};
    return {...verified,mapster_inventory:{files_present:present,runtime_verified:present},
     lifecycle:{...bound,widgets:{mapster:{receiver_state:present?'running':'absent',
-     receiver_payload_version:present?'1.2.3':null,operations:{[present?'unload':'load']:offer}}}}};
+     receiver_payload_version:present?version:null,operations:{[present?'unload':'load']:offer}}}}};
   },{advanced:false,selectedTarget:receiver});
   await flush();
-  await button(view.root,loaded?'Unload':'Load 1.2.3').onclick();
+  const control=button(view.root,loaded?'Unload':'Load '+version);
+  assert(control,'Missing Mapster '+(loaded?'Unload':'Load')+' for '+version);
+  await control.onclick();
   assert.equal(action.widget_id,'mapster');
-  assert.equal(action.release_id,'mapster-max-1.2.3');
+  assert.equal(action.release_id,'mapster-max-'+version);
   assert.equal(action.action,loaded?'unload':'install');
   assert.equal(action.expected_boot_id,bootId);
   assert(view.root.textContent.includes('Widget status verified.'));
   assert.equal(statusRows(view.root)[0][3],loaded?'Unloaded':'Loaded');
+  view.page.close();
+ }
+ // Importing a newer desktop must not make the UI report a successful update
+ // until the receiver confirms the exact same release and a running engine.
+ for(const outcome of ['matched','old','inactive','unavailable']){
+  let action;
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    assert(!action);action=body;return {ok:true};
+   }
+   const version=action&&outcome!=='old'?'1.2.5':'1.2.4';
+   const update={available:outcome!=='unavailable',offers:[{
+    release_id:'mapster-max-1.2.5',receiver_payload_version:'1.2.5'}]};
+   return {...verified,mapster_inventory:{files_present:true,runtime_verified:!action||outcome!=='inactive'},
+    lifecycle:{...bound,widgets:{mapster:{receiver_state:'running',
+     receiver_payload_version:version,operations:action?{}:{update}}}}};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  const upgrade=button(view.root,'Upgrade 1.2.5');
+  if(outcome==='unavailable')assert(!upgrade);
+  else{
+   assert(upgrade);await upgrade.onclick();await flush();
+   assert.equal(action.action,'update');
+   assert.equal(action.release_id,'mapster-max-1.2.5');
+   assert.equal(action.expected_boot_id,bootId);
+   assert(view.root.textContent.includes(outcome==='matched'?'Widget status verified.':
+    'The receiver did not verify the Mapster runtime.'));
+  }
   view.page.close();
  }
  for(const loaded of [true,false]){

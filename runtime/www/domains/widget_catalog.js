@@ -418,9 +418,10 @@
           const version=mapster.receiver_payload_version;
           if(typeof version==='string'&&version)
             observe('mapster',version,mapster.receiver_state==='running'?'Loaded':'Runtime unavailable',
-              version==='1.2.3'?lifecycleActions('mapster'):[]);
+              lifecycleActions('mapster').filter(entry=>entry.action==='unload'?
+                entry.version===version:['update','rollback'].includes(entry.action)));
         }else if(mapster?.receiver_state==='absent'){
-          const actions=lifecycleActions('mapster').filter(entry=>entry.version==='1.2.3'&&entry.action==='install');
+          const actions=lifecycleActions('mapster').filter(entry=>entry.action==='install');
           observe('mapster','—','Unloaded',actions,!actions.length);
         }
         renderStatus();
