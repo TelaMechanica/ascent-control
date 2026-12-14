@@ -189,7 +189,10 @@ def _service_mode_key_type(target):
 #: needed several attempts before it passed -- so the one-touch flow mirrors the
 #: operator's proven manual recovery instead of giving up on the first silence. Only
 #: NO_RESPONSE is retried (install_key); a refusal or host block stops at once.
-_FIRST_ACCESS_ATTEMPTS = 3
+#: The settle delay gives the receiver's USB serial time to re-enumerate when the
+#: handshake drops the port mid-sequence (observed as "tool exited 1" after seq 2).
+_FIRST_ACCESS_ATTEMPTS = 5
+_FIRST_ACCESS_RETRY_DELAY = 4.0
 
 
 def _build_activation_orchestrator(body=None):
@@ -269,7 +272,7 @@ def _build_activation_orchestrator(body=None):
                 public_key=public_key, tool_path=str(ROOT / 'first_access_tool.py'),
                 serial_port=candidate.get('serial_com'),
                 listen_addr=HOST_CFG.get('host_rndis_ip'),
-                attempts=_FIRST_ACCESS_ATTEMPTS)
+                attempts=_FIRST_ACCESS_ATTEMPTS, retry_delay=_FIRST_ACCESS_RETRY_DELAY)
             state['first_access'] = {'detail': access.get('detail') or access.get('stage'),
                                      'stage': access.get('stage')}
             return {'ok': bool(access.get('ok')),

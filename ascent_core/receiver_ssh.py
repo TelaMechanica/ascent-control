@@ -318,7 +318,8 @@ class ReadinessSsh:
         raise AccessDenied('SSH_HOST_IDENTITY_UNOBSERVED')
 
     @contextmanager
-    def _authenticated_args(self, target, host_public_key, credential, check, *, stdin=False, channel_timeout=None):
+    def _authenticated_args(self, target, host_public_key, credential, check, *, stdin=False,
+                            channel_timeout=None, connect_timeout=2):
         check()
         host_key_fingerprint(host_public_key)
         if host_public_key.split()[0] == 'ssh-rsa' and not _allows_classic_rsa_host(target):
@@ -329,6 +330,13 @@ class ReadinessSsh:
             config, known, empty = root/'config', root/'known', root/'empty'
             config.write_text(''); empty.write_text('')
             known.write_text(alias + ' ' + ' '.join(host_public_key.split()[:2]) + '\n')
+            # `connect_timeout` bounds the SSH banner exchange. The default 2s is fine
+            # for a fast receiver, but a loaded/slower dropbear (the Classic Gnd485) can
+            # take longer to send its banner through the loopback relay, which surfaces
+            # as "Connection timed out during banner exchange" and a false VERIFY failure.
+            # Callers needing tolerance pass a larger value (and a channel lifetime to
+            # match); existing callers keep the original 2s behaviour unchanged.
+            _ct = max(2, int(connect_timeout))
             options = {
                 'BatchMode':'yes', 'IdentitiesOnly':'yes', 'IdentityAgent':'none', 'CertificateFile':'none',
                 'StrictHostKeyChecking':'yes', 'UserKnownHostsFile':_option_path(known),
@@ -338,8 +346,9 @@ class ReadinessSsh:
                 'KbdInteractiveAuthentication':'no', 'GSSAPIAuthentication':'no', 'AddKeysToAgent':'no',
                 'ForwardAgent':'no', 'ForwardX11':'no', 'ClearAllForwardings':'yes', 'ControlMaster':'no',
                 'ControlPath':'none', 'ProxyCommand':'none', 'ProxyJump':'none', 'PermitLocalCommand':'no',
-                'CanonicalizeHostname':'no', 'ConnectTimeout':'2', 'ConnectionAttempts':'1',
-                'ServerAliveInterval':'1', 'ServerAliveCountMax':'1',
+                'CanonicalizeHostname':'no', 'ConnectTimeout':str(_ct), 'ConnectionAttempts':'1',
+                'ServerAliveInterval':('1' if _ct <= 2 else str(_ct)),
+                'ServerAliveCountMax':('1' if _ct <= 2 else '2'),
             }
             check()
             channel = (self._channel.open(target, check) if channel_timeout is None
@@ -1492,17 +1501,44 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
     def authenticate(self, target, host_public_key, credential, check):
         host_fingerprint = host_key_fingerprint(host_public_key)
         client_fingerprint = host_key_fingerprint(credential.public_key)
-        with self._authenticated_args(target, host_public_key, credential, check) as (args, env):
-            # A returned marker proves BOTH publickey auth and command execution
-            # succeeded. Some receiver dropbear builds reset the TCP connection at
-            # teardown (Windows reports WSAECONNRESET / 10054), so ssh can exit non-zero
-            # AFTER a fully successful exchange. Trust the marker over the exit code.
-            _code, _out = self._capture([*args, 'echo SSH_READINESS_OK_7F3A2B'], env)
-            if b'SSH_READINESS_OK_7F3A2B' not in (_out or b''):
-                raise AccessDenied('SSH_READINESS_NOT_VERIFIED')
-        proof = AuthenticationProof(target.binding, host_fingerprint, client_fingerprint, time.monotonic(), self)
-        with self._lock: self._proofs[id(proof)] = proof
-        return proof
+        # A returned marker proves BOTH publickey auth and command execution succeeded.
+        # Some receiver dropbear builds reset the TCP connection at teardown (Windows
+        # reports WSAECONNRESET / 10054), so ssh can exit non-zero AFTER a fully
+        # successful exchange -- the marker, not the exit code, is authoritative.
+        #
+        # BANNER-EXCHANGE RETRY: on a slower or momentarily busy receiver (the Classic
+        # Gnd485 dropbear right after enrollment), the SSH banner can arrive too late for
+        # the default 2s window, so ssh exits 255 with no output -- "Connection timed out
+        # during banner exchange" -- and a correctly installed key is falsely reported as
+        # VERIFY FAILED. Give the banner a generous timeout and re-attempt a bounded
+        # number of times, settling briefly between tries on a fresh channel each time. A
+        # genuine rejection (wrong key / host identity) produces no marker on EVERY
+        # attempt, so this never masks a real failure.
+        attempts = 3
+        last = None
+        for attempt in range(1, attempts + 1):
+            try:
+                with self._authenticated_args(target, host_public_key, credential, check,
+                                              connect_timeout=8, channel_timeout=25) as (args, env):
+                    _code, _out = self._capture([*args, 'echo SSH_READINESS_OK_7F3A2B'],
+                                                env, timeout=20)
+            except AccessDenied as exc:
+                # Transport-stage timeouts (SSH_OBSERVATION_TIMEOUT / RECEIVER_CHANNEL_*)
+                # are retryable here; a selection/binding change is not and re-raises.
+                if exc.args and exc.args[0] in ('RECEIVER_BINDING_CHANGED',
+                                                'RECEIVER_SELECTION_REQUIRED', 'HOST_KEY_UNSUPPORTED'):
+                    raise
+                last = exc
+                _out = b''
+            if b'SSH_READINESS_OK_7F3A2B' in (_out or b''):
+                proof = AuthenticationProof(target.binding, host_fingerprint, client_fingerprint,
+                                            time.monotonic(), self)
+                with self._lock: self._proofs[id(proof)] = proof
+                return proof
+            if attempt < attempts:
+                check()
+                time.sleep(2)
+        raise last if isinstance(last, AccessDenied) else AccessDenied('SSH_READINESS_NOT_VERIFIED')
 
     def consume(self, proof, target, host_fingerprint, client_fingerprint):
         with self._lock: registered = self._proofs.pop(id(proof), None)
