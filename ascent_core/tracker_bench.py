@@ -1,5 +1,6 @@
 """Discovery and retention of the reviewed standalone Tracker bench bundle."""
 import json
+import re
 from functools import lru_cache
 from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, version
@@ -23,7 +24,7 @@ MAX_BUNDLE = 'ascent-tracker-widget-max-9e10d47.zip'
 STATUS_DESKTOP_BUNDLE = 'ascent-tracker-home-view-46c5e91.zip'
 PREVIOUS_STATUS_BUNDLE = 'ascent-tracker-home-view-3e35958.zip'
 STATION_PACKAGE = 'ascent-tracker-0.2.0.zip'
-STATION_CATALOG_SHA256 = '91ed3df8c25be6e93f5b17af6170f90018a4f4d9c83fc835bdaa36001de7e279'
+STATION_CATALOG_SHA256 = '6fb94d021f33f81eacd7cf6aee1c1e4ffbd903b27035949edfcc7c0765f1cef6'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -75,8 +76,73 @@ def station_catalog():
     with path.open('rb') as stream:
         raw = stream.read(widget_release_catalog.MAX_CATALOG_BYTES + 1)
     if sha256(raw).hexdigest() != STATION_CATALOG_SHA256:
-        raise PackageInvalid('Tracker release catalog differs')
+        raise PackageInvalid('Widget release catalog differs')
     return raw
+
+
+@lru_cache(maxsize=2)
+def _catalog_rows(raw):
+    return widget_release_catalog.validate_catalog(raw)['releases']
+
+
+def manager_release_supported(widget, action, release_id):
+    """Resolve a request against the trusted catalog and the installed receiver adapters.
+
+    A catalog entry alone does not add a transport, platform variant or grant.
+    Retained pre-catalog generations have explicitly bounded recovery operations.
+    """
+    if widget == 'tracker' and release_id == 'tracker-max-wf-station':
+        return action in ('install', 'unload', 'recover')
+    if widget == 'netrunner' and (release_id is None or isinstance(release_id, str)
+                                  and '@' not in release_id):
+        # Receiver-only identifiers remain subject to the family pin table.
+        return True
+    if not isinstance(release_id, str):
+        return False
+    # A recovery token names an interrupted operation, never a package version.
+    # ReceiverService checks the complete token against the live pending record.
+    if widget == 'netrunner' and action == 'recover' and re.fullmatch(
+            r'[A-Za-z0-9._-]+@[a-f0-9]{16}', release_id):
+        return True
+    rows = _catalog_rows(station_catalog())
+    for row in rows:
+        if row['widget'] != widget:
+            continue
+        version = row['version']
+        if widget == 'tracker':
+            if (row['package']['name'] == STATION_PACKAGE and version == STATION_VERSION
+                    and release_id == STATION_RELEASE):
+                return action in ('install', 'update', 'unload', 'recover', 'rollback')
+            continue
+        identity = UNIFIED_WIDGET_SPECS.get(row['package']['name'])
+        if identity is None:
+            continue
+        owner, registered, provider, desktop, bundle = identity
+        if (owner != widget or version != registered
+                or row['provider'] != dict(name=desktop, revision=provider.revision, sha256=provider.digest)
+                or RECEIVER_BUNDLES.get(bundle) != (widget, row['bundle']['version'], row['bundle']['sha256'])
+                or row['bundle']['name'] != bundle):
+            continue
+        if widget == 'mapster':
+            from .mapster_lifecycle import VERSION
+            if version == VERSION and release_id == 'mapster-max-' + version:
+                return action in ('install', 'unload')
+        elif widget == 'picker':
+            from .picker_unload import PICKER_RELEASE
+            if version != PICKER_RELEASE.version:
+                continue
+            if release_id == 'picker-max-' + version:
+                return action in ('install', 'update', 'unload', 'recover', 'show', 'hide')
+            if release_id == 'picker-max-' + row['bundle']['version']:
+                return action in ('unload', 'show', 'hide')
+        elif widget == 'netrunner':
+            component, _, requested = release_id.partition('@')
+            if component in NETRUNNER_VARIANTS.values():
+                if requested == 'clear':
+                    return action == 'recover'
+                if requested == version:
+                    return action in ('install', 'update')
+    return False
 
 
 def _station_home(data):
@@ -348,6 +414,11 @@ def receiver_lifecycle(report, packages):
         if observed in ('unknown', 'absent'):
             version = None
         by_action = {}
+        try:
+            candidates = [item for item in candidates
+                          if manager_release_supported(widget_id, item['action'], item['id'])]
+        except (OSError, PackageInvalid):
+            candidates = []
         for action in ('load', 'update', 'unload', 'rollback', *extra_actions):
             offers = [{'release_id': item['id'], 'receiver_payload_version': item['version']}
                       for item in candidates

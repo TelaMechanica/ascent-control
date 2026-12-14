@@ -1,29 +1,117 @@
 {
-  "schema": "ascent.widget.release-catalog.v1",
-  "repository": "TelaMechanica/ascent-control",
-  "sequence": 1,
   "releases": [
     {
-      "widget": "tracker",
-      "repository": "TelaMechanica/ascent-tracker",
-      "version": "0.2.0",
+      "additional_permissions": [],
+      "bundle": {
+        "name": "ascent-mapster-max-1.2.3.zip",
+        "sha256": "fea8f474538f8e309744f02386e61332fc127b29105d49b86daecf015e82352c",
+        "version": "1.2.3"
+      },
+      "package": {
+        "name": "ascent-mapster-1.2.3.zip",
+        "sha256": "ba00a47d17488c46887bc872eda878bc2fb58c7ba2558fcfba5b9c2b52c60767"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-mapster-bench-aa382a8.zip",
+        "revision": "aa382a8408039dfbe7a930cb150f71ebf23bee87",
+        "sha256": "80ff5239e3b138c66664274f691924e823556e5d8d00d7ef0bca6540de3c1012"
+      },
+      "repository": "TelaMechanica/ascent-mapster",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "1.2.3",
+      "widget": "mapster"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
+        "name": "ascent-netrunner-2.10.2-bundle.zip",
+        "sha256": "41859e6c676adcf99c709143d0ff1770913a29d3bcead22cf3860366dbd6764e",
+        "version": "2.10.2"
+      },
+      "package": {
+        "name": "ascent-netrunner-2.10.11.zip",
+        "sha256": "308e05328fc94dec97c25fc1c05b4cc412240ffe34df597d18d52891bd826c0c"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-netrunner-bench-c317574.zip",
+        "revision": "c31757469fc75046908bb56ba0cbf82164a4b0cd",
+        "sha256": "54c8f7125931d294c383b9a228b044f41ee379c87bd8e1feb77c2ba492ba9ed3"
+      },
+      "repository": "TelaMechanica/ascent-netrunner",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "2.10.11",
+      "widget": "netrunner"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
+        "name": "ascent-netrunner-2.10.2-bundle.zip",
+        "sha256": "41859e6c676adcf99c709143d0ff1770913a29d3bcead22cf3860366dbd6764e",
+        "version": "2.10.2"
+      },
+      "package": {
+        "name": "ascent-netrunner-2.10.12.zip",
+        "sha256": "759062010dee98e9b21cb99cbc22c7e36d929c50399dbd2709740c815447e111"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-netrunner-bench-81c0dcc.zip",
+        "revision": "81c0dcce08af08032ed20957270cedd5b842b4f6",
+        "sha256": "2e901fab94713717b3e8c26e003949f9e9eef2eede8f3e017e6c2edae580a09c"
+      },
+      "repository": "TelaMechanica/ascent-netrunner",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "2.10.12",
+      "widget": "netrunner"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
+        "name": "ascent-picker-1.2.1-bundle.zip",
+        "sha256": "5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a",
+        "version": "1.2.1"
+      },
+      "package": {
+        "name": "ascent-picker-1.2.9.zip",
+        "sha256": "17949fec5b6c4c6349590373514db91a3f8237eee2f544e51a2bb650461bb1a5"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-picker-bench-c92487b.zip",
+        "revision": "c92487b73f5f337dd4ccd0ace0f62a7fa455c2a0",
+        "sha256": "f91dee4131dbb85046faf602ae99fc586efbb530e8e42383dafcd4d9979b8daf"
+      },
+      "repository": "TelaMechanica/ascent-picker",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "1.2.9",
+      "widget": "picker"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
+        "name": "ascent-tracker-0.2.0-bundle.zip",
+        "sha256": "64dffd320883cff8bba6cc3f6a87e6a10492c81543eb948438288334cf6d05b2",
+        "version": "0.2.0"
+      },
       "package": {
         "name": "ascent-tracker-0.2.0.zip",
         "sha256": "5a4cc566c4379af22b9abc0abc492a49d6f7a05c20bcbcde6074499f22f89922"
       },
+      "package_schema": "ascent.widget.package.v1",
       "provider": {
         "name": "ascent-tracker-home-view-46c5e91.zip",
-        "sha256": "da9bb17c808a3bb72943e772dafda123c515b7f4ffd538569c76835e914a6625",
-        "revision": "46c5e91d77ac203e12e0188003b7c7a245607cd5"
+        "revision": "46c5e91d77ac203e12e0188003b7c7a245607cd5",
+        "sha256": "da9bb17c808a3bb72943e772dafda123c515b7f4ffd538569c76835e914a6625"
       },
-      "bundle": {
-        "name": "ascent-tracker-0.2.0-bundle.zip",
-        "version": "0.2.0",
-        "sha256": "64dffd320883cff8bba6cc3f6a87e6a10492c81543eb948438288334cf6d05b2"
-      },
+      "repository": "TelaMechanica/ascent-tracker",
       "sdk": "ascent.widget.runtime-capabilities.v1",
-      "package_schema": "ascent.widget.package.v1",
-      "additional_permissions": []
+      "version": "0.2.0",
+      "widget": "tracker"
     }
-  ]
+  ],
+  "repository": "TelaMechanica/ascent-control",
+  "schema": "ascent.widget.release-catalog.v1",
+  "sequence": 2
 }

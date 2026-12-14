@@ -344,7 +344,8 @@ def test_tracker_import_keeps_one_verified_zip_and_rechecks_both_halves(tmp_path
 
 def test_packaged_tracker_catalog_matches_reviewed_home_and_package():
     from ascent_core import tracker_bench as bench
-    [release] = catalog.validate_catalog(bench.station_catalog())['releases']
+    records = catalog.validate_catalog(bench.station_catalog())['releases']
+    [release] = [row for row in records if row['widget'] == 'tracker']
     assert release['package']['name'] == bench.STATION_PACKAGE
     assert bench.BUNDLES[bench.STATION_PACKAGE] == (release['version'], release['package']['sha256'])
     assert release['provider']['name'] == bench.STATUS_DESKTOP_BUNDLE
@@ -361,3 +362,56 @@ def test_reused_receiver_component_is_byte_identical_across_zip_timestamps(monke
     new, _, _ = fixture('1.2.10')
     assert old['bundle'] == new['bundle']
     assert old['provider'] != new['provider']
+
+
+def test_official_catalog_includes_all_current_canonical_widget_packages():
+    from ascent_core import tracker_bench as bench
+    doc = catalog.validate_catalog(bench.station_catalog())
+    assert doc['sequence'] >= 2
+    rows = {row['package']['name']: row for row in doc['releases']}
+    assert set(rows) >= set(distribution.PACKAGES) | {bench.STATION_PACKAGE}
+    assert {row['widget'] for row in rows.values()} == set(catalog.WIDGETS)
+    for name in distribution.PACKAGES:
+        widget, version, view, desktop, receiver = bench.UNIFIED_WIDGET_SPECS[name]
+        row = rows[name]
+        assert (row['widget'], row['version']) == (widget, version)
+        assert row['provider'] == dict(name=desktop, revision=view.revision, sha256=view.digest)
+        owner, component, digest = bench.RECEIVER_BUNDLES[receiver]
+        assert owner == widget and row['bundle'] == dict(name=receiver, version=component, sha256=digest)
+
+
+@pytest.mark.parametrize('name, action, rid, expected', [
+    ('picker','install','picker-max-1.2.9',True),
+    ('picker','unload','picker-max-1.2.1',True),
+    ('picker','install','picker-max-1.2.1',False),
+    ('tracker','rollback','tracker-max-wf-station',False),
+    ('tracker','recover','tracker-max-wf-station',True),
+    ('tracker','install','tracker-max-wf-0.2.0',True),
+    ('mapster','unload','mapster-max-1.2.3',True),
+    ('mapster','install','mapster-max-1.2.4',False),
+    ('netrunner','update','netrunner-max-2.10.2@2.10.12',True),
+    ('netrunner','recover','netrunner-max-2.10.2@clear',True),
+    ('netrunner','install','netrunner-max-2.10.2@clear',False),
+    ('netrunner','recover','netrunner-max-2.10.2@0123456789abcdef',True),
+    ('netrunner','recover','netrunner-max-2.10.2@012345',False),
+    ('netrunner','install','netrunner-max-2.10.2@0123456789abcdef',False),
+    ('netrunner','update','netrunner-max-2.10.2@2.10.13',False),
+])
+def test_request_catalog_respects_release_adapter_and_legacy_limits(name, action, rid, expected):
+    from ascent_core import tracker_bench as bench
+    assert bench.manager_release_supported(name, action, rid) is expected
+
+
+def test_admission_requires_exact_trusted_provider_and_catalog_membership(monkeypatch):
+    from ascent_core import tracker_bench as bench
+    loaded = catalog.validate_catalog(bench.station_catalog())
+    original = next(row for row in loaded['releases'] if row['widget'] == 'picker')
+    monkeypatch.setattr(bench, 'station_catalog', lambda: encode(loaded))
+    assert bench.manager_release_supported('picker', 'install', 'picker-max-1.2.9')
+    digest = original['provider']['sha256']
+    original['provider']['sha256'] = 'e' * 64
+    assert not bench.manager_release_supported('picker', 'install', 'picker-max-1.2.9')
+    original['provider']['sha256'] = digest
+    loaded['releases'].remove(original)
+    assert not bench.manager_release_supported('picker', 'install', 'picker-max-1.2.9')
+    assert bench.manager_release_supported('mapster', 'install', 'mapster-max-1.2.3')

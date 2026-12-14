@@ -1007,12 +1007,7 @@ def netrunner_widget_action(body):
     fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
     if isinstance(body, dict) and body.get('widget_id') == 'tracker':
         fields.add('expected_selection_epoch')
-        from ascent_core import tracker_bench
-        actions = {tracker_bench.STATION_RELEASE: ('install', 'update', 'unload', 'recover', 'rollback'),
-                   'tracker-max-wf-station': ('install', 'unload', 'recover')}
-        if (not isinstance(body.get('release_id'), str)
-                or body.get('action') not in actions.get(body['release_id'], ())
-                or type(body.get('expected_selection_epoch')) is not int):
+        if type(body.get('expected_selection_epoch')) is not int:
             return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     if (not isinstance(body, dict) or not fields <= set(body) <= fields | {'release_id'}
             or body['widget_id'] not in ('netrunner', 'picker', 'mapster', 'tracker') or body['confirm'] is not True
@@ -1022,14 +1017,14 @@ def netrunner_widget_action(body):
             or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', body['expected_boot_id'])
             or (body['action'] != 'install' and not isinstance(body.get('release_id'), str))):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
-    if body['widget_id'] == 'mapster' and (body['action'] not in ('install', 'unload')
-                                           or body.get('release_id') != 'mapster-max-1.2.3'):
-        return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
-    if body['widget_id'] == 'picker' and (body['action'] not in ('install', 'unload', 'update', 'recover', 'show', 'hide')
-                                          or body.get('release_id') not in ('picker-max-1.2.1', 'picker-max-1.2.9')):
-        return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
-    if body['widget_id'] != 'picker' and body['action'] in ('show', 'hide'):
-        return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+    from ascent_core import tracker_bench
+    try:
+        if ((body['widget_id'] != 'picker' and body['action'] in ('show', 'hide'))
+                or not tracker_bench.manager_release_supported(
+                    body['widget_id'], body['action'], body.get('release_id'))):
+            return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+    except (OSError, PackageInvalid):
+        return {'ok': False, 'error': 'WIDGET_CATALOG_UNAVAILABLE'}
     if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': 'DEVICE_BUSY'}
     try:

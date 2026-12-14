@@ -350,13 +350,13 @@ def test_picker_forwards_only_the_current_session_profile():
 def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
     from ascent_core.tracker_bench import receiver_lifecycle
 
-    receiver = {'device_name': 'Ascent_VRX_max_WF', 'serial_number': 'fixture', 'device_id': 'fixture'}
+    receiver = {'device_name': 'Ascent_VRX_Max_WF', 'firmware': '19.2.17', 'serial_number': 'fixture', 'device_id': 'fixture'}
     report = {
         'receiver': receiver, 'installed_version': '2.10.2',
         'receiver_session': {'receiver_id': 'fixture', 'boot_id': 'fixture-boot'},
         'available_releases': [{'id': 'netrunner-reviewed', 'version': '2.10.3', 'action': 'update'}],
         'picker_inventory': {'state': 'Loaded', 'version': '1.2.1'},
-        'mapster_inventory': {'ok': True, 'files_present': False, 'load_available': True},
+        'mapster_inventory': {'ok': True, 'lifecycle_release': 'mapster-max-1.2.3', 'files_present': False, 'load_available': True},
     }
     view = receiver_lifecycle(report, [
         {'id': 'netrunner', 'kind': 'unified', 'version': '2.10.9'},
@@ -384,7 +384,7 @@ def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
     assert widgets['picker']['operations']['update']['reason'] == 'no_reviewed_update'
     assert widgets['mapster']['receiver_payload_version'] is None
     assert widgets['mapster']['operations']['load']['available']
-    assert widgets['mapster']['operations']['load']['offers'][0]['receiver_payload_version'] == '1.2.2'
+    assert widgets['mapster']['operations']['load']['offers'][0]['receiver_payload_version'] == '1.2.3'
     report['picker_inventory'] = {'state': 'Unknown', 'version': '1.2.1'}
     assert all(not offer['available'] for offer in receiver_lifecycle(report, [])['widgets']['picker']['operations'].values())
 
@@ -392,6 +392,7 @@ def test_widget_lifecycle_reports_receiver_versions_and_only_reviewed_offers():
 @pytest.mark.parametrize('name,firmware,receiver_id,boot,family', [
     ('Ascent_VRX', '19.2.14', 'fixture', 'boot', 'classic'),
     ('Ascent_VRX_Max', None, 'fixture', 'boot', 'max'),
+    ('Ascent_VRX_Max_WF', '19.2.17', 'fixture', 'boot', 'max'),
     ('Ascent_VRX_MAX_WF', '19.2.4', 'fixture', 'boot', 'max'),
     ('Ascent_VRX_Max_HF', '18.21.7', 'fixture', 'boot', 'max'),
     ('Ascent_VRX_Pro', '18.21.10', 'fixture', 'boot', None),
@@ -425,8 +426,14 @@ def test_widget_release_offers_match_receiver_profile_and_session(name, firmware
     picker_version = '1.2.1' if loaded else '1.2.9'
     assert offers('picker') == ([{'release_id': 'picker-max-' + picker_version, 'receiver_payload_version': picker_version}]
                                 if family == 'max' else [])
-    assert offers('mapster') == ([{'release_id': f'mapster-{family}-{version}', 'receiver_payload_version': version}]
-                                 if family else [])
+    # Legacy inventory has no matching action handler, even with availability flags.
+    assert offers('mapster') == []
+    inventory = receiver_lifecycle(report, [])['widgets']['mapster']
+    assert inventory['receiver_payload_version'] == (version if loaded and family else None)
+    report['mapster_inventory'].update(lifecycle_release='mapster-max-1.2.3',
+                                       installed_version='1.2.3' if loaded else None)
+    assert offers('mapster') == ([{'release_id': 'mapster-max-1.2.3', 'receiver_payload_version': '1.2.3'}]
+                                 if family == 'max' and firmware == '19.2.17' else [])
     report['mapster_inventory'][action + '_available'] = False
     assert offers('mapster') == []
     report['mapster_inventory'].update(stock=True, load_available=True, unload_available=True)

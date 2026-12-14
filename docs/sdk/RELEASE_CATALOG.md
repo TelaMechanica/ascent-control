@@ -103,3 +103,9 @@ not store trust, change a receiver, enable executable plugins or enroll a
 Service Mode key. A result of `integrity-only` means publisher verification
 was omitted. For offline station staging the publisher field is null unless
 the check succeeded. See [publisher trust](PUBLISHER_TRUST.md).
+
+## Widget Manager acceptance
+
+The bundled sequence 2 includes the four current packages and the preceding NetRunner release. Both status offers and action requests consult the same catalog and check the host adapter before dispatch. The first-party receiver remains responsible for the exact selected target, permissions, release inventory and transaction state. A NetRunner recovery suffix identifies a pending transaction, so it is checked against the observed pending record separately from versioned updates. A retained Tracker generation uses its own verified recovery archive.
+
+The embedded catalog is authenticated by its build digest. External catalog activation and changes to the executable or receiver adapter remain separate work. A successfully verified new ZIP alone does not imply it can be deployed by this build.
