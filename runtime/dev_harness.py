@@ -7348,10 +7348,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if (p == '/api/service-mode/local/status' and
                 parse_qs(urlparse(self.path).query).get('view') == ['enrollment']):
-            # Saved enrollment is local evidence, never proof of live authentication.
-            # Uses the existing trust binding and changes no receiver
-            # state and performs no activation. Same edition + host-session gate as the
-            # rest of the local Service Mode surface.
+            # A saved key can survive a stock flash while its authorization does not.
+            # Check the current selection with its existing key only. Never provision
+            # or change trust as a side effect of rendering Device Info.
             if not self._require_service_mode() or not self._require_host_session():
                 return
             from ascent_core.service_access import AccessDenied
@@ -7359,13 +7358,20 @@ class Handler(SimpleHTTPRequestHandler):
                 service = _receiver_service()
                 target = service._selector.capture()
                 with service.enrolled(target, key_type=None):
-                    self.json_response({'ok': True, 'enrolled': True})
+                    verified = None
+                    if not DEVICE_OPERATION_STATE.get('active'):
+                        try:
+                            verified = service.enrollment_authenticated() is True
+                        except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                            pass
+                    service._selector.check(target)
+                self.json_response({'ok': True, 'enrolled': True, 'authenticated': verified})
             except AccessDenied as error:
                 if str(error) == 'RECEIVER_ENROLLMENT_REQUIRED':
-                    self.json_response({'ok': True, 'enrolled': False})
+                    self.json_response({'ok': True, 'enrolled': False, 'authenticated': False})
                 else:
                     self.json_response({'ok': False, 'error': 'ENROLLMENT_STATUS_UNAVAILABLE'}, 409)
-            except CredentialError:
+            except (CredentialError, OSError, subprocess.TimeoutExpired):
                 self.json_response({'ok': False, 'error': 'ENROLLMENT_STATUS_UNAVAILABLE'}, 409)
             return
         if p == '/api/service-mode/local/status':

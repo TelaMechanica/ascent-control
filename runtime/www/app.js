@@ -4099,13 +4099,17 @@ async function setDesktopServiceMode(enabled){
 function loadServiceEnrollment(){
   if(state.app?.service_mode_enabled===false)return;
   const identity=vendorRfIdentity(), w=localServiceState(),manual=manualServiceState();
+  if(w.busy)return;
   const previous=state.serviceEnrollment;
   if(previous?.identity===identity&&previous.activation===w.activation&&previous.verification===manual.receiverResult)return;
   const status={identity,activation:w.activation,verification:manual.receiverResult,label:'CHECKING…'};
   state.serviceEnrollment=status;
-  fetchJson('/api/service-mode/local/status?view=enrollment',true,8000)
-    .then(doc=>{status.label=doc?.enrolled===true?'SAVED ON THIS PC':
-      doc?.enrolled===false?'NO SAVED KEY FOR THIS RECEIVER':'ENROLLMENT STATUS UNAVAILABLE';})
+  fetchJson('/api/service-mode/local/status?view=enrollment',true,20000)
+    .then(doc=>{
+      status.label=doc?.enrolled===true?'SAVED ON THIS PC':
+        doc?.enrolled===false?'NO SAVED KEY FOR THIS RECEIVER':'ENROLLMENT STATUS UNAVAILABLE';
+      status.authenticated=doc?.ok===true&&doc.enrolled===true&&doc.authenticated===true;
+    })
     .catch(()=>{status.label='ENROLLMENT STATUS UNAVAILABLE';})
     .finally(()=>{if(state.view==='device'&&state.serviceEnrollment===status&&vendorRfIdentity()===identity)render();});
 }
@@ -4205,8 +4209,8 @@ function localServicePanel(){
     }
     const status=state.serviceEnrollment;
     const label=status?.identity===vendorRfIdentity()?status.label:'CHECKING…';
-    const verified=w.activation?.ok===true&&w.panelTarget===widgetSelectionKey(state.activeConnection);
-    const access=verified?'VERIFIED':w.busy?'CHECKING…':'NOT VERIFIED';
+    const verified=!w.busy&&status?.identity===vendorRfIdentity()&&status.authenticated===true;
+    const access=verified?'VERIFIED':w.busy||label==='CHECKING…'?'CHECKING…':'NOT VERIFIED';
     body=kv('Enrollment',val(label,label==='ENROLLMENT STATUS UNAVAILABLE'?'warnc':'muted'),false)
       +kv('Receiver access',val(access,verified?'good':'muted'),false)+body;
   }
@@ -4264,6 +4268,7 @@ async function localServiceActivate(acknowledge){
   if(acknowledge&&!window.confirm('This hardware and firmware combination is untested for automatic Service Mode and activation may fail. Attempt first access anyway? This performs first access over the physical USB/serial connection to the selected receiver and installs this computer’s managed key.'))return;
   const panelTarget=widgetSelectionKey(state.activeConnection);
   w.panelTarget=null;
+  state.serviceEnrollment=null;
   w.busy=true;w.phase=SERVICE_ACTIVATION_PROGRESS;w.error=null;w.activation=null;w.untested=null;w.blocker=null;render();
   try{
     const response=await fetch('/api/service-mode/local/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:acknowledge?'{"acknowledge_unproven":true}':'{}'});
@@ -7239,6 +7244,7 @@ function renderAppBrand(){
 }
 
 async function refresh(){
+  state.serviceEnrollment=null;
   $('#status').textContent='REFRESHING READ-ONLY DEVICE STATE…';
   try{state.app=await fetchJson('/api/app'); renderAppBrand();}catch{}
   try{const cs=await fetchJson('/api/connection-state',true); if(cs?.active?.serial_identity||cs?.active?.network_target){setActiveConnection({connected:true,...cs.active});}}catch{}

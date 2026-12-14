@@ -243,7 +243,7 @@ async function checkEnrollmentEvidence(){
     window:{confirm:()=>{throw new Error('Unexpected popup');}},
     fetch:async(path,options)=>{
       if(path==='/api/app')return new Promise(()=>{});
-      if(path.endsWith('?view=enrollment'))return {ok:true,json:async()=>({ok:true,enrolled:true})};
+      if(path.endsWith('?view=enrollment'))return {ok:true,json:async()=>({ok:true,enrolled:true,authenticated:requests===1})};
       assert.equal(path,'/api/service-mode/local/activate');
       assert.equal(options.body,'{}');
       requests++;
@@ -263,6 +263,9 @@ async function checkEnrollmentEvidence(){
   assert(!before.includes('>ACTIVE<'));
   await flow.localServiceActivate();
   assert.equal(requests,1);
+  assert(!flow.localServicePanel().includes('>VERIFIED<'));
+  host.loadServiceEnrollment();
+  await new Promise(resolve=>setImmediate(resolve));
   assert(flow.localServicePanel().includes('>VERIFIED<'));
   host.setActiveConnection(null);
   host.setActiveConnection(receiver);

@@ -160,8 +160,8 @@ def test_ac_edition_hides_service_mode_endpoints(server, monkeypatch):
         assert status == 404 and doc['error'] == 'SERVICE_MODE_NOT_AVAILABLE'
 
 
-@pytest.mark.parametrize('enrolled', [True, False])
-def test_saved_enrollment_is_scoped_to_desktop_and_selected_receiver(server, monkeypatch, enrolled):
+@pytest.mark.parametrize('enrolled,authenticated', [(False, False), (True, False), (True, True), (True, None)])
+def test_saved_enrollment_is_scoped_to_desktop_and_selected_receiver(server, monkeypatch, enrolled, authenticated):
     from contextlib import contextmanager
     from ascent_core.service_access import AccessDenied
 
@@ -180,12 +180,27 @@ def test_saved_enrollment_is_scoped_to_desktop_and_selected_receiver(server, mon
                 raise AccessDenied('RECEIVER_ENROLLMENT_REQUIRED')
             yield
 
+        def enrollment_authenticated(self):
+            assert enrolled
+            if authenticated is None:
+                raise OSError('unavailable')
+            return authenticated
+
+        def check(self, selected):
+            assert selected is target
+
     service = Service()
     service._selector = service
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     path = '/api/service-mode/local/status?view=enrollment'
     assert request(server, 'GET', path)[0] == 403
-    assert request(server, 'GET', path, token=TOKEN) == (200, {'ok': True, 'enrolled': enrolled})
+    assert request(server, 'GET', path, token=TOKEN) == (200, {
+        'ok': True, 'enrolled': enrolled, 'authenticated': authenticated})
+    if enrolled:
+        def changed(selected):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        monkeypatch.setattr(service, 'check', changed)
+        assert request(server, 'GET', path, token=TOKEN)[0] == 409
 
 
 def test_desktop_disable_ends_bound_views_and_retires_service(server, monkeypatch, tmp_path):
