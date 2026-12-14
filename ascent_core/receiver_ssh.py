@@ -155,6 +155,36 @@ class _WidgetDelivery:
                 'exec sh -c "$job"')
 
 
+class _WidgetUpload(_WidgetDelivery):
+    """Avoid receiver command length limits. Do not replay a staged write."""
+    def __init__(self, script, data, check):
+        super().__init__(script + data, check)
+        self.boundary = len(script)
+        self.job_hash = hashlib.sha256(script).hexdigest()
+        self.input_hash = hashlib.sha256(data).hexdigest()
+
+    def launcher(self):
+        return f"""set -eu
+umask 077
+dir=$(mktemp -d /tmp/ac-widget-input.XXXXXX)
+cleanup() {{
+    rm -f "$dir/job" "$dir/data" "$dir/input"
+    rmdir "$dir"
+}}
+trap cleanup EXIT
+trap 'exit 73' HUP INT TERM
+printf 'AC_WIDGET_READY_V1\\n'
+cat > "$dir/input"
+dd if="$dir/input" of="$dir/job" bs={self.boundary} count=1 2>/dev/null
+dd if="$dir/input" of="$dir/data" bs={self.boundary} skip=1 2>/dev/null
+job=$(sha256sum "$dir/job")
+data=$(sha256sum "$dir/data")
+test "${{job%% *}}" = {self.job_hash} || exit 79
+test "${{data%% *}}" = {self.input_hash} || exit 79
+sh "$dir/job" < "$dir/data"
+"""
+
+
 def _capture_keyscan(args, env, *, source=subprocess.DEVNULL, timeout=5, limit=16384):
     data = bytearray(); oversized = Event()
     delivery = source if isinstance(source, _WidgetDelivery) else None
@@ -1423,6 +1453,10 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
                 enrollment.target, enrollment.host_public_key, enrollment.credential,
                 enrollment.check, stdin=True, channel_timeout=timeout + 5
             ) as (args, env):
+                if source_data is not None and verified_upgrade(command, source_data):
+                    upload = _WidgetUpload(wrapped.encode('utf-8'), source_data, enrollment.check)
+                    code, output = self._capture([*args, upload.launcher()], env, source=upload, timeout=timeout)
+                    break
                 if source_data is not None:
                     # Uploads already use stdin. They are never replayed.
                     with TemporaryFile() as source:

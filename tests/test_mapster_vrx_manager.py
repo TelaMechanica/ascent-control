@@ -301,3 +301,20 @@ def test_shared_import_and_receipt_offer_only_current_pair(tmp_path, loaded):
     assert row['operations']['unload' if loaded else 'load']['offers'] == [
         dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.6')]
     assert not row['operations']['load' if loaded else 'unload']['available']
+
+
+def test_shared_upload_checks_both_parts_before_execution(tmp_path):
+    import subprocess
+    from ascent_core.receiver_ssh import _WidgetUpload
+    script = b'# fixed program\n' * 1500 + b'cat > received\n'
+    payload = bytes(range(256)) * 880
+    upload = _WidgetUpload(script, payload, lambda: None)
+    launcher = upload.launcher()
+    assert len(launcher) < 1024
+    target = tmp_path / 'received'
+    for damaged in (b'', upload.payload[:-1], b'!' + upload.payload[1:], upload.payload + b'x'):
+        r = subprocess.run(['sh','-c',launcher], input=damaged, cwd=tmp_path, capture_output=True)
+        assert r.returncode == 79 and not target.exists()
+    r = subprocess.run(['sh','-c',launcher], input=upload.payload, cwd=tmp_path, capture_output=True)
+    assert r.returncode == 0 and r.stdout == b'AC_WIDGET_READY_V1\n'
+    assert target.read_bytes() == payload
