@@ -888,6 +888,24 @@ def station_profile(name, hardware, firmware, serial):
     return plan['definition_id'] if plan else None
 
 
+# Retirement permits a free UART. A stock display handback additionally
+# requires one verified GlassesUI descriptor. Poll only the observation,
+# never the unload. Keep the removal receipt even when the display is late.
+_STOCK_AFTER_UNLOAD = r"""
+stock_returned() (
+    attempt=0
+    while absent "$port"; do
+        uart_released || return 1
+        if test "$seen" = yes; then absent "$port"; return $?; fi
+        test "$attempt" -lt 3 || return 1
+        sleep 1
+        attempt=$((attempt+1))
+    done
+    return 1
+)
+stock_returned || echo PANEL_UNCONFIRMED
+"""
+
 # Only a standalone UNLOAD may wake an already authorized status session.
 # Never leave a queued request or start a new process on the receiver.
 _PANEL_AFTER_UNLOAD = r"""
@@ -924,6 +942,8 @@ if ! absent "$request"; then
     # All retirement and retained-data checks have already completed.
     exec 9<&-
     resume_panel || echo PANEL_UNCONFIRMED
+else
+""" + _STOCK_AFTER_UNLOAD + r"""
 fi
 """
 
@@ -933,7 +953,7 @@ def _after_unload(service, operation, action, boot_id):
         return ''
     preference = getattr(service, 'panel_status_enabled', None)
     if not callable(preference) or preference() is not True:
-        return ''
+        return _STOCK_AFTER_UNLOAD
     _require(bool(boot_id))
     netrunner_boot_guard(boot_id)
     return _PANEL_AFTER_UNLOAD.replace('@BOOT@', boot_id)

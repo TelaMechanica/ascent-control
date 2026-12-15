@@ -86,6 +86,7 @@ check_system() { test "$(cat "$init/S99y-ascent-rtc")" = rtc; }
 check_data() { test "$(cat "$1/position.conf")" = "never transfer"; }
 ''' + text[text.index('links()'):]
         text = text[:text.index('healthy()')] + '''
+uart_released() { seen=yes; }
 healthy() { test -f "$run/bridge" && test -f "$run/settings"; }
 idle() { test ! -f "$run/bridge" && test ! -f "$run/settings" && test ! -e "$run/foreign"; }
 ''' + text[text.index('unbound_socket()'):]
@@ -970,7 +971,8 @@ def test_panel_signal_only_for_explicit_unload():
         assert not tr._after_unload(service, operation, 'unload', BOOT)
     assert not tr._after_unload(service, 'unload', 'backup', BOOT)
     for value in (False, None, 1):
-        assert not tr._after_unload(SimpleNamespace(panel_status_enabled=lambda: value), 'unload', 'unload', BOOT)
+        check = tr._after_unload(SimpleNamespace(panel_status_enabled=lambda: value), 'unload', 'unload', BOOT)
+        assert 'resume_panel' not in check and 'flock' not in check
     for boot in (None, 'invalid'):
         with pytest.raises(tr.AccessDenied):
             tr._after_unload(service, 'unload', 'unload', boot)
@@ -1107,3 +1109,37 @@ def test_station_rehearsal_uses_restore_floor_only_for_packaged_ubifs(rig):
     assert checked.returncode == 0, checked.stderr
     assert checked.stdout == b'TRACKER_REHEARSED\n'
     assert rig.bridge.exists() and rig.settings.exists() and not rig.held.exists()
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("owner", ["stock", "delayed", "none", "foreign", "double", "locked"])
+def test_standalone_unload_checks_stock_return_without_replaying(rig, enabled, owner):
+    """No independent display request. An empty UART is safe to retire but proves no handback."""
+    tmp = rig.tmp_path
+    gui = tmp / "GlassesUI"
+    gui.touch(mode=0o700)
+    port = tmp / "ttyS0"
+    port.touch()
+    proc = tmp / "proc/123"
+    (proc / "fd").mkdir(parents=True)
+    (proc / "exe").symlink_to(gui if owner != "foreign" else tmp / "other")
+    if owner not in ("none", "delayed"):
+        (proc / "fd/4").symlink_to(port)
+    if owner == "double":
+        (proc / "fd/5").symlink_to(port)
+    if owner == "locked":
+        (tmp / "lease").touch()
+    service = SimpleNamespace(panel_status_enabled=lambda: enabled)
+    check = tr._after_unload(service, "unload", "unload", BOOT)
+    text = tr._verification_script()
+    functions = text[text.index("uart_released()"):text.index("panel_handoff()")]
+    delay = 'ln -s "$PWD/ttyS0" proc/123/fd/4' if owner == "delayed" else ':'
+    tail = functions + '\nport="$PWD/lease"\nsleep() { ' + delay + '; }\n' + check
+    tail = (tail.replace('/proc/', './proc/').replace('/ar8030soc/GlassesUI', str(gui))
+                .replace('/dev/ttyS0', str(port)).replace('/tmp/ascent-panel/after-unload', './missing'))
+    result = subprocess.run(['sh', '-ec', rig.command(BOOT, 'unload') + tail],
+                            cwd=tmp, capture_output=True, timeout=6, check=True)
+    expected = b'TRACKER_UNLOADED\n'
+    if owner not in ('stock', 'delayed'):
+        expected += b'PANEL_UNCONFIRMED\n'
+    assert result.stdout == expected
+    assert not rig.root.exists() and (rig.held/'position.conf').read_bytes() == b'never transfer'

@@ -749,6 +749,12 @@ def test_tracker_dual_profile_offers_match_dispatch(server, monkeypatch, tmp_pat
                   tracker_inventory=dict(state='running', version=version, startup=True,
                                          package_version=version, package_action='unload',
                                          alternatives=['0.2.0']))
+    missing = dict(report, tracker_inventory=dict(state='running', version=version, startup=True,
+                                                   station_reason='tracker_package_required'))
+    observed = bench.receiver_lifecycle(missing, [])['widgets']['tracker']
+    assert observed['receiver_payload_version'] == version
+    assert not observed['operations']['unload']['available']
+    assert not observed.get('importable_upgrades')
     operations = bench.receiver_lifecycle(report, [])['widgets']['tracker']['operations']
     expected = 'tracker-max-' + variant.lower() + '-' + version
     assert operations['unload']['offers'] == [dict(release_id=expected, receiver_payload_version=version)]

@@ -726,7 +726,9 @@ def receiver_lifecycle(report, packages):
             widgets['tracker']['operations']['unload']['reason'] = 'tracker_package_required'
         if can_use_legacy and legacy and observed == 'running' and tracker['startup'] and tracker.get('package_eligible'):
             widgets['tracker']['importable_upgrades'] = [v for v in STATION_PACKAGES if v in supported]
-        if current:
+        # A station switch rehearses both releases before stopping services.
+        # A newer ZIP cannot replace the missing rollback copy of the live station.
+        if current and package_action == 'unload' and selected == version:
             widgets['tracker']['importable_upgrades'] = [
                 v for v in STATION_PACKAGES if v in supported and station_version_key(v) > station_version_key(version)]
         if legacy:

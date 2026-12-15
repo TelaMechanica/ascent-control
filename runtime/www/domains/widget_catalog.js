@@ -239,7 +239,7 @@
           restartRequired=reply?.ok===true&&reply.reboot_required===true;
           if(operation.widget_id==='tracker'&&operation.action==='unload'&&
              reply?.ok===true&&reply.warning==='TRACKER_UNLOADED_PANEL_UNCONFIRMED')
-            panelNotice='Front panel status could not be confirmed. Check Manage Front Panel.';
+            panelNotice='Front panel status could not be confirmed. Check the display before any further panel operation.';
           else if(reply?.ok!==true){
             if(operation.widget_id==='mapster'&&['MAPSTER_REVIEWED_PACKAGE_REQUIRED','WIDGET_PROVIDER_ARCHIVE_UNVERIFIED','WIDGET_ARCHIVE_INVALID'].includes(reply?.error))
               actionProblem='Import the verified Mapster ZIP and retry.';
@@ -251,6 +251,10 @@
               actionProblem='Tracker needs more internal storage to verify a restore. The station was left running.';
             else if(reply?.error==='TRACKER_REHEARSAL_UNCONFIRMED')
               actionProblem='Tracker could not confirm the restore check. No stop request was sent. Refresh receiver status.';
+            else if(reply?.error==='TRACKER_ROLLED_BACK_DRAIN')
+              actionProblem='Tracker restarted. A process, socket or the display port was still busy during shutdown.';
+            else if(reply?.error==='TRACKER_ROLLED_BACK_BRIDGE')
+              actionProblem='Tracker restarted. The receiver bridge did not stop.';
             else if(reply?.error?.startsWith('TRACKER_ROLLED_BACK_'))
               actionProblem='Tracker could not finish unloading. The previous station restarted. Refresh receiver status.';
             else if(reply?.error==='TRACKER_UNLOAD_UNCONFIRMED')
@@ -480,7 +484,10 @@
            ['running','runtime_unavailable'].includes(tracker.receiver_state)){
           const runtime=tracker.receiver_state==='running'?'Loaded':'Runtime unavailable';
           const entries=Number.isInteger(report.selection_epoch)?lifecycleActions('tracker'):[];
-          const hint=tracker.operations?.unload?.reason==='tracker_package_required'?' · Import Tracker to unload':'';
+          const hint=tracker.operations?.unload?.reason==='tracker_package_required'
+            ? tracker.legacy?' · Import Tracker to unload':
+              ' · Import Tracker '+tracker.receiver_payload_version+' for recovery before unloading or upgrading'
+            : '';
           observe('tracker',tracker.legacy?'Legacy':tracker.receiver_payload_version,runtime+' · Startup '+(tracker.startup?'on':'off')+hint,entries);
         }else if(tracker?.receiver_state==='interrupted'){
           const entries=Number.isInteger(report.selection_epoch)?lifecycleActions('tracker'):[];

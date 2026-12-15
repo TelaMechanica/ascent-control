@@ -642,11 +642,12 @@ function mount(request, options={}){
   view.page.close();
  }
  for(const id of ['tracker','picker','mapster','netrunner']){
-  for(const outcome of ['ready','busy','close','reselect','reboot','denied','lost','unconfirmed',...(id==='tracker'?['panel']:[])]){
+  for(const outcome of ['ready','busy','close','reselect','reboot','denied','lost','unconfirmed',...(id==='tracker'?['panel','drain','bridge']:[])]){
    let writes=0,reads=0;
    const view=mount(async(path,method,body)=>{
     if(path.endsWith('/manager/action')){
      writes++;assert.equal(body.widget_id,id);assert.equal(body.action,'unload');
+     if(['drain','bridge'].includes(outcome))return {ok:false,error:'TRACKER_ROLLED_BACK_'+outcome.toUpperCase()};
      if(outcome==='panel')return {ok:true,warning:'TRACKER_UNLOADED_PANEL_UNCONFIRMED'};
      if(outcome==='lost')throw new Error('lost response');
      if(outcome==='unconfirmed')return {ok:false,error:id==='tracker'?'TRACKER_PREFLIGHT_UNCONFIRMED':'WIDGET_OPERATION_UNCONFIRMED'};
@@ -675,9 +676,11 @@ function mount(request, options={}){
    }
    await done;
    assert.equal(writes,1);
-   assert.equal(reads,['close','denied','lost','unconfirmed'].includes(outcome)?1:outcome==='busy'?3:2,id+' '+outcome);
+   assert.equal(reads,['close','denied','lost','unconfirmed','drain','bridge'].includes(outcome)?1:outcome==='busy'?3:2,id+' '+outcome);
    assert.equal(view.timers.size,0);
    if(outcome==='unconfirmed'&&id==='tracker')assert(view.root.textContent.includes('No change was sent.'));
+   if(outcome==='drain')assert(view.root.textContent.includes('display port was still busy'));
+   if(outcome==='bridge')assert(view.root.textContent.includes('bridge did not stop'));
    if(outcome==='panel')assert(view.root.textContent.includes('Front panel status could not be confirmed.'));
    if(outcome==='ready'||outcome==='panel')assert(button(view.root,'Load 1.2.3'),id);
    if(outcome==='reselect'||outcome==='reboot'){
@@ -811,6 +814,16 @@ function mount(request, options={}){
   assert.equal(action.action,operation);
   assert.equal(view.root.textContent.includes('Widget status verified.'),epoch===17);
   if(epoch!==17)assert(view.root.textContent.includes('Receiver session changed.'));
+  view.page.close();
+ }
+ {
+  const view=mount(async()=>({...verified,selection_epoch:12,lifecycle:{...bound,widgets:{tracker:{
+    receiver_state:'running',startup:true,receiver_payload_version:'0.2.1',
+    operations:{unload:{available:false,reason:'tracker_package_required'}}}}}}),
+   {advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(view.root.textContent.includes('Import Tracker 0.2.1 for recovery before unloading or upgrading'));
+  assert(!button(view.root,'Unload'));
   view.page.close();
  }
  for(const loaded of [true,false]){
