@@ -21,11 +21,11 @@ CAPACITY = 1852688
 def win(path):
     return subprocess.check_output(['wslpath','-w',str(path)],text=True).strip()
 
-# Private replacement repository TelaMechanica/ascent-tracker (ID 1495248155).
+# Historical header and bridge pins live in the frozen private panel inputs.
 WORKSPACE = HERE.parents[2]
 if WORKSPACE.name == 'tasks':
     WORKSPACE = WORKSPACE.parent
-TRACKER_REPOSITORY = WORKSPACE / 'projects' / 'tracker'
+TRACKER_REPOSITORY = WORKSPACE / 'projects' / 'panel-inputs'
 NIGHTWITCH_REPOSITORY = WORKSPACE / 'tasks' / 'nightwitch-panel-1'
 # Fetch private Nightwitch refs/heads/canon and refs/heads/feature/live-menu-wipes-r613.
 INTRO_BLOB = 'e8b084f6d6337240ef69030f1ff19f173071136d'  # canon runtime/default.m1v

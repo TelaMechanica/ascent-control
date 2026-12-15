@@ -3,7 +3,8 @@
 Maintain the AC and AC+ sketch here. The build reads pinned Git objects for
 the decoder, C01 bank, C02 media and Tracker provider. It never builds the
 legacy applications. The private repositories must contain the commits in
-build.py. Fetch the private Nightwitch canon and feature/live-menu-wipes-r613
+build.py. Place the private ascent-panel-inputs archive in projects/panel-inputs.
+The public Tracker widget has no display firmware. Fetch the private Nightwitch canon and feature/live-menu-wipes-r613
 histories. The C01 opening comes from runtime/default.m1v in canon. The
 builder requires its exact Git blob and SHA-256. Keep generated images and
 media outside the public source package.
