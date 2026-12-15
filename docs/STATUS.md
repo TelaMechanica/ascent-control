@@ -1,5 +1,15 @@
 # Current status
 
+## NetRunner on Ascent VRX
+
+Widget Manager checks Wi-Fi activity with the existing microSD observation.
+The installed version remains visible while the radio is busy. Turn off Wi-Fi
+before changing the package. LOAD requires 5 MiB free. An idle radio and a
+writable card are still required to resume an interrupted change or unload
+a verified package, even when free space is low. The receiver rechecks
+conditions at the time of the action. Host and simulated card tests cover
+these conditions. Live card and Wi-Fi qualification remains open.
+
 ## Tracker station updates
 
 Widget Manager accepts compatible signed Tracker station updates for

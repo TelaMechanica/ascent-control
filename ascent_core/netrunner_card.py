@@ -13,6 +13,7 @@ from .receiver_profiles import resolve_receiver_profile
 from .service_access import AccessDenied
 from .widget_release import PairedRelease
 
+MIN_FREE_KIB = 5120
 COMPONENT = '2.10.1'
 RELEASE = 'netrunner-classic-' + COMPONENT
 VARIANT = '70349d76545b43a9e53ec9ce8ffe833fa59932cffc21172e2559cdc465fdc6a4'
@@ -85,9 +86,22 @@ def payload(bundle):
     return result
 
 
+# Use the same observation for offers and the final transaction check.
+_RADIO = r"""
+card_radio() {
+    if [ -e /tmp/ascent-ap-mode ] || [ -L /tmp/ascent-ap-mode ]; then echo busy; return; fi
+    if ! test -r /proc/modules || ! command -v pidof >/dev/null; then echo unknown; return; fi
+    if grep -Eq '^(8188fu|rtl8188fu) ' /proc/modules; then echo busy; return
+    elif [ "$?" != 1 ]; then echo unknown; return; fi
+    if pidof hostapd >/dev/null 2>&1; then echo busy
+    elif [ "$?" = 1 ]; then echo idle
+    else echo unknown; fi
+}
+"""
+
 # Appended to the existing card observation. A verified legacy installation
 # remains readable, but only a paired, exclusively owned tree is removable.
-PROBE = r"""
+PROBE = _RADIO + r"""
 card=/usrdata/record
 parent=$card/ascent
 root=$parent/netrunner-vrx-v1
@@ -125,6 +139,8 @@ echo __CARD_OWNER__
     receipt=$(sha256sum "$dir/.ac-release") || exit 1
     echo "$phase ${receipt%% *}"
 ) || echo unknown
+echo __CARD_RADIO__
+card_radio
 """
 
 
@@ -155,7 +171,11 @@ def offers(report, handoff, library, pins):
     if state == 'pending':
         report['recovery_required'] = True
     sd = handoff['sd']
-    if not sd.get('writable'):
+    if sd.get('writable') is not True:
+        return report
+    if handoff.get('card_radio') != 'idle':
+        report['widget_storage']['netrunner_change'] = (
+            'radio_busy' if handoff.get('card_radio') == 'busy' else 'check_radio')
         return report
 
     def offer(action, pair):
@@ -167,7 +187,9 @@ def offers(report, handoff, library, pins):
         return report
     if current:
         offer('unload', current)
-    elif sd.get('free_kib', 0) < 5120:
+    elif sd.get('free_kib', 0) < MIN_FREE_KIB:
+        report['widget_storage']['netrunner_change'] = (
+            'low_space' if 'free_kib' in sd else 'check_space')
         return report
     for name, pair in sorted(pairs.items(), key=lambda item: version(item[1]), reverse=True):
         if pair == current:
@@ -204,12 +226,8 @@ mounted() {
 }
 absent() { test ! -e "$1" && test ! -L "$1"; }
 regular() { test -f "$1" && test ! -L "$1"; }
-idle() {
-    test -r /proc/modules && command -v pidof >/dev/null &&
-    absent /tmp/ascent-ap-mode &&
-    ! grep -Eq '^(8188fu|rtl8188fu) ' /proc/modules &&
-    ! pidof hostapd >/dev/null 2>&1
-}
+""" + _RADIO + r"""
+idle() { test "$(card_radio)" = idle; }
 mounted && idle || exit 8
 claim=/tmp/.ac-netrunner-card.$$
 mkdir "$claim"
@@ -257,7 +275,7 @@ if ! absent "$stage"; then
     rmdir "$stage"
 fi
 df -k "$card" | awk '$1=="/dev/mmcblk2p1" && $NF=="/usrdata/record" &&
-    $4~/^[0-9]+$/ && $4>=5120 {{ok=1}} END {{exit !ok}}'
+    $4~/^[0-9]+$/ && $4>={MIN_FREE_KIB} {{ok=1}} END {{exit !ok}}'
 mkdir "$stage"
 printf '%s' '{pair.document}' > "$stage/.ac-release"
 matches "$stage/.ac-release" {pair.digest}
@@ -340,6 +358,10 @@ def apply(service, target, binding, library, pins, release_id, action, boot):
         state, current = observation(handoff, pairs)
         expected = {'install': 'empty', 'recover': 'pending'}.get(action, 'installed')
         if state != expected or not (handoff.get('sd') or {}).get('writable'):
+            raise AccessDenied('NETRUNNER_CARD_CHANGED')
+        if handoff.get('card_radio') != 'idle':
+            raise AccessDenied('NETRUNNER_CARD_BUSY')
+        if action == 'install' and handoff['sd'].get('free_kib', 0) < MIN_FREE_KIB:
             raise AccessDenied('NETRUNNER_CARD_CHANGED')
         script = command(boot, action, pair, current)
         enrollment.check()

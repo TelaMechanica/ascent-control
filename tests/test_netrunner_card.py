@@ -42,7 +42,7 @@ def rig(tmp_path, monkeypatch):
     modules = tmp_path / 'modules'
     modules.touch()
     rig = SimpleNamespace(mount=mount, mounts=mounts, root=root, modules=modules, target=target,
-                          corrupt=False, lose=False, writes=0)
+                          corrupt=False, lose=False, writes=0, hostapd=False, free="50000")
     def run(enrollment, script, timeout, source_data=None):
         script = (script.replace('/tmp/', str(tmp_path) + '/').replace('/usrdata/record', str(mount)).replace('/proc/mounts', str(mounts))
                   .replace('/proc/sys/kernel/random/boot_id', str(boot))
@@ -50,7 +50,8 @@ def rig(tmp_path, monkeypatch):
         assert '/usrdata/' not in script
         write = 'NETRUNNER_CARD_OK' in script
         rig.writes += int(write)
-        script = ("sync(){ :; }; pidof(){ return 1; }; df(){ echo '/dev/mmcblk2p1 50000 0 50000 0% "
+        radio = 'test "$1" = hostapd' if rig.hostapd else 'return 1'
+        script = ("sync(){ :; }; pidof(){ " + radio + "; }; df(){ echo '/dev/mmcblk2p1 50000 0 " + rig.free + " 0% "
                   + str(mount) + "'; };\n" + script)
         result = subprocess.run(['sh', '-c', script], input=b'truncated' if rig.corrupt and write
                                 else source_data or b'', capture_output=True, timeout=5)
@@ -66,6 +67,7 @@ def rig(tmp_path, monkeypatch):
             expected_boot_id=expected_boot, expected_binding=target.binding)
     def status():
         report = service.netrunner_widget_status(library=tmp_path, release_pins={})
+        rig.storage = report['widget_storage']
         report['receiver_session'] = {'receiver_id': 'fixture', 'boot_id': BOOT}
         return bench.receiver_lifecycle(report, [])['widgets']['netrunner']
     rig.status, rig.action, rig.service = status, action, service
@@ -109,6 +111,12 @@ def test_partial_stage_offers_recovery_only(rig):
     with pytest.raises(AccessDenied):
         rig.action('install')
     rig.corrupt = False
+    rig.hostapd = True
+    row = rig.status()
+    assert row['receiver_state'] == 'interrupted'
+    assert not row['operations']['recover']['available']
+    assert rig.storage['netrunner_change'] == 'radio_busy'
+    rig.hostapd = False
     ops = rig.status()['operations']
     assert [name for name, value in ops.items() if value['available']] == ['recover']
     rig.action('recover')
@@ -173,3 +181,47 @@ def test_unowned_pending_directory_is_preserved(rig):
         rig.action('install')
     assert (stage / '.user').read_bytes() == b'keep'
     assert rig.writes == 0
+
+
+@pytest.mark.parametrize('busy', ['driver', 'alias', 'ap', 'marker', 'unreadable'])
+@pytest.mark.parametrize('loaded', [False, True])
+def test_card_changes_wait_for_idle_radio_without_losing_identity(rig, busy, loaded):
+    if loaded:
+        rig.action('install')
+    if busy == 'unreadable':
+        rig.modules.unlink()
+    elif busy == 'marker':
+        (rig.mount.parent / 'ascent-ap-mode').touch()
+    elif busy == 'ap':
+        rig.hostapd = True
+    else:
+        rig.modules.write_text(('rtl8188fu' if busy == 'alias' else '8188fu') + ' 123 0 - Live')
+    before = rig.writes
+    row = rig.status()
+    assert row['receiver_state'] == ('present' if loaded else 'absent')
+    assert row['receiver_payload_version'] == (NEW if loaded else None)
+    assert not any(item['available'] for item in row['operations'].values())
+    assert rig.storage['netrunner_change'] == ('check_radio' if busy == 'unreadable' else 'radio_busy')
+    with pytest.raises(AccessDenied, match='NETRUNNER_CARD_BUSY'):
+        rig.action('unload' if loaded else 'install')
+    assert rig.writes == before
+    rig.hostapd = False
+    rig.modules.write_text('')
+    (rig.mount.parent / 'ascent-ap-mode').unlink(missing_ok=True)
+    assert rig.status()['operations']['unload' if loaded else 'load']['available']
+
+
+@pytest.mark.parametrize('space,reason', [('5119', 'low_space'), ('?', 'check_space'), ('5120', None)])
+def test_load_threshold_is_specific_to_empty_card(rig, space, reason):
+    rig.free = space
+    assert rig.status()['operations']['load']['available'] is (reason is None)
+    assert rig.storage.get('netrunner_change') == reason
+    if reason:
+        with pytest.raises(AccessDenied, match='NETRUNNER_CARD_CHANGED'):
+            rig.action('install')
+        assert rig.writes == 0
+    rig.free = '5120'
+    rig.action('install')
+    rig.free = space
+    assert rig.status()['operations']['unload']['available']
+    assert 'netrunner_change' not in rig.storage

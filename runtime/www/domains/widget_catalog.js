@@ -383,10 +383,16 @@
         const storage=netrunner&&report.receiver?.device_name==='Ascent_VRX'?report.widget_storage:null;
         const wifiProblem=({insert_sd:'Insert a microSD card for Wi-Fi',check_mount:'Check the microSD mount',
           check_wifi_assets:'Check Wi-Fi files on the microSD card'})[storage?.netrunner_wifi];
+        const cardHint=({radio_busy:'Turn off Wi-Fi before changing NetRunner',
+          check_radio:'Wi-Fi state unavailable · Refresh receiver status',
+          low_space:'Load requires 5 MiB free on the microSD card',
+          check_space:'Check available microSD space'})[storage?.netrunner_change];
         if(netrunner?.receiver_state==='interrupted'){
           const actions=lifecycleActions('netrunner');
           observe('netrunner','—',actions.length?'Interrupted':'Recovery required',actions);
-          if(!actions.length&&!actionProblem)actionProblem='NetRunner could not verify its files. Keep the backup and refresh receiver status.';
+          if(!actions.length&&!actionProblem)actionProblem=cardHint||
+            (storage?.sd_writable===false?'NetRunner recovery requires a writable microSD card.':
+              'NetRunner could not verify its files. Keep the backup and refresh receiver status.');
         }else if(storage?.sd_mounted===true){
           const card=storage.sd_writable===false?'microSD read-only':
             storage.sd_writable===true?'microSD mounted':'Check microSD access';
@@ -395,7 +401,7 @@
           const files=storage.wifi_assets==='verified'?'Wi-Fi files verified':
             storage.wifi_assets==='absent'?'Wi-Fi files missing':'Wi-Fi files unverified';
           const state=installed?'Loaded · ':netrunner.receiver_state==='absent'?'Unloaded · ':'';
-          observe('netrunner',installed??'—',state+files+' · '+card+space,lifecycleActions('netrunner'));
+          observe('netrunner',installed??'—',state+files+' · '+card+space+(cardHint?' · '+cardHint:''),lifecycleActions('netrunner'));
         }else if(!loaded&&wifiProblem){
           observe('netrunner','—',wifiProblem,[]);
         }else if(showNetRunner||netrunner?.receiver_state==='absent')

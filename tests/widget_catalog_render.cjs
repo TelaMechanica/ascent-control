@@ -536,6 +536,25 @@ function mount(request, options={}){
   assert(!button(client.root,'Load'));
   client.page.close();
  }
+ for(const [reason,state,expected] of [
+   ['radio_busy','present','Turn off Wi-Fi'],
+   ['radio_busy','interrupted','Turn off Wi-Fi'],
+   ['check_radio','absent','Wi-Fi state unavailable'],
+   ['low_space','absent','5 MiB free'],
+   ['check_space','absent','Check available microSD space']
+ ]){
+  const client=mount(async()=>({...verified,receiver:classic,
+   widget_storage:{sd_mounted:true,sd_writable:true,netrunner_change:reason,
+     wifi_assets:state==='present'?'verified':'absent'},
+   lifecycle:{...bound,receiver:classic,widgets:{netrunner:{
+    receiver_state:state,receiver_payload_version:state==='present'?'2.10.12':null,operations:{}}}}}),
+   {advanced:false,selectedTarget:classic});
+  await flush();
+  assert(client.root.textContent.includes(expected));
+  assert(!client.root.textContent.includes('could not verify its files'));
+  assert(!button(client.root,'Load')&&!button(client.root,'Unload')&&!button(client.root,'Resume'));
+  client.page.close();
+ }
  for(const [assets,free,label] of [['unverified',123,'unverified'],['verified',0,'verified'],['absent',null,'missing']]){
   const client=mount(async()=>({ok:true,receiver_session,receiver:classic,
    widget_storage:{sd_mounted:true,sd_writable:false,sd_free_mib:free,wifi_assets:assets},
