@@ -11,6 +11,8 @@ from pathlib import Path
 
 from .service_access import AccessDenied
 
+BUNDLED_SERVICES = Path(__file__).resolve().parents[1] / 'services'
+
 PROVIDER = '7fe3ef77e51a8801389f10f6be890ef4b2065b2d2cbc149978d73bd391d86f9b'
 TOKEN = re.compile(r'[a-zA-Z0-9_. -]{1,48}')
 DIRECTORY = '/usrdata/ascent/ownship'
@@ -126,6 +128,13 @@ def settings(service, body, check, *, config_root=None):
         from .receiver_profiles import widget_dependency_plan
 
         def package():
+            # A bundled installation is self-contained. Never substitute
+            # a user copy for a damaged or partially removed service.
+            if BUNDLED_SERVICES.is_symlink() or BUNDLED_SERVICES.exists():
+                try:
+                    return owner.package(BUNDLED_SERVICES)
+                except (OSError, ValueError) as error:
+                    raise ValueError('OWNSHIP_PACKAGE_REQUIRED') from error
             if config_root is None:
                 raise ValueError('OWNSHIP_PACKAGE_REQUIRED')
             for root in (config_root / 'services', Path.home() / 'Downloads'):

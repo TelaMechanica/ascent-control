@@ -4546,7 +4546,7 @@ function bindOwnshipSettings(){
     if(report?.state==='absent'&&report.install_available===true)
       html+='<p>Starts on the next receiver boot with position sharing off.</p><button id="ownshipInstall">INSTALL OWNSHIP</button>';
     if(report?.state==='absent'&&report.install_available===false)
-      html+='<p>Place ascent-ownship-max-1.0.0.zip in Downloads and read again.</p>';
+      html+='<p>The Max Ownship service is missing or damaged. Repair AC+ with the installer that includes Ownship.</p>';
     if(report&&['running','stopped'].includes(report.state)){
       html+=kv('Receiver service',report.state==='running'?'Running':'Stopped',false);
       if(report.state==='stopped')html+='<p>Saving settings does not start a stopped service.</p>';
@@ -4556,7 +4556,7 @@ function bindOwnshipSettings(){
           const labels={standalone:'Independent of Mapster',pending:'Installation incomplete',legacy:'Requires Mapster',staged:'Upgrade staged',parked:'Startup paused',independent:'Independent of Mapster'};
           html+=kv('Startup',labels[report.startup]||'Unknown',false);
           if(report.startup==='standalone')html+='<p>Starts on the next receiver boot.</p>';
-          else if(!report.startup_package)html+='<p>Place the verified ascent-ownship-max-1.0.0.zip in the services folder under the AC+ configuration directory. Read and check startup again.</p>';
+          else if(!report.startup_package)html+='<p>Repair AC+ with the installer that includes Ownship, then check startup again.</p>';
           else{
             html+='<p>Startup changes take effect at the next receiver boot. Save any settings edits first.</p>';
             if(report.enabled)html+='<p>Position sharing is enabled. Independent startup can broadcast your location with Mapster unloaded.</p>';

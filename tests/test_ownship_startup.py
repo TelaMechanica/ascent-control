@@ -111,7 +111,11 @@ def test_first_install(tmp_path, package, monkeypatch, family, fault):
     downloads = home / 'Downloads'
     downloads.mkdir(parents=True)
     monkeypatch.setattr(settings.Path, 'home', lambda: home)
-    (downloads / owner.PACKAGE).write_bytes(package)
+    bundled = tmp_path / 'program' / 'services'
+    bundled.mkdir(parents=True)
+    monkeypatch.setattr(settings, 'BUNDLED_SERVICES', bundled)
+    (bundled / owner.PACKAGE).write_bytes(package)
+    assert not any(downloads.iterdir())
     monkeypatch.setattr(settings, 'READ', settings.READ.replace(settings.PROVIDER, owner.DAEMON))
     monkeypatch.setattr(owner, 'TAP', sha256(b'tap').hexdigest())
     if fault != 'missing_tap':
@@ -143,7 +147,14 @@ def test_first_install(tmp_path, package, monkeypatch, family, fault):
     def call(**kw):
         return settings.settings(service, dict(receiver=identity, **kw), lambda: None, config_root=tmp_path)
 
-    assert call()['install_available']
+    # A user copy must not conceal a damaged installed payload.
+    if fault == 'none':
+        (downloads / owner.PACKAGE).write_bytes(package)
+        (bundled / owner.PACKAGE).write_bytes(b'changed')
+        assert not call()['install_available']
+        (downloads / owner.PACKAGE).unlink()
+        (bundled / owner.PACKAGE).write_bytes(package)
+    assert not any(downloads.iterdir()) and call()['install_available']
     request = dict(startup='install', boot_id=BOOT, selection_epoch=4, revision=None, expected_startup=None)
     if fault == 'stale':
         request['boot_id'] = 'stale'

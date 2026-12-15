@@ -1,5 +1,9 @@
 # Current status
 
+## AC and AC+ 0.51.9 candidate
+
+The AC+ installer can bundle the verified Max Ownship service. Settings uses the installed service archive before any legacy package location. Position sharing remains off on first installation. The base edition excludes the service.
+
 ## AC and AC+ 0.51.8 candidate
 
 Tracker confirms removal with a per-operation receipt. Picker 1.2.11 shows only the connected transmitter. Settings can install the independent Max Ownship service from its verified archive. Sharing starts disabled.

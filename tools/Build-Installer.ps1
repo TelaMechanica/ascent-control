@@ -4,18 +4,38 @@ param(
   [string]$WorkDir,
   # AC is the base product; AC+ (acplus) additionally exposes one-touch Service
   # Mode. Both editions share one MSI lineage (same ProductName and UpgradeCode in
-  # installer\AscentControl.wxs); they differ only by the edition stamp in the
+  # installer\AscentControl.wxs); they differ by the edition stamp in the
   # payload and the MSI filename prefix. The ProductCode is auto-distinct per build.
   [ValidateSet('ac','acplus')][string]$Edition='ac',
   [string]$NativeArchive,
   [string]$CameraArchive,
   [string]$MaxUart2Archive,
+  # Supplied separately by the private AC+ release builder. Never fetch
+  # private assets into a public workflow or include them in the base edition.
+  [string]$OwnshipArchive,
   [string]$DependencyCache,
   [int]$BuildRevision=1,
   [switch]$PublishOnly
 )
 $ErrorActionPreference='Stop'
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '..')).ProviderPath
+$ownshipPin='79fcf5c56a9c370fedbb88e71e04a1a8f5ec5df7dac431147d7f0a700937151c'
+$ownshipRelative='services\ascent-ownship-max-1.0.0.zip'
+if($OwnshipArchive){
+ if($Edition -ne 'acplus'){throw 'Only AC+ can bundle the Ownship receiver service'}
+ $OwnshipArchive=(Resolve-Path -LiteralPath $OwnshipArchive).ProviderPath
+ if((Get-FileHash -LiteralPath $OwnshipArchive -Algorithm SHA256).Hash -ne $ownshipPin){throw 'Ownship input digest mismatch'}
+}
+function Test-OwnshipPayload([string]$Directory){
+ $folder=Join-Path $Directory 'services'
+ if(-not $OwnshipArchive){
+  if(Test-Path -LiteralPath $folder){throw 'Unexpected service payload'}
+  return
+ }
+ $item=Join-Path $Directory $ownshipRelative
+ if(@(Get-ChildItem -LiteralPath $folder -Force).Count -ne 1 -or
+    (Get-FileHash -LiteralPath $item -Algorithm SHA256).Hash -ne $ownshipPin){throw 'Ownship payload verification failed'}
+}
 $sourceCommit=$null
 if(Test-Path -LiteralPath (Join-Path $repo '.git')){
  $trackedChanges=git -C $repo status --porcelain --untracked-files=no
@@ -103,6 +123,11 @@ try{
  # suffix-safe for the public payload verifier. 'acplus' is what enables Service
  # Mode; an absent or unrecognised stamp fails safe to AC.
  [IO.File]::WriteAllText((Join-Path $publish 'ascent_edition.txt'),$Edition)
+ if($OwnshipArchive){
+  New-Item -ItemType Directory -Path (Join-Path $publish 'services')|Out-Null
+  Copy-Item -LiteralPath $OwnshipArchive -Destination (Join-Path $publish $ownshipRelative)
+ }
+ Test-OwnshipPayload $publish
  & (Join-Path $publish 'pyembed\python.exe') -I (Join-Path $source 'tools\verify_public_build.py') --root $publish --reference $source --phase publish
  if($LASTEXITCODE -ne 0){throw 'Published public payload verification failed'}
  & (Join-Path $source 'tools\Test-GStreamerPayload.ps1') -StageDir (Join-Path $publish 'gstreamer')
@@ -133,6 +158,7 @@ if($process.ExitCode -ne 0){throw 'Public MSI administrative extraction failed'}
 $executables=@(Get-ChildItem -LiteralPath $extract -Recurse -File -Filter 'AscentControl.exe')
 if($executables.Count -ne 1){throw 'Expected exactly one extracted desktop executable'}
 $payload=$executables[0].DirectoryName;$count=0
+Test-OwnshipPayload $payload
 foreach($file in Get-ChildItem -LiteralPath $publish -Recurse -File){
  $relative=$file.FullName.Substring($publish.Length+1);$other=Join-Path $payload $relative
  if(-not(Test-Path -LiteralPath $other) -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $other -Algorithm SHA256).Hash){throw ('Extracted payload mismatch: '+$relative)}
@@ -145,5 +171,6 @@ $final=Join-Path $OutputDir (Split-Path -Leaf $msi)
 if(Test-Path -LiteralPath $final){throw 'Preserve the existing MSI; select another output directory'}
 Copy-Item -LiteralPath $msi -Destination $final
 $record=[ordered]@{edition=$Edition;source_commit=$sourceCommit;version=$version;file_version=$fileVersion;msi=$final;bytes=(Get-Item -LiteralPath $final).Length;sha256=(Get-FileHash -LiteralPath $final -Algorithm SHA256).Hash.ToLowerInvariant();verified_payload_files=$count;extracted_payload=$payload;work=$WorkDir;installed=$false;hardware_executed=$false;signed=$false}
+if($OwnshipArchive){$record.ownship_sha256=$ownshipPin}
 $record|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $OutputDir ('public-msi-build-result-'+$Edition+'.json'))
 Write-Host ($record|ConvertTo-Json -Compress)
