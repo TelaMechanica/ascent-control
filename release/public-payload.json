@@ -500,8 +500,8 @@
       "target": "runtime/caddx_vendor_write.py"
     },
     {
-      "bytes": 471813,
-      "sha256": "139dee340eca194103f5b9eabfee947b6d890320f0ac6976a568ca828670ff64",
+      "bytes": 472089,
+      "sha256": "7c81f4c3156b2599b97ee61742cdfdcb2b2fac1584f11f48b5e1d2f6bf3e8e3e",
       "source": "runtime/dev_harness.py",
       "target": "runtime/dev_harness.py"
     },
@@ -1106,8 +1106,8 @@
       "target": "ascent_core/service_records.py"
     },
     {
-      "bytes": 18249,
-      "sha256": "3a2934a6a421be91ba789884ff951d86e83436e576076c4db67670f23cb3af3b",
+      "bytes": 20371,
+      "sha256": "9f96c0fae1c0bdf1f32b7e357b26db7c86f2ea44dcb428e520113c8274555b25",
       "source": "ascent_core/service_credentials.py",
       "target": "ascent_core/service_credentials.py"
     },
@@ -1142,14 +1142,14 @@
       "target": "ascent_core/receiver_ssh.py"
     },
     {
-      "bytes": 4776,
-      "sha256": "ed2a7c5800f05a0ef1caaf5e32c166761f0d09c3e50f0004f7e66f5ae83c1485",
+      "bytes": 6063,
+      "sha256": "efba7e196c528d7b3676478f61892320fce179ec6abc50f07081ff6c7636313a",
       "source": "ascent_core/service_enrollment.py",
       "target": "ascent_core/service_enrollment.py"
     },
     {
-      "bytes": 254038,
-      "sha256": "855204dec29355463dfec1a6543b86b7299cb7c6bcb9c8d4b7838489092aa9ff",
+      "bytes": 255160,
+      "sha256": "34ba9854a0881ab49083c8e20cc6b4014c88e633a0ee454cbbcc708b0529ea51",
       "source": "ascent_core/service_receiver.py",
       "target": "ascent_core/service_receiver.py"
     },
@@ -1497,14 +1497,14 @@
     "ascent_core/reviewed_views.py": "c917488cccf085770688bd20f2b4e601bc3cbfe205ef1feaa79b6a1ae574496e",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
     "ascent_core/service_channel.py": "39c3d72aefbafd5729048a24ff9120063d5de68b3c7dbd212bb8d1622fea1669",
-    "ascent_core/service_credentials.py": "3a2934a6a421be91ba789884ff951d86e83436e576076c4db67670f23cb3af3b",
+    "ascent_core/service_credentials.py": "9f96c0fae1c0bdf1f32b7e357b26db7c86f2ea44dcb428e520113c8274555b25",
     "ascent_core/service_dependencies.py": "8a88ac3619eb2343a516b3d31efb55da9837eb432d00374a2b0f118de3639467",
-    "ascent_core/service_enrollment.py": "ed2a7c5800f05a0ef1caaf5e32c166761f0d09c3e50f0004f7e66f5ae83c1485",
+    "ascent_core/service_enrollment.py": "efba7e196c528d7b3676478f61892320fce179ec6abc50f07081ff6c7636313a",
     "ascent_core/service_firmware.py": "ab8b2a12a4a8c7951f0b289fa180b5adfbbbfcea5e443c8bf7fa71b7533d70f1",
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "59e2cc9d47b762cbfbfccfc7d00950194388c13b004807d620506ae5bc5b21e0",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "855204dec29355463dfec1a6543b86b7299cb7c6bcb9c8d4b7838489092aa9ff",
+    "ascent_core/service_receiver.py": "34ba9854a0881ab49083c8e20cc6b4014c88e633a0ee454cbbcc708b0529ea51",
     "ascent_core/service_records.py": "f820aa940a69f4d3167d941995180f569fa4c9242ce32bea7526973f85f47960",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
     "ascent_core/tracker_bench.py": "815d359ec2f81fdb528373c78e66b6b1ac1de05262687b7f20ff043dd281c2bc",
@@ -1657,7 +1657,7 @@
     "runtime/caddx_tile_image.py": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
     "runtime/caddx_vendor_write.py": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
     "runtime/caddx_widget_config.py": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
-    "runtime/dev_harness.py": "139dee340eca194103f5b9eabfee947b6d890320f0ac6976a568ca828670ff64",
+    "runtime/dev_harness.py": "7c81f4c3156b2599b97ee61742cdfdcb2b2fac1584f11f48b5e1d2f6bf3e8e3e",
     "runtime/device_capability.py": "fa9d47b46e2922ca5dfb0de1e65566c7bf691d7e7c332954a5c0216811af2911",
     "runtime/device_config_store.py": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
     "runtime/device_naming.py": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
@@ -1847,7 +1847,7 @@
     "tests/test_service_key_policy.py": "9a3c81a0048d5f0ea1cb3955bf31e9f427fdbe77c87464c98895d9342d2950fb",
     "tests/test_service_local_http.py": "e58d23d7bd81fe2519bf4e356f440e6c64d40bba740290d3bd7fe1a7e9196c8c",
     "tests/test_service_loopback_ssh.py": "1dbcdf00260abe92ef26c825cdec8843b6c6cdb9a6fac6ba41951cfb1ea251ee",
-    "tests/test_service_mode_activate.py": "bca9951c41dc144e3e8af3bf9dbdbb2edde2afd0d30651d95e2639fbb60c3b02",
+    "tests/test_service_mode_activate.py": "d9c295224205d6536697ec0c87320308c65e62513a1402c89108c7afa86f2bce",
     "tests/test_service_p256_keys.py": "3a6e86273fa8fc7819879ab31ee76cba7f2da761696de857e6fe3baf63639c7d",
     "tests/test_service_receiver_http.py": "bbeb51b93369e440ab8bd379723efc079f3be5936d665eb6050ee96a01abfe02",
     "tests/test_service_records.py": "ac3f11288cf97d2816f5b9f49e570a33fd7da3a9a41be71c2799b755646447bc",

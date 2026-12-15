@@ -165,6 +165,45 @@ class ProtectedEnvelopeStore:
                 raise CredentialError('CREDENTIAL_WRITE_FAILED') from None
         return self.load()
 
+    def replace(self, credential):
+        """Controlled atomic replacement of an EXISTING protected envelope.
+
+        `create()` stays strictly create-only (os.link, never replaces). This is the
+        single mutating path and is used ONLY by the enrollment replace-after-proof
+        flow, after a live SSH authentication with the current credential has proven
+        the connected device authorizes it. Atomic via os.replace, so a crash leaves
+        either the old or the new envelope intact, never a partial file.
+        """
+        with self._lock:
+            encoded = credential.encode()
+            try: protected = self._protector.protect(encoded)
+            except CredentialError: raise
+            except Exception: raise CredentialError('CREDENTIAL_PROTECT_FAILED') from None
+            if not isinstance(protected, bytes) or not protected or len(protected) + len(MAGIC) > MAX_BYTES or protected == encoded:
+                raise CredentialError('CREDENTIAL_PROTECT_FAILED')
+            try:
+                if self._protector.unprotect(protected) != encoded:
+                    raise CredentialError('CREDENTIAL_PROTECT_FAILED')
+            except Exception:
+                raise CredentialError('CREDENTIAL_PROTECT_FAILED') from None
+            try:
+                self._root.mkdir(parents=True, exist_ok=True)
+                if self._root.is_symlink(): raise CredentialError('CREDENTIAL_FILE_INVALID')
+                fd, name = tempfile.mkstemp(prefix='.protected-', dir=self._root)
+                temporary = Path(name)
+                try:
+                    with os.fdopen(fd, 'wb') as target:
+                        target.write(MAGIC + protected)
+                        target.flush()
+                        os.fsync(target.fileno())
+                    os.replace(temporary, self._path)   # atomic swap over the existing envelope
+                except BaseException:
+                    temporary.unlink(missing_ok=True)
+                    raise
+            except OSError:
+                raise CredentialError('CREDENTIAL_WRITE_FAILED') from None
+        return self.load()
+
 
 class ProtectedCredentialStore(ProtectedEnvelopeStore):
     """Only managed host private-key store. Enrollment storage contains no private key."""

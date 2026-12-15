@@ -4691,7 +4691,7 @@ echo NETRUNNER_AP_STOPPED
             raise AccessDenied('NETRUNNER_ACTIVATION_UNCONFIRMED')
         return transaction
 
-    def verify(self, observation_id, confirmed_fingerprint, *, confirmed, key_type='ed25519'):
+    def verify(self, observation_id, confirmed_fingerprint, *, confirmed, key_type='ed25519', fresh_install=False):
         self._require()
         if confirmed is not True: raise AccessDenied('RECEIVER_TRUST_CONFIRMATION_REQUIRED')
         if not isinstance(observation_id, str) or not 1 <= len(observation_id) <= 128:
@@ -4705,16 +4705,18 @@ echo NETRUNNER_AP_STOPPED
             raise AccessDenied('RECEIVER_OBSERVATION_EXPIRED')
         if observation.fingerprint != confirmed_fingerprint:
             raise AccessDenied('RECEIVER_FINGERPRINT_CONFIRMATION_CHANGED')
-        return self._verify_observed(observation, key_type)
+        return self._verify_observed(observation, key_type, fresh_install=fresh_install)
 
-    def _verify_observed(self, observation, key_type, *, recovered_client=None):
+    def _verify_observed(self, observation, key_type, *, recovered_client=None, fresh_install=False):
         target = observation.target
         self._selector.check(target)
         if observation.recovery and self._enrollments.lookup(target.binding.receiver_identity) != observation.prior_record:
             raise AccessDenied('RECEIVER_ENROLLMENT_CHANGED')
         expected = recovered_client
-        if not observation.recovery and observation.prior_record is not None:
+        if not observation.recovery and observation.prior_record is not None and not fresh_install:
             expected = observation.prior_record.client_fingerprint
+        # fresh_install leaves expected=None so the CURRENT managed key is loaded
+        # (store.load()), never a retained superseded key via load_for_enrollment.
         credential = self._load_compatible_credential(target, key_type, fingerprint=expected)
         client_fingerprint = host_key_fingerprint(credential.public_key)
         identity = self._unit_identity(target) if observation.recovery else self._record_identity(target)
@@ -4723,8 +4725,15 @@ echo NETRUNNER_AP_STOPPED
             raise AccessDenied('RECEIVER_ENROLLMENT_CHANGED')
         if recovered_client is not None and client_fingerprint != recovered_client:
             raise AccessDenied('ENROLLMENT_CREDENTIAL_CHANGED')
-        if existing and (existing.client_fingerprint != client_fingerprint or
-                         host_key_fingerprint(existing.host_public_key) != observation.fingerprint):
+        # A fresh install (first access just reinstalled, and the live auth below is
+        # about to prove, the CURRENT key on THIS device) legitimately supersedes a
+        # stale record whose client credential was rotated. A changed HOST key -- a
+        # different physical device / reflash -- still refuses here regardless. The
+        # client-fingerprint mismatch is allowed only for fresh_install and is
+        # reconciled by replace_after_proof below, AFTER the live auth proof.
+        if existing and host_key_fingerprint(existing.host_public_key) != observation.fingerprint:
+            raise AccessDenied('ENROLLMENT_CREDENTIAL_CHANGED')
+        if existing and not fresh_install and existing.client_fingerprint != client_fingerprint:
             raise AccessDenied('ENROLLMENT_CREDENTIAL_CHANGED')
         def check():
             self._require(); self._selector.check_selection(target)
@@ -4746,7 +4755,12 @@ echo NETRUNNER_AP_STOPPED
                 if self._enrollments.lookup(target.binding.receiver_identity) != observation.prior_record:
                     raise AccessDenied('RECEIVER_ENROLLMENT_CHANGED')
             record = ReceiverEnrollment(identity, observation.public_key, client_fingerprint)
-            self._enrollments.save_new(record)
+            if fresh_install:
+                # First access just proved the CURRENT key on THIS device; supersede
+                # any stale record for it. replace_after_proof refuses a host-key change.
+                self._enrollments.replace_after_proof(record)
+            else:
+                self._enrollments.save_new(record)
             try:
                 self._selector.check(target)
                 check()

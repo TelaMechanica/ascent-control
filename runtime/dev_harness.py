@@ -290,8 +290,11 @@ def _build_activation_orchestrator(body=None):
         # and authenticate against it. verify() reports ssh_authenticated /
         # trust_record_saved; translate to the orchestrator's `verified` contract.
         obs = service.inspect()
+        # fresh_install=True: this collaborator runs ONLY after first access just
+        # installed the current managed key, so verify authenticates with that current
+        # key (never a retained superseded one) and supersedes any stale trust record.
         res = service.verify(obs['observation_id'], obs['host_fingerprint'],
-                             confirmed=True, key_type=state['key_type'])
+                             confirmed=True, key_type=state['key_type'], fresh_install=True)
         state['verification'] = res
         return {'verified': bool(res.get('ssh_authenticated') and res.get('trust_record_saved')),
                 'verification': res}

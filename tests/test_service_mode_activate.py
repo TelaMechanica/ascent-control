@@ -69,8 +69,9 @@ class _Service:
         # the double mirrors that with the same trusted flag inspect() reports.
         return self.trusted
 
-    def verify(self, observation_id, fingerprint, *, confirmed, key_type='ed25519'):
+    def verify(self, observation_id, fingerprint, *, confirmed, key_type='ed25519', fresh_install=False):
         self.verify_token = observation_id
+        self.verify_fresh_install = fresh_install   # one-touch enroll_verify must pass True
         self._log.append(('verify', observation_id))
         if self.verify_raises:
             raise AccessDenied('RECEIVER_SSH_AUTH_FAILED')

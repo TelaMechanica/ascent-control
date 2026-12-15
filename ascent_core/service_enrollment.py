@@ -99,3 +99,26 @@ class ProtectedEnrollments:
                 raise AccessDenied('HOST_KEY_CHANGED')
             return existing
         return self._store(record.receiver_identity).create(record)
+
+    def replace_after_proof(self, record):
+        """Replace a stale record for the SAME device after a live auth proof.
+
+        The common path (save_new) stays create-only. This is the ONE controlled
+        mutation, used only by the verify path AFTER a successful SSH authentication
+        with the current credential has proven the connected device authorizes it.
+        It refuses unless any existing record for the identity has the SAME host
+        public key (same physical device) -- a host-key change still raises
+        HOST_KEY_CHANGED, never a silent device swap. Only the client credential may
+        differ: a rotated key the fresh install just reinstalled and proved live.
+        """
+        if not isinstance(record, ReceiverEnrollment):
+            raise CredentialError('ENROLLMENT_RECORD_INVALID')
+        record = ReceiverEnrollment.decode(record.encode())
+        existing = self.lookup(record.receiver_identity)
+        if existing is None:
+            return self._store(record.receiver_identity).create(record)
+        if existing == record:
+            return existing
+        if existing.host_public_key != record.host_public_key:
+            raise AccessDenied('HOST_KEY_CHANGED')
+        return self._store(record.receiver_identity).replace(record)
