@@ -13,7 +13,7 @@ def test_only_curated_widget_modules_are_shipped():
     targets = {r['target'] for r in profile['files'] if r['target'].startswith('ascent_core/widget_')}
     expected = {'ascent_core/' + n + '.py' for n in
                 ('widget_sdk', 'widget_catalog', 'widget_catalog_io', 'widget_catalog_host', 'widget_release',
-                 'widget_release_catalog', 'widget_catalog_signature', 'widget_update_store', 'widget_layout_discovery')}
+                 'widget_release_catalog', 'widget_catalog_signature', 'widget_update_store', 'widget_update_review', 'widget_layout_discovery')}
     assert targets == expected
     links = {n.text.replace(chr(92), '/') for n in ET.parse(ROOT / 'src/Ascent.Desktop/Ascent.Desktop.csproj').iter('Link')}
     assert targets <= links
@@ -33,6 +33,7 @@ def test_only_curated_widget_modules_are_shipped():
     ('ascent_core', 'widget_catalog.py', 'from .widget_manager import install'),
     ('ascent_core', 'widget_catalog_host.py', 'from .widget_runtime import execute'),
     ('ascent_core', 'widget_update_store.py', 'from .widget_manager import install'),
+    ('ascent_core', 'widget_update_review.py', 'from .widget_manager import install'),
     ('runtime', 'dev_harness.py', 'from ascent_core.widget_manager import install'),
     ('runtime', 'other.py', 'from ascent_core.widget_catalog_host import CatalogCoordinator'),
     ('runtime', 'widget_catalog.py', 'from .widget_sdk import inspect_package'),

@@ -899,7 +899,7 @@ def test_dual_profile_station_requires_signed_coverage(rig, monkeypatch, variant
 
 @pytest.mark.skipif(not Path('/proc/self/fd').exists(), reason='Linux descriptor fixture')
 @pytest.mark.parametrize('case', ['return', 'unknown', 'wrong_parent', 'other_owner',
-                                  'wrong_stock', 'no_ack', 'timeout', 'replaced', 'wrong_bridge', 'bad_ack'])
+                                  'wrong_stock', 'no_ack', 'timeout', 'replaced', 'late_replacement', 'wrong_bridge', 'bad_ack'])
 def test_panel_status_handoff(tmp_path, case):
     import fcntl
     import time
@@ -929,6 +929,13 @@ def test_panel_status_handoff(tmp_path, case):
             .replace('/etc/init.d', str(tmp_path/'init')).replace('/tmp/ascent-tracker', str(tmp_path/'run'))
             .replace('42c3e80cf633d5918de717482d7124eca1523469e70b9e638dfa91df2e6714b0',
                      sha256(b'bridge').hexdigest()).replace('sleep 1', 'sleep .05'))
+    if case == 'late_replacement':
+        # Recreate the lease after the ACK has been read and before the
+        # descriptor check completes. No reliance on process scheduling.
+        edge = 'uart_released || return 1'
+        assert code.count(edge) == 1
+        code = code.replace(edge, edge + """
+    echo foreign > "$port" """)
     command = ['sh', '-ec', code + 'panel_mode=$1; idle', 'sh']
     with port.open('xb', buffering=0) as owner:
         owner.write(b'foreign\n' if case == 'unknown' else b'panel-status-v1:21:23\n')
@@ -961,7 +968,7 @@ def test_panel_status_handoff(tmp_path, case):
                         owner.write(b'changed\n')
                     owner.write(b'stock-returned\n')
             assert (client.wait(timeout=3) == 0) == (case == 'return')
-            if case == 'replaced':
+            if case in ('replaced', 'late_replacement'):
                 assert port.read_bytes() == b'foreign\n'
 
 

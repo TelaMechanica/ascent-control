@@ -324,7 +324,12 @@ panel_handoff() (
     test "$(cat "$lease")" = "$(printf '%s\nstock-returned' "$line")" || return 1
     uart_released || return 1
     for fd in /proc/"$stock"/fd/*; do
-        if test "$fd" -ef /dev/ttyS0; then return 0; fi
+        if test "$fd" -ef /dev/ttyS0; then
+            # A new lease can appear between observing the missing lock
+            # and reading the ACK from the original, still-open inode.
+            absent "$port" || return 1
+            return 0
+        fi
     done
     return 1
 )
