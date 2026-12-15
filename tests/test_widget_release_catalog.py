@@ -965,3 +965,46 @@ def test_reviewed_dual_station_is_available_without_local_publisher(variant, bui
         assert bench.manager_release_supported('tracker', action, f'tracker-max-{variant}-0.2.1')
     assert station.package_supported('0.2.0', profile, firmware) == (variant == 'wf' and build == 17)
     assert not bench.manager_release_supported('tracker', 'install', 'tracker-max-hf-0.2.0')
+
+
+def test_manager_signed_review_and_approval_are_separate(signed_store, tmp_path, monkeypatch):
+    from ascent_core import widget_update_review as review, tracker_bench
+    s = signed_store
+    root = tmp_path/'updates'
+    downloads = tmp_path/'incoming'
+    downloads.mkdir()
+    monkeypatch.setattr(tracker_bench, 'station_catalog', lambda: s.baseline)
+    raw, sig, key, name, data = s.upgrade
+    for filename, value in [('catalog.json', raw), ('catalog.json.sig', sig),
+                            ('publisher.pub', key), (name, data)]:
+        (downloads/filename).write_bytes(value)
+    body = dict(name=name, fingerprint=s.fingerprint)
+    for changed in [dict(name='../'+name), dict(fingerprint='SHA256:'+'x'*43), dict(widget='tracker')]:
+        with pytest.raises(PackageInvalid):
+            review.review(root, downloads, dict(body, **changed), approve=False)
+    # The minimal synthetic ZIP lacks a real adapter. Fail before any local retention.
+    with pytest.raises(PackageInvalid):
+        review.review(root, downloads, body, approve=False)
+    checks = []
+    def adapter(directory, widget):
+        checks.append(widget)
+        policy = json.loads((directory/'reviewed-picker-v1.json').read_bytes())
+        assert policy == dict(fingerprint=s.fingerprint, packages={name: digest(data)})
+    monkeypatch.setattr(review, '_check_adapter', adapter)
+    info = review.review(root, downloads, body, approve=False)
+    assert info['approved'] is False and not root.exists()
+    approval = dict(body, confirmed=True, sha256=info['sha256'], catalog_sha256=info['catalog_sha256'])
+    for changed in [dict(confirmed=1), dict(sha256='0'*64), dict(catalog_sha256='0'*64)]:
+        with pytest.raises(PackageInvalid):
+            review.review(root, downloads, dict(approval, **changed), approve=True)
+    (downloads/name).write_bytes(data+b'changed')
+    with pytest.raises(PackageInvalid):
+        review.review(root, downloads, approval, approve=True)
+    assert not root.exists()
+    (downloads/name).write_bytes(data)
+    assert review.review(root, downloads, approval, approve=True)['approved']
+    assert checks == ['picker', 'picker']
+    assert json.loads((root/'reviewed-picker-v1.json').read_bytes())['packages'] == {name: digest(data)}
+    assert (root/'official-widget-updates-v1.sqlite3').exists()
+    assert not (root/name).exists()
+    assert not (root/'reviewed-tracker-v1.json').exists()

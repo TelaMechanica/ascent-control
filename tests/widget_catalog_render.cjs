@@ -113,6 +113,35 @@ function mount(request, options={}){
   process.stdout.write(JSON.stringify(actions));
   return;
  }
+ {
+  const writes=[],name='ascent-picker-1.2.12.zip',fingerprint='SHA256:'+'a'.repeat(43);
+  const view=mount(async(path,method,body)=>{
+   if(!path.endsWith('-update'))return doc('COMPLETE',blank());
+   writes.push({path,body});
+   return {ok:true,name,fingerprint,sha256:'b'.repeat(64),catalog_sha256:'c'.repeat(64),
+           approved:path.endsWith('approve-update')};
+  });
+  await flush();
+  const input=label=>walk(view.root).find(el=>el.attrs['aria-label']===label);
+  const file=input('ZIP filename'),pin=input('Trusted publisher fingerprint (SHA256)');
+  const check=button(view.root,'Verify update'),approve=button(view.root,'Approve update');
+  file.value=name;pin.value=fingerprint;
+  assert(approve.hidden);
+  await check.onclick();
+  assert(!approve.hidden);
+  file.oninput();
+  await approve.onclick();
+  assert(approve.hidden&&writes.length===1);
+  await check.onclick();
+  await approve.onclick();
+  assert.equal(writes.length,3);
+  assert.equal(writes[2].path,'/api/widgets/packages/approve-update');
+  assert.equal(writes[2].body.confirmed,true);
+  assert.equal(writes[2].body.sha256,'b'.repeat(64));
+  assert.equal(writes[2].body.catalog_sha256,'c'.repeat(64));
+  assert(view.root.textContent.includes('Restart Ascent Control'));
+  view.page.close();
+ }
  const payload=blank();payload.entries=[{source_name:'<img src=x onerror=synthetic()>',status:'VALIDATED_PREVIEW',
   package:{id:'<script>synthetic()</script>',version:'0.1.0',validated:true,executable:false,publisher_verified:false}}];
  const calls=[];const first=mount(async(path,method)=>{calls.push([path,method]);return doc('COMPLETE',payload);});await flush();

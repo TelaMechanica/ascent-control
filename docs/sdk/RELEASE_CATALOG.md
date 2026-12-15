@@ -270,3 +270,25 @@ approval. A missing or altered retained ZIP, a mismatched digest or an entry
 for another widget still invalidates that widget's update batch. The bundled
 releases remain available. Restore the matching package and recheck the
 approval before restarting.
+
+## Reviewing a signed release in Widget Manager
+
+For an update outside the bundled catalog, place the official widget ZIP, catalog.json,
+catalog.json.sig and publisher.pub directly in Downloads. Obtain the publisher's
+OpenSSH SHA256 fingerprint independently. Never copy it from the update download.
+
+1. Under WIDGET PACKAGES expand Review a signed widget update. Enter the ZIP
+   filename and trusted fingerprint. Select Verify update.
+2. Check the displayed filename, publisher and full digest. Approve only a
+   provider whose executable code you trust. Approval repeats signature and
+   compatibility checks and requires the identical catalog and package.
+3. Restart the desktop. Import the verified ZIP from Downloads. Use WIDGET
+   STATUS to upgrade the connected receiver when a compatible offer appears.
+
+The review uses the installed startup adapter in a disposable process. It does
+not load a widget into the current application. The approved archive and prior
+approvals remain in OfficialWidgetUpdates. Recovery still uses the retained
+release procedure above. A restart rechecks the files before registration.
+Neither approval nor import changes the receiver. Existing restrictions on
+receiver bundle changes still apply. Local declarative widgets use their
+existing import path and do not require publisher review.

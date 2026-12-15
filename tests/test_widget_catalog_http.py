@@ -771,3 +771,21 @@ def test_tracker_dual_profile_offers_match_dispatch(server, monkeypatch, tmp_pat
     assert not calls
     assert request(server, 'POST', endpoint, token=TOKEN, body=body)[0] == 200
     assert calls == [version]
+
+
+@pytest.mark.parametrize('action', ['review-update', 'approve-update'])
+def test_signed_update_requires_desktop_session(server, tmp_path, monkeypatch, action):
+    from ascent_core import widget_update_review
+    calls = []
+    def review(directory, downloads, body, *, approve):
+        calls.append((directory, downloads, body, approve))
+        return {'ok': True}
+    monkeypatch.setattr(widget_update_review, 'review', review)
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path/'library')
+    path = '/api/widgets/packages/' + action
+    body = {'name': 'candidate.zip'}
+    assert request(server, 'POST', path, body=body)[0] == 403
+    assert not calls
+    assert request(server, 'POST', path, token=TOKEN, body=body)[0] == 200
+    assert calls == [(tmp_path/'OfficialWidgetUpdates', Path.home()/'Downloads', body, action == 'approve-update')]

@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.9'
+APP_VERSION = '0.51.10'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -6996,6 +6996,10 @@ class Handler(SimpleHTTPRequestHandler):
                 or not 0 < int(lengths[0]) <= 1024):
             raise ValueError('Invalid widget package request')
         body = self._read_json_body()
+        if action in ('review-update', 'approve-update'):
+            from ascent_core.widget_update_review import review
+            return review(local_settings.config_root() / 'OfficialWidgetUpdates',
+                          roots['downloads'], body, approve=action == 'approve-update')
         if action == 'import' and set(body) in ({'source', 'name'}, {'source', 'name', 'sha256'}):
             if 'sha256' in body and not isinstance(body['sha256'], str):
                 raise ValueError('Invalid package digest')
@@ -7759,7 +7763,8 @@ class Handler(SimpleHTTPRequestHandler):
         if p == '/api/widgets/packages/profile':
             self._local_widget_profile()
             return
-        if p in ('/api/widgets/packages/import', '/api/widgets/packages/load', '/api/widgets/packages/unload'):
+        if p in ('/api/widgets/packages/import', '/api/widgets/packages/load', '/api/widgets/packages/unload',
+                 '/api/widgets/packages/review-update', '/api/widgets/packages/approve-update'):
             self._local_widget_package_reply(p.rsplit('/', 1)[1])
             return
         if p in ('/api/widgets/local/catalog', '/api/widgets/local/rescan', '/api/widgets/local/open-folder'):

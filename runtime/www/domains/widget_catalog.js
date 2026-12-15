@@ -62,6 +62,61 @@
     const rescan=node('button','Scan for widgets','secondary');rescan.type='button';actions.appendChild(rescan);
     const open=node('button','Open Widgets folder','secondary');open.type='button';actions.appendChild(open);
     const packageStatus=node('p');packageStatus.setAttribute('role','status');packagesBody.appendChild(packageStatus);
+    const update=node('details');
+    update.appendChild(node('summary','Review a signed widget update'));
+    update.appendChild(node('p','Place the ZIP, catalog.json, catalog.json.sig and publisher.pub in Downloads. Verify the publisher fingerprint through a separate trusted channel. Approval allows desktop code to run after restart.'));
+    const filename=node('input'),publisher=node('input');
+    for(const [field,label] of [[filename,'ZIP filename'],[publisher,'Trusted publisher fingerprint (SHA256)']]){
+      const wrapper=node('label',label);
+      field.type='text';field.autocomplete='off';field.spellcheck=false;
+      field.setAttribute('aria-label',label);
+      wrapper.appendChild(field);update.appendChild(wrapper);
+    }
+    const check=node('button','Verify update','secondary'),approve=node('button','Approve update','secondary');
+    const outcome=node('p');outcome.setAttribute('role','status');
+    for(const control of [check,approve]){control.type='button';update.appendChild(control);}
+    update.appendChild(outcome);packagesBody.appendChild(update);
+    let checked=null,checking=false;
+    function resetUpdate(){
+      checked=null;approve.hidden=true;outcome.textContent='';
+    }
+    resetUpdate();
+    filename.oninput=publisher.oninput=resetUpdate;
+    async function reviewUpdate(commit){
+      if(closed||checking||(commit&&!checked))return;
+      const name=filename.value.trim(),fingerprint=publisher.value.trim();
+      const body={name,fingerprint};
+      if(commit){
+        if(name!==checked.name||fingerprint!==checked.fingerprint){resetUpdate();return;}
+        Object.assign(body,{confirmed:true,sha256:checked.sha256,catalog_sha256:checked.catalog_sha256});
+      }
+      checking=true;
+      resetUpdate();
+      for(const field of [filename,publisher,check,approve])field.disabled=true;
+      outcome.textContent='Checking signature, package and compatibility…';
+      try{
+        const result=await request('/api/widgets/packages/'+(commit?'approve-update':'review-update'),'POST',body);
+        if(closed)return;
+        if(result?.ok!==true||result.name!==name||result.fingerprint!==fingerprint||
+           result.approved!==commit||!['sha256','catalog_sha256'].every(k=>/^[a-f0-9]{64}$/.test(result[k]))||
+           (commit&&(result.sha256!==body.sha256||result.catalog_sha256!==body.catalog_sha256)))throw Error();
+        if(commit){
+          outcome.textContent='Approved '+name+'. Restart Ascent Control, then import the ZIP in Widget Packages. The VRX has not changed.';
+        }else{
+          checked=result;
+          outcome.textContent='Verified '+name+' · SHA-256 '+result.sha256+' · Publisher '+fingerprint+'. Approve only if you trust this code.';
+          approve.hidden=false;
+        }
+      }catch{
+        if(!closed)outcome.textContent=commit?'Approval unconfirmed. Verify again before continuing.':
+          'Verification failed. Check the four files, fingerprint and compatibility with this build.';
+      }finally{
+        checking=false;
+        for(const field of [filename,publisher,check,approve])field.disabled=false;
+      }
+    }
+    check.onclick=()=>reviewUpdate(false);
+    approve.onclick=()=>reviewUpdate(true);
     const packageTable=node('table');
     packageTable.style.tableLayout='fixed';
     function packageHeader(receiver=false){

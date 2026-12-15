@@ -66,6 +66,8 @@ if (args.Length == 1 && args[0] == "token-policy")
         ("POST", "/api/front-panel/factory"),
         ("GET", "/api/widgets/local/catalog"), ("POST", "/api/widgets/local/rescan"), ("POST", "/api/widgets/local/open-folder"),
         ("GET", "/api/widgets/packages/discover"), ("POST", "/api/widgets/packages/import"),
+        ("POST", "/api/widgets/packages/review-update"),
+        ("POST", "/api/widgets/packages/approve-update"),
         ("GET", "/api/widgets/manager"), ("GET", "/api/widgets/manager/status"),
         ("POST", "/api/widgets/manager/action"),
         ("GET", "/api/widgets/layout/map-status"),

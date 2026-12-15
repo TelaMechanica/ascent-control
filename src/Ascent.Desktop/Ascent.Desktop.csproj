@@ -1163,6 +1163,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\widget_update_review.py">
+      <Link>ascent_core\widget_update_review.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\widget_update_store.py">
       <Link>ascent_core\widget_update_store.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
