@@ -48,6 +48,15 @@ def private_key_directory(*, parent=None):
 def materialized_credential(credential, *, parent=None):
     if not isinstance(credential, ManagedCredential): raise CredentialError('CREDENTIAL_DATA_INVALID')
     credential.encode()
+    with staged_private_file(credential.private_key, parent=parent) as staged:
+        yield staged
+
+
+@contextmanager
+def staged_private_file(raw, *, parent=None):
+    """Protect the file before writing any bytes, including during local restore."""
+    if not isinstance(raw, bytes) or not 1 <= len(raw) <= 16384:
+        raise CredentialError('CREDENTIAL_DATA_INVALID')
     try:
         with private_key_directory(parent=parent) as (root, env, tools):
             path = root/'identity'
@@ -61,7 +70,7 @@ def materialized_credential(credential, *, parent=None):
             except (OSError, ValueError, IndexError, subprocess.SubprocessError):
                 raise CredentialError('KEY_FILE_PROTECTION_FAILED') from None
             with path.open('wb') as output:
-                output.write(credential.private_key)
+                output.write(raw)
                 if parent is not None:
                     output.flush()
                     os.fsync(output.fileno())

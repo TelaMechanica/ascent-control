@@ -293,3 +293,30 @@ def test_activation_log_records_only_failure_categories(server, monkeypatch, cap
     result.update(ok=True)
     assert request(server, 'POST', path, token=TOKEN, body={})[0] == 200
     assert 'Service Mode activation failed' not in capsys.readouterr().err
+
+
+def test_restore_portable_only_accepts_native_selection(server, monkeypatch):
+    url = '/api/service-mode/local/restore-portable'
+    opened = []
+    monkeypatch.setattr(app.local_settings, 'service_key_mode', lambda: 'portable')
+    monkeypatch.setattr(app, 'firmware_browse', lambda *args: opened.append(True) or {'cancelled': True})
+    for body in ({}, {'confirmed': False}, {'confirmed': 1}, {'confirmed': True, 'path': 'fixture'}):
+        assert request(server, 'POST', url, token=TOKEN, body=body)[0] == 409
+    body = {'confirmed': True}
+    assert request(server, 'POST', url, body=body)[0] == 403
+    assert request(server, 'POST', url, token=TOKEN, body=body, origin='http://foreign.invalid')[0] == 403
+    monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', False)
+    assert request(server, 'POST', url, token=TOKEN, body=body)[0] == 404
+    monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', True)
+    assert not opened
+    assert request(server, 'POST', url, token=TOKEN, body=body) == (200, {'ok': True, 'cancelled': True})
+    assert opened == [True]
+
+
+def test_restore_rechecks_mode_after_picker(server, monkeypatch):
+    modes = iter(['portable', 'windows_protected'])
+    monkeypatch.setattr(app.local_settings, 'service_key_mode', lambda: next(modes))
+    monkeypatch.setattr(app, 'firmware_browse', lambda *args: {'path': 'private-selection'})
+    status, doc = request(server, 'POST', '/api/service-mode/local/restore-portable',
+                          token=TOKEN, body={'confirmed': True})
+    assert status == 409 and doc == {'ok': False, 'error': 'PORTABLE_MODE_REQUIRED'}

@@ -366,6 +366,48 @@ class PortableEcdsaStore(PortableKeyStore):
         raise CredentialError('CREDENTIAL_NOT_PRESENT')
 
 
+def restore_portable_copy(folder, source):
+    """Import only from the native picker. No receiver or existing key is modified."""
+    from .windows_key_material import staged_private_file
+    if os.name != 'nt':
+        raise CredentialError('WINDOWS_PROTECTION_REQUIRED')
+    if (not source.is_absolute() or len(source.drive) != 2 or ':' in str(source)[2:]
+            or source.name not in (PortableKeyStore.KEY_NAME, PortableEcdsaStore.KEY_NAME)):
+        raise CredentialError('CREDENTIAL_FILE_INVALID')
+    try:
+        info = source.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+                getattr(info, 'st_file_attributes', 0) & 0x400 or not 1 <= info.st_size <= 16384):
+            raise CredentialError('CREDENTIAL_FILE_INVALID')
+        with source.open('rb') as stream:
+            if not os.path.samestat(info, os.fstat(stream.fileno())):
+                raise CredentialError('CREDENTIAL_FILE_INVALID')
+            raw = stream.read(16385)
+        if (len(raw) != info.st_size or not raw.startswith(b'-----BEGIN OPENSSH PRIVATE KEY-----\n')
+                or not raw.rstrip().endswith(b'-----END OPENSSH PRIVATE KEY-----')):
+            raise CredentialError('CREDENTIAL_DATA_INVALID')
+        with staged_private_file(raw) as (identity, _, _):
+            public = PortableKeyStore(folder)._derive_public(identity)
+        algorithm = public.split()[0]
+        if algorithm == 'ssh-ed25519' and source.name == PortableKeyStore.KEY_NAME:
+            store = PortableKeyStore(folder)
+        elif algorithm == 'ecdsa-sha2-nistp256':
+            store = PortableEcdsaStore(folder)
+            # An older installation may already keep P-256 in the shared slot.
+            if os.path.lexists(folder / PortableKeyStore.KEY_NAME):
+                if PortableKeyStore(folder).load().public_key.startswith('ecdsa-'):
+                    raise CredentialError('CREDENTIAL_ALREADY_PRESENT')
+        else:
+            raise CredentialError('CLIENT_KEY_ALGORITHM_MISMATCH')
+        if os.path.lexists(folder / store.KEY_NAME):
+            raise CredentialError('CREDENTIAL_ALREADY_PRESENT')
+        result = store.create(ManagedCredential(public, raw))
+        return {'ok': True, 'algorithm': algorithm, 'fingerprint': result['fingerprint'],
+                'receiver_access': False}
+    except OSError:
+        raise CredentialError('CREDENTIAL_READ_FAILED') from None
+
+
 def generate_windows_credential(store, *, key_type='ed25519'):
     """Explicit local preparation; no imported, replacement or alternate plaintext key."""
     if key_type not in {'ed25519', 'ecdsa'}:

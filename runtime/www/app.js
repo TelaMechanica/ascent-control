@@ -4175,7 +4175,7 @@ function localServicePanel(){
     body+='<h3>Manual enrollment and SSH checks</h3>';
     body+='<p>Prepare or check a Windows account credential for a receiver that already authorizes its public key.</p>';
     body+=`<label>Credential type <select id="serviceKeyType" ${w.busy?'disabled':''}><option value="ed25519" ${manual.keyType==='ed25519'?'selected':''}>Ed25519</option><option value="ecdsa" ${manual.keyType==='ecdsa'?'selected':''}>ECDSA P-256</option></select></label>`;
-    body+=kv('Credential for this setup',w.busy?(w.phase||'Checking local preparation'):checked===true?'Protected for your Windows account':checked===false?'Not prepared':'Not checked');
+    body+=kv('Credential for this setup',w.busy?(w.phase||'Checking local preparation'):checked===true?(credential.protection==='portable'?'Portable key on this PC':'Protected for your Windows account'):checked===false?'Not prepared':'Not checked');
     if(checked===true)body+=kv('Key fingerprint',credential.fingerprint);
     if(credential?.public_key)body+=kv('Public key for authorized receiver setup',credential.public_key);
     body+=`<div class="actions"><button id="serviceLocalCheck" ${w.busy?'disabled':''}>Check preparation</button>`;
@@ -4415,36 +4415,80 @@ async function openRecoveryTool(action){
 }
 
 function serviceKeyModePanel(){
-  // Advanced-only: choose how the Service Mode receiver key is stored. Portable is the
-  // default (one key file you can copy between laptops); Windows-protected locks it to
-  // this PC. Reuses .setting-row/.segmented styles, no new CSS.
   if(!advancedOn()) return '';
   const mode=state.serviceKeyMode||'portable';
   return panel('SERVICE MODE KEY',
     `<div class="setting-row"><div><h3>Receiver key storage</h3>`
-    +`<p><strong>Portable Access Key</strong> (default) keeps the Service Mode key as a normal `
-    +`OpenSSH file under <code>Keys\\receiver_access</code> that you can copy to any laptop. `
+    +`<p><strong>Portable Access Key</strong> keeps keys in the Keys folder. On a new PC use AC+ to restore each file, `
+    +`<code>receiver_access</code> or <code>receiver_access_ecdsa</code>. Keep backups private. `
     +`<strong>Windows-protected</strong> locks the key to this Windows user on this PC (DPAPI).</p></div>`
     +`<div class="segmented"><button id="keyModePortable" class="${mode==='portable'?'active':''}">PORTABLE</button>`
-    +`<button id="keyModeProtected" class="${mode==='windows_protected'?'active':''}">WINDOWS-PROTECTED</button></div></div>`);
+    +`<button id="keyModeProtected" class="${mode==='windows_protected'?'active':''}">WINDOWS-PROTECTED</button></div></div>`
+    +(state.app?.edition==='acplus'&&mode==='portable'?
+      `<div class="actions"><button id="restorePortableKey" ${state.keyRestoreBusy||state.keyModeBusy?'disabled':''}>RESTORE PORTABLE KEY…</button></div>`+
+      `<p id="restorePortableResult" role="status">${esc(state.keyRestoreMessage||'Restore from a trusted backup. Existing keys and receiver settings stay unchanged.')}</p>`:''));
+}
+
+function invalidateKeyStatus(){
+  state.manualService=null;
+  state.localService=null;
+  state.serviceEnrollment=null;
+}
+
+async function restorePortableKey(){
+  if(state.keyRestoreBusy||state.keyModeBusy)return;
+  const button=$('#restorePortableKey'),result=$('#restorePortableResult');
+  if(!button||!result||button.disabled)return;
+  state.keyRestoreBusy=true;
+  button.disabled=true;
+  result.textContent=state.keyRestoreMessage='Choose a backed-up portable key on this PC.';
+  try{
+    const response=await fetch('/api/service-mode/local/restore-portable',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true})});
+    const doc=await response.json();
+    if(doc.cancelled)state.keyRestoreMessage='Restore cancelled.';
+    else if(doc.ok&&doc.receiver_access===false){
+      invalidateKeyStatus();
+      state.keyRestoreMessage='Key restored on this PC. Compare the fingerprint with your backup, then verify existing access in Service Mode. '+doc.fingerprint;
+    }else state.keyRestoreMessage=({
+      CREDENTIAL_ALREADY_PRESENT:'A key already exists. No key was replaced.',
+      DEVICE_BUSY:'Device busy. Try again when the current operation finishes.',
+      PORTABLE_MODE_REQUIRED:'Select Portable before restoring a key.'
+    })[doc.error]||'Could not verify the key. Choose the original portable key file.';
+  }catch{state.keyRestoreMessage='Restore result unavailable. Check the local key before retrying.';}
+  finally{
+    state.keyRestoreBusy=false;
+    const current=$('#restorePortableKey'),status=$('#restorePortableResult');
+    if(current)current.disabled=false;
+    if(status)status.textContent=state.keyRestoreMessage;
+  }
 }
 
 function loadServiceKeyMode(){
   if(state._keyModeLoaded) return;
   state._keyModeLoaded=true;
+  const epoch=state.keyModeEpoch;
   fetch('/api/settings/service-key-mode').then(r=>r.json()).then(d=>{
-    if(d&&d.ok){ state.serviceKeyMode=d.service_key_mode; if($('#keyModePortable')) renderSettings(); }
+    if(d&&d.ok&&epoch===state.keyModeEpoch){ state.serviceKeyMode=d.service_key_mode; if($('#keyModePortable')) renderSettings(); }
   }).catch(()=>{});
 }
 
 async function setServiceKeyMode(mode){
+  if(state.keyRestoreBusy||state.keyModeBusy)return;
+  state.keyModeBusy=true;
+  state.keyModeEpoch=Symbol();
   try{
     const r=await fetch('/api/settings/service-key-mode',{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
     const d=await r.json();
-    if(d&&d.ok) state.serviceKeyMode=d.service_key_mode;
-  }catch{}
-  renderSettings();
+    if(d&&d.ok&&state.serviceKeyMode!==d.service_key_mode){
+      state.serviceKeyMode=d.service_key_mode;
+      state.keyRestoreMessage=null;
+      invalidateKeyStatus();
+    }
+  }catch{state._keyModeLoaded=false;}
+  finally{state.keyModeBusy=false;}
+  if(state.view==='settings')renderSettings();
 }
 
 function ownshipSelection(){
@@ -4607,6 +4651,7 @@ function renderSettings(){
     }
   });
   loadServiceKeyMode();
+  $('#restorePortableKey')?.addEventListener('click',restorePortableKey);
   $('#keyModePortable')?.addEventListener('click',()=>setServiceKeyMode('portable'));
   $('#keyModeProtected')?.addEventListener('click',()=>setServiceKeyMode('windows_protected'));
   $('#nightBtn').onclick=()=>setTheme('night'); $('#dayBtn').onclick=()=>setTheme('day');

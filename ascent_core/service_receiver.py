@@ -4182,6 +4182,25 @@ fi
                 or self._netrunner_receipt(enrollment, pairs, boot_id) != wanted):
             raise AccessDenied('NETRUNNER_RECEIPT_UNCONFIRMED')
 
+    def _netrunner_status_receipt(self, enrollment, pairs):
+        """Probe and verify the matching release in one read-only status request."""
+        # Only host-approved digests select a verifier. Each verifier re-reads
+        # the receipt before hashing the payload, even after a successful probe.
+        probe = next(iter(pairs.values())).probe()
+        command = ['set -eu', 'observed=$(', probe, ')', 'echo "$observed"',
+                   'case "$observed" in', '"release absent") ;;']
+        for pair in pairs.values():
+            command.extend([f'"release {pair.digest}")', pair.verify(self._NETRUNNER_COMPONENT_ROOT), ';;'])
+        command.extend(['*) exit 1 ;;', 'esac'])
+        reply = self._netrunner_unload_step(enrollment, '\n'.join(command), 10, None)
+        if reply.get('rc') == 0:
+            if reply.get('stdout') == 'release absent\n':
+                return None
+            for pair in pairs.values():
+                if reply.get('stdout') == f'release {pair.digest}\nRELEASE_VERIFIED\n':
+                    return pair
+        raise AccessDenied('NETRUNNER_RECEIPT_UNVERIFIED')
+
     def netrunner_widget_status(self, *, library, release_pins):
         from .tracker_bench import imported_netrunner_pair, netrunner_pairs
 
@@ -4199,7 +4218,10 @@ fi
         installed = report['installed_version']
         try:
             with self.enrolled(target, key_type=None) as enrollment:
-                current = self._netrunner_receipt(enrollment, pairs, None, removed=not report['files_present'])
+                if report['files_present']:
+                    current = self._netrunner_status_receipt(enrollment, pairs)
+                else:
+                    current = self._netrunner_receipt(enrollment, pairs, None, removed=True)
             if current and not report['files_present']:
                 return dict(report, recovery_required=True, available_releases=[
                     dict(id=release + '@clear', version=current.version, action='recover')])

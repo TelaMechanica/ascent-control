@@ -3,7 +3,7 @@
   "items": [
     {
       "item_id": "75bdc1473cde96513cf78c6990947d2f7b8ca2ea50ea35aa423ddb63d80f518d",
-      "sha256": "9f96c0fae1c0bdf1f32b7e357b26db7c86f2ea44dcb428e520113c8274555b25",
+      "sha256": "1ca9c876d5f0f9591bdca9bead99d6a2b9504eb0e0eea3e22c03926586643169",
       "findings": [
         "private-key-marker"
       ],
@@ -43,7 +43,7 @@
     },
     {
       "item_id": "f22335dd2018db513727b0d808a47b0fd094fcf1a5e3036d00c4c24949d33daf",
-      "sha256": "5db52ca9532df0d2e7a86b9d3abf6acef7a6c543f74d830b85478d3b49519468",
+      "sha256": "068af45c6fec223053c2cbf67e840f5ebab5dab1fcdbacb40f879839cc48fd17",
       "findings": [
         "private-key-marker"
       ],

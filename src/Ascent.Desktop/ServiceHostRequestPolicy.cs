@@ -56,6 +56,7 @@ internal static class ServiceHostRequestPolicy
             ("POST", "/api/service-mode/local/activate") => true,
             ("POST", "/api/service-mode/local/prepare") => true,
             ("POST", "/api/service-mode/local/credential") => true,
+            ("POST", "/api/service-mode/local/restore-portable") => true,
             ("POST", "/api/service-mode/local/receiver/inspect") => true,
             ("POST", "/api/service-mode/local/receiver/verify") => true,
             _ => false

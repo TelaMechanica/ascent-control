@@ -102,6 +102,34 @@ def bench(tmp_path, monkeypatch, request):
 
 
 @pytest.mark.parametrize('bench', ['max', 'pro'], indirect=True)
+@pytest.mark.parametrize('case', ['installed', 'previous', 'changed', 'unknown', 'truncated'])
+def test_status_checks_the_receipt_and_payload_in_one_round_trip(bench, monkeypatch, case):
+    pair = bench.old if case == 'previous' else bench.pair
+    bench.marker.write_text('unknown' if case == 'unknown' else pair.document)
+    execute = bench.ssh._run_reviewed_widget_command
+    calls = []
+
+    def observe(lease, command, timeout):
+        calls.append(timeout)
+        if case == 'changed':
+            # Inventory was valid. Reject a file changed before receipt verification.
+            (bench.root / 'wpa_cli').write_bytes(b'changed')
+        result = execute(lease, command, timeout)
+        if case == 'truncated':
+            return {'rc': 0, 'stdout': 'release ' + pair.digest + '\n'}
+        return result
+
+    monkeypatch.setattr(bench.ssh, '_run_reviewed_widget_command', observe)
+    report = bench.status()
+    assert len(calls) == 1
+    if case in ('installed', 'previous'):
+        assert report['installed_version'] == pair.version
+    else:
+        assert report['installed_version'] is None
+        assert report['recovery_required'] and not report['available_releases']
+
+
+@pytest.mark.parametrize('bench', ['max', 'pro'], indirect=True)
 @pytest.mark.parametrize('previous', [False, True])
 def test_unchanged_components_upgrade_only_the_release_receipt(bench, previous):
     if previous:

@@ -1,5 +1,6 @@
 """Storage fault tests use a reversible fake; they are not DPAPI evidence."""
 import base64
+import os
 from pathlib import Path
 import struct
 import pytest
@@ -216,3 +217,33 @@ def test_windows_portable_stages_and_verifies_before_no_replace(tmp_path, monkey
     assert calls == [destination]
     assert destination.read_bytes() == b'concurrent writer'
     assert not (tmp_path / 'staged').exists()
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows OpenSSH and ACLs')
+@pytest.mark.parametrize('kind', ['ed25519', 'ecdsa'])
+def test_portable_restore_create_only(tmp_path, kind):
+    import shutil
+    from ascent_core import service_credentials as api
+
+    cls = api.PortableKeyStore if kind == 'ed25519' else api.PortableEcdsaStore
+    original = cls(tmp_path / 'original')
+    status = api.generate_windows_credential(original, key_type=kind)
+    source = tmp_path / cls.KEY_NAME
+    # A file copied via a removable drive may have inherited its folder ACL.
+    shutil.copyfile(tmp_path / 'original' / cls.KEY_NAME, source)
+    destination = tmp_path / 'destination'
+    result = api.restore_portable_copy(destination, source)
+    assert result == dict(ok=True, algorithm=original.load().public_key.split()[0],
+                          fingerprint=status['fingerprint'], receiver_access=False)
+    # Windows OpenSSH refuses a private file with overbroad permissions.
+    assert cls(destination).load().public_key == original.load().public_key
+    with pytest.raises(CredentialError, match='CREDENTIAL_ALREADY_PRESENT'):
+        api.restore_portable_copy(destination, source)
+    assert (destination / cls.KEY_NAME).read_bytes() == source.read_bytes()
+    broken = tmp_path / 'broken'
+    broken.mkdir()
+    existing = broken / cls.KEY_NAME
+    existing.write_bytes(b'unreadable copy')
+    with pytest.raises(CredentialError, match='CREDENTIAL_ALREADY_PRESENT'):
+        api.restore_portable_copy(broken, source)
+    assert existing.read_bytes() == b'unreadable copy'

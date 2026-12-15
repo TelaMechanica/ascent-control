@@ -278,3 +278,46 @@ async function checkEnrollmentEvidence(){
   console.log('Enrollment and live verification remain distinct across reconnection');
 }
 checkEnrollmentEvidence().catch(error=>{console.error(error);process.exitCode=1;});
+
+async function testLocalPortableRestore(){
+  const replies=[{ok:true,cancelled:true},{ok:false,error:'CREDENTIAL_ALREADY_PRESENT'},
+    {ok:true,receiver_access:false,fingerprint:'SAMPLE'}];
+  const host=boot({fetch:async(path,options)=>{
+    assert.equal(path,'/api/service-mode/local/restore-portable');
+    assert.equal(options.method,'POST');
+    assert.deepStrictEqual(JSON.parse(options.body),{confirmed:true});
+    return {json:async()=>replies.shift()};
+  }});
+  const state=host.__ui.state;
+  const panel=vm.runInContext('serviceKeyModePanel',host);
+  state.app={edition:'acplus'};
+  state.serviceKeyMode='portable';
+  host.document.querySelector('#advanced').checked=false;
+  assert(!panel().includes('restorePortableKey'));
+  host.document.querySelector('#advanced').checked=true;
+  state.app.edition='ac';
+  assert(!panel().includes('restorePortableKey'));
+  state.app.edition='acplus';
+  state.serviceKeyMode='windows_protected';
+  assert(!panel().includes('restorePortableKey'));
+  state.serviceKeyMode='portable';
+  assert(panel().includes('restorePortableKey'));
+  const restore=vm.runInContext('restorePortableKey',host);
+  for(const expected of ['cancelled','No key was replaced','SAMPLE']){
+    const previous=state.manualService={target:null,doc:{ok:true}};
+    state.serviceEnrollment={verified:true};
+    state.localService={activation:{ok:true}};
+    const pending=restore();
+    assert(panel().includes('restorePortableKey" disabled'));
+    await restore();
+    await pending;
+    assert(panel().includes(expected));
+    if(expected==='SAMPLE'){
+      assert(!state.manualService&&!state.serviceEnrollment&&!state.localService);
+    }else assert.strictEqual(state.manualService,previous);
+    assert(host.document.querySelector('#restorePortableResult').textContent.includes(expected));
+  }
+  assert.equal(replies.length,0);
+  console.log('Portable restore visibility, payload and results passed');
+}
+testLocalPortableRestore().catch(error=>{console.error(error);process.exitCode=1;});

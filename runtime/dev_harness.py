@@ -867,6 +867,36 @@ def _adopt_legacy_credential(store, key_type):
     return store.status()
 
 
+def restore_portable_request(body):
+    """The browser cannot supply a path, credential or destination."""
+    from ascent_core.service_credentials import restore_portable_copy
+    if type(body) is not dict or set(body) != {'confirmed'} or body['confirmed'] is not True:
+        return {'ok': False, 'error': 'INVALID_SERVICE_REQUEST'}
+    if local_settings.service_key_mode() != 'portable':
+        return {'ok': False, 'error': 'PORTABLE_MODE_REQUIRED'}
+    try:
+        selection = firmware_browse('Restore a portable Service Mode key',
+                                    'Receiver key|receiver_access;receiver_access_ecdsa')
+        if selection.get('cancelled'):
+            return {'ok': True, 'cancelled': True}
+        if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+            return {'ok': False, 'error': 'DEVICE_BUSY'}
+        try:
+            if DEVICE_OPERATION_STATE.get('active'):
+                return {'ok': False, 'error': 'DEVICE_BUSY'}
+            with _SERVICE_MODE_LOCK:
+                if local_settings.service_key_mode() != 'portable':
+                    return {'ok': False, 'error': 'PORTABLE_MODE_REQUIRED'}
+                return restore_portable_copy(local_settings.config_root() / 'Keys', Path(selection['path']))
+        finally:
+            DEVICE_MUTATION_LOCK.release()
+    except CredentialError as error:
+        code = 'CREDENTIAL_ALREADY_PRESENT' if str(error) == 'CREDENTIAL_ALREADY_PRESENT' else 'KEY_RESTORE_FAILED'
+        return {'ok': False, 'error': code}
+    except (FirmwareUpgradeError, OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return {'ok': False, 'error': 'KEY_RESTORE_FAILED'}
+
+
 def service_credential_request(body):
     if (not isinstance(body, dict) or set(body) != {'action', 'key_type', 'confirmed'}
             or body['action'] not in ('status', 'prepare', 'adopt-legacy')
@@ -7770,6 +7800,12 @@ class Handler(SimpleHTTPRequestHandler):
                 if action == 'apply':
                     DEVICE_MUTATION_LOCK.release()
             return
+        if p == '/api/service-mode/local/restore-portable':
+            if not self._require_service_mode() or not self._require_host_session(): return
+            try: result = restore_portable_request(self._read_json_body())
+            except (ValueError, UnicodeError): result = {'ok': False, 'error': 'INVALID_SERVICE_REQUEST'}
+            self.json_response(result, 200 if result.get('ok') else 409)
+            return
         if p == '/api/service-mode/local/credential':
             if not self._require_service_mode(): return
             if not self._require_host_session(): return
@@ -8279,7 +8315,9 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/settings/service-key-mode":
             body = self._read_json_body()
             try:
-                self.json_response(local_settings.set_service_key_mode(body.get("mode")))
+                with _SERVICE_MODE_LOCK:
+                    result = local_settings.set_service_key_mode(body.get("mode"))
+                self.json_response(result)
             except local_settings.LocalSettingsError as e:
                 self.json_response({"ok": False, "error": e.code,
                                     "message": str(e), "evidence": e.evidence}, 400)
