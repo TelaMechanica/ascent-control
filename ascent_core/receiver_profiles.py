@@ -328,7 +328,11 @@ def receiver_profile_fields(profile, firmware):
 def widget_dependency_plan(name, hardware, firmware):
     """Resolve only exact receiver reports. A display alias cannot select payloads."""
     model = _REPORTED_MODELS.get(name) if isinstance(name, str) else None
-    if not model or not model.regional_read_board or hardware != model.regional_read_board:
+    # Widget compatibility includes the observed V2.1 HF. Regional reads
+    # and clean-mode identity transitions have independent evidence.
+    if not model or not model.regional_read_board:
+        return None
+    if hardware != model.regional_read_board and (name, hardware) != MAX_HF_NORMAL:
         return None
     family, version = _firmware_identity(firmware)
     if family not in (None, model.family) or version not in model.catalog_versions:
@@ -340,8 +344,7 @@ def widget_dependency_plan(name, hardware, firmware):
         plan['netrunner_wifi'] = 'mounted_sd_with_verified_assets'
     elif definition in ('vrx.max.wf', 'vrx.max.hf') and version in _PAIRED_TARGETS:
         plan['pack'] = 'max-uart2-v1'
-        # One observed stock script, reconstructed byte-for-byte from the
-        # original backup on Max WF. Never generalize from a shared UART.
-        if definition == 'vrx.max.wf' and version == '19.2.17':
+        # Directly matched the stock startup digest on WF V2.2 and HF V2.1.
+        if version == '19.2.17' and (name, hardware) in (MAX_WF_NORMAL, MAX_HF_NORMAL):
             plan['vendor_init_sha256'] = '95ebb06fb5cd5a3998d1deec002b1d003230ed052d4042380029ba9c97cf070b'
     return plan

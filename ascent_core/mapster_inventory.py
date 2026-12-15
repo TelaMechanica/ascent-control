@@ -26,8 +26,8 @@ def supported_versions(receiver):
     profile = resolve_receiver_profile(model, firmware)
     if profile.get('family') != 'max' or profile.get('status') != 'matched':
         return ()
-    if (profile.get('definition_id') == 'vrx.max.wf'
-            and firmware in ('Ascent_VRX_Max_19_2_17', '19.2.17')):
+    if (profile.get('definition_id') in ('vrx.max.wf', 'vrx.max.hf')
+            and firmware in ('Ascent_VRX_Max_19_2_17', '19.2.17', 'Ascent_VRX_Max_19_2_14', '19.2.14')):
         return ('1.2.2', '1.2.3')
     return ('1.2.2',)
 

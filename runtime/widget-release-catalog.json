@@ -197,9 +197,31 @@
       "sdk": "ascent.widget.runtime-capabilities.v1",
       "version": "0.2.0",
       "widget": "tracker"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
+        "name": "ascent-tracker-0.2.1-bundle.zip",
+        "sha256": "05ec8d2282ae6d79263d6bb8df195c2843a288430cac0932fd560b3bc70b8447",
+        "version": "0.2.1"
+      },
+      "package": {
+        "name": "ascent-tracker-0.2.1.zip",
+        "sha256": "c2a01603c1a14df931096ac0ff6f92dde1fedd00a02fdd2c06199b489b3f7798"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-tracker-home-view-46c5e91.zip",
+        "revision": "46c5e91d77ac203e12e0188003b7c7a245607cd5",
+        "sha256": "da9bb17c808a3bb72943e772dafda123c515b7f4ffd538569c76835e914a6625"
+      },
+      "repository": "TelaMechanica/ascent-tracker",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "0.2.1",
+      "widget": "tracker"
     }
   ],
   "repository": "TelaMechanica/ascent-control",
   "schema": "ascent.widget.release-catalog.v1",
-  "sequence": 5
+  "sequence": 6
 }

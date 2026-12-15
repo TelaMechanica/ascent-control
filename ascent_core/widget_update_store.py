@@ -190,11 +190,15 @@ def _activate_tracker(store, approved):
     # Accept independently versioned station payloads for the existing Home adapter.
     from . import tracker_bench as bench, tracker_payload, tracker_station as station
     if (type(approved) is not dict or not 1 <= len(approved) <= 32
-            or store.baseline != bench.station_catalog() or station.EXTRA_INVENTORIES):
+            or store.baseline != bench.station_catalog() or
+            any(v != bench.DUAL_VERSION for v in station.EXTRA_INVENTORIES)):
         raise PackageInvalid('Invalid Tracker activation request')
     inventories, packages, pins, profiles = {}, {}, {}, {}
     settings = {station.PACKAGED.current, station.recovery._CURRENT}
     trees = {station.PACKAGED.tree, station.recovery._TREE}
+    for bundled in station.EXTRA_INVENTORIES.values():
+        settings.add(bundled.current)
+        trees.add(bundled.tree)
     for catalog, name, digest, data, entry in _pending_reviews(store, approved, 'tracker'):
         version = entry['version']
         provider = entry['provider']
@@ -219,8 +223,8 @@ def _activate_tracker(store, approved):
     bench.BUNDLES = {**bench.BUNDLES, **pins}
     bench.STATION_PACKAGES = {**bench.STATION_PACKAGES, **packages}
     bench.HOME_PROVIDERS = (*bench.HOME_PROVIDERS, *pins)
-    station.EXTRA_INVENTORIES = inventories
-    station.EXTRA_PROFILES = profiles
+    station.EXTRA_INVENTORIES = {**station.EXTRA_INVENTORIES, **inventories}
+    station.EXTRA_PROFILES = {**station.EXTRA_PROFILES, **profiles}
     bench._active_catalog = catalog
 
 

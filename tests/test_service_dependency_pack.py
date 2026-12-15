@@ -20,9 +20,9 @@ HF_BOARD = 'Ascent-VRX-Max-V2.2-3.0'
 
 @pytest.mark.parametrize('fw', ['19.2.14', 'Ascent_VRX_Max_19_2_17'])
 def test_dependency_pack_requires_exact_board_and_release(fw):
-    for name, board in ((WF, BOARD), (HF, HF_BOARD)):
+    for name, board in ((WF, BOARD), (HF, HF_BOARD), (HF, 'Ascent-VRX-Max-V2.1-3.0')):
         assert widget_dependency_plan(name, board, fw)['pack'] == 'max-uart2-v1'
-    for name, board in ((WF, HF_BOARD), (HF, BOARD), ('Ascent_VRX_Max', BOARD),
+    for name, board in ((WF, HF_BOARD), (WF, 'Ascent-VRX-Max-V2.1-3.0'), (HF, BOARD), ('Ascent_VRX_Max', BOARD),
                         ('Ascent VRX Max WF', BOARD), (WF, None)):
         assert widget_dependency_plan(name, board, fw) is None
     assert widget_dependency_plan(WF, BOARD, 'Ascent_VRX_Pro_19_2_14') is None

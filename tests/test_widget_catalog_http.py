@@ -89,7 +89,7 @@ def test_manager_status_requires_one_verified_receiver_boot(path, server, monkey
             assert tracker['receiver_payload_version'] is None
             assert not any(op['available'] for op in tracker['operations'].values())
             row = report['lifecycle']['widgets']['mapster']
-            assert row['receiver_state'] == ('running' if model.endswith('_WF') and firmware == '19.2.17' else 'unknown')
+            assert row['receiver_state'] == 'running'
             assert not any(operation['available'] for operation in row['operations'].values())
 
 

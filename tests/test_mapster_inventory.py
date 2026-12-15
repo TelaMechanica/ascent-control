@@ -47,10 +47,12 @@ def test_renderer_and_execution_are_separate_from_files():
 
 
 def test_current_evidence_is_scoped_to_qualified_profile():
-    for model, firmware in [('Ascent_VRX_Max_HF', '19.2.17'), ('Ascent_VRX_Max_WF', '19.2.14')]:
-        target = dict(device_name=model, firmware=firmware)
-        assert not classify(target, reply('1.2.3'))['ok']
-        assert classify(target, reply('1.2.2'))['ok']
+    for model in ('Ascent_VRX_Max_HF', 'Ascent_VRX_Max_WF'):
+        for firmware in ('19.2.14', '19.2.17'):
+            target = dict(device_name=model, firmware=firmware)
+            assert classify(target, reply('1.2.3'))['ok']
+            assert classify(target, reply('1.2.2'))['ok']
+        assert not classify(dict(device_name=model, firmware='19.2.13'), reply('1.2.3'))['ok']
     assert not classify(dict(device_name='Ascent_VRX_Pro', firmware='18.21.10'), reply('1.2.2'))['ok']
 
 
@@ -93,7 +95,7 @@ def test_manager_offers_current_engine_only_with_verified_lifecycle(present):
     assert row['receiver_state'] == ('running' if present else 'absent')
     assert row['operations']['unload' if present else 'load']['offers'] == [
         dict(release_id='mapster-max-1.2.3', receiver_payload_version='1.2.3')]
-    report['receiver'] = dict(WF, firmware='19.2.14')
+    report['receiver'] = dict(WF, firmware='19.2.13')
     row = receiver_lifecycle(report, [])['widgets']['mapster']
     assert not any(op['available'] for op in row['operations'].values())
 

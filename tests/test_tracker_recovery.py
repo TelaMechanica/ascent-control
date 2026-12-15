@@ -698,7 +698,7 @@ def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
     package = SimpleNamespace(inventory=inventory, application=archive, version=bench.STATION_VERSION,
                               profile='vrx.max.wf')
     monkeypatch.setattr(station, 'PACKAGED', inventory)
-    monkeypatch.setattr(station, '_imported', lambda library: b'approved')
+    monkeypatch.setattr(station, '_imported', lambda library, version=None: None if version else b'approved')
     monkeypatch.setattr(stage, 'prepare', lambda *a, **kw: package)
     original = transfer
     delivered = []
@@ -783,13 +783,15 @@ def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
 
 
 @pytest.mark.parametrize('variant,board,release', [
-    ('HF', '3.0', '14'), ('HF', '3.0', '17'), ('WF', '10.0', '14'),
+    ('HF', 'V2.1-3.0', '14'), ('HF', 'V2.1-3.0', '17'),
+    ('HF', 'V2.2-3.0', '14'), ('HF', 'V2.2-3.0', '17'),
+    ('WF', 'V2.2-10.0', '14'), ('WF', 'V2.2-10.0', '17'),
 ])
 def test_dual_profile_station_requires_signed_coverage(rig, monkeypatch, variant, board, release):
     from ascent_core import tracker_station as station, tracker_bench as bench, tracker_payload as stage
 
     receiver = dict(device_name='Ascent_VRX_Max_' + variant, firmware='Ascent_VRX_Max_19_2_' + release,
-                    hardware='Ascent-VRX-Max-V2.2-' + board, serial_number='fixture-only', device_id='local')
+                    hardware='Ascent-VRX-Max-' + board, serial_number='fixture-only', device_id='local')
     profile = 'vrx.max.' + variant.lower()
     service, reviewed, _ = _manager_shell(rig, monkeypatch, receiver)
     assert station.receiver_profile(receiver) == profile

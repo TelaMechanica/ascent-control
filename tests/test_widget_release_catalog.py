@@ -401,7 +401,14 @@ def test_tracker_import_keeps_one_verified_zip_and_rechecks_both_halves(tmp_path
 def test_packaged_tracker_catalog_matches_reviewed_home_and_package():
     from ascent_core import tracker_bench as bench
     records = catalog.validate_catalog(bench.station_catalog())['releases']
-    [release] = [row for row in records if row['widget'] == 'tracker']
+    rows = {row['version']: row for row in records if row['widget'] == 'tracker'}
+    assert rows.keys() == bench.STATION_PACKAGES.keys()
+    for version, name in bench.STATION_PACKAGES.items():
+        row = rows[version]
+        assert row['package']['name'] == name
+        assert bench.BUNDLES[name] == (version, row['package']['sha256'])
+        assert row['provider'] == rows[bench.STATION_VERSION]['provider']
+    release = rows[bench.STATION_VERSION]
     assert release['package']['name'] == bench.STATION_PACKAGE
     assert bench.BUNDLES[bench.STATION_PACKAGE] == (release['version'], release['package']['sha256'])
     assert release['provider']['name'] == bench.STATUS_DESKTOP_BUNDLE
@@ -801,6 +808,9 @@ def test_signed_tracker_requires_distinct_station_and_identical_home(signed_stor
     monkeypatch.setattr(bench, 'HOME_PROVIDERS', bench.HOME_PROVIDERS)
     monkeypatch.setattr(bench, 'STATUS_DESKTOP_BUNDLE', home)
     monkeypatch.setattr(bench, 'BUNDLES', {**bench.BUNDLES, home: ('test', '0' * 64)})
+    # This fixture starts with the original WF-only catalog.
+    bench.STATION_PACKAGES.pop(bench.DUAL_VERSION)
+    bench.BUNDLES.pop(bench.DUAL_PACKAGE)
     monkeypatch.setattr(station, 'EXTRA_INVENTORIES', {})
     monkeypatch.setattr(station, 'EXTRA_PROFILES', {})
     # Only the archive expansion boundary is simulated here.
@@ -942,3 +952,16 @@ def test_host_catches_up_to_signed_package_without_registering_twice(widget, sig
         bench.UNIFIED_WIDGET_SPECS, bench.BUNDLES, views.REVIEWS, station.EXTRA_INVENTORIES)))
     assert bench._active_catalog is None
     assert store.snapshot(name, digest(data)) == (base, data)
+
+
+@pytest.mark.parametrize('variant', ['hf', 'wf'])
+@pytest.mark.parametrize('build', [14, 17])
+def test_reviewed_dual_station_is_available_without_local_publisher(variant, build):
+    from ascent_core import tracker_bench as bench, tracker_station as station
+    profile = 'vrx.max.' + variant
+    firmware = f'Ascent_VRX_Max_19_2_{build}'
+    assert station.package_supported('0.2.1', profile, firmware)
+    for action in ('install', 'unload', 'recover'):
+        assert bench.manager_release_supported('tracker', action, f'tracker-max-{variant}-0.2.1')
+    assert station.package_supported('0.2.0', profile, firmware) == (variant == 'wf' and build == 17)
+    assert not bench.manager_release_supported('tracker', 'install', 'tracker-max-hf-0.2.0')

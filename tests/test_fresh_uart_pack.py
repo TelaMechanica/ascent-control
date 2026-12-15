@@ -31,6 +31,10 @@ def test_only_observed_board_and_firmware_have_a_stock_preimage():
     assert 'vendor_init_sha256' not in widget_dependency_plan(WF, BOARD, '19.2.14')
     hf = widget_dependency_plan('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.2-3.0', '19.2.17')
     assert 'vendor_init_sha256' not in hf
+    board = 'Ascent-VRX-Max-V2.1-3.0'
+    live = widget_dependency_plan('Ascent_VRX_max_HF', board, 'Ascent_VRX_Max_19_2_17')
+    assert live['vendor_init_sha256'] == plan['vendor_init_sha256']
+    assert 'vendor_init_sha256' not in widget_dependency_plan('Ascent_VRX_max_HF', board, '19.2.14')
 
 
 def test_build_stages_only_the_exact_public_mirror(tmp_path):

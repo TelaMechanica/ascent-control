@@ -1450,11 +1450,12 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
             from .netrunner_card import verified_upload
             from .panel_status import verified_upload as verified_panel_upload
             from .service_dependencies import verified_mirror
-            from .mapster_lifecycle import verified_engine_transfer
+            from .mapster_lifecycle import verified_engine_transfer, verified_platform_transfer
             from .mapster_shared import verified_engine_transfer as verified_shared_transfer, verified_upgrade
             if not isinstance(source_data, bytes) or not source_data:
                 raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
-            framed_upload = (verified_upgrade(command, source_data) or verified_upload(command, source_data)
+            framed_upload = (verified_platform_transfer(command, source_data) or verified_upgrade(command, source_data)
+                             or verified_upload(command, source_data)
                              or verified_panel_upload(command, source_data))
             if (len(source_data) > 8192 and not framed_upload and not verified_mirror(source_data)
                     and not verified_engine_transfer(command, source_data)

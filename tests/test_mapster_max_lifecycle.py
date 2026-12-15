@@ -58,9 +58,16 @@ def test_provider_and_receiver_both_required(monkeypatch):
         life.build_mapster_max_transfer(b'desktop', package)
 
 
+@pytest.mark.parametrize('variant', ['HF', 'WF'])
+@pytest.mark.parametrize('build', [14, 17])
+def test_both_max_variants_reach_inventory(variant, build):
+    device = dict(device_name='Ascent_VRX_max_' + variant, firmware=f'Ascent_VRX_Max_19_2_{build}')
+    assert life.max_inventory(device, lambda *a: dict(rc=0, stdout='ABSENT\n'), boot_id=BOOT)['load_available']
+
+
 @pytest.mark.parametrize('device,boot', [
-    (dict(WF, firmware='19.2.14'), BOOT),
-    (dict(WF, device_name='Ascent_VRX_Max_HF'), BOOT),
+    (dict(WF, firmware='19.2.13'), BOOT),
+    (dict(WF, device_name='Ascent_VRX_Max'), BOOT),
     (dict(WF, device_name='Ascent_VRX_Pro'), BOOT),
     (WF, BOOT + ' '), (WF, None),
 ])
@@ -306,3 +313,73 @@ def test_changed_receipt_between_probe_and_lock_cannot_be_overwritten(bench, tmp
     with pytest.raises(AccessDenied, match='UPDATE_UNCONFIRMED'):
         bench('update', b'next', 'mapster-max-1.2.5')
     assert receipt.read_text() == life.paired_release('1.2.6').document
+
+
+@pytest.mark.parametrize('case', ['clean', 'partial', 'link', 'race', 'damaged', 'startup', 'stale'])
+def test_fresh_max_platform_transaction(tmp_path, monkeypatch, case):
+    # Run the real publication and cleanup scripts with inert fixture files.
+    opt, boot, user = (tmp_path / x for x in ('opt', 'boot', 'user'))
+    for path in (opt, boot, user):
+        path.mkdir()
+    owner = user / 'ascent' / 'widget_state'
+    owner.mkdir(parents=True)
+    other = owner / 'other'
+    other.write_bytes(b'unchanged')
+    root = opt / 'ascent'
+    hook = boot / 'S99zascent'
+    mirror = user / 'ascent/runtime/ascent_runtime_bridge'
+    marker = owner / 'mapster.unloaded'
+    (tmp_path / 'id').write_text(BOOT)
+    blobs = [c * size for c, size in zip((b'a', b'b', b'c', b'd'), (849912, 53680, 12212, 425))]
+    for key, data in zip(('_BRIDGE', '_OVERLAY', '_START', '_HOOK'), blobs):
+        monkeypatch.setattr(life, key, digest(data))
+    payload = b''.join(blobs)
+    monkeypatch.setattr(life, '_PLATFORM_HASH', digest(payload))
+
+    def run(command, data=b''):
+        for key, value in (('/opt', opt), ('/etc/init.d', boot), ('/usrdata', user),
+                           ('/proc/sys/kernel/random/boot_id', tmp_path / 'id')):
+            command = command.replace(key, str(value))
+        # Model the bridge startup at the process boundary only.
+        if case != 'startup':
+            start = command.find('"$root/bin/ascent_runtime_bridge" -f')
+            if start >= 0:
+                command = command[:start] + command[command.index('ln "$lock/hook"', start):]
+        return subprocess.run(['sh', '-c', 'pidof() { return 1; }\n' + command],
+                              input=data, capture_output=True, timeout=10)
+
+    if case == 'partial':
+        root.mkdir()
+    if case == 'link':
+        hook.symlink_to(tmp_path / 'missing')
+    read = life._command(BOOT, 'inventory')
+    if case not in ('link', 'partial'):
+        assert run(read).stdout == b'FRESH\n'
+    else:
+        assert run(read).returncode
+    if case == 'race':
+        hook.write_bytes(b'other')
+    command = life._platform_command(BOOT)
+    assert life.verified_platform_transfer(command, payload)
+    assert not life.verified_platform_transfer(command + ' ', payload)
+    assert not life.verified_platform_transfer(command, payload[:-1])
+    if case == 'stale':
+        (tmp_path / 'id').write_text(BOOT[::-1])
+    result = run(command, payload[:-1] if case == 'damaged' else payload)
+    assert other.read_bytes() == b'unchanged'
+    assert not (opt / '.ascent-mapster-first').exists()
+    if case == 'clean':
+        assert result.returncode == 0 and result.stdout == b'MAPSTER_PLATFORM_READY\n'
+        assert mirror.read_bytes() == blobs[0] and hook.read_bytes() == blobs[3]
+        assert marker.read_bytes() == b''
+        assert run(command, payload).returncode
+        assert not (root / 'bin/ascent_map_engine').exists()
+    else:
+        assert result.returncode
+        assert root.exists() == (case == 'partial')
+        assert hook.is_symlink() == (case == 'link')
+        assert not mirror.exists() and not marker.exists()
+        if case == 'race':
+            assert hook.read_bytes() == b'other'
+        else:
+            assert not hook.exists()

@@ -1,4 +1,4 @@
-"""Engine-only Max WF lifecycle on a verified, already provisioned shared platform."""
+"""Max platform installation and independent Mapster engine lifecycle."""
 from hashlib import sha256
 import re
 
@@ -321,6 +321,144 @@ digest "$receipt" @RECEIPT@
 """
 
 
+# Shared Max runtime from the same reviewed receiver archive. First install
+# publishes only the missing platform, with the engine disabled. The ordinary
+# engine transaction then owns LOAD. Never relaunch the stock UI here.
+_PLATFORM = ('ascent_runtime_bridge', 'libascent_frame_overlay.so', 'ascent-start.sh', 'S99zascent')
+_PLATFORM_SIZE = 916229
+_PLATFORM_HASH = 'c75395c8b02f9d12444ec2016ef08c14e92115fbd95a6632730938e72a629c24'
+_EMPTY = r"""
+root=/opt/ascent
+hook=/etc/init.d/S99zascent
+base=/usrdata/ascent
+runtime=$base/runtime
+state=$base/widget_state
+marker=$state/mapster.unloaded
+mirror=$runtime/ascent_runtime_bridge
+missing() { test ! -e "$1" && test ! -L "$1"; }
+directory() { test -d "$1" && test "$(readlink -f "$1")" = "$1"; }
+empty_platform() {
+    for p in /opt /etc/init.d /usrdata; do directory "$p" || return 1; done
+    for p in "$base" "$runtime" "$state"; do
+        missing "$p" || directory "$p" || return 1
+    done
+    for p in "$root" "$hook" "$marker" "$mirror"; do missing "$p" || return 1; done
+    for name in ascent_map_engine ascent_runtime_bridge; do
+        if pidof "$name" >/dev/null; then return 1; else test "$?" = 1 || return 1; fi
+    done
+}
+"""
+_PROVISION = r"""
+umask 077
+empty_platform
+lock=/opt/.ascent-mapster-first
+mkdir "$lock" || exit 8
+committed=no
+created=no
+started=
+cleanup_platform() {
+    rc=$?
+    trap - 0 HUP INT TERM
+    set +e
+    if test "$committed" != yes; then
+        if test -n "$started" && test "$(readlink "/proc/$started/exe")" = "$root/bin/ascent_runtime_bridge"; then
+            kill "$started"
+        fi
+        undo() {
+            if test -f "$1" && test ! -L "$2" && test "$1" -ef "$2"; then rm "$2"; fi
+        }
+        undo "$lock/hook" "$hook"
+        undo "$lock/marker" "$marker"
+        undo "$lock/bridge" "$mirror"
+        if test "$created" = yes; then
+            undo "$lock/bridge" "$root/bin/ascent_runtime_bridge"
+            undo "$lock/overlay" "$root/bin/libascent_frame_overlay.so"
+            undo "$lock/start" "$root/ascent-start.sh"
+            undo "$lock/manifest" "$root/ascent.manifest"
+            rmdir "$root/bin" "$root/var" "$root/maps" "$root" 2>/dev/null
+        fi
+    fi
+    rm -f "$lock/input" "$lock/bridge" "$lock/overlay" "$lock/start" "$lock/hook" "$lock/marker" "$lock/manifest"
+    rmdir "$lock"
+    exit "$rc"
+}
+trap cleanup_platform 0
+trap 'exit 73' HUP INT TERM
+cat > "$lock/input"
+verify() {
+    local_sum=$(sha256sum "$1")
+    test "${local_sum%% *}" = "$2"
+}
+verify "$lock/input" @PLATFORM@
+head -c 849912 "$lock/input" > "$lock/bridge"
+tail -c +849913 "$lock/input" | head -c 53680 > "$lock/overlay"
+tail -c +903593 "$lock/input" | head -c 12212 > "$lock/start"
+tail -c 425 "$lock/input" > "$lock/hook"
+verify "$lock/bridge" @BRIDGE@
+verify "$lock/overlay" @OVERLAY@
+verify "$lock/start" @START@
+verify "$lock/hook" @HOOK@
+chmod 755 "$lock/bridge" "$lock/overlay" "$lock/start" "$lock/hook"
+: > "$lock/marker"
+printf '%s\n' '@BRIDGE@  bin/ascent_runtime_bridge' '@OVERLAY@  bin/libascent_frame_overlay.so' '@START@  ascent-start.sh' > "$lock/manifest"
+empty_platform
+for p in "$base" "$runtime" "$state"; do
+    if missing "$p"; then mkdir "$p"; fi
+    directory "$p"
+done
+mkdir "$root"
+created=yes
+mkdir "$root/bin" "$root/var" "$root/maps"
+ln "$lock/marker" "$marker"
+ln "$lock/bridge" "$mirror"
+ln "$lock/bridge" "$root/bin/ascent_runtime_bridge"
+ln "$lock/overlay" "$root/bin/libascent_frame_overlay.so"
+ln "$lock/start" "$root/ascent-start.sh"
+ln "$lock/manifest" "$root/ascent.manifest"
+(cd "$root" && sha256sum -c ascent.manifest >/dev/null)
+"$root/bin/ascent_runtime_bridge" -f </dev/null >/dev/null 2>&1 &
+started=$!
+sleep 1
+test "$(readlink "/proc/$started/exe")" = "$root/bin/ascent_runtime_bridge"
+verify "/proc/$started/exe" @BRIDGE@
+test "$(pidof ascent_runtime_bridge)" = "$started"
+ln "$lock/hook" "$hook"
+verify "$hook" @HOOK@
+committed=yes
+echo MAPSTER_PLATFORM_READY
+"""
+
+
+def _platform_command(boot_id):
+    if not isinstance(boot_id, str) or not _BOOT.fullmatch(boot_id):
+        raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+    body = _EMPTY + _PROVISION
+    for token, digest in [('PLATFORM', _PLATFORM_HASH), ('BRIDGE', _BRIDGE), ('OVERLAY', _OVERLAY),
+                          ('START', _START), ('HOOK', _HOOK)]:
+        body = body.replace('@' + token + '@', digest)
+    return f'(set -eu\ntest "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 9\n' + body + ')'
+
+
+def verified_platform_transfer(command, data):
+    match = _BOOT.search(command) if isinstance(command, str) else None
+    return bool(match and isinstance(data, bytes) and len(data) == _PLATFORM_SIZE
+                and sha256(data).hexdigest() == _PLATFORM_HASH and command == _platform_command(match[0]))
+
+
+def _provision(receiver, package, execute, boot_id):
+    files = verify_release_payload(package, archive_digest=_RECEIVER, file_digests=_FILES)
+    data = b''.join(files['payload/' + name] for name in _PLATFORM)
+    command = _platform_command(boot_id)
+    if not verified_platform_transfer(command, data):
+        raise AccessDenied('MAPSTER_PAYLOAD_UNVERIFIED')
+    error = 'MAPSTER_PLATFORM_UNCONFIRMED'
+    if _receipt(execute(command, 45, source_data=data), error) != 'MAPSTER_PLATFORM_READY\n':
+        raise AccessDenied(error)
+    after = max_inventory(receiver, execute, boot_id=boot_id)
+    if not after['load_available'] or after.get('platform_required'):
+        raise AccessDenied(error)
+
+
 def _command(boot_id, action, *, version=VERSION, previous=None):
     if not isinstance(boot_id, str) or not _BOOT.fullmatch(boot_id):
         raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
@@ -336,6 +474,8 @@ def _command(boot_id, action, *, version=VERSION, previous=None):
     body = body.replace('@DOCUMENT@', release.document)
     expected = ':' if action == 'inventory' else 'test "$current" = ' + old.digest
     check = _CHECK.replace('@EXPECTED@', expected)
+    if action == 'inventory':
+        check = _EMPTY + 'if empty_platform && missing /opt/.ascent-mapster-first; then echo FRESH; exit 0; fi\n' + check
     script = (check + body).replace("@RECEIPT@", release.digest).replace('@ENGINE@', _ENGINE).replace('@HOOK@', _HOOK)
     script = script.replace('@START@', _START).replace('@BRIDGE@', _BRIDGE).replace('@OVERLAY@', _OVERLAY)
     return (f'(set -eu\ntest "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || '
@@ -364,6 +504,10 @@ def max_inventory(receiver, execute, *, boot_id):
     if VERSION not in supported_versions(receiver):
         raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
     result = _receipt(execute(_command(boot_id, 'inventory'), 15), 'MAPSTER_OWNERSHIP_UNVERIFIED')
+    if result == 'FRESH\n':
+        return dict(ok=True, files_present=False, installed_version=None, runtime_verified=False,
+                    map_file_missing=None, load_available=True, unload_available=False, startup_enabled=False,
+                    state='absent', platform_required=True)
     version = VERSION
     if result.startswith('PAIRED '):
         header, _, result = result.partition('\n')
@@ -409,6 +553,8 @@ def run_max_lifecycle(receiver, action, desktop, receiver_package, execute, *, b
     if not before[action + '_available']:
         raise AccessDenied('MAPSTER_STATE_CHANGED')
     loading = action == 'load'
+    if loading and before.get('platform_required'):
+        _provision(receiver, receiver_package, execute, boot_id)
     error = 'MAPSTER_LOAD_UNCONFIRMED' if loading else 'MAPSTER_REMOVAL_UNCONFIRMED'
     reply = execute(_command(boot_id, action, version=selected), 35, **({'source_data': engine} if loading else {}))
     if _receipt(reply, error) != ('MAPSTER_LOADED\n' if loading else 'MAPSTER_UNLOADED\n'):

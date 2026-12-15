@@ -1,5 +1,18 @@
 # Current status
 
+## AC and AC+ 0.51.4 candidate
+
+Both Ascent VRX Max HF and Ascent VRX Max WF use Tracker 0.2.1 and the
+Mapster Max lifecycle on 19.2.14 and 19.2.17. The host keeps the WF
+0.2.0 release for recovery. Each installation still verifies the actual
+receiver, package, boot session and shared dependencies. Physical widget
+qualification is pending. A first Mapster LOAD on an empty Max stages the
+shared files and starts the bridge. The stock display remains running. The
+overlay attaches on the next normal boot.
+
+The operator completed the HF upgrade to 19.2.17 with AC+ 0.51.3.
+A separate read confirmed the original normal identity and new firmware.
+
 ## AC and AC+ 0.51.3 candidate
 
 The Ascent VRX Max HF on 18.21.7 can report a generic Max name and a

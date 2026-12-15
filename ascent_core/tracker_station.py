@@ -188,8 +188,13 @@ PACKAGED = recovery.StationInventory(
     '7ecbb80a9473cf2e31f9764c2b04a5deb88081a8e37ed9723493b242c5a1ddd4', 658)
 
 
-EXTRA_INVENTORIES = {}
-EXTRA_PROFILES = {}
+# Keep the earlier WF verifier for installed stations and rollback.
+DUAL_STATION = recovery.StationInventory(
+    '70d47161c92c0f57c150e5eb633c5c779103b4d1f65d32b8043fd4d41e63d3df',
+    'a391c7e164efb9b61e3bf16589e5dcb81a546842cd333fca54e38cbfd97c3d77',
+    '8528ca3d792bd08828022435e343731bcbdc5ff2c60477c615e402dbcbfbb231', 658)
+EXTRA_INVENTORIES = {tracker_bench.DUAL_VERSION: DUAL_STATION}
+EXTRA_PROFILES = {tracker_bench.DUAL_VERSION: recovery.DUAL_PROFILES}
 
 
 def package_supported(version, profile, firmware):
