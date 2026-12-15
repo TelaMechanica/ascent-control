@@ -19,6 +19,7 @@ from .widget_sdk import PackageInvalid, _json
 class StationPackage:
     version: str
     profile: str
+    profiles: frozenset[str]
     package_digest: str
     settings_digest: str
     tree_digest: str
@@ -104,11 +105,13 @@ def _inventory(files, links, current):
 def prepare(catalog, filename, data, *, profile, previous=None):
     """Return a deterministic staging archive from a separately verified catalog."""
     entry = verify_package(catalog, filename, data, previous=previous)
-    _require(entry['widget'] == 'tracker' and profile == 'vrx.max.wf')
+    _require(entry['widget'] == 'tracker' and isinstance(profile, str))
     with ZipFile(BytesIO(data)) as outer:
         bundle = outer.read(entry['bundle']['name'])
     with ZipFile(BytesIO(bundle)) as inner:
-        manifest = _json(inner.read('bundle.json'))['profiles'][profile]
+        profiles = _json(inner.read('bundle.json'))['profiles']
+        _require(profile in profiles)
+        manifest = profiles[profile]
         runtime = inner.read('tracker-max-payload.tgz')
         settings = inner.read('settings.tgz')
     links = {k: v for k, v in _LINKS.items() if k.startswith('python/')}
@@ -151,6 +154,7 @@ def prepare(catalog, filename, data, *, profile, previous=None):
     release = PairedRelease('tracker', 'max', entry['version'], entry['bundle']['version'],
                             entry['provider']['sha256'], entry['bundle']['sha256'],
                             {k: sha256(blob).hexdigest() for k, (blob, _) in files.items()})
-    return StationPackage(entry['version'], profile, entry['package']['sha256'], digest,
+    return StationPackage(entry['version'], profile, frozenset(profiles),
+                          entry['package']['sha256'], digest,
                           sha256(tree.encode()).hexdigest(), archive, count, expanded, omitted,
                           inventory, release, _encode(files, links), grid)

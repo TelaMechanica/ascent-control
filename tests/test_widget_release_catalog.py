@@ -176,7 +176,7 @@ def test_receiver_component_version_is_verified_independently():
         catalog.verify_package(encode(doc(release)), release['package']['name'], archive)
 
 
-def tracker_fixture(change='', version='0.2.0'):
+def tracker_fixture(change='', version='0.2.0', *, archives=None):
     revision = 'c' * 40
     release, _, _ = fixture(version, revision, widget='tracker')
     release['provider']['name'] = 'ascent-tracker-home-view-ccccccc.zip'
@@ -184,7 +184,8 @@ def tracker_fixture(change='', version='0.2.0'):
     view = {n: b'fixture' for n in ('host/aat_flash.py', 'host/aat_flash_plan.py',
                                      'host/widget_server.py', 'host/widget_status.py',
                                      'widget/index.html', 'widget/tracker.css', 'widget/tracker.js')}
-    station = {'tracker-max-payload.tgz': b'runtime', 'settings.tgz': b'settings'}
+    station = dict(archives) if archives is not None else {
+        'tracker-max-payload.tgz': b'runtime', 'settings.tgz': b'settings'}
     profile = {'source_commit': 'd' * 40, 'files': {k: digest(v) for k, v in station.items()}}
     view_doc = {'id': 'tracker', 'source_commit': revision, 'schema': 'ascent.tracker.bench-view.v1',
                 'files': {k: digest(v) for k, v in view.items()}}
@@ -197,8 +198,21 @@ def tracker_fixture(change='', version='0.2.0'):
     if change == 'firmware':
         station['flash.bin'] = b'extra'
         profile['files']['flash.bin'] = digest(b'extra')
-    if change == 'profile':
-        doc['profiles']['vrx.max.hf'] = profile
+    if change in ('dual', 'hf_source', 'hf_digest', 'hf_extra', 'third'):
+        hf = dict(profile, files=profile['files'].copy())
+        doc['profiles']['vrx.max.hf'] = hf
+        if change == 'hf_source':
+            hf['source_commit'] = 'e' * 40
+        if change == 'hf_digest':
+            hf['files']['settings.tgz'] = 'f' * 64
+        if change == 'hf_extra':
+            hf['alias'] = 'vrx.max.wf'
+        if change == 'third':
+            doc['profiles']['vrx.pro'] = profile
+    if change == 'hf_only':
+        doc['profiles'] = {'vrx.max.hf': profile}
+    if change == 'alias':
+        doc['profiles']['HF'] = profile
     if change == 'unknown':
         profile['source_commit'] = 'partial'
     if change == 'missing':
@@ -225,12 +239,54 @@ def test_tracker_home_and_station_have_one_release():
     assert catalog.verify_package(encode(doc(release)), release['package']['name'], data) == release
 
 
-@pytest.mark.parametrize('change', ['provider', 'station', 'firmware', 'profile', 'unknown',
+@pytest.mark.parametrize('change', ['provider', 'station', 'firmware', 'unknown',
+                                    'hf_only', 'alias', 'third', 'hf_source', 'hf_digest', 'hf_extra',
                                     'missing', 'version', 'source'])
 def test_tracker_rejects_bad_inner_contents_even_with_matching_outer_digests(change):
     release, data = tracker_fixture(change)
     with pytest.raises(PackageInvalid):
         catalog.verify_package(encode(doc(release)), release['package']['name'], data)
+
+
+@pytest.mark.parametrize('change', ['', 'dual'])
+def test_tracker_staging_requires_an_explicit_declared_profile(change, monkeypatch):
+    from pathlib import PurePosixPath
+    from ascent_core import tracker_payload as payload
+
+    # Use real staging, including link validation and settings checksums, with a synthetic grid.
+    links = {k: v for k, v in payload._LINKS.items() if k.startswith('python/')}
+    files = {name: (b'fixture', 0o700) for name in (
+        'S99ztracker', 'tracker-ingress', 'uart-session', 'python/bin/python3.11',
+        'deps/library.py', 'host/receiver_ingress.py', 'host/bridge.py', 'data/egm96_15.gtx')}
+    for name, target in links.items():
+        files[str(PurePosixPath(name).parent / target)] = b'library', 0o600
+    monkeypatch.setattr(payload, '_GRID', digest(b'fixture'))
+    settings = {'host/station_supervisor.py': (b'supervisor', 0o600),
+                'receiver/S99ztracker-settings': (b'start', 0o700),
+                'source.commit': (b'd' * 40 + b'\n', 0o600)}
+    sums = ''.join(f'{digest(blob)}  {name}\n' for name, (blob, _) in sorted(settings.items()))
+    settings['SHA256SUMS'] = sums.encode(), 0o600
+    archives = {'tracker-max-payload.tgz': payload._encode(files, links),
+                'settings.tgz': payload._encode(settings, {})}
+    release, data = tracker_fixture(change, version='0.2.1', archives=archives)
+    args = encode(doc(release)), release['package']['name'], data
+    with pytest.raises(TypeError):
+        payload.prepare(*args)
+    for invalid in (None, '', 'max', 'HF', 'vrx.max.HF', 'vrx.pro', ['vrx.max.wf']):
+        with pytest.raises(PackageInvalid):
+            payload.prepare(*args, profile=invalid)
+    wf = payload.prepare(*args, profile='vrx.max.wf')
+    assert wf.profile == 'vrx.max.wf' and isinstance(wf.profiles, frozenset)
+    if change == 'dual':
+        hf = payload.prepare(*args, profile='vrx.max.hf')
+        assert hf.profile == 'vrx.max.hf'
+        assert wf.profiles == hf.profiles == {'vrx.max.wf', 'vrx.max.hf'}
+        assert hf.application == wf.application and hf.archive == wf.archive
+        assert hf.inventory == wf.inventory and hf.release == wf.release
+    else:
+        assert wf.profiles == {'vrx.max.wf'}
+        with pytest.raises(PackageInvalid):
+            payload.prepare(*args, profile='vrx.max.hf')
 
 
 def test_verify_catalog_cli_does_not_install_or_run_code(tmp_path, monkeypatch, capsys):
@@ -726,11 +782,12 @@ def test_signed_mapster_snapshot_requires_approval_and_complete_import(signed_st
         views.read_view(library, desktop)
 
 
-def test_signed_tracker_requires_distinct_station_and_identical_home(signed_store, monkeypatch, tmp_path):
+@pytest.mark.parametrize('change', ['', 'dual'])
+def test_signed_tracker_requires_distinct_station_and_identical_home(signed_store, monkeypatch, tmp_path, change):
     from ascent_core import tracker_bench as bench, tracker_payload, tracker_station as station
     from ascent_core import widget_update_store as updates
     prior, _ = tracker_fixture()
-    new, data = tracker_fixture(version='0.2.1')
+    new, data = tracker_fixture(change, version='0.2.1')
     base = encode(doc(prior))
     raw = encode(doc(prior, new, sequence=2))
     name = new['package']['name']
@@ -745,9 +802,12 @@ def test_signed_tracker_requires_distinct_station_and_identical_home(signed_stor
     monkeypatch.setattr(bench, 'STATUS_DESKTOP_BUNDLE', home)
     monkeypatch.setattr(bench, 'BUNDLES', {**bench.BUNDLES, home: ('test', '0' * 64)})
     monkeypatch.setattr(station, 'EXTRA_INVENTORIES', {})
+    monkeypatch.setattr(station, 'EXTRA_PROFILES', {})
     # Only the archive expansion boundary is simulated here.
     inventory = SimpleNamespace(current=station.PACKAGED.current, tree='new')
-    monkeypatch.setattr(tracker_payload, 'prepare', lambda *a, **k: SimpleNamespace(inventory=inventory))
+    profiles = {'vrx.max.wf', 'vrx.max.hf'} if change == 'dual' else {'vrx.max.wf'}
+    package = SimpleNamespace(inventory=inventory, profiles=frozenset(profiles))
+    monkeypatch.setattr(tracker_payload, 'prepare', lambda *a, **k: package)
     with pytest.raises(PackageInvalid, match='Home adapter'):
         updates._activate_tracker(store, approved)
     bench.BUNDLES[home] = ('test', new['provider']['sha256'])
@@ -756,10 +816,14 @@ def test_signed_tracker_requires_distinct_station_and_identical_home(signed_stor
     inventory.current, inventory.tree = 'distinct', station.PACKAGED.tree
     with pytest.raises(PackageInvalid, match='Ambiguous'):
         updates._activate_tracker(store, approved)
-    assert not station.EXTRA_INVENTORIES and name not in bench.BUNDLES
+    assert not station.EXTRA_INVENTORIES and not station.EXTRA_PROFILES and name not in bench.BUNDLES
     assert not bench.manager_release_supported('tracker', 'update', 'tracker-max-wf-0.2.1')
     inventory.tree = 'new'
     updates._activate_tracker(store, approved)
+    assert station.EXTRA_PROFILES['0.2.1'] == package.profiles
+    assert station.package_supported('0.2.1', 'vrx.max.wf', 'Ascent_VRX_Max_19_2_17')
+    assert station.package_supported('0.2.1', 'vrx.max.hf', 'Ascent_VRX_Max_19_2_17') == (change == 'dual')
+    assert not station.package_supported('0.2.0', 'vrx.max.hf', 'Ascent_VRX_Max_19_2_17')
     assert bench.manager_release_supported('tracker', 'update', 'tracker-max-wf-0.2.1')
     assert not bench.manager_release_supported('tracker', 'update', 'tracker-max-wf-0.2.2')
     (tmp_path / name).write_bytes(data)

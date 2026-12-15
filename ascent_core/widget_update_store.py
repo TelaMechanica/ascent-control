@@ -171,7 +171,7 @@ def _activate_tracker(store, approved):
             or store.baseline != bench.station_catalog() or station.EXTRA_INVENTORIES):
         raise PackageInvalid('Invalid Tracker activation request')
     catalog = bench._active_catalog
-    inventories, packages, pins = {}, {}, {}
+    inventories, packages, pins, profiles = {}, {}, {}, {}
     settings = {station.PACKAGED.current, station.recovery._CURRENT}
     trees = {station.PACKAGED.tree, station.recovery._TREE}
     for name, digest in approved.items():
@@ -193,6 +193,7 @@ def _activate_tracker(store, approved):
             raise PackageInvalid('Ambiguous Tracker station identity')
         settings.add(inventory.current)
         trees.add(inventory.tree)
+        profiles[version] = package.profiles
         inventories[version] = inventory
         packages[version] = name
         pins[name] = (version, digest)
@@ -201,6 +202,7 @@ def _activate_tracker(store, approved):
     bench.STATION_PACKAGES = {**bench.STATION_PACKAGES, **packages}
     bench.HOME_PROVIDERS = (*bench.HOME_PROVIDERS, *pins)
     station.EXTRA_INVENTORIES = inventories
+    station.EXTRA_PROFILES = profiles
     bench._active_catalog = catalog
 
 

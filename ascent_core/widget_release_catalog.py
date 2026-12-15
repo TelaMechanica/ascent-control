@@ -132,8 +132,14 @@ def _tracker_component(archive, manifest, entry, provider, manifest_name):
         _fields(manifest, 'id schema version profiles')
         _check(manifest['schema'] == 'ascent.receiver_widget_bundle.v1'
                and manifest['version'] == entry['version'], 'Tracker station version differs')
-        _fields(manifest['profiles'], 'vrx.max.wf')
-        profile = manifest['profiles']['vrx.max.wf']
+        profiles = manifest['profiles']
+        _check(isinstance(profiles, dict)
+               and profiles.keys() in ({'vrx.max.wf'}, {'vrx.max.wf', 'vrx.max.hf'}),
+               'Invalid Tracker station profiles')
+        profile = profiles['vrx.max.wf']
+        # The station ZIP has one shared payload and one settings archive.
+        if 'vrx.max.hf' in profiles:
+            _check(profiles['vrx.max.hf'] == profile, 'Tracker station profiles differ')
         _fields(profile, 'source_commit files')
         _check(isinstance(profile['source_commit'], str)
                and re.fullmatch('[0-9a-f]{40}', profile['source_commit']),

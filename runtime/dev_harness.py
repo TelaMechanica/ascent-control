@@ -1140,10 +1140,19 @@ def netrunner_widget_action(body):
             from ascent_core import tracker_station
             args = (service, (binding, body['expected_target']), session['boot_id'],
                     body['action'], local_settings.widget_library_root(), local_settings.config_root())
+            receiver = body['expected_target']
             if body['release_id'] == tracker_station.RELEASE:
+                if not tracker_station.legacy_supported(receiver):
+                    raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
                 tracker_station.apply(*args)
             else:
-                tracker_station.apply_package(*args, body['release_id'].removeprefix('tracker-max-wf-'))
+                profile = tracker_station.receiver_profile(receiver)
+                prefix = 'tracker-max-hf-' if profile == 'vrx.max.hf' else 'tracker-max-wf-'
+                version = body['release_id'].removeprefix(prefix)
+                if (not profile or not body['release_id'].startswith(prefix)
+                        or not tracker_station.package_supported(version, profile, receiver.get('firmware'))):
+                    raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
+                tracker_station.apply_package(*args, version)
             return {'ok': True, 'widget_id': 'tracker', 'action': body['action']}
         if body['widget_id'] == 'mapster':
             from ascent_core.mapster_status import CLASSIC_RELEASES, INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE

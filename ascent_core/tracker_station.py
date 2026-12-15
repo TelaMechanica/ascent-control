@@ -1,4 +1,4 @@
-"""Widget Manager admission for the legacy and packaged two-way Max WF station."""
+"""Widget Manager admission for the legacy WF and packaged two-way Max stations."""
 from hashlib import sha256
 from pathlib import Path
 import re
@@ -14,17 +14,20 @@ RELEASE = 'tracker-max-wf-station'
 _FAILURES = (OSError, ValueError, EOFError, tarfile.TarError, subprocess.TimeoutExpired)
 
 
-def _supported(receiver):
-    return (str(receiver.get('device_name')).lower() == 'ascent_vrx_max_wf'
-            and receiver.get('firmware') == 'Ascent_VRX_Max_19_2_17'
-            and receiver.get('hardware') == 'Ascent-VRX-Max-V2.2-10.0'
-            and isinstance(receiver.get('serial_number'), str) and bool(receiver['serial_number'].strip()))
+def receiver_profile(receiver):
+    return recovery.station_profile(receiver.get('device_name'), receiver.get('hardware'),
+                                    receiver.get('firmware'), receiver.get('serial_number'))
+
+
+def legacy_supported(receiver):
+    return (receiver_profile(receiver) == 'vrx.max.wf'
+            and receiver.get('firmware') == 'Ascent_VRX_Max_19_2_17')
 
 
 def _private(config, receiver, create=False):
     # Scope recovery to the physical unit, not a changing USB path, boot
     # or browser-selected folder. Never return the folder over HTTP.
-    if not _supported(receiver):
+    if not legacy_supported(receiver):
         raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
     key = sha256(('ascent.tracker.station.v1\0' + receiver['serial_number']).encode()).hexdigest()
     path = Path(config)
@@ -72,7 +75,7 @@ def _probe(service, reviewed_target, boot_id, script):
     service._require()
     target = service._selector.capture()
     if (not boot_id or reviewed_target != (target.binding, service._widget_target_document(target))
-            or not _supported(reviewed_target[1])):
+            or not receiver_profile(reviewed_target[1])):
         raise AccessDenied('RECEIVER_BINDING_CHANGED')
     with service.enrolled(target, key_type=None) as enrollment:
         enrollment.check()
@@ -101,7 +104,7 @@ if [ "$resume" = yes ]; then echo TRACKER_RESUME; exit 0; fi
 
 def observation(service, reviewed_target, boot_id, inventory, library, config):
     receiver = reviewed_target[1]
-    if not _supported(receiver):
+    if not receiver_profile(receiver):
         return inventory
     try:
         packaged = _package_observation(service, reviewed_target, boot_id, inventory, library, config)
@@ -109,6 +112,8 @@ def observation(service, reviewed_target, boot_id, inventory, library, config):
         return inventory
     if packaged is not None:
         return packaged
+    if not legacy_supported(receiver):
+        return inventory
     live = (inventory.get('state') == 'running' and inventory.get('legacy') is True
             and inventory.get('startup') is True)
     if not (live or inventory.get('state') == 'absent' or
@@ -149,7 +154,7 @@ def observation(service, reviewed_target, boot_id, inventory, library, config):
 
 def apply(service, reviewed_target, boot_id, action, library, config):
     receiver = reviewed_target[1]
-    if action not in ('install', 'unload', 'recover') or not _supported(receiver):
+    if action not in ('install', 'unload', 'recover') or not legacy_supported(receiver):
         raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
     if action == 'unload' and not _desktop(library):
         raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
@@ -184,6 +189,19 @@ PACKAGED = recovery.StationInventory(
 
 
 EXTRA_INVENTORIES = {}
+EXTRA_PROFILES = {}
+
+
+def package_supported(version, profile, firmware):
+    if version == tracker_bench.STATION_VERSION:
+        return profile == 'vrx.max.wf' and firmware == 'Ascent_VRX_Max_19_2_17'
+    profiles = EXTRA_PROFILES.get(version, ())
+    if version not in EXTRA_INVENTORIES or profile not in profiles:
+        return False
+    if profile == 'vrx.max.wf' and firmware == 'Ascent_VRX_Max_19_2_17':
+        return True
+    return (profiles == recovery.DUAL_PROFILES
+            and firmware in ('Ascent_VRX_Max_19_2_14', 'Ascent_VRX_Max_19_2_17'))
 
 
 def _inventory(version):
@@ -249,7 +267,7 @@ def _package_state(service, reviewed_target, boot_id, version=tracker_bench.STAT
             'TRACKER_PARKED\n': 'parked'}.get(reply.get('stdout'))
 
 
-def _selected_version(service, reviewed_target, boot_id):
+def _selected_version(service, reviewed_target, boot_id, fallback):
     # This read selects a verifier only. The full tree is independently checked
     # under the installation lock before it can be reported or replaced.
     if not EXTRA_INVENTORIES:
@@ -266,7 +284,9 @@ echo NONE
     reply = _probe(service, reviewed_target, boot_id, script)
     if reply.get('rc') == 0:
         link = reply.get('stdout')
-        if link in ('NONE\n', PACKAGED.current + '\n', recovery._CURRENT + '\n'):
+        if link == 'NONE\n':
+            return tracker_bench.STATION_VERSION if legacy_supported(reviewed_target[1]) else fallback
+        if link in (PACKAGED.current + '\n', recovery._CURRENT + '\n'):
             return tracker_bench.STATION_VERSION
         for version, inventory in EXTRA_INVENTORIES.items():
             if link == inventory.current + '\n':
@@ -274,19 +294,23 @@ echo NONE
     raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
 
 
-def _available(library):
-    versions = [v for v in EXTRA_INVENTORIES if _imported(library, v) is not None]
-    if _imported(library) is not None:
+def _available(library, profile, firmware):
+    versions = [v for v in EXTRA_INVENTORIES
+                if package_supported(v, profile, firmware) and _imported(library, v) is not None]
+    if package_supported(tracker_bench.STATION_VERSION, profile, firmware) and _imported(library) is not None:
         versions.append(tracker_bench.STATION_VERSION)
     return sorted(versions, key=tracker_bench.station_version_key, reverse=True)
 
 
 def _package_observation(service, reviewed_target, boot_id, inventory, library, config):
-    versions = _available(library)
+    receiver = reviewed_target[1]
+    profile = receiver_profile(receiver)
+    firmware = receiver.get('firmware')
+    versions = _available(library, profile, firmware)
     live = (inventory.get('state') == 'running' and inventory.get('legacy') is True
             and inventory.get('startup') is True)
     if live:
-        if versions and _inspect(service, reviewed_target, boot_id, 'unload') == 'unload':
+        if versions and legacy_supported(receiver) and _inspect(service, reviewed_target, boot_id, 'unload') == 'unload':
             return dict(inventory, station_action='unload', package_action='update',
                         package_version=versions[0], package_eligible=True)
         return None
@@ -294,7 +318,12 @@ def _package_observation(service, reviewed_target, boot_id, inventory, library, 
         return None
     if not versions and inventory.get('state') != 'unknown':
         return None
-    selected = _selected_version(service, reviewed_target, boot_id)
+    if not legacy_supported(receiver) and not any(
+            package_supported(v, profile, firmware) for v in EXTRA_INVENTORIES):
+        return None
+    selected = _selected_version(service, reviewed_target, boot_id, versions[0] if versions else None)
+    if not package_supported(selected, profile, firmware):
+        return None
     state = _package_state(service, reviewed_target, boot_id, selected)
     if state == 'unload':
         row = dict(state='running', startup=True, version=selected, package_version=selected)
@@ -310,6 +339,8 @@ def _package_observation(service, reviewed_target, boot_id, inventory, library, 
         row = dict(state='interrupted', package_action='recover', package_version=selected)
         if state == 'parked':
             row.update(parked=True, alternatives=versions)
+            if not legacy_supported(receiver):
+                return row
             try:
                 _retained(_private(config, reviewed_target[1]))
                 row['rollback_available'] = True
@@ -319,7 +350,7 @@ def _package_observation(service, reviewed_target, boot_id, inventory, library, 
     return None
 
 
-def _prepared(library, version):
+def _prepared(library, version, profile):
     from .tracker_payload import prepare
     inventory = _inventory(version)
     data = (_imported(library) if version == tracker_bench.STATION_VERSION
@@ -327,7 +358,7 @@ def _prepared(library, version):
     if data is None:
         raise AccessDenied('TRACKER_PACKAGE_REQUIRED')
     name = tracker_bench.STATION_PACKAGES[version]
-    package = prepare(tracker_bench.manager_catalog(), name, data, profile='vrx.max.wf')
+    package = prepare(tracker_bench.manager_catalog(), name, data, profile=profile)
     if package.inventory != inventory or package.version != version:
         raise AccessDenied('TRACKER_RECOVERY_UNVERIFIED')
     return data, package
@@ -336,14 +367,18 @@ def _prepared(library, version):
 def apply_package(service, reviewed_target, boot_id, action, library, config,
                   version=tracker_bench.STATION_VERSION):
     receiver = reviewed_target[1]
-    if not _supported(receiver) or not boot_id:
+    profile = receiver_profile(receiver)
+    if not boot_id or not package_supported(version, profile, receiver.get('firmware')):
         raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
     try:
-        data, station = _prepared(library, version)
+        data, station = _prepared(library, version, profile)
         path = previous = None
         required = {version: data}
-        selected = _selected_version(service, reviewed_target, boot_id)
-        if action == 'update' and _inspect(service, reviewed_target, boot_id, 'unload') == 'unload':
+        selected = _selected_version(service, reviewed_target, boot_id, version)
+        if not package_supported(selected, profile, receiver.get('firmware')):
+            raise AccessDenied('TRACKER_PROFILE_UNSUPPORTED')
+        if (action == 'update' and legacy_supported(receiver)
+                and _inspect(service, reviewed_target, boot_id, 'unload') == 'unload'):
             path = _private(config, receiver, create=True)
             operation = 'update'
         else:
@@ -353,7 +388,7 @@ def apply_package(service, reviewed_target, boot_id, action, library, config,
                 if ((action == 'update') != newer or state not in ('unload', 'parked')
                         or (state == 'parked' and newer)):
                     raise AccessDenied('TRACKER_PREFLIGHT_UNCONFIRMED')
-                required[selected], previous = _prepared(library, selected)
+                required[selected], previous = _prepared(library, selected, profile)
                 operation = 'switch' if state == 'unload' else 'replace_parked'
             else:
                 operation = {('install', 'seed'): 'seed', ('install', 'restore'): 'restore',

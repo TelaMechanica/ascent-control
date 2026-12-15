@@ -138,8 +138,12 @@ def manager_release_supported(widget, action, release_id):
             continue
         version = row['version']
         if widget == 'tracker':
-            if (STATION_PACKAGES.get(version) == row['package']['name']
-                    and release_id == 'tracker-max-wf-' + version):
+            from . import tracker_station
+            if STATION_PACKAGES.get(version) != row['package']['name']:
+                continue
+            if (release_id == 'tracker-max-wf-' + version or
+                    (release_id == 'tracker-max-hf-' + version and
+                     'vrx.max.hf' in tracker_station.EXTRA_PROFILES.get(version, ()))):
                 return action in ('install', 'update', 'unload', 'recover', 'rollback')
             continue
         identity = UNIFIED_WIDGET_SPECS.get(row['package']['name'])
@@ -660,49 +664,58 @@ def receiver_lifecycle(report, packages):
         widgets['picker']['page_source'] = source
 
     if 'tracker_inventory' in report:
+        from . import tracker_station
+        station_profile = tracker_station.receiver_profile(receiver) if bound else None
+        prefix = 'tracker-max-hf-' if station_profile == 'vrx.max.hf' else 'tracker-max-wf-'
+        supported = {v for v in STATION_PACKAGES if tracker_station.package_supported(
+            v, station_profile, receiver.get('firmware'))} if station_profile else set()
+        can_use_legacy = bound and tracker_station.legacy_supported(receiver)
         tracker = report['tracker_inventory'] or {}
-        observed = tracker.get('state') if family == 'max' else None
-        legacy = (observed in ('running', 'runtime_unavailable') and tracker.get('legacy') is True
+        # Keep read-only legacy telemetry visible with incomplete board details.
+        # All action offers still require the matching station hardware profile.
+        known_wf = profile.get('definition_id') == 'vrx.max.wf'
+        observed = tracker.get('state') if station_profile or known_wf else None
+        legacy = (known_wf and observed in ('running', 'runtime_unavailable') and tracker.get('legacy') is True
                   and type(tracker.get('startup')) is bool)
         action = tracker.get('station_action')
-        interrupted = observed == 'interrupted' and action == 'recover'
+        interrupted = can_use_legacy and observed == 'interrupted' and action == 'recover'
         package_action = tracker.get('package_action')
         version = tracker.get('version')
         selected = tracker.get('package_version', STATION_VERSION)
-        current = (observed == 'running' and version in STATION_PACKAGES
+        current = (observed == 'running' and version in supported
                    and tracker.get('startup') is True and not legacy)
         interrupted = interrupted or (observed == 'interrupted' and package_action == 'recover')
         offers = []
-        if ((legacy and observed == 'running' and tracker['startup'] and action == 'unload')
+        if can_use_legacy and ((legacy and observed == 'running' and tracker['startup'] and action == 'unload')
                 or (package_action is None and (interrupted or (observed == 'absent' and action == 'install')))):
             offers.append(dict(action=action, id='tracker-max-wf-station', version='Legacy'))
         if ((package_action == 'install' and observed == 'absent')
-                or (package_action == 'update' and legacy and observed == 'running' and tracker['startup'])
+                or (package_action == 'update' and can_use_legacy and legacy and observed == 'running' and tracker['startup'])
                 or (package_action == 'unload' and current)
                 or (package_action == 'recover' and interrupted)):
-            if selected in STATION_PACKAGES:
-                offers.append(dict(action=package_action, id='tracker-max-wf-' + selected, version=selected))
-                if interrupted and tracker.get('rollback_available') is True:
-                    offers.append(dict(action='rollback', id='tracker-max-wf-' + selected, version='Legacy'))
+            if selected in supported:
+                offers.append(dict(action=package_action, id=prefix + selected, version=selected))
+                if can_use_legacy and interrupted and tracker.get('rollback_available') is True:
+                    offers.append(dict(action='rollback', id=prefix + selected, version='Legacy'))
             if current or (interrupted and tracker.get('parked')):
                 for other in tracker.get('alternatives', ()):
-                    if other not in STATION_PACKAGES or other == selected:
+                    if selected not in supported or other not in supported or other == selected:
                         continue
                     newer = station_version_key(other) > station_version_key(selected)
                     if current or not newer:
                         offers.append(dict(action='update' if newer else 'rollback',
-                                           id='tracker-max-wf-' + other, version=other))
+                                           id=prefix + other, version=other))
         widget('tracker', observed if legacy or current or interrupted or observed == 'absent' else 'unknown',
                version if current else None, offers, ('recover',) if interrupted else ())
         if current:
             widgets['tracker']['startup'] = True
         if (legacy or current) and tracker.get('station_reason') == 'tracker_package_required':
             widgets['tracker']['operations']['unload']['reason'] = 'tracker_package_required'
-        if legacy and observed == 'running' and tracker['startup'] and tracker.get('package_eligible'):
-            widgets['tracker']['importable_upgrades'] = list(STATION_PACKAGES)
+        if can_use_legacy and legacy and observed == 'running' and tracker['startup'] and tracker.get('package_eligible'):
+            widgets['tracker']['importable_upgrades'] = [v for v in STATION_PACKAGES if v in supported]
         if current:
             widgets['tracker']['importable_upgrades'] = [
-                v for v in STATION_PACKAGES if station_version_key(v) > station_version_key(version)]
+                v for v in STATION_PACKAGES if v in supported and station_version_key(v) > station_version_key(version)]
         if legacy:
             widgets['tracker'].update(legacy=True, startup=tracker['startup'])
 

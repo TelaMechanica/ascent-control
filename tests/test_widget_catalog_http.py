@@ -529,7 +529,8 @@ def test_tracker_station_http_contract(server, monkeypatch, tmp_path, action):
 
     boot = '12345678-1234-1234-1234-123456789abc'
     binding = SimpleNamespace(selection_epoch=12)
-    target = dict(device_id='fixture')
+    target = dict(device_id='fixture', device_name='Ascent_VRX_Max_WF', serial_number='fixture',
+                  firmware='Ascent_VRX_Max_19_2_17', hardware='Ascent-VRX-Max-V2.2-10.0')
     service = SimpleNamespace(widget_manager_session=lambda **_: (binding, {'boot_id': boot}))
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
@@ -556,7 +557,8 @@ def test_unified_tracker_requires_matching_boot_and_generation(server, monkeypat
 
     boot = '12345678-1234-1234-1234-123456789abc'
     binding = SimpleNamespace(selection_epoch=7)
-    target = dict(device_id='fixture')
+    target = dict(device_id='fixture', device_name='Ascent_VRX_Max_WF', serial_number='fixture',
+                  firmware='Ascent_VRX_Max_19_2_17', hardware='Ascent-VRX-Max-V2.2-10.0')
     service = SimpleNamespace(widget_manager_session=lambda **_: (binding, {'boot_id': boot}))
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
@@ -706,3 +708,52 @@ def test_classic_first_load_reports_missing_prerequisite(monkeypatch, tmp_path, 
     target = {'device_name': 'Ascent_VRX'}
     inventory = service.picker_classic_inventory(reviewed_target=target, boot_id='boot', library=tmp_path)
     assert inventory == {'state': 'Unknown', 'lifecycle_reason': reason}
+
+
+@pytest.mark.parametrize('variant,board', [('HF', '3.0'), ('WF', '10.0')])
+@pytest.mark.parametrize('fw', ['14', '17'])
+def test_tracker_dual_profile_offers_match_dispatch(server, monkeypatch, tmp_path, variant, board, fw):
+    from types import SimpleNamespace
+    from ascent_core import tracker_station as station, tracker_bench as bench
+
+    version = '0.2.1'
+    name = 'ascent-tracker-0.2.1.zip'
+    target = dict(device_id='fixture', device_name='Ascent_VRX_Max_' + variant,
+                  hardware='Ascent-VRX-Max-V2.2-' + board, serial_number='fixture',
+                  firmware='Ascent_VRX_Max_19_2_' + fw)
+    boot = '12345678-1234-1234-1234-123456789abc'
+    session = {'boot_id': boot, 'receiver_id': 'fixture'}
+    binding = SimpleNamespace(selection_epoch=7)
+    service = SimpleNamespace(widget_manager_session=lambda **_: (binding, session))
+    monkeypatch.setattr(app, '_receiver_service', lambda: service)
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path/'widgets')
+    calls = []
+    monkeypatch.setattr(station, 'apply_package', lambda *args: calls.append(args[-1]))
+    monkeypatch.setattr(station, 'apply', lambda *args: pytest.fail('Legacy route called'))
+    rows = list(bench._catalog_rows(bench.manager_catalog()))
+    rows.append(dict(widget='tracker', version=version, package=dict(name=name)))
+    monkeypatch.setattr(bench, '_catalog_rows', lambda _: rows)
+    monkeypatch.setitem(bench.STATION_PACKAGES, version, name)
+    monkeypatch.setitem(station.EXTRA_INVENTORIES, version, object())
+    monkeypatch.setitem(station.EXTRA_PROFILES, version, frozenset({'vrx.max.hf', 'vrx.max.wf'}))
+    report = dict(receiver=target, receiver_session=session,
+                  tracker_inventory=dict(state='running', version=version, startup=True,
+                                         package_version=version, package_action='unload',
+                                         alternatives=['0.2.0']))
+    operations = bench.receiver_lifecycle(report, [])['widgets']['tracker']['operations']
+    expected = 'tracker-max-' + variant.lower() + '-' + version
+    assert operations['unload']['offers'] == [dict(release_id=expected, receiver_payload_version=version)]
+    assert operations['rollback']['available'] == (variant == 'WF' and fw == '17')
+    body = dict(widget_id='tracker', action='unload', expected_target=target, confirm=True,
+                expected_boot_id=boot, expected_selection_epoch=7, release_id=expected)
+    endpoint = '/api/widgets/manager/action'
+    other = 'wf' if variant == 'HF' else 'hf'
+    invalid = ['tracker-max-' + other + '-' + version, 'tracker-max-hf-0.2.0']
+    if variant == 'HF' or fw == '14':
+        invalid.extend([bench.STATION_RELEASE, station.RELEASE])
+    for bad in invalid:
+        assert request(server, 'POST', endpoint, token=TOKEN, body=dict(body, release_id=bad))[0] == 409
+    assert not calls
+    assert request(server, 'POST', endpoint, token=TOKEN, body=body)[0] == 200
+    assert calls == [version]

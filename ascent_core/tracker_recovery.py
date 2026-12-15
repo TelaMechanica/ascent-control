@@ -1,4 +1,4 @@
-"""Exact two-way station recovery for the measured Ascent VRX Max WF release.
+"""Two-way station recovery for legacy Max WF and profile-bound Max packages.
 
 Host-only entry points. The receiver shell never runs a Python recovery agent.
 Only reviewed application files cross the wire. Position, grid, old rollback
@@ -14,6 +14,7 @@ import re
 import tarfile
 from tempfile import TemporaryFile, NamedTemporaryFile
 
+from .receiver_profiles import widget_dependency_plan
 from .service_access import AccessDenied
 from .receiver_ssh import _capture_keyscan, netrunner_boot_guard
 
@@ -33,6 +34,7 @@ _LINKS = {
     'python/lib/python3.11/_sysconfigdata__linux_aarch64-linux-gnu.py': '_sysconfigdata__aarch64-linux-gnu.py',
 }
 _MAX = 24 * 1024 * 1024
+DUAL_PROFILES = frozenset({'vrx.max.wf', 'vrx.max.hf'})
 
 
 def _require(ok):
@@ -739,6 +741,18 @@ def _restore_stream(command, archive):
     return launcher, script + archive
 
 
+def station_profile(name, hardware, firmware, serial):
+    """Require the reported Max model, matching board and tagged release."""
+    if not isinstance(serial, str) or not serial.strip() or not isinstance(name, str):
+        return None
+    model = {'ascent_vrx_max_wf': 'Ascent_VRX_max_WF',
+             'ascent_vrx_max_hf': 'Ascent_VRX_max_HF'}.get(name.lower())
+    if not model or firmware not in ('Ascent_VRX_Max_19_2_14', 'Ascent_VRX_Max_19_2_17'):
+        return None
+    plan = widget_dependency_plan(model, hardware, firmware)
+    return plan['definition_id'] if plan else None
+
+
 def run(service, reviewed_target, boot_id, operation, path, *, before_unload=None, station=None, previous=None):
     """Private local recovery only. Use a private existing directory for backup/unload.
 
@@ -748,9 +762,16 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
     service._require()
     target = service._selector.capture()
     _require(reviewed_target == (target.binding, service._widget_target_document(target)))
-    _require(target.serial_number and target.device_name.lower() == 'ascent_vrx_max_wf'
-             and target.hardware == 'Ascent-VRX-Max-V2.2-10.0'
-             and target.firmware == 'Ascent_VRX_Max_19_2_17')
+    profile = station_profile(target.device_name, target.hardware, target.firmware, target.serial_number)
+    _require(profile is not None)
+    legacy = profile == 'vrx.max.wf' and target.firmware == 'Ascent_VRX_Max_19_2_17'
+    if not legacy:
+        # update and rollback transfer the legacy WF archive. Signed-to-signed
+        # upgrades and rollback use switch and replace_parked instead.
+        _require(station is not None and operation not in ('update', 'rollback'))
+    for package in (station, previous):
+        if package is not None:
+            _require(package.profile == profile and (legacy or package.profiles == DUAL_PROFILES))
     if station is None:
         _require(operation in ('backup', 'unload', 'restore'))
     else:

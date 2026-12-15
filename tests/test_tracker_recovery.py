@@ -655,14 +655,10 @@ def test_candidate_space_and_failed_start_preserve_the_original(rig, monkeypatch
     assert (rig.root / 'position.conf').read_bytes() == b'never transfer'
 
 
-@pytest.mark.parametrize('fault', ['none', 'lost_unload', 'lost_restore', 'startup_failure', 'partial_removal'])
-def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
+def _manager_shell(rig, monkeypatch, receiver):
     from contextlib import nullcontext
     from unittest.mock import Mock
     from ascent_core import tracker_station as station
-
-    receiver = dict(device_name='Ascent_VRX_Max_WF', firmware='Ascent_VRX_Max_19_2_17',
-                    hardware='Ascent-VRX-Max-V2.2-10.0', serial_number='fixture-only', device_id='local')
     target = SimpleNamespace(binding=7, **receiver)
     reviewed = (target.binding, receiver)
     service = Mock()
@@ -687,10 +683,20 @@ def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
     service._read_widget_session.side_effect = read
     monkeypatch.setattr(tr, '_capture_keyscan', transfer)
     monkeypatch.setattr(station, '_desktop', lambda library: True)
+    return service, reviewed, transfer
+
+
+@pytest.mark.parametrize('fault', ['none', 'lost_unload', 'lost_restore', 'startup_failure', 'partial_removal'])
+def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
+    from ascent_core import tracker_station as station
+    receiver = dict(device_name='Ascent_VRX_Max_WF', firmware='Ascent_VRX_Max_19_2_17',
+                    hardware='Ascent-VRX-Max-V2.2-10.0', serial_number='fixture-only', device_id='local')
+    service, reviewed, transfer = _manager_shell(rig, monkeypatch, receiver)
     from ascent_core import tracker_payload as stage, tracker_bench as bench
     monkeypatch.setattr(stage, '_LINKS', tr._LINKS)
     inventory, archive = _candidate(rig, _backup(rig))
-    package = SimpleNamespace(inventory=inventory, application=archive, version=bench.STATION_VERSION)
+    package = SimpleNamespace(inventory=inventory, application=archive, version=bench.STATION_VERSION,
+                              profile='vrx.max.wf')
     monkeypatch.setattr(station, 'PACKAGED', inventory)
     monkeypatch.setattr(station, '_imported', lambda library: b'approved')
     monkeypatch.setattr(stage, 'prepare', lambda *a, **kw: package)
@@ -774,3 +780,86 @@ def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
     assert (rig.root/'position.conf').read_bytes() == b'never transfer'
     assert (rig.root/'.old/history').read_bytes() == b'preserved'
     assert rig.rtc.read_bytes() == b'rtc'
+
+
+@pytest.mark.parametrize('variant,board,release', [
+    ('HF', '3.0', '14'), ('HF', '3.0', '17'), ('WF', '10.0', '14'),
+])
+def test_dual_profile_station_requires_signed_coverage(rig, monkeypatch, variant, board, release):
+    from ascent_core import tracker_station as station, tracker_bench as bench, tracker_payload as stage
+
+    receiver = dict(device_name='Ascent_VRX_Max_' + variant, firmware='Ascent_VRX_Max_19_2_' + release,
+                    hardware='Ascent-VRX-Max-V2.2-' + board, serial_number='fixture-only', device_id='local')
+    profile = 'vrx.max.' + variant.lower()
+    service, reviewed, _ = _manager_shell(rig, monkeypatch, receiver)
+    assert station.receiver_profile(receiver) == profile
+    wrong = '10.0' if variant == 'HF' else '3.0'
+    assert station.receiver_profile(dict(receiver, hardware='Ascent-VRX-Max-V2.2-' + wrong)) is None
+    assert station.receiver_profile(dict(receiver, device_name='Ascent_VRX_Max')) is None
+    assert station.receiver_profile(dict(receiver, firmware='Ascent_VRX_Max_18_21_7')) is None
+    root = rig.tmp_path
+    version = '0.2.1'
+    monkeypatch.setattr(stage, '_LINKS', tr._LINKS)
+    inventory, archive = _candidate(rig, _backup(rig))
+    monkeypatch.setattr(station, 'EXTRA_INVENTORIES', {version: inventory})
+    monkeypatch.setitem(bench.STATION_PACKAGES, version, 'test.zip')
+    release_row = dict(widget='tracker', version=version, package={'name': 'test.zip'})
+    monkeypatch.setattr(bench, '_catalog_rows', lambda catalog: [release_row])
+    monkeypatch.setattr(station, 'EXTRA_PROFILES', {version: frozenset({'vrx.max.wf'})})
+
+    def observe(state):
+        return station.observation(service, reviewed, BOOT, state, root, root)
+
+    def apply(action, selected=version):
+        station.apply_package(service, reviewed, BOOT, action, root, root, selected)
+
+    absent = {'state': 'absent'}
+    assert observe(absent) == absent
+    for unsupported in (version, bench.STATION_VERSION):
+        with pytest.raises(tr.AccessDenied, match='TRACKER_PROFILE_UNSUPPORTED'):
+            apply('install', unsupported)
+    with pytest.raises(tr.AccessDenied):
+        station.apply(service, reviewed, BOOT, 'unload', root, root)
+    with pytest.raises(tr.AccessDenied):
+        tr.run(service, reviewed, BOOT, 'unload', root)
+    wrong_package = SimpleNamespace(profile=profile, profiles=frozenset({'vrx.max.wf'}), inventory=inventory)
+    with pytest.raises(tr.AccessDenied):
+        tr.run(service, reviewed, BOOT, 'restore', None, station=wrong_package, before_unload=lambda _: None)
+    service.enrolled.assert_not_called()
+
+    monkeypatch.setitem(station.EXTRA_PROFILES, version, frozenset({'vrx.max.wf', 'vrx.max.hf'}))
+
+    def imported(library, selected):
+        assert selected == version
+        return b'approved'
+
+    def prepared(catalog, name, data, **kwargs):
+        assert kwargs == {'profile': profile}
+        return SimpleNamespace(inventory=inventory, application=archive, version=version,
+                               profile=profile, profiles=station.EXTRA_PROFILES[version])
+
+    monkeypatch.setattr(station, '_imported', imported)
+    monkeypatch.setattr(stage, 'prepare', prepared)
+    live = dict(state='running', startup=True, legacy=True)
+    assert observe(live) == live
+    with pytest.raises(tr.AccessDenied, match='TRACKER_PROFILE_UNSUPPORTED'):
+        apply('update')
+    assert rig.root.exists()
+    # Start from a retained settings directory, with no installed release.
+    assert rig.execute('unload').returncode == 0
+    for _ in range(2):
+        offered = observe(absent)
+        assert offered['package_action'] == 'install' and offered['package_version'] == version
+        report = dict(receiver=receiver, receiver_session={'boot_id': BOOT, 'receiver_id': 'local'},
+                      tracker_inventory=offered)
+        widget = bench.receiver_lifecycle(report, [])['widgets']['tracker']
+        [load] = widget['operations']['load']['offers']
+        assert load['release_id'] == 'tracker-max-' + variant.lower() + '-' + version
+        apply('install')
+        row = observe({'state': 'unknown'})
+        assert row['version'] == version and row['alternatives'] == [version]
+        with pytest.raises(tr.AccessDenied, match='TRACKER_PROFILE_UNSUPPORTED'):
+            apply('rollback', bench.STATION_VERSION)
+        apply('unload')
+        assert (rig.held / 'position.conf').read_bytes() == b'never transfer'
+        assert rig.rtc.read_bytes() == b'rtc'
