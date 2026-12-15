@@ -70,7 +70,7 @@ def next_step(current, expected_config, goal):
 
 
 TAP = '35b27ea25dc1189bedacfcf15b4193103092bec0cb66421b2e0b3c62e9b5b4b7'
-HEADER = """(
+_BASE = """(
 set -eu
 umask 077
 base=/usrdata/ascent
@@ -86,18 +86,24 @@ match() {
     digest=$(sha256sum "$1") || return 1
     test "${digest%% *}" = "$2"
 }
-for path in "$base" "$dir" "$init" "$base/widget-deps-v1"; do
+for path in "$base" "$init" "$base/widget-deps-v1"; do
     test -d "$path" && test "$(readlink -f "$path")" = "$path" || exit 2
 done
 exec 9<"$base"
 flock -nx 9
-exec 8<"$dir"
-flock -nx 8
+"""
+_DORMANT = """
 absent "$base/.mapster-ownship-install.lock"
 absent "$dir/.config-lock"
 absent /tmp/ascent_ownship_supervisor.lock
 if pidof ascent_ownship >/dev/null; then exit 3; else test "$?" = 1; fi
 """
+_LOCK_DIRECTORY = """
+test -d "$dir" && test "$(readlink -f "$dir")" = "$dir" || exit 2
+exec 8<"$dir"
+flock -nx 8
+"""
+HEADER = _BASE + _LOCK_DIRECTORY + _DORMANT
 PUBLISH = """
 stage="${target%/*}/.ascent-ownship-stage-v1"
 if absent "$stage"; then
@@ -141,7 +147,7 @@ def command(data, before, config_digest, boot, goal):
 
 
 PACKAGE = 'ascent-ownship-max-1.0.0.zip'
-LABELS = ('legacy', 'staged', 'parked', 'independent')
+LABELS = ('legacy', 'staged', 'parked', 'independent', 'pending', 'standalone')
 PROBE = HEADER + """
 digest() {
     if absent "$1"; then echo -; return; fi
@@ -164,6 +170,10 @@ def inspect(text, config):
     if len(values) != 8 or any(not re.fullmatch(r'[0-9a-f]{64}|-', v) for v in values):
         raise ValueError('OWNSHIP_STATUS_INVALID')
     obs = Observation(*(None if v == '-' else v for v in values[:7]), values[-1] == TAP, False, False)
+    if (obs.legacy_watcher is None and obs.daemon == DAEMON and obs.config == config
+            and config and obs.telemetry_ready and obs.legacy_startup is None
+            and obs.retained_startup is None and obs.watcher == WATCH and obs.startup in (None, BOOT)):
+        return obs, 4 if obs.startup is None else 5
     next_step(obs, config, 'upgrade')
     return obs, STATES.index((obs.legacy_startup, obs.retained_startup, obs.watcher, obs.startup))
 
@@ -193,7 +203,7 @@ def transition(run, config, boot, data, goal, expected):
         raise ValueError('OWNSHIP_REQUEST_INVALID')
     before, index = observe(run, config, boot)
     end = 3 if goal == 'upgrade' else 0
-    if LABELS[index] != expected or index == end:
+    if index >= len(STATES) or LABELS[index] != expected or index == end:
         raise ValueError('OWNSHIP_STARTUP_CHANGED')
     for _ in range(abs(end - index)):
         script = command(data, before, config, boot, goal)
@@ -204,3 +214,55 @@ def transition(run, config, boot, data, goal, expected):
         if index != actual:
             raise ValueError('OWNSHIP_STARTUP_CHANGED')
     return LABELS[index]
+
+
+def install_command(data, config, boot, *, finish=False):
+    """Publish a new dormant Max service. Never adopt an unknown installation."""
+    from .receiver_ssh import netrunner_boot_guard
+    if not boot:
+        raise ValueError('OWNSHIP_SESSION_INVALID')
+    files = read_package(data)
+    # Acquire the same parent lock as migration. The directory is published
+    # before the hook so a power loss cannot boot an incomplete service.
+    script = _BASE + netrunner_boot_guard(boot) + '\n'
+    if finish:
+        script += _LOCK_DIRECTORY
+    script += _DORMANT + f"""
+absent "$old"
+absent "$saved"
+absent "$new"
+match "$base/widget-deps-v1/libascent_uart_mirror_tap.so" {TAP}
+"""
+    if finish:
+        script += """
+absent "$dir/supervisor.sh"
+"""
+    else:
+        script += """
+absent "$dir"
+tmp=$(mktemp -d "$base/.ownship-new.XXXXXX")
+trap 'rm -f "$tmp/ascent_ownship" "$tmp/config" "$tmp/ownship-watch.sh"; rmdir "$tmp"' EXIT
+"""
+        for name, value in [('config', config), ('ascent_ownship', files['ascent_ownship']),
+                            ('ownship-watch.sh', files['ownship-watch.sh'])]:
+            script += f"""
+(set -C; printf %s '{b64encode(value).decode()}' | base64 -d > "$tmp/{name}")
+match "$tmp/{name}" {sha256(value).hexdigest()}
+"""
+        script += """
+chmod 700 "$tmp/ascent_ownship" "$tmp/ownship-watch.sh"
+sync
+absent "$dir"
+mv -T "$tmp" "$dir"
+trap - EXIT
+"""
+    script += f"""
+match "$dir/ascent_ownship" {DAEMON}
+match "$watch" {WATCH}
+match "$dir/config" {sha256(config).hexdigest()}
+test -x "$dir/ascent_ownship" && test -x "$watch" || exit 2
+target="$new"
+expected={BOOT}
+"""
+    script += PUBLISH.replace('@DATA@', b64encode(files['S99zownship']).decode())
+    return script + 'sync\necho OWNSHIP_INSTALLED\n)'

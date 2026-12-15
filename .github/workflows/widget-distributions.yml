@@ -10,12 +10,12 @@ jobs:
   # The current ZIP also needs non-public build inputs. Check the public
   # source here and keep the complete reproducible 1.2.9 build below.
   picker-source:
-    name: Picker 1.2.10 public source and synthetic lifecycle
+    name: Picker 1.2.11 public source and synthetic lifecycle
     runs-on: ubuntu-24.04
     env:
-      PACKAGE: ascent-picker-1.2.10.zip
-      PACKAGE_SHA256: d97f820cd7a2c001305d40d602382821bcda78abdab82764d82d2254ec328f12
-      REVISION: 160ebda0fdcfdd55449faacd1a5f3e1f9c9a8cb7
+      PACKAGE: ascent-picker-1.2.11.zip
+      PACKAGE_SHA256: a1019fe29a0c9ecf5dd20dc44368879e136c1218e5dbce55d7110c9277cb8008
+      REVISION: 7b8ab1f5e8f01c7dabd44ffcfda158f6acb7f7e3
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

@@ -208,7 +208,7 @@ def support_archives(filename, *, bundled=False):
         extra = INDUSTRIAL_ARCHIVES if filename == INDUSTRIAL_PACKAGE else {}
         from .picker_unload import CLASSIC_ARCHIVES as startup, CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER
         return {**CLASSIC_ARCHIVES, **extra, **{name: startup[name] for name in (CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER)}}
-    if filename == 'ascent-picker-1.2.10.zip':
+    if filename in ('ascent-picker-1.2.10.zip', 'ascent-picker-1.2.11.zip'):
         from .picker_unload import CLASSIC_ARCHIVES
         return CLASSIC_ARCHIVES
     return {}

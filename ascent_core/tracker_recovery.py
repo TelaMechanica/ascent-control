@@ -11,6 +11,8 @@ import io
 import os
 from pathlib import Path, PurePosixPath
 import re
+import secrets
+from subprocess import TimeoutExpired
 import tarfile
 from tempfile import TemporaryFile, NamedTemporaryFile
 
@@ -981,6 +983,14 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
                 command = _command(boot_id, action, data)
             resume = _after_unload(service, operation, action, boot_id)
             command += resume
+            # The exit status can be lost during SSH teardown. Only a complete
+            # per-call receipt after the entire job (including panel handoff
+            # and EXIT traps) can substitute for that status. Never replay.
+            receipt = b''
+            if action in ('rehearse', 'unload'):
+                token = 'AC_TRACKER_DONE_' + secrets.token_hex(16)
+                receipt = (token + '\n').encode('ascii')
+                command = f'set -e\n(\n{command}\n)\necho {token}\n'
             if action in ('rehearse', 'restore', 'seed', 'rollback'):
                 command, data = _restore_stream(command, data)
             check()
@@ -992,8 +1002,20 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
                 if data:
                     source.write(data)
                     source.seek(0)
-                code, output = _capture_keyscan([*args, command], env, source=source, timeout=65,
-                                                limit=_MAX if action == 'backup' else 1024)
+                try:
+                    code, output = _capture_keyscan([*args, command], env, source=source, timeout=65,
+                                                    limit=_MAX if action == 'backup' else 1024)
+                except (AccessDenied, OSError, TimeoutExpired) as error:
+                    if isinstance(error, AccessDenied) and str(error) not in (
+                            'SSH_OBSERVATION_TIMEOUT', 'SSH_OBSERVATION_TOO_LARGE',
+                            'WIDGET_PROGRAM_RESPONSE_UNVERIFIED'):
+                        raise
+                    check()
+                    if action == 'backup':
+                        raise
+                    # A timeout cannot prove delivery, even if a child
+                    # process later reports a partial response.
+                    code, output = 255, b''
             check()
             if action == 'backup':
                 _require(code == 0)
@@ -1003,6 +1025,11 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
                 marker = b'TRACKER_SEEDED\n'
             if action == 'rehearse':
                 marker = b'TRACKER_REHEARSED\n'
+            if receipt and output.endswith(receipt) and code in (0, 255):
+                output = output[:-len(receipt)]
+                code = 0
+            elif receipt and code == 0:
+                code = 255
             if action == 'rehearse' and (code != 0 or output != marker):
                 if code == 81:
                     raise AccessDenied('TRACKER_RESTORE_SPACE')
@@ -1014,7 +1041,10 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
                     raise AccessDenied('TRACKER_ROLLED_BACK_' + reason[1].decode('ascii').upper())
             if resume and code == 0 and output == marker + b'PANEL_UNCONFIRMED\n':
                 raise AccessDenied('TRACKER_UNLOADED_PANEL_UNCONFIRMED')
-            _require(code == 0 and output == marker)
+            if code != 0 or output != marker:
+                if action == 'unload':
+                    raise AccessDenied('TRACKER_UNLOAD_UNCONFIRMED')
+                raise AccessDenied('TRACKER_INSTALL_UNCONFIRMED')
 
         if station is not None:
             # Every transfer is single-shot. A lost reply terminates the

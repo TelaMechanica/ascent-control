@@ -51,7 +51,7 @@
     },
     {
       "item_id": "88ecb7d5a7a95d123e074a142c547288701bc5f4c0fed7534e3bb854ac828f29",
-      "sha256": "d534f2954ba2fe3250a310bdc1aad4dc22e4620f6355c87881dbf46ed5f95df5",
+      "sha256": "981fdd0c9b9791c3c004669e51f86d308ce2fc8aef175afa6344eaff00a2d4cb",
       "findings": [
         "computer-label"
       ],

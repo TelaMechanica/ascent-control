@@ -79,6 +79,8 @@ esac
 
     def adapt(raw):
         text = raw[raw.index('set -eu'):]
+        if raw.startswith('set -e\n(\n'):
+            text = 'set -e\n(\n' + text
         text = text[:text.index('check_system()')] + '''
 check_system() { test "$(cat "$init/S99y-ascent-rtc")" = rtc; }
 check_data() { test "$(cat "$1/position.conf")" = "never transfer"; }
@@ -261,7 +263,9 @@ def test_host_transfer_rechecks_receiver_and_receipt(rig,monkeypatch):
         calls.append(action)
         result=rig.execute(action,payload)
         assert len(result.stdout) < limit
-        return result.returncode,result.stdout
+        receipt = script.splitlines()[-1].removeprefix('echo ')
+        suffix = (receipt + '\n').encode() if receipt.startswith('AC_TRACKER_DONE_') else b''
+        return result.returncode, result.stdout + suffix
     monkeypatch.setattr(tr, '_capture_keyscan',transfer)
     reviewed=('test','approved')
     path=tr.run(service,reviewed,BOOT,'unload',rig.tmp_path)
@@ -686,7 +690,7 @@ def _manager_shell(rig, monkeypatch, receiver):
     return service, reviewed, transfer
 
 
-@pytest.mark.parametrize('fault', ['none', 'lost_unload', 'lost_restore', 'startup_failure', 'partial_removal'])
+@pytest.mark.parametrize('fault', ['none', 'reset_complete', 'timeout_unload', 'reset_partial', 'reset_stale', 'lost_unload', 'lost_restore', 'startup_failure', 'partial_removal'])
 def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
     from ascent_core import tracker_station as station
     receiver = dict(device_name='Ascent_VRX_Max_WF', firmware='Ascent_VRX_Max_19_2_17',
@@ -706,8 +710,19 @@ def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
     def capture(args, env, source, timeout, limit):
         code, output = original(args, env, source, timeout, limit)
         if output.startswith(b'TRACKER_'):
-            delivered.append(output.strip())
-        if (fault, output.strip()) in [('lost_unload', b'TRACKER_UNLOADED'),
+            delivered.append(output.splitlines()[0])
+        if output.startswith((b'TRACKER_REHEARSED', b'TRACKER_UNLOADED')):
+            assert output.splitlines()[-1].startswith(b'AC_TRACKER_DONE_')
+            if fault == 'reset_complete':
+                return 255, output
+            if output.startswith(b'TRACKER_UNLOADED'):
+                if fault == 'timeout_unload':
+                    raise tr.AccessDenied('SSH_OBSERVATION_TIMEOUT')
+                if fault == 'reset_partial':
+                    return 255, output[:-1]
+                if fault == 'reset_stale':
+                    return 255, output.splitlines()[0] + b'\nAC_TRACKER_DONE_' + b'0'*32 + b'\n'
+        if (fault, output.partition(b'\n')[0]) in [('lost_unload', b'TRACKER_UNLOADED'),
                                       ('lost_restore', b'TRACKER_RESTORED')]:
             return 255, b''
         return code, output
@@ -732,11 +747,13 @@ def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
         assert marker in tr._RESTORE
         monkeypatch.setattr(tr, '_RESTORE', tr._RESTORE.replace(marker, 'if true; then'))
     fault_was_partial = fault == 'partial_removal'
-    if fault == 'none' or fault_was_partial:
+    if fault in ('none', 'reset_complete') or fault_was_partial:
         apply('update')
     else:
-        with pytest.raises(tr.AccessDenied):
+        with pytest.raises(tr.AccessDenied) as failure:
             apply('update')
+        if fault in ('timeout_unload', 'reset_partial', 'reset_stale', 'lost_unload'):
+            assert 'TRACKER_UNLOAD_UNCONFIRMED' in str(failure.value)
     assert delivered.count(b'TRACKER_UNLOADED') == 1
     assert station._retained(station._private(root, receiver)).is_file()
     if fault == 'startup_failure':
@@ -746,7 +763,7 @@ def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
         assert (rig.root/'host/b.py').read_bytes() == b'synthetic'
         assert (rig.root/'position.conf').read_bytes() == b'never transfer'
         return
-    if fault == 'lost_unload':
+    if fault in ('lost_unload', 'timeout_unload', 'reset_partial', 'reset_stale'):
         assert not rig.root.exists()
         assert observe({'state': 'absent'})['operations']['load']['available']
         fault = 'none'

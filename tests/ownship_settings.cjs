@@ -66,6 +66,15 @@ const reply={ok:true,data:{ok:true,state:'running',enabled:false,callsign:'',sta
   await rollback;
   assert.match(root.html,/Startup unconfirmed/);
   assert(!els['#ownshipRollback']);
+  const readEmpty=els['#ownshipRead'].onclick();
+  requests[7].resolve({ok:true,data:{ok:true,state:'absent',install_available:true,boot_id:'boot',selection_epoch:4}});
+  await readEmpty;
+  const install=els['#ownshipInstall'].onclick();
+  assert.equal(requests[8].body.startup,'install');
+  assert.strictEqual(requests[8].body.revision,null);
+  requests[8].resolve({ok:true,data:{...stopped,startup:'standalone',enabled:false}});
+  await install;
+  assert(!els['#ownshipRollback']&&!els['#ownshipUpgrade']);
   selected=null;
   context.bindOwnshipSettings();
   assert(!els['#ownshipRead']);

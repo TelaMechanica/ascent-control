@@ -253,6 +253,10 @@
               actionProblem='Tracker could not confirm the restore check. No stop request was sent. Refresh receiver status.';
             else if(reply?.error?.startsWith('TRACKER_ROLLED_BACK_'))
               actionProblem='Tracker could not finish unloading. The previous station restarted. Refresh receiver status.';
+            else if(reply?.error==='TRACKER_UNLOAD_UNCONFIRMED')
+              actionProblem='Tracker passed the restore check, but the receiver did not confirm removal. Check the refreshed startup and display status before retrying.';
+            else if(reply?.error==='TRACKER_INSTALL_UNCONFIRMED')
+              actionProblem='Tracker installation was not confirmed. Keep the saved copy and check the refreshed receiver status.';
             else if(reply?.error==='TRACKER_RECOVERY_UNVERIFIED')
               actionProblem='Tracker recovery could not be verified. Keep the saved copy and refresh this receiver.';
             else if(reply?.error==='PICKER_REVIEWED_PACKAGE_REQUIRED'||reply?.error==='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')

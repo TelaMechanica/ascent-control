@@ -1255,11 +1255,12 @@ tar -xf - -C "$stage"
             raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
         boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 70'
         pair = classic_pair()
+        prior = classic_pair('1.2.10')
         root = '/usrdata/ascent/native-widgets-v1'
         # The worker validates its supervisor, checksums and ownership before
         # every operation. A foreign paired receipt forbids even an unload.
         guard = boot_guard + '\n' + pair.probe().rstrip() + ' >/dev/null\n' + (
-            f'test "$previous" = absent || test "$previous" = {pair.digest} || exit 71\n')
+            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || exit 71\n')
         worker = 'classic-picker-lifecycle.sh'
         with ZipFile(BytesIO(kit)) as archive:
             if action != 'load':
@@ -1271,14 +1272,30 @@ if [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {pair.digest} ]; the
 {pair.verify(root)}
     ) >/dev/null
     echo PICKER_CLASSIC_PAIRED
-elif [ "$state" = PICKER_CLASSIC_ABSENT ] && [ "$previous" = {pair.digest} ]; then
+elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {prior.digest} ]; then
+    (
+{prior.verify(root)}
+    ) >/dev/null
+    echo PICKER_CLASSIC_PRIOR
+elif [ "$state" = PICKER_CLASSIC_ABSENT ] && [ "$previous" != absent ]; then
     echo PICKER_CLASSIC_PARTIAL
 else
     echo "$state"
 fi
 '''
                 else:
-                    command = guard + 'sh -s unload\n(\n' + pair.remove(root) + ') >/dev/null'
+                    command = guard + f"""
+sh -s unload
+if [ "$previous" = {prior.digest} ]; then
+    (
+{prior.remove(root)}
+    ) >/dev/null
+else
+    (
+{pair.remove(root)}
+    ) >/dev/null
+fi
+"""
                 reply = self._run_reviewed_widget_command(
                     enrollment, command, 25 if action == 'unload' else 6, source_data=archive.read(worker))
                 if action == 'status' and reply.get('rc') == 3:
@@ -1331,6 +1348,10 @@ sh "$stage/{worker}" load
 if [ "$previous" = absent ]; then
     (
 {pair.commit(root)}
+    ) >/dev/null
+elif [ "$previous" = {prior.digest} ]; then
+    (
+{pair.commit(root, prior.digest)}
     ) >/dev/null
 fi
 """

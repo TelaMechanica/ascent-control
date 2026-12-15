@@ -1,4 +1,4 @@
-"""AC+ receiver settings for an existing Ownship v1 installation.
+"""AC+ receiver settings for a Max Ownship v1 installation.
 
 The host owns configuration. Only the selected enrolled receiver can supply
 identity, telemetry direction and the current configuration revision.
@@ -7,6 +7,7 @@ import base64
 import hashlib
 import re
 import secrets
+from pathlib import Path
 
 from .service_access import AccessDenied
 
@@ -121,22 +122,63 @@ def settings(service, body, check, *, config_root=None):
 
         output, boot = run(READ)
         result, ring = _parse(output, target.serial_number)
+        from . import ownship_startup as owner
+        from .receiver_profiles import widget_dependency_plan
+
+        def package():
+            if config_root is None:
+                raise ValueError('OWNSHIP_PACKAGE_REQUIRED')
+            for root in (config_root / 'services', Path.home() / 'Downloads'):
+                try:
+                    return owner.package(root)
+                except (OSError, ValueError):
+                    continue
+            raise ValueError('OWNSHIP_PACKAGE_REQUIRED')
+
+        if startup or result['state'] == 'absent':
+            profile = widget_dependency_plan(target.device_name, target.hardware, target.firmware)
+            supported = (profile or {}).get('definition_id') in ('vrx.max.hf', 'vrx.max.wf')
+            if result['state'] == 'absent' and not editing and not startup and supported:
+                try:
+                    package()
+                    result['install_available'] = True
+                except ValueError:
+                    result['install_available'] = False
         if startup:
-            from . import ownship_startup as owner
-            from .receiver_profiles import resolve_receiver_profile
-            profile = resolve_receiver_profile(target.device_name, target.firmware)
-            if (profile.get('family') != 'max' or profile.get('status') == 'ambiguous'
-                    or not ring or result['state'] != 'stopped' or config_root is None):
-                raise AccessDenied('OWNSHIP_STARTUP_UNAVAILABLE')
-            if result['revision'] != body['revision']:
-                raise AccessDenied('OWNSHIP_CONFIG_CHANGED')
             mode = body['startup']
+            fresh = mode == 'install' and result['state'] == 'absent'
+            if not supported or config_root is None or (not fresh and (
+                    not ring or result['state'] != 'stopped')):
+                raise AccessDenied('OWNSHIP_STARTUP_UNAVAILABLE')
+            if result.get('revision') != body['revision']:
+                raise AccessDenied('OWNSHIP_CONFIG_CHANGED')
             try:
-                if mode == 'inspect' and body['expected_startup'] is None:
+                if fresh or mode == 'finish':
+                    if fresh:
+                        if body['expected_startup'] is not None:
+                            raise ValueError
+                        config = _encode(target.serial_number, '', False, 30, 'tx')
+                    else:
+                        _, index = owner.observe(run, result['revision'], boot)
+                        if owner.LABELS[index] != 'pending' or body['expected_startup'] != 'pending':
+                            raise ValueError
+                        config = _encode(target.serial_number, result['callsign'], result['enabled'],
+                                         result['stale_seconds'], ring)
+                    command = owner.install_command(package(), config, boot, finish=not fresh)
+                    if run(command) != ('OWNSHIP_INSTALLED\n', boot):
+                        raise ValueError
+                    result, _ = _parse(run(READ)[0], target.serial_number)
+                    if result.get('revision') != hashlib.sha256(config).hexdigest():
+                        raise ValueError
+                    _, index = owner.observe(run, result['revision'], boot)
+                    if owner.LABELS[index] != 'standalone':
+                        raise ValueError
+                    result['startup'] = 'standalone'
+                elif mode == 'inspect' and body['expected_startup'] is None:
                     _, index = owner.observe(run, result['revision'], boot)
                     result['startup'] = owner.LABELS[index]
                 elif mode in ('upgrade', 'rollback'):
-                    data = owner.package(config_root / 'services')
+                    data = package()
                     result['startup'] = owner.transition(run, result['revision'], boot, data,
                                                          mode, body['expected_startup'])
                 else:
@@ -144,7 +186,7 @@ def settings(service, body, check, *, config_root=None):
             except ValueError as error:
                 raise AccessDenied('OWNSHIP_STARTUP_UNVERIFIED') from error
             try:
-                owner.package(config_root / 'services')
+                package()
                 result['startup_package'] = True
             except (OSError, ValueError):
                 result['startup_package'] = False

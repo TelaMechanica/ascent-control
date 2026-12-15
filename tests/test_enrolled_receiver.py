@@ -1860,7 +1860,7 @@ def test_classic_picker_load_provisions_the_independent_host_on_a_factory_receiv
     inventories = iter([
         {'state': 'Absent', 'load_available': True, 'factory_setup_required': True},
         {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True},
-        {'state': 'Loaded', 'version': '1.2.10', 'shared_layout_verified': True},
+        {'state': 'Loaded', 'version': '1.2.11', 'shared_layout_verified': True},
     ])
 
     def host_step(reviewed_target, boot_id, startup):

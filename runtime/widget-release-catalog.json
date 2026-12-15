@@ -162,6 +162,28 @@
         "version": "1.2.1"
       },
       "package": {
+        "name": "ascent-picker-1.2.11.zip",
+        "sha256": "a1019fe29a0c9ecf5dd20dc44368879e136c1218e5dbce55d7110c9277cb8008"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-picker-bench-7b8ab1f.zip",
+        "revision": "7b8ab1f5e8f01c7dabd44ffcfda158f6acb7f7e3",
+        "sha256": "0e7fd0d3559cc2720f40ffd36c6a5408c6b3faa704e66977ac6942363073510e"
+      },
+      "repository": "TelaMechanica/ascent-picker",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "1.2.11",
+      "widget": "picker"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
+        "name": "ascent-picker-1.2.1-bundle.zip",
+        "sha256": "5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a",
+        "version": "1.2.1"
+      },
+      "package": {
         "name": "ascent-picker-1.2.9.zip",
         "sha256": "17949fec5b6c4c6349590373514db91a3f8237eee2f544e51a2bb650461bb1a5"
       },
@@ -245,5 +267,5 @@
   ],
   "repository": "TelaMechanica/ascent-control",
   "schema": "ascent.widget.release-catalog.v1",
-  "sequence": 7
+  "sequence": 8
 }

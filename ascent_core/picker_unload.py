@@ -76,6 +76,7 @@ _PICKER_MAX_PRESENTATIONS = {
     'ascent-picker-bench-2f9a278.zip': '075f3e5ee752c479580da9fa8354cbbf52008e81e13eab56b9c7caa9efab3587',
     'ascent-picker-bench-3f2ca29.zip': '8724a6f30e570682cb663ad8378f49986555f5d67f0badfa81afedbc2fd050e0',
     'ascent-picker-bench-94ba4e3.zip': 'a57a57d6cf6ae718ef6722bfcf66cf1fce3cb1367ac6cdc591ded1a654ba4b69',
+    'ascent-picker-bench-7b8ab1f.zip': '0e7fd0d3559cc2720f40ffd36c6a5408c6b3faa704e66977ac6942363073510e',
     'ascent-picker-bench-160ebda.zip': 'e2a3a3c9239f99d238c342b0eaf66b938c26570176259ebc5c9d0a26f8d1a2b0',
 }
 PICKER_MAX_PROVIDERS = tuple(_PICKER_MAX_PRESENTATIONS)
@@ -92,6 +93,8 @@ EXTRA_RELEASES = {}
 def releases():
     return {PICKER_RELEASE.version: PICKER_RELEASE,
             CLASSIC_VERSION: replace(PICKER_RELEASE, version=CLASSIC_VERSION,
+                                     provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-7b8ab1f.zip']),
+            '1.2.10': replace(PICKER_RELEASE, version='1.2.10',
                                      provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-160ebda.zip']),
             **EXTRA_RELEASES}
 
@@ -329,7 +332,7 @@ def lock_commands(owner, token):
 
 # First-generation revision 16. The running owner is a component, never a
 # paired desktop version until a receiver receipt and all three files match.
-CLASSIC_VERSION = '1.2.10'
+CLASSIC_VERSION = '1.2.11'
 CLASSIC_PACKAGE = f'ascent-picker-{CLASSIC_VERSION}.zip'
 CLASSIC_PICKER_RELEASE = f'picker-classic-{CLASSIC_VERSION}'
 CLASSIC_PICKER_KIT = 'ascent-picker-classic-lifecycle-1.2.10.zip'
@@ -347,12 +350,12 @@ CLASSIC_FILES = {
 }
 
 
-def classic_pair():
+def classic_pair(version=CLASSIC_VERSION):
     from .tracker_bench import UNIFIED_WIDGET_SPECS
-    spec = UNIFIED_WIDGET_SPECS.get(CLASSIC_PACKAGE)
-    if not spec or spec[:2] != ('picker', CLASSIC_VERSION):
+    spec = UNIFIED_WIDGET_SPECS.get(f'ascent-picker-{version}.zip')
+    if version not in ('1.2.10', CLASSIC_VERSION) or not spec or spec[:2] != ('picker', version):
         raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED')
-    return PairedRelease('picker', 'classic', CLASSIC_VERSION, '1.2.0', spec[2].digest,
+    return PairedRelease('picker', 'classic', version, '1.2.0', spec[2].digest,
                          CLASSIC_ARCHIVES[CLASSIC_PICKER_KIT], CLASSIC_FILES)
 
 

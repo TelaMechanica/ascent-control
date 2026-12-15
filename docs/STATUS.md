@@ -1,5 +1,9 @@
 # Current status
 
+## AC and AC+ 0.51.8 candidate
+
+Tracker confirms removal with a per-operation receipt. Picker 1.2.11 shows only the connected transmitter. Settings can install the independent Max Ownship service from its verified archive. Sharing starts disabled.
+
 ## AC and AC+ 0.51.7 candidate
 
 Tracker 0.2.2 runs on Max HF and WF without taking the factory display port.

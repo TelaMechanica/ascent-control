@@ -4543,20 +4543,26 @@ function bindOwnshipSettings(){
     let html='<p>Ownship shares aircraft position over receiver networks. The CoT identifier includes the VRX serial even with a custom callsign.</p>';
     html+='<button class="secondary" id="ownshipRead">READ OWNSHIP</button>';
     if(report?.state==='absent')html+='<p>Ownship is not installed on this receiver.</p>';
+    if(report?.state==='absent'&&report.install_available===true)
+      html+='<p>Starts on the next receiver boot with position sharing off.</p><button id="ownshipInstall">INSTALL OWNSHIP</button>';
+    if(report?.state==='absent'&&report.install_available===false)
+      html+='<p>Place ascent-ownship-max-1.0.0.zip in Downloads and read again.</p>';
     if(report&&['running','stopped'].includes(report.state)){
       html+=kv('Receiver service',report.state==='running'?'Running':'Stopped',false);
       if(report.state==='stopped')html+='<p>Saving settings does not start a stopped service.</p>';
       if(report.state==='stopped'){
         if(!report.startup)html+='<button class="secondary" id="ownshipInspect">CHECK STARTUP</button>';
         else{
-          const labels={legacy:'Requires Mapster',staged:'Upgrade staged',parked:'Startup paused',independent:'Independent of Mapster'};
+          const labels={standalone:'Independent of Mapster',pending:'Installation incomplete',legacy:'Requires Mapster',staged:'Upgrade staged',parked:'Startup paused',independent:'Independent of Mapster'};
           html+=kv('Startup',labels[report.startup]||'Unknown',false);
-          if(!report.startup_package)html+='<p>Place the verified ascent-ownship-max-1.0.0.zip in the services folder under the AC+ configuration directory. Read and check startup again.</p>';
+          if(report.startup==='standalone')html+='<p>Starts on the next receiver boot.</p>';
+          else if(!report.startup_package)html+='<p>Place the verified ascent-ownship-max-1.0.0.zip in the services folder under the AC+ configuration directory. Read and check startup again.</p>';
           else{
             html+='<p>Startup changes take effect at the next receiver boot. Save any settings edits first.</p>';
             if(report.enabled)html+='<p>Position sharing is enabled. Independent startup can broadcast your location with Mapster unloaded.</p>';
-            if(report.startup!=='independent')html+='<button class="secondary" id="ownshipUpgrade">USE INDEPENDENT STARTUP</button>';
-            if(report.startup!=='legacy')html+='<button class="secondary" id="ownshipRollback">RESTORE MAPSTER STARTUP</button>';
+            if(report.startup==='pending')html+='<button id="ownshipFinish">FINISH INSTALLATION</button>';
+            else if(report.startup!=='independent')html+='<button class="secondary" id="ownshipUpgrade">USE INDEPENDENT STARTUP</button>';
+            if(!['pending','legacy'].includes(report.startup))html+='<button class="secondary" id="ownshipRollback">RESTORE MAPSTER STARTUP</button>';
           }
         }
       }
@@ -4573,10 +4579,10 @@ function bindOwnshipSettings(){
     }
     root.innerHTML=html+'<p role="status">'+esc(message)+'</p>';
     $('#ownshipRead').onclick=()=>request();
-    for(const [id,startup] of [['Inspect','inspect'],['Upgrade','upgrade'],['Rollback','rollback']]){
+    for(const [id,startup] of [['Install','install'],['Finish','finish'],['Inspect','inspect'],['Upgrade','upgrade'],['Rollback','rollback']]){
       const button=$('#ownship'+id);
       if(button)button.onclick=()=>request({boot_id:report.boot_id,selection_epoch:report.selection_epoch,
-        revision:report.revision,startup,expected_startup:report.startup||null});
+        revision:report.revision??null,startup,expected_startup:report.startup||null});
     }
     const form=$('#ownshipForm');
     if(form)form.onsubmit=event=>{

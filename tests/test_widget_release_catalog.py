@@ -337,7 +337,7 @@ def test_openssh_signed_catalog_and_independent_upgrade(tmp_path, monkeypatch, c
 
     old, _, _ = fixture('1.2.8', 'b' * 40)
     prior = encode(doc(old))
-    new, package, _ = fixture('1.2.11')
+    new, package, _ = fixture('1.2.12')
     data = encode(doc(old, new, sequence=2))
     signature = sign(data)
     args = dict(fingerprint=fingerprint, keygen=verifier)
@@ -363,7 +363,7 @@ def test_openssh_signed_catalog_and_independent_upgrade(tmp_path, monkeypatch, c
     distribution.main()
     result = json.loads(capsys.readouterr().out)
     assert result['scope'] == 'publisher-authenticated' and result['publisher'] == fingerprint
-    assert result['version'] == '1.2.11'
+    assert result['version'] == '1.2.12'
     catalog_path.write_bytes(data + b' ')
     with pytest.raises(SystemExit):
         distribution.main()
@@ -422,7 +422,7 @@ def test_reused_receiver_component_is_byte_identical_across_zip_timestamps(monke
     monkeypatch.setattr(time, 'time', lambda: 1700000000)
     old, _, _ = fixture('1.2.8', 'b' * 40)
     monkeypatch.setattr(time, 'time', lambda: 1700000006)
-    new, _, _ = fixture('1.2.11')
+    new, _, _ = fixture('1.2.12')
     assert old['bundle'] == new['bundle']
     assert old['provider'] != new['provider']
 
@@ -545,7 +545,7 @@ def signed_store(tmp_path):
                                '-n', 'ascent.widget.release-catalog.v1'], input=raw,
                               capture_output=True, check=True).stdout
     prior, first, _ = fixture('1.2.9', 'b' * 40)
-    new, second, _ = fixture('1.2.11', 'c' * 40)
+    new, second, _ = fixture('1.2.12', 'c' * 40)
     baseline = encode(doc(prior))
     newer = encode(doc(prior, new, sequence=2))
     def open_store(floor=baseline, pin=fingerprint):
@@ -695,7 +695,7 @@ def test_store_independent_writers_cannot_fork_one_sequence(signed_store):
     from concurrent.futures import ThreadPoolExecutor
     s = signed_store
     s.open().retain(*s.old)
-    other, data, _ = fixture('1.2.11', 'd' * 40)
+    other, data, _ = fixture('1.2.12', 'd' * 40)
     alternative = s.inputs(encode(doc(s.prior, other, sequence=2)), other, data)
     def attempt(args):
         try:
@@ -868,7 +868,7 @@ def test_signed_tracker_requires_distinct_station_and_identical_home(signed_stor
 
 def test_later_picker_can_retain_only_a_complete_unchanged_support_kit(monkeypatch):
     from ascent_core import picker_unload
-    row, _, provider = fixture('1.2.11')
+    row, _, provider = fixture('1.2.12')
     original = {name: name.encode() for name in picker_unload.CLASSIC_ARCHIVES}
     monkeypatch.setattr(picker_unload, 'CLASSIC_ARCHIVES', {k: digest(v) for k, v in original.items()})
 
@@ -888,7 +888,7 @@ def test_later_picker_can_retain_only_a_complete_unchanged_support_kit(monkeypat
         check({**original, 'additional.zip': b'unknown'})
 
 
-@pytest.mark.parametrize('widget,old,new', [('mapster', '1.2.6', '1.2.7'), ('picker', '1.2.10', '1.2.11')])
+@pytest.mark.parametrize('widget,old,new', [('mapster', '1.2.6', '1.2.7'), ('picker', '1.2.11', '1.2.12')])
 def test_signed_kit_cannot_cross_widgets_or_replace_previous_generation(widget, old, new):
     previous = catalog.support_archives(f'ascent-{widget}-{old}.zip')
     name = f'ascent-{widget}-{new}.zip'

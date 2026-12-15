@@ -28,7 +28,7 @@ OPTIONAL_VERSION = '0.2.2'
 OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = '6ffcfa2196acf83cc61b63e73f5fb66e9c7a51c8d858612167d7e245d0245e12'
+STATION_CATALOG_SHA256 = 'c56d5cd2d47b605ef2a4086f6195c62efb8e77822fe5e12391b2af1f042672cc'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -268,6 +268,10 @@ UNIFIED_WIDGET_SPECS = {
         'picker', '1.2.1', reviewed_views.CURRENT_PICKER,
         'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip',
     ),
+    'ascent-picker-1.2.11.zip': (
+        'picker', '1.2.11', reviewed_views.CONNECTED_PICKER,
+        'ascent-picker-bench-7b8ab1f.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
     'ascent-picker-1.2.10.zip': (
         'picker', '1.2.10', reviewed_views.VRX_PICKER,
         'ascent-picker-bench-160ebda.zip', 'ascent-picker-1.2.1-bundle.zip',
@@ -485,7 +489,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
             item['receiver_page'] = True
         if monitor in (reviewed_views.CURRENT_MAPSTER, *reviewed_views.MAPSTER_PROVIDERS,
                        reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
-                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER, reviewed_views.VRX_PICKER):
+                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER, reviewed_views.VRX_PICKER, reviewed_views.CONNECTED_PICKER):
             item['preferred'] = True
         if monitor is reviewed_views.SETUP_NETRUNNER:
             item['setup_workflow'] = True
@@ -495,7 +499,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
             item['runtime_capabilities'] = True
         if monitor is reviewed_views.AP_DEFAULTS_NETRUNNER:
             item['ap_defaults'] = True
-        if monitor in (reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER, reviewed_views.VRX_PICKER):
+        if monitor in (reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER, reviewed_views.VRX_PICKER, reviewed_views.CONNECTED_PICKER):
             item['runtime_capabilities'] = True
         if monitor in reviewed_views.RUNTIME_PICKERS:
             from .picker_unload import provider_release, EXTRA_RELEASES
