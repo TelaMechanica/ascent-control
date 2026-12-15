@@ -1,5 +1,13 @@
 # Current status
 
+## Independent display package verification
+
+The optional Max package checks a fresh C01 build receipt before starting
+the display session. The supervisor can wait for the next explicit Tracker
+handoff. Desktop and private packaging now require the matching file hashes.
+Startup integration, maintenance handoff and physical testing remain open.
+The firmware release lists are unchanged.
+
 ## Independent display files on Max
 
 An approved C01 build with the exact file bundle can offer a separate

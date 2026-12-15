@@ -14,7 +14,7 @@ from verify_public_build import expected_files, verify
 
 OVERLAY = 'release/acplus-private-overlay.json'
 PANEL_FILES = 'runtime/panel-templates/ascent-panel-status-max.zip'
-PANEL_FILES_SHA = '40afdddad0211c1811a8026f59a375a6c613c0c9288dfcaebd448abd435f8ddc'
+PANEL_FILES_SHA = '104f0fa8cd6c0b49037795fc2954a91c1fb08d95f71d2b6710d5556e365d0d55'
 NATIVE_DELTA = {'AscentControl.dll', 'AscentControl.pdb'}
 
 

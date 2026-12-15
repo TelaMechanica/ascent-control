@@ -1449,7 +1449,7 @@
     },
     {
       "bytes": 4179,
-      "sha256": "12e6aebcb99e1aa084ac7564abacb4b60238fbba39fbe84f1277888cfcb6429b",
+      "sha256": "2e3d7240ab56441012026a1886c7b11c61098dd1864255655af28b1c5ae735ff",
       "source": "ascent_core/panel_status.py",
       "target": "ascent_core/panel_status.py"
     }
@@ -1495,7 +1495,7 @@
     "ascent_core/ownship_settings.py": "1710febe0bbaeb0246b0f56c3bea0c0e3d966e937f402abdf4fdae3d7fc49d00",
     "ascent_core/ownship_startup.py": "3cc60561326b073f1ed44a1298c0a28856c7ca091ad51c9fda3253742e1a7bce",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
-    "ascent_core/panel_status.py": "12e6aebcb99e1aa084ac7564abacb4b60238fbba39fbe84f1277888cfcb6429b",
+    "ascent_core/panel_status.py": "2e3d7240ab56441012026a1886c7b11c61098dd1864255655af28b1c5ae735ff",
     "ascent_core/picker_unload.py": "2408f24d61fefbf6b05cce14d5c263381de6d8c322a945c106a31c48c3c0516f",
     "ascent_core/receiver_clock.py": "675a00788715cb12b8b8e927e9feb82268e99180d5d013aaeba771958954fa19",
     "ascent_core/receiver_profiles.py": "85adc42590df17559264315777b0b337034c3f0342e83bec692efb99366b6edb",
@@ -1560,7 +1560,7 @@
     "docs/SHARED_SOURCE_IMPORT.json": "76206d3ceab3302c76e17a3afd2531f6e06b41655c5c932dc7f1236793b993ee",
     "docs/SOURCE_REVIEW.md": "6f08de97f00d27fc1a8094d516cee51032bc696b671de1b930b6822c5fe9a731",
     "docs/STANDALONE_WIDGET_INVENTORY.md": "aacfd6823d1741077fa54a17a71c797ca9e6d7da3dfc8d1668aaf98fca8aba87",
-    "docs/STATUS.md": "50c166dc5f60cf94e4b89937cf29b18990512e7a345e97db231c2333a88061b2",
+    "docs/STATUS.md": "5da6850c5a4c864522c4f3ed43e60d1c54f8dbdc008490a6e57c2172f90a3420",
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "ac8da210f3047046df77b97d583212995eff87bd1202a0418fc05685b4acdb82",
     "docs/sdk/PUBLISHER_TRUST.md": "9387e1245cd4ce2fae4b57385ff7649d99287730867492ec63b19286498cc405",
@@ -1633,7 +1633,7 @@
     "release/gstreamer-metadata/licenses/LGPL-2.1.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
     "release/gstreamer-metadata/licenses/NOTICE-GStreamer.txt": "8d9d48950a5ee7e25fcfce624d5bda6e658fc0d1ebf2e2da559343c7d25414ed",
     "release/gstreamer-metadata/licenses/plugin-licenses.json": "ad6a3c526ab3481ecee5499a2d6fc576a3533b68d0a6a8b70c6516c29136aa13",
-    "release/privacy-findings.json": "655c1dc00f080c23a0d00d9f1877588c9890f66471c5c3f573f900f0df47e1ad",
+    "release/privacy-findings.json": "afd991a7d546d6b3d3ce612960d937d0a4cbf0a76273786593dc5f83c8d4e5df",
     "release/product-bases.json": "387c7079da8c8a93a19cafaad859d791a161375e2deea3997cbfd81ef38d3816",
     "requirements-dev.txt": "fa19d50fe5f84c4f365dea3ad6fddc850e1350ccd7b4c5eb753e379f8243129d",
     "runtime/Configure-AscentRNDIS.ps1": "7d966358e078213ed1ea4c6f964f78f24ecca59620af98c505c31584affc905e",
