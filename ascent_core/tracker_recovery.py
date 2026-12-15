@@ -215,7 +215,7 @@ links() {
 }
 @VERIFIER@
 healthy() {
-    ordinary "$run/bridge.pid" && ordinary "$run/settings.pid" && ordinary "$port" || return 1
+    ordinary "$run/bridge.pid" && ordinary "$run/settings.pid" || return 1
     bridge=$(cat "$run/bridge.pid") || return 1
     supervisor=$(cat "$run/settings.pid") || return 1
     case "$bridge:$supervisor" in *[!0-9:]*|:*|*:) return 1;; esac
@@ -223,8 +223,23 @@ healthy() {
     test "$(readlink /proc/$supervisor/exe)" = "$root/python/bin/python3.11" &&
     test "$(tr '\000' '\n' < /proc/$bridge/cmdline | sed -n '2p')" = "$root/host/receiver_ingress.py" &&
     test "$(tr '\000' '\n' < /proc/$supervisor/cmdline | sed -n '2p')" = "$root/station-settings/current/host/station_supervisor.py" &&
-    test -S "$run/panel-station.sock" && test -S "$run/panel-reply.sock" &&
+    test -S "$run/panel-station.sock" &&
     test -s "$run/status.json" || return 1
+    if [ "@OPTIONAL_PANEL@" = yes ] && absent "$port"; then
+        absent "$run/panel-reply.sock" || return 1
+        children=0
+        for exe in /proc/[0-9]*/exe; do
+            test "$(readlink "$exe" || :)" = "$root/tracker-ingress" || continue
+            proc=${exe%/exe}
+            test "$(awk '/^PPid:/ {print $2}' "$proc/status")" = "$bridge" || return 1
+            test "$(tr '\000' '\n' < "$proc/cmdline")" = "$root/tracker-ingress
+--no-panel" || return 1
+            children=$((children+1))
+        done
+        test "$children" = 1 && uart_released
+        return $?
+    fi
+    ordinary "$port" && test -S "$run/panel-reply.sock" || return 1
     n=0
     uart=
     for exe in /proc/[0-9]*/exe; do
@@ -729,6 +744,12 @@ def _verifier(inventory=None):
             .replace('@FILE_COUNT@', str(count)))
 
 
+OPTIONAL_STATION = StationInventory(
+    'cbd5cc0f1385d28e31595434176bcc1c43dc70a92e89e4958516ffaab082c4f8',
+    '5bab02c00791007f83536b7d0458802af799ac69b2da866449055000d58e4355',
+    '5477ee788cdb08f3c81df40d17d9a1e9d1ef954483acb9b47ed17fa1592894ba', 658)
+
+
 def _verification_script(inventory=None, *, selecting=False, blank_mode="closed"):
     # Even the last interrupted removal can contain only an empty folder.
     # Distinct destinations identify which archive can verify its survivors.
@@ -738,6 +759,7 @@ def _verification_script(inventory=None, *, selecting=False, blank_mode="closed"
     _require(blank_mode in ("observe", "closed", "seed"))
     _require(inventory is not None or blank_mode == "closed")
     return (_COMMON.replace("@BLANK_MODE@", blank_mode).replace('@GRID@', _GRID).replace('@ROOTS@', _ROOTS).replace('@VERIFIER@', _verifier(inventory))
+            .replace('@OPTIONAL_PANEL@', 'yes' if inventory == OPTIONAL_STATION else 'no')
             .replace('@RETIREMENT@', packaged if inventory is not None else legacy)
             # A read-only selector must let legacy retirement recovery run.
             # All other probes and writes still fail on a conflicting tree.

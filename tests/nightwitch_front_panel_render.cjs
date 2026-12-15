@@ -187,7 +187,7 @@ async function main() {
   costume.value='C02';
   await costume.onchange();
   const live={...report,lifecycle:{...report.lifecycle,widgets:{...report.lifecycle.widgets,
-    netrunner:{receiver_state:'present'}}},panel_selection_epoch:4,tracker_boot:{installed:true,startup:false},panel_updater:{state:'tracker'},
+    tracker:{receiver_state:'running'},netrunner:{receiver_state:'present'}}},panel_selection_epoch:4,tracker_boot:{installed:true,startup:false},panel_updater:{state:'tracker'},
     tracker_pairing:{status_only:true,ready:true,linked:false,forwarding:false,sources:0}};
   accept(live);
   const inspect=element('#inspectPanelOptions'),save=element('#savePanelOptions');
@@ -278,6 +278,12 @@ async function main() {
     assert.match(tracker,/TRACKER SOURCES/);
     assert.doesNotMatch(tracker,/tracker\.(start|stop|previous|next)/);
   }
+  for(const receiver_state of ['absent','unknown','runtime_unavailable']){
+    accept({...live,lifecycle:{...live.lifecycle,widgets:{tracker:{receiver_state}}}});
+    assert.doesNotMatch(center.innerHTML,/TRACKER MSL|TRACKER SOURCES/);
+    assert.doesNotMatch(element('#panelLine0').innerHTML,/tracker[.]/);
+  }
+  accept(live);
   center.value='tracker.elevation';
   await element('#checkSharedBuild').onclick();
   assert.match(element('#sharedBuildResult').textContent,/Wild verified locally/);
@@ -295,15 +301,17 @@ async function main() {
   for(const missing of [null,report,{...live,tracker_pairing:null},{...live,panel_updater:{state:'present'}},
     {...live,tracker_boot:{installed:true,paused:true}}]){
     accept(missing);
-    if(missing?.tracker_boot?.installed){
+    if(missing?.tracker_boot?.installed&&!missing.tracker_boot.paused){
       assert.doesNotMatch(center.innerHTML,/TRACKER MSL .unavailable./);
       assert.match(center.innerHTML,/TRACKER SOURCES/);
     }else{
       assert.match(center.innerHTML,/TRACKER MSL .unavailable./);
-      assert.doesNotMatch(center.innerHTML,/TRACKER SOURCES|NETRUNNER IP/);
+      assert.doesNotMatch(center.innerHTML,/TRACKER SOURCES/);
+      assert.match(center.innerHTML,/tracker.elevation. disabled/);
     }
     assert.equal(center.value,'tracker.elevation');
-    assert.match(line.innerHTML,/Sources .unavailable./);
+    if(!missing?.tracker_boot?.installed||missing.tracker_boot.paused)
+      assert.match(line.innerHTML,/tracker.sources. selected disabled/);
     assert.equal(element('#panelValue0').textContent,'Unavailable');
     assert.equal(state.app.panel_fields[0],'tracker.sources');
     assert.equal(state.app.panel_costume,'C02');

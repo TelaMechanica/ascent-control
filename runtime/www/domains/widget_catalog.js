@@ -165,7 +165,7 @@
       receiverRows.replaceChildren();
       const tracker=observations.get('tracker');
       trackerNotice.textContent=tracker?.entries?.some(e=>['install','unload','recover'].includes(e.action))
-        ? 'Tracker uses the front panel serial port at startup. Panel controls require Tracker-compatible firmware. LOAD does not flash the panel. UNLOAD returns the port to the stock display.'
+        ? 'Tracker 0.2.2 leaves the stock display in control. Panel controls require Tracker-compatible firmware. Older versions can take the panel port at startup. LOAD does not flash the panel.'
         : '';
       const ids=new Set([...importedVersions.keys(),...observations.keys()]);
       for(const id of [...ids].sort()){

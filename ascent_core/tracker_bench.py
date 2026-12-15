@@ -24,17 +24,20 @@ MAX_BUNDLE = 'ascent-tracker-widget-max-9e10d47.zip'
 STATUS_DESKTOP_BUNDLE = 'ascent-tracker-home-view-46c5e91.zip'
 PREVIOUS_STATUS_BUNDLE = 'ascent-tracker-home-view-3e35958.zip'
 STATION_PACKAGE = 'ascent-tracker-0.2.0.zip'
+OPTIONAL_VERSION = '0.2.2'
+OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = 'b4c0928da2d46f98e7f3915f1b1f4ec9594206e76b63e1ed7768cf46deb9a6cc'
+STATION_CATALOG_SHA256 = '6ffcfa2196acf83cc61b63e73f5fb66e9c7a51c8d858612167d7e245d0245e12'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
-HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE)
+HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
 MAX_BUNDLE_IMAGE = 'firmware/crowpanel/tracker-crowpanel-playback-r2.bin'
 MAX_BUNDLE_IMAGE_SHA256 = 'b75de1287a272a69e2e0b6c04814918274c5ffdb35e4d0dad126cfe469c37e6d'
 FLASH_IMAGE = 'matc-aat-crowpanel-display-4beda77d-app.bin'
 FLASH_IMAGE_SHA256 = '4beda77de705709bc7dddf9626038c31bc1e78c7c3d65b8ced514621294cdf06'
 BUNDLES = {
+    OPTIONAL_PACKAGE: (OPTIONAL_VERSION, 'a84cdcb690da94ddc6b60fa885175fdfe5c5be40467642c3fb270192d670a752'),
     DUAL_PACKAGE: (DUAL_VERSION, 'c2a01603c1a14df931096ac0ff6f92dde1fedd00a02fdd2c06199b489b3f7798'),
     STATION_PACKAGE: ('0.2.0', '5a4cc566c4379af22b9abc0abc492a49d6f7a05c20bcbcde6074499f22f89922'),
     FILENAME: ('f2310b8', 'a5a976e16a3c2853b86cf413aca0a29eac9da47558eee97e43feb0c26d3ab0c9'),
@@ -75,7 +78,8 @@ def _reviewed_limit(name):
 
 # Registered once at startup after checking the signed snapshots. A release
 # must have a distinct receiver tree. A newer ZIP alone never changes status.
-STATION_PACKAGES = {STATION_VERSION: STATION_PACKAGE, DUAL_VERSION: DUAL_PACKAGE}
+STATION_PACKAGES = {STATION_VERSION: STATION_PACKAGE, DUAL_VERSION: DUAL_PACKAGE,
+                    OPTIONAL_VERSION: OPTIONAL_PACKAGE}
 
 
 def station_version_key(version):

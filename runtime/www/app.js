@@ -1158,12 +1158,21 @@ function updateRecoveryStatus(){
     label.textContent+=' To switch to factory firmware, hold the joystick left for three seconds at power-on.';
 }
 
+function panelTrackerLoaded(report){
+  const session=report?.receiver_session;
+  const lifecycle=report?.lifecycle;
+  return report?.ok===true&&!!session?.boot_id&&!!session.receiver_id&&
+    session.receiver_id===report.receiver?.device_id&&
+    session.receiver_id===lifecycle?.receiver_session?.receiver_id&&
+    session.boot_id===lifecycle.receiver_session.boot_id&&
+    report.tracker_boot?.installed===true&&report.tracker_boot.paused!==true&&
+    lifecycle.widgets?.tracker?.receiver_state==='running';
+}
+
 function panelFieldValues(report){
   const values={none:'Blank','receiver.mode':'—','receiver.frequency':'—','receiver.power':'—','receiver.mcs':'—'};
   const peer=report?.tracker_pairing;
-  if(report?.ok!==true||!report.receiver_session?.boot_id||
-     !report.receiver?.device_id||report.receiver_session.receiver_id!==report.receiver.device_id||
-     report.tracker_boot?.installed!==true||report.tracker_boot.paused===true||
+  if(!panelTrackerLoaded(report)||
      report.panel_updater?.state!=='tracker'||!peer)return values;
   if(peer.status_only===true&&peer.ready!==true)return values;
   values['tracker.msl']='—';
@@ -1305,10 +1314,10 @@ function updatePanelFields(report){
       const tracker=key.startsWith('tracker.');
       const netrunner=key==='wifi'||key==='netrunner.ip';
       // Assignment depends on installed providers. Telemetry still requires live readback.
-      const available=tracker?report?.tracker_boot?.installed===true:
+      const available=tracker?panelTrackerLoaded(report):
         netrunner?report?.lifecycle?.widgets?.netrunner?.receiver_state==='present':true;
-      if(!available&&!localOnly&&key!==saved)continue;
-      const option='<option value="'+esc(key)+'"'+(available||localOnly?'':' disabled')+'>'+esc(label)+
+      if(!available&&(tracker||!localOnly)&&key!==saved)continue;
+      const option='<option value="'+esc(key)+'"'+(available||(!tracker&&localOnly)?'':' disabled')+'>'+esc(label)+
         (available?'':localOnly?' (offline)':' (unavailable)')+'</option>';
       if(key==='none')unassigned=option;
       else groups[tracker||netrunner?'Wi-Fi':'MAX'].push(option);
@@ -1319,12 +1328,13 @@ function updatePanelFields(report){
   }
   refreshInstalledPanel(report);
   const names=panelLineNames;
+  const selectable=key=>key.startsWith('tracker.')?panelTrackerLoaded(report):localOnly||key in values;
   (state.app.panel_fields||[]).forEach((saved,line)=>{
     const input=$('#panelLine'+line);
     if(!input||input.dataset.pending)return;
-    input.innerHTML=Object.entries(names).filter(([key])=>localOnly||key===saved||key in values)
+    input.innerHTML=Object.entries(names).filter(([key])=>key===saved||selectable(key))
       .map(([key,name])=>'<option value="'+key+'"'+(key===saved?' selected':'')+
-        (key in values||localOnly?'':' disabled')+'>'+name+(key in values?'':localOnly?' (offline)':' (unavailable)')+'</option>').join('');
+        (selectable(key)?'':' disabled')+'>'+name+(key in values||selectable(key)&&!localOnly?'':localOnly?' (offline)':' (unavailable)')+'</option>').join('');
     input.value=saved;
     $('#panelValue'+line).textContent=saved==='none'?'':values[saved]??'Unavailable';
   });
@@ -1417,6 +1427,10 @@ function bindPanelPreview(setShared){
     }
   };
   inputs.forEach((input,index)=>input.onchange=async()=>{
+    if(input.value.startsWith('tracker.')&&!panelTrackerLoaded(widgetReceiverReport)){
+      updatePanelFields(widgetReceiverReport);
+      return;
+    }
     const line=index-1;
     const button=buttons[line-state.app.panel_fields.length];
     const kind=button?'button':index?'field':'costume';

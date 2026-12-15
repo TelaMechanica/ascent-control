@@ -1,5 +1,11 @@
 # Current status
 
+## AC and AC+ 0.51.7 candidate
+
+Tracker 0.2.2 runs on Max HF and WF without taking the factory display port.
+Tracker fields and optional 5D actions require a running Tracker on the
+selected receiver. Prior packages remain identifiable for removal.
+
 ## AC and AC+ 0.51.6 candidate
 
 The Windows host now recognizes the dedicated Widget Manager status GET

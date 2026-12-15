@@ -782,12 +782,12 @@ def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
     assert rig.rtc.read_bytes() == b'rtc'
 
 
-def test_wf_17_accepts_both_packaged_releases_for_rollback(tmp_path):
+def test_wf_17_accepts_all_packaged_releases_for_rollback(tmp_path):
     from ascent_core import tracker_station as station, tracker_bench as bench
     receiver = dict(device_name='Ascent_VRX_max_WF', firmware='Ascent_VRX_Max_19_2_17',
                     hardware='Ascent-VRX-Max-V2.2-10.0', serial_number='fixture-only')
     assert station.legacy_supported(receiver)
-    for version in ('0.2.0', '0.2.1'):
+    for version in ('0.2.0', '0.2.1', '0.2.2'):
         assert station.package_supported(version, station.receiver_profile(receiver), receiver['firmware'])
         assert bench.manager_release_supported('tracker', 'install', 'tracker-max-wf-' + version)
         assert station._imported(tmp_path, version) is None
@@ -1019,3 +1019,48 @@ def test_stock_max_first_use_without_preinstalled_dependencies(tmp_path, monkeyp
     assert lock.is_file() and not hook.exists()
     assert run(seed).returncode
     assert (base/'.tracker-preserved/data/egm96_15.gtx').read_bytes() == b'grid'
+
+
+def test_stock_panel_station_health_is_bound_to_verified_release(tmp_path):
+    import socket
+    import subprocess
+    from ascent_core import tracker_recovery as recovery, tracker_station as station
+
+    root = tmp_path / 'tracker'
+    run = tmp_path / 'run'
+    run.mkdir()
+    (run / 'bridge.pid').write_text('101')
+    (run / 'settings.pid').write_text('102')
+    (run / 'status.json').write_text('{}')
+    for pid, exe, args in [
+            ('101', 'python/bin/python3.11', 'host/receiver_ingress.py'),
+            ('102', 'python/bin/python3.11', 'station-settings/current/host/station_supervisor.py'),
+            ('103', 'tracker-ingress', '--no-panel')]:
+        proc = tmp_path / 'proc' / pid
+        proc.mkdir(parents=True)
+        (proc / 'exe').symlink_to(root / exe)
+        argument = args if args.startswith('--') else str(root / args)
+        (proc / 'cmdline').write_bytes(f'{root / exe}\0{argument}\0'.encode())
+    parent = proc / 'status'
+    parent.write_text('PPid: 101\n')
+
+    def healthy(inventory):
+        text = recovery._verification_script(inventory)
+        functions = text[text.index('absent()'):text.index('digest()')]
+        functions += text[text.index('healthy()'):text.index('panel_handoff()')]
+        script = 'run=run; port=lease; root="$PWD/tracker"\n' + functions.replace('/proc/', './proc/')
+        return subprocess.run(['sh', '-c', script + '\nhealthy'], cwd=tmp_path).returncode == 0
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as station_socket:
+        station_socket.bind(str(run / 'panel-station.sock'))
+        assert healthy(recovery.OPTIONAL_STATION)
+        assert not healthy(station.DUAL_STATION)
+        assert not healthy(station.PACKAGED)
+        parent.write_text('PPid: 999\n')
+        assert not healthy(recovery.OPTIONAL_STATION)
+        parent.write_text('PPid: 101\n')
+        (run / 'panel-reply.sock').touch()
+        assert not healthy(recovery.OPTIONAL_STATION)
+        (run / 'panel-reply.sock').unlink()
+        (proc / 'cmdline').write_bytes(b'other\0--no-panel\0')
+        assert not healthy(recovery.OPTIONAL_STATION)
