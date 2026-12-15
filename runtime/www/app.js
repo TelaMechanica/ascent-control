@@ -1368,6 +1368,7 @@ function bindPanelPreview(setShared){
       if(data.mode!=='preview'||data.costume!==sprite||buttons.some(k=>bindings[k]!==data.bindings?.[k])||
           !/^[a-f0-9]{64}$/.test(data.sha256))throw new Error('Unexpected build response.');
       result.textContent=(sprite==='C01'?'Mild':'Wild')+' verified locally · '+data.size_bytes+' bytes · SHA-256 '+data.sha256.slice(0,16)+'… No device changes.';
+      if(sprite==='C01')result.textContent+=' Button and line choices stay on this computer until you read the installed options and save them to the panel.';
       if(data.deployable===true&&identity&&identity===$('#probeResult')?.dataset.identity)
         setShared(data,identity);
       else if(data.deployable!==true)result.textContent+=' Preview only.';
@@ -1552,7 +1553,9 @@ function renderFrontPanel(){
         body.selection_epoch=selected.epoch;
       }
       if(!window.confirm('Flash Nightwitch — '+names[selected.mode]+' to '+body.receiver.device_name+' '+body.receiver.serial_number+
-        ' running factory '+version+'?\nSHA-256 '+selected.digest+'\nKeep power connected. This replaces the active panel image.'))return;
+        ' running factory '+version+'?\nSHA-256 '+selected.digest+
+        (useShared&&selected.mode==='C01'?'\nThis flash does not apply local button or line choices. Read installed options after restart and save changes separately.':'')+
+        '\nKeep power connected. This replaces the active panel image.'))return;
       Object.assign(body,{confirmed:true,mode:selected.mode,sha256:selected.digest,partner:selected.partner,factory_version:version});
       delete $('#probeResult').dataset.version;
       $('#probeResult').textContent='Check the running firmware again before another transfer.';

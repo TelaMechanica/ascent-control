@@ -163,7 +163,15 @@ def test_private_shared_candidate_round_trip(costume, tmp_path, monkeypatch):
     assert fw.shared_transfer_image(costume, receipt["sha256"]) == result
     partner = fw._partner_offset(result)
     assert result[partner:partner + 6] == original[partner:partner + 6] == bytes(6)
-    assert result[offset:offset + 5] == bytes([6, 2, 11, 3, 10])
+    if costume == "C01":
+        assert result == original
+        assert result[offset:offset + 5] == bytes([0, 2, 3, 4, 0])
+        historical = fw.personalize_candidate(original, costume, fw.local_settings.shared_panel_profile()["bindings"])
+        assert historical[offset:offset + 5] == bytes([6, 2, 11, 3, 10])
+        with pytest.raises(ValueError):
+            fw.shared_transfer_image(costume, hashlib.sha256(historical).hexdigest())
+    else:
+        assert result[offset:offset + 5] == bytes([6, 2, 11, 3, 10])
     assert result[:offset] == original[:offset]
     assert result[offset + 5:-33] == original[offset + 5:-33]
     wrong = "C02" if costume == "C01" else "C01"
@@ -186,7 +194,7 @@ def test_default_edit_preserves_legacy_recovery_actions(tmp_path, monkeypatch):
     assert fw._legacy_bindings("tracker") == custom
 
 
-def test_panel_settings_release_pin_uses_personalized_application_digest(monkeypatch):
+def test_panel_settings_release_pin_tracks_fixed_c01_application(monkeypatch):
     import front_panel_firmware as fw
     template = bytes(image(b'NW5D-SHARED-V1'))
     bindings = dict(up='tracker.source',down='wifi',left='mode',right='network',center='tracker.elevation')
@@ -204,5 +212,32 @@ def test_panel_settings_release_pin_uses_personalized_application_digest(monkeyp
         fw.panel_options_release_pin(template, 'C01', '1.18.4', dict(bindings,up='invalid'))
     built = fw.personalize_candidate(template, 'C01', bindings)
     pin = fw.panel_options_release_pin(template, 'C01', '1.18.4', bindings)
-    assert pin == ('C01', '1.18.4', hashlib.sha256(built[:-32]).hexdigest())
+    assert pin == ('C01', '1.18.4', hashlib.sha256(template[:-32]).hexdigest())
+    assert pin[2] != hashlib.sha256(built[:-32]).hexdigest()
+    assert fw.panel_options_release_pin(template, 'C01', '1.18.5', dict(bindings,up='none'))[2] == pin[2]
     assert pin[2] != digest and pin[2] != hashlib.sha256(built).hexdigest()
+
+
+def test_c01_choices_survive_preview_and_change_without_a_new_image(tmp_path, monkeypatch):
+    import front_panel_firmware as fw
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+    template = bytes(image(b'NW5D-SHARED-V1'))
+    digest = hashlib.sha256(template).hexdigest()
+    monkeypatch.setattr(fw, '_CANDIDATES', {'C01':digest})
+    monkeypatch.setattr(fw, '_RELEASED_TEMPLATES', {'C01':digest})
+    monkeypatch.setattr(fw, '_SHARED_DIR', tmp_path)
+    (tmp_path/'C01.bin').write_bytes(template)
+    settings = fw.local_settings
+    settings.set_panel_costume('C01')
+    before = settings.shared_panel_profile()['bindings']
+    for action in ('tracker.source','netrunner.ip','none'):
+        settings.set_shared_panel_button('up',action)
+        draft = settings.shared_panel_profile()['bindings']
+        receipt = fw.preview_shared('C01', draft)
+        assert receipt['bindings']['up'] == action
+        assert receipt['sha256'] == digest and receipt['deployable']
+        assert fw.shared_transfer_image('C01',digest) == template
+        assert settings.shared_panel_profile()['bindings'] == draft
+        if draft != before:
+            with pytest.raises(ValueError,match='changed'):
+                fw.preview_shared('C01',before)

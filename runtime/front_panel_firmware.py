@@ -125,8 +125,8 @@ _CANDIDATES = {
 }
 
 
-def personalize_candidate(template, costume, bindings):
-    """Host-only validation of one shared sketch. No device or transfer access."""
+def _candidate_profile(template, costume, bindings):
+    """Check the exact template and validate all five local action choices."""
     if costume not in local_settings.PANEL_COSTUMES or hashlib.sha256(template).hexdigest() != _CANDIDATES[costume]:
         raise ValueError("Unexpected panel costume or candidate revision.")
     # Shared action codes are distinct from the two legacy profiles.
@@ -135,7 +135,12 @@ def personalize_candidate(template, costume, bindings):
     keys = KEYS["shared"]
     if any(not isinstance(v, str) or v not in keys for v in bindings.values()):
         raise ValueError("Unsupported shared panel assignment.")
-    replacement = bytes(keys[bindings[k]] for k in local_settings.PANEL_BUTTONS)
+    return bytes(keys[bindings[k]] for k in local_settings.PANEL_BUTTONS)
+
+
+def personalize_candidate(template, costume, bindings):
+    """Reproduce a historical image with embedded choices for offline review."""
+    replacement = _candidate_profile(template, costume, bindings)
     image = bytearray(template)
     offset = verify_image(image, "shared")
     _apply_edits(image, [(offset, replacement)])
@@ -144,13 +149,25 @@ def personalize_candidate(template, costume, bindings):
     return bytes(image)
 
 
+def _candidate_image(template, costume, bindings):
+    if costume != "C01":
+        return personalize_candidate(template, costume, bindings)
+    # C01 stores explicit edits in panel settings. Keep its running application
+    # digest stable across button changes and both supported factory versions.
+    _candidate_profile(template, costume, bindings)
+    offset = verify_image(template, "shared")
+    if template[offset:offset + 5] != bytes((0, 2, 3, 4, 0)):
+        raise ValueError("Unexpected C01 startup assignments.")
+    return bytes(template)
+
+
 def selected_candidate(directory):
     """Build in memory from the saved appearance, independent of receiver startup."""
     if not local_settings.nightwitch_enabled():
         raise ValueError("Nightwitch is disabled.")
     costume = local_settings.panel_costume()
     template = (Path(directory) / (costume + ".bin")).read_bytes()
-    return personalize_candidate(template, costume, local_settings.shared_panel_profile()["bindings"])
+    return _candidate_image(template, costume, local_settings.shared_panel_profile()["bindings"])
 
 
 _SHARED_DIR = Path(__file__).with_name("panel-templates")
@@ -171,7 +188,7 @@ def _shared_image(costume, bindings):
         template = (_SHARED_DIR / (costume + ".bin")).read_bytes()
     except OSError:
         raise ValueError("The selected panel template is unavailable.") from None
-    image = personalize_candidate(template, costume, bindings)
+    image = _candidate_image(template, costume, bindings)
     check_selection()
     return image
 
@@ -185,7 +202,7 @@ def panel_options_release_pin(template, costume, factory, bindings):
     if factory not in ("1.18.4", "1.18.5") or not released(costume):
         raise ValueError("Expected a released template and a verified factory version.")
     # Use the original compile-time profile. Later NVS changes do not alter the image.
-    image = personalize_candidate(template, costume, bindings)
+    image = _candidate_image(template, costume, bindings)
     return costume, factory, image[-32:].hex()
 
 

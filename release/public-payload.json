@@ -686,8 +686,8 @@
       "target": "runtime/www/app.css"
     },
     {
-      "bytes": 441547,
-      "sha256": "588da0af59db6d7d9273720be931a03c36d245e4aa13b3ef538b532b9dbeb436",
+      "bytes": 441888,
+      "sha256": "94abcc2e874a5d13a1642e1d62c78cbc20960a53297a5858dc5dfd8ac3d8ab87",
       "source": "runtime/www/app.js",
       "target": "runtime/www/app.js"
     },
@@ -1450,7 +1450,7 @@
   ],
   "licensor": "TelaMechanica",
   "panel_overlay_sources": {
-    "runtime/front_panel_firmware.py": "9543ea573b37ec6a97dfdd996a5f6dc3f4de3bd379650ab0c78e54d4e6f3d2c8",
+    "runtime/front_panel_firmware.py": "7e4389ecb96c175404ea3282da8978f79b2cc7dd5a81fff601b683058a8cf8e0",
     "runtime/panel_mapster.py": "2fee9fac4ee6f9a1f22958a76779b74e3771377bd1335aede387cf161e25e9d1",
     "runtime/tracker_pairing.py": "c64f672b3cb7c465f4392212ea6a5eef0e9b728b80e81a8ebc14c99b8fe588e6"
   },
@@ -1692,7 +1692,7 @@
     "runtime/windows_device_inventory.py": "2de7f8ab7904613aece0b9bec7c3021a2ead5fd8a71637f73235710b486d0f12",
     "runtime/windows_driver_repair.py": "4ae8a03dc9023b0136a3f57d8e991ac31d28b2fe6776739c23b403ee25f77ba3",
     "runtime/www/app.css": "c963c92ec58d81c56d08533fb9433febdf30dbd51c0b3a30360540a207e19d3c",
-    "runtime/www/app.js": "588da0af59db6d7d9273720be931a03c36d245e4aa13b3ef538b532b9dbeb436",
+    "runtime/www/app.js": "94abcc2e874a5d13a1642e1d62c78cbc20960a53297a5858dc5dfd8ac3d8ab87",
     "runtime/www/assets/ascent_skull.png": "d79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02",
     "runtime/www/assets/devices/Ascent_CamHub.png": "d64ab39a6567f2bb6e948098f89a7b6970d8f9ea41c60e01778b5a0b5d735acf",
     "runtime/www/assets/devices/Ascent_GT.png": "45a704c782577b4c909898672a4b2ca9c51b9220e51bdfd87447b519d2dc62a0",
@@ -1769,7 +1769,7 @@
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "29d19f68d1d41c47d361a84ebc6f2557c1798d88bf911d24a762dc99e25c328c",
+    "tests/locked_ui.py": "e1b1bf1cfa938312711ccb01d57364215419e5221b836e8e70d6a502cb4c4f8e",
     "tests/max_ethernet_ui_check.cjs": "d58d83ae3ec16c0a616d6c54786a3b906ceb4aca225eefb51e9d36faea27f316",
     "tests/ownship_settings.cjs": "49abf73e9225f8d2fddef2fe6345c0e6299de42866b0d8048bbf86fb89460eaa",
     "tests/picker_layout_apply_render.cjs": "11ce06a971fd869d01e9e10c56aa58040148f0b490f7a280033331f382a4bf5f",

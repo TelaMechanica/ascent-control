@@ -1,10 +1,27 @@
 # Persistent Ascent VRX Max panel settings
 
 This extension requires one deliberate installation of compatible firmware.
-The firmware supports changing assignments without rebuilding. Desktop
-readback and save integration are pending. Use the enrolled transport and its
+The firmware supports changing assignments without rebuilding. Use the enrolled transport and its
 single serial owner. The checksum and echoed values provide correlation only.
 Never log station addresses or raw frames.
+
+## Desktop behavior
+
+AC+ keeps one C01 firmware image across button and display choices. Editing
+local settings does not flash or change the panel. After installing a supported
+image, choose **Read installed options**. Compare all five buttons and four
+lines before choosing **Save buttons and lines to panel**. Existing settings
+remain on the panel until an explicit save succeeds.
+
+When Tracker is active, its bridge handles the request. With Tracker absent,
+the desktop checks for an idle updater and a stock display owner, requests
+exclusive access for one operation and checks that ownership returns. A paused,
+partial or unknown installation cannot use this direct path. These operations
+do not supply continuous station data.
+
+Saving requires an approved running application digest and factory version.
+A deployment approval is separate. After an uncertain save, read the options
+again before deciding whether another change is necessary.
 
 ## Version 1
 

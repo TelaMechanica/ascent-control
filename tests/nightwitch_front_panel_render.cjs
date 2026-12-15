@@ -41,7 +41,7 @@ async function main() {
     if(url==='/api/front-panel/build'){
       const body=JSON.parse(options.body);
       if(body.mode==='preview'){
-        assert.equal(body.costume,'C02');
+        assert.equal(body.costume,state.app.panel_costume);
         assert.equal(Object.keys(body.bindings).length,5);
         return {ok:true,json:async()=>({ok:true,...body,deployable,sha256:'b'.repeat(64),size_bytes:256})};
       }
@@ -175,6 +175,8 @@ async function main() {
   state.app.panel_costumes=['C01'];
   render();
   assert.doesNotMatch(content.innerHTML,/>Wild</);
+  await element('#checkSharedBuild').onclick();
+  assert.match(element('#sharedBuildResult').textContent,/Mild verified locally.*read the installed options/);
   state.app.panel_costumes.push('C02');
   render();
   assert.match(content.innerHTML,/Nightwitch Sprite<.*>Mild<.*>Wild</);
