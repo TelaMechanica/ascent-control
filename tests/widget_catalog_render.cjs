@@ -752,25 +752,27 @@ function mount(request, options={}){
   }
   view.page.close();
  }
- for(const rollback of [false,true]){
-  let action;
+ for(const epoch of [17,19,undefined])for(const rollback of [false,true]){
+  let action,writes=0;
   const [from,to]=rollback?['2.10.13','2.10.12']:['2.10.12','2.10.13'];
   const operation=rollback?'rollback':'update';
   const release_id='netrunner-max-2.10.2@'+to;
   const view=mount(async(path,method,body)=>{
-   if(path.endsWith('/manager/action')){assert(!action);action=body;return {ok:true};}
+   if(path.endsWith('/manager/action')){writes++;action=body;return {ok:true};}
    const offer={available:true,offers:[{release_id,receiver_payload_version:to}]};
-   return {...verified,selection_epoch:17,files_present:true,lifecycle:{...bound,widgets:{
+   return {...verified,selection_epoch:action?epoch:17,files_present:true,lifecycle:{...bound,widgets:{
     netrunner:{receiver_state:'present',receiver_payload_version:action?to:from,
      operations:action?{}:{[operation]:offer}}}}};
   },{advanced:false,selectedTarget:receiver});
   await flush();
   await button(view.root,(rollback?'Roll back ':'Upgrade ')+to).onclick();await flush();
+  assert.equal(writes,1);
   assert.equal(action.expected_selection_epoch,17);
   assert.equal(action.expected_boot_id,bootId);
   assert.equal(action.release_id,release_id);
   assert.equal(action.action,operation);
-  assert(view.root.textContent.includes('Widget status verified.'));
+  assert.equal(view.root.textContent.includes('Widget status verified.'),epoch===17);
+  if(epoch!==17)assert(view.root.textContent.includes('Receiver session changed.'));
   view.page.close();
  }
  for(const loaded of [true,false]){

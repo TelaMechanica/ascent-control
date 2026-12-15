@@ -272,10 +272,12 @@
           if(report?.ok!==true||!sameReceiver(report.receiver,selectedTarget))throw Error('Could not verify widgets on the selected receiver.');
           bootId=receiverBoot(report);
           if(!bootId)throw Error('Could not verify the receiver boot.');
-          if(!unload)break;
-          if(report.selection_epoch!==priorReport.selection_epoch||report.receiver.device_id!==priorReport.receiver.device_id||
-             bootId!==operation.expected_boot_id||!boundWidgets(report))
+          if(operation&&Number.isSafeInteger(operation.expected_selection_epoch)&&
+             (report.selection_epoch!==operation.expected_selection_epoch||
+              report.receiver.device_id!==operation.expected_target.device_id||
+              bootId!==operation.expected_boot_id||!boundWidgets(report)))
             throw Error('Receiver session changed. Refresh the selected receiver.');
+          if(!unload)break;
           const row=report.lifecycle.widgets[operation.widget_id];
           if(row?.receiver_state!=='absent'||row.operations?.load?.available===true||
              (operation.widget_id==='tracker'&&report.tracker_inventory?.station_reason==='access_denied'))break;

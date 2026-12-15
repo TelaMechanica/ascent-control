@@ -1,5 +1,14 @@
 # Current status
 
+## Widget Manager after a receiver change
+
+At 80c03a5, switching away and back during an upgrade or rollback could
+show a verified result from a different selection. Widget Manager now
+checks the original session before displaying the result of a change.
+If the session changed, refresh the selected receiver before deciding
+what to do next. The desktop test covers a changed or missing selection
+and verifies a single write. Physical qualification remains open.
+
 ## NetRunner on Ascent VRX
 
 Widget Manager checks Wi-Fi activity with the existing microSD observation.
