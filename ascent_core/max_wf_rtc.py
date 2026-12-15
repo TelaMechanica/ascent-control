@@ -6,10 +6,9 @@ import shlex
 import time
 
 from .service_access import AccessDenied
-from .receiver_profiles import widget_dependency_plan
+from .receiver_profiles import max_calendar_supported
 
 
-MODEL = 'ascent_vrx_max_wf'
 FIRMWARE = 'Ascent_VRX_Max_19_2_17'
 ASSETS = Path(__file__).resolve().parents[1] / 'tools' / 'max_rtc'
 WORKER_SHA256 = 'b3f8376d7da715c6fc399e2367caf5ac43da63d8ba2afea8cff31ba31c116e8a'
@@ -21,10 +20,7 @@ INSPECT = re.compile(r'MAX_RTC_INSPECT system=(yes|no) pmic=(yes|no) external=(y
 def recover(enrollment, execute, *, now=time.time, monotonic=time.monotonic):
     """Check all three clocks and the installed hook. Repair only a recognized target."""
     t = enrollment.target
-    if (str(t.device_name).lower() != MODEL or t.firmware != FIRMWARE or not t.serial_number):
-        raise AccessDenied('RECEIVER_CLOCK_PROFILE_UNSUPPORTED')
-    profile = widget_dependency_plan(t.device_name, t.hardware, t.firmware)
-    if not profile or profile['definition_id'] != 'vrx.max.wf':
+    if not t.serial_number or not max_calendar_supported(t.device_name, t.hardware, t.firmware):
         raise AccessDenied('RECEIVER_CLOCK_PROFILE_UNSUPPORTED')
     worker = (ASSETS / 'commission.sh').read_bytes()
     hook = (ASSETS / 'S99y-ascent-rtc').read_bytes()

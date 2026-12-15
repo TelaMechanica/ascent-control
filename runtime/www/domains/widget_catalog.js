@@ -270,8 +270,28 @@
         let report,bootId;
         const unload=operation?.action==='unload'&&!actionProblem&&Number.isSafeInteger(priorReport?.selection_epoch);
         for(let attempt=0; ;attempt++){
-          report=await request('/api/widgets/manager/status','GET');
-          if(closed||refreshAfterImport&&!operation)return;
+          // An overlapping clock check or panel read owns the device. Retry
+          // only a refused read. No action or timed-out request is replayed.
+          for(const delay of [0,750,2000,4000,8000,12000,12000]){
+            if(delay){
+              receiverNotice.textContent='Receiver busy. Waiting to read widget status…';
+              await waitForStatus(delay);
+              if(closed||refreshAfterImport&&!operation)return;
+            }
+            report=await request('/api/widgets/manager/status','GET');
+            if(closed||refreshAfterImport&&!operation)return;
+            if(report?.ok===true||report?.error!=='DEVICE_BUSY')break;
+          }
+          if(report?.ok!==true){
+            const reason=report?.error;
+            if(reason==='DEVICE_BUSY')throw Error('Receiver is still busy. Refresh widget status when the current operation finishes.');
+            if(reason==='WIDGET_BOOT_CHANGED'||reason==='RECEIVER_BINDING_CHANGED')
+              throw Error('Receiver session changed. Refresh the selected receiver.');
+            if(reason==='Error: Widget Manager request timed out.')
+              throw Error('Widget status timed out. Check the connection and refresh widget status.');
+            if(typeof reason==='string'&&/^(?:WIDGET|SSH|RECEIVER|SERVICE|ENROLLMENT)_[A-Z_]{1,60}$/.test(reason))
+              throw Error('Widget status unavailable ('+reason+'). Check the connection and Service Mode.');
+          }
           if(report?.ok!==true||!sameReceiver(report.receiver,selectedTarget))throw Error('Could not verify widgets on the selected receiver.');
           bootId=receiverBoot(report);
           if(!bootId)throw Error('Could not verify the receiver boot.');

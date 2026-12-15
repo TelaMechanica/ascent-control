@@ -973,3 +973,49 @@ def test_unload_preserves_receipt_with_no_valid_panel_session(rig, arm):
     assert result.stdout == b'TRACKER_UNLOADED\n' + (b'' if arm == 'missing' else b'PANEL_UNCONFIRMED\n')
     assert rig.rtc.read_bytes() == b'rtc' and not rig.root.exists()
     assert (rig.held/'position.conf').read_bytes() == b'never transfer'
+
+
+def test_stock_max_first_use_without_preinstalled_dependencies(tmp_path, monkeypatch):
+    """Use actual status and seed shell including the RTC, directory and lock checks."""
+    from ascent_core import tracker_station as station
+    base = tmp_path/'widgets'
+    init = tmp_path/'init'
+    init.mkdir()
+    hook = init/'S99y-ascent-rtc'
+    version = '0.2.1'
+    monkeypatch.setattr(tr, '_GRID', sha256(b'grid').hexdigest())
+    probe = station._package_probe(BOOT, version)
+    seed = tr._seed_command(BOOT, station._inventory(version), b'grid')
+
+    def run(script, fs='ubifs', free=34084):
+        body = script[script.index('set -eu'):]
+        body = body[:body.index('idle()')] + 'idle() { :; }\n' + body[body.index('unbound_socket()'):]
+        body = (body.replace('/usrdata/ascent/widgets', str(base)).replace('/etc/init.d', str(init))
+                .replace('/proc/mounts', str(tmp_path/'mounts')).replace('sync\n', ':\n'))
+        (tmp_path/'mounts').write_text(f'device / {fs} rw 0 0\n')
+        preamble = f'uname() {{ echo aarch64; }}\ndf() {{ echo device 1 1 {free}; }}\n'
+        return subprocess.run(['sh', '-ec', preamble+body], input=b'grid', capture_output=True, timeout=5)
+
+    assert run(probe).stdout == b'TRACKER_BLANK\n'
+    assert not base.exists() and not hook.exists()
+    for script in (probe, seed):
+        assert run(script, 'ext4').returncode
+        assert run(script, free=30719).returncode
+        hook.write_bytes(b'unrecognized')
+        assert run(script).returncode
+        hook.unlink()
+    assert not base.exists()
+    base.mkdir()
+    lock = base/'.tracker-install.lock'
+    lock.symlink_to(tmp_path/'missing')
+    assert run(seed).returncode
+    lock.unlink()
+    (base/'tracker').mkdir()
+    assert run(seed).returncode and not lock.exists()
+    (base/'tracker').rmdir()
+    base.rmdir()
+    result = run(seed)
+    assert result.stdout == b'TRACKER_SEEDED\n', result.stderr
+    assert lock.is_file() and not hook.exists()
+    assert run(seed).returncode
+    assert (base/'.tracker-preserved/data/egm96_15.gtx').read_bytes() == b'grid'

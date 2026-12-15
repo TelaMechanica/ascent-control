@@ -934,7 +934,7 @@ class ReceiverService:
             def execute(command, timeout):
                 return self._transport._run_reviewed_widget_command(enrollment, command, timeout)
             from . import max_wf_rtc
-            if target.device_name.lower() == max_wf_rtc.MODEL and target.firmware == max_wf_rtc.FIRMWARE:
+            if max_wf_rtc.max_calendar_supported(target.device_name, target.hardware, target.firmware):
                 def rtc_execute(command, timeout, *, source_data=None):
                     check()
                     return self._transport._run_reviewed_widget_command(

@@ -68,3 +68,26 @@ def test_lost_response_stops_recovery(stage):
     with pytest.raises(AccessDenied, match='CLOCK_' + stage + '_UNCONFIRMED'):
         rtc.recover(selected, transport, now=lambda: NOW)
     assert sum(data is not None for _, data in calls) == 1
+
+
+@pytest.mark.parametrize('name,board', [
+    ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.1-3.0'),
+    ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.2-3.0'),
+    ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0'),
+])
+def test_both_max_families_dispatch_calendar_recovery(name, board):
+    firmware = rtc.FIRMWARE
+    assert not rtc.max_calendar_supported(name, board, 'Ascent_VRX_Max_19_2_14')
+    from contextlib import nullcontext
+    from ascent_core.service_receiver import ReceiverService
+    selected, execute, calls = setup([BOOT, BAD, 'MAX_RTC_VERIFIED', GOOD])
+    t = selected.target
+    t.device_name, t.hardware, t.firmware = name, board, firmware
+    service = SimpleNamespace(
+        _require=lambda: None, _selector=SimpleNamespace(capture=lambda: t),
+        enrolled=lambda target, key_type: nullcontext(selected),
+        _transport=SimpleNamespace(_run_reviewed_widget_command=lambda e, *a, **kw: execute(*a, **kw)))
+    result = ReceiverService.sync_max_clock(service, selection_check=lambda: None)
+    assert result['boot_hook'] == result['external_calendar'] == 'verified'
+    assert result['rtc_retention'] == 'unverified'
+    assert [data is not None for _, data in calls] == [False, False, True, False]

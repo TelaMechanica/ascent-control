@@ -1,5 +1,16 @@
 # Current status
 
+## AC and AC+ 0.51.5 candidate
+
+Ascent VRX Max HF and WF on 19.2.17 use the same verified external
+calendar and boot hook. The earlier 19.2.14 image retains system and
+PMIC time synchronization. Cold power retention requires a separate
+hardware check. HF V2.1 now shares the read-only regional profile.
+
+Tracker can prepare an empty Max widget directory on first LOAD. The
+manager checks compressed storage separately and preserves existing
+clock helpers. Busy status reads back off without repeating actions.
+
 ## AC and AC+ 0.51.4 candidate
 
 Both Ascent VRX Max HF and Ascent VRX Max WF use Tracker 0.2.1 and the

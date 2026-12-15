@@ -73,10 +73,18 @@ _TAGGED_FIRMWARE = re.compile(r"([a-z_]+)_([0-9]+_[0-9]+_[0-9]+)")
 _BARE_FIRMWARE = re.compile(r"v?([0-9]+\.[0-9]+\.[0-9]+)")
 
 
+def _reported_board(name, hardware):
+    model = _REPORTED_MODELS.get(name) if isinstance(name, str) else None
+    if model and model.regional_read_board and (
+            hardware == model.regional_read_board or (name, hardware) == MAX_HF_NORMAL):
+        return model
+    return None
+
+
 def regional_read_family(name, hardware, firmware):
     """Match a reported board for observation only. Never authorize a change."""
-    model = _REPORTED_MODELS.get(name) if isinstance(name, str) else None
-    if not model or not model.regional_read_board or hardware != model.regional_read_board:
+    model = _reported_board(name, hardware)
+    if not model:
         return None
     if not isinstance(firmware, str) or not firmware.isascii():
         return None
@@ -325,14 +333,18 @@ def receiver_profile_fields(profile, firmware):
     return fields
 
 
+def max_calendar_supported(name, hardware, firmware):
+    """The two production Max families share the external calendar worker."""
+    # The external calendar worker and boot hook verify the 19.2.17 vendor
+    # binary. Other revisions retain the shared system and PMIC clock path.
+    model = _reported_board(name, hardware)
+    return bool(model and model.family == "max" and firmware == "Ascent_VRX_Max_19_2_17")
+
+
 def widget_dependency_plan(name, hardware, firmware):
     """Resolve only exact receiver reports. A display alias cannot select payloads."""
-    model = _REPORTED_MODELS.get(name) if isinstance(name, str) else None
-    # Widget compatibility includes the observed V2.1 HF. Regional reads
-    # and clean-mode identity transitions have independent evidence.
-    if not model or not model.regional_read_board:
-        return None
-    if hardware != model.regional_read_board and (name, hardware) != MAX_HF_NORMAL:
+    model = _reported_board(name, hardware)
+    if not model:
         return None
     family, version = _firmware_identity(firmware)
     if family not in (None, model.family) or version not in model.catalog_versions:

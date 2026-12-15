@@ -191,8 +191,12 @@ check_system() {
     test "$(readlink -f "$base")" = "$base"
     test "$(readlink -f "$init")" = "$init"
     test "$(uname -m)" = aarch64
-    ordinary "$init/S99y-ascent-rtc"
-    test "$(digest "$init/S99y-ascent-rtc")" = ee7851f3997c1e868ff8ba7e942d293e438c3289b1c7853a1d36ada0fba4f753
+    # Packaged Tracker handles missing RTC support itself. Preserve the
+    # legacy prerequisite and reject any substituted hook on both paths.
+    if [ "@NEW_STATION@" != yes ] || ! absent "$init/S99y-ascent-rtc"; then
+        ordinary "$init/S99y-ascent-rtc"
+        test "$(digest "$init/S99y-ascent-rtc")" = ee7851f3997c1e868ff8ba7e942d293e438c3289b1c7853a1d36ada0fba4f753
+    fi
     for fw in /ar8030soc/fw/esp_fw_*_*_*.bin; do absent "$fw" || die; done
 }
 check_data() {
@@ -339,10 +343,52 @@ start() {
     i=0
     until healthy; do test "$i" -lt 15 || return 1; sleep 1; i=$((i+1)); done
 }
+compressed_volume() {
+    awk -v dir="$1" '
+    $2=="/" || dir==$2 || index(dir,$2 "/")==1 {
+        if (length($2)>=longest) { longest=length($2); fs=$3 }
+    }
+    END { exit (fs!="ubifs") }
+' /proc/mounts
+}
+seed_space() {
+    available=$(df -Pk "$1" | awk 'END {print $4}')
+    if compressed_volume "$1"; then
+        # Restore floor plus 6 MiB for the separate elevation grid.
+        test "$available" -ge 30720
+    else
+        test "$available" -ge 45056
+    fi
+}
 check_system
-ordinary "$base/.tracker-install.lock"
-exec 9<"$base/.tracker-install.lock"
-flock -nx 9
+lock=$base/.tracker-install.lock
+if [ "@BLANK_MODE@" != closed ] && absent "$lock"; then
+    # Serialize first use on the existing parent. Observation never creates
+    # a directory or lock. A missing lock on a nonempty station is a conflict.
+    parent=${base%/*}
+    test -d "$parent" && test "$(readlink -f "$parent")" = "$parent" || die
+    exec 3<"$parent"
+    flock -nx 3
+    absent "$lock"
+    absent "$base" || test -d "$base"
+    test ! -L "$base"
+    for entry in "$root" "$held" "$retired" "$base/@OTHER_RETIREMENT@" "$main" "$settings" "$init/.acplus-tracker-paused"; do
+        absent "$entry"
+    done
+    if [ "@BLANK_MODE@" = seed ]; then
+        panel_mode=observe
+        idle
+        seed_space "$parent"
+        if absent "$base"; then mkdir "$base"; fi
+        test "$(readlink -f "$base")" = "$base"
+        ( set -C; : > "$lock" )
+    fi
+fi
+if [ "@BLANK_MODE@" != observe ] || ! absent "$lock"; then
+    ordinary "$lock"
+    exec 9<"$lock"
+    flock -nx 9
+fi
 absent "$base/@OTHER_RETIREMENT@"@ON_CONFLICT@
 """
 
@@ -623,12 +669,7 @@ done
 # This exact verified deployment occupied about 20 MiB on the measured
 # volume. Keep a 4 MiB reserve and check actual free space after each copy.
 floor=38912
-if awk -v dir="$base" '
-    $2=="/" || dir==$2 || index(dir,$2 "/")==1 {
-        if (length($2)>=longest) { longest=length($2); fs=$3 }
-    }
-    END { exit (fs!="ubifs") }
-' /proc/mounts; then
+if compressed_volume "$base"; then
     floor=24576
 fi
 test "$available" -ge 4096
@@ -688,11 +729,15 @@ def _verifier(inventory=None):
             .replace('@FILE_COUNT@', str(count)))
 
 
-def _verification_script(inventory=None, *, selecting=False):
+def _verification_script(inventory=None, *, selecting=False, blank_mode="closed"):
     # Even the last interrupted removal can contain only an empty folder.
     # Distinct destinations identify which archive can verify its survivors.
     legacy, packaged = '.tracker-retired', '.tracker-package-retired'
-    return (_COMMON.replace('@GRID@', _GRID).replace('@ROOTS@', _ROOTS).replace('@VERIFIER@', _verifier(inventory))
+    if selecting:
+        blank_mode = "observe"
+    _require(blank_mode in ("observe", "closed", "seed"))
+    _require(inventory is not None or blank_mode == "closed")
+    return (_COMMON.replace("@BLANK_MODE@", blank_mode).replace('@GRID@', _GRID).replace('@ROOTS@', _ROOTS).replace('@VERIFIER@', _verifier(inventory))
             .replace('@RETIREMENT@', packaged if inventory is not None else legacy)
             # A read-only selector must let legacy retirement recovery run.
             # All other probes and writes still fail on a conflicting tree.
@@ -701,7 +746,7 @@ def _verification_script(inventory=None, *, selecting=False):
             .replace('@NEW_STATION@', 'yes' if inventory is not None else 'no'))
 
 
-# First installation only. Use the existing shared lock and RTC dependency.
+# First installation only. Create the shared lock on a verified empty station.
 # Stage the grid separately so resume and subsequent restore take the same path.
 _GRID = 'c02a6eb70a7a78efebe5adf3ade626eb75390e170bb8b3f36136a2c28f5326a0'
 _SEED = r"""
@@ -710,11 +755,13 @@ for entry in "$root" "$held" "$retired" "$main" "$settings" "$init/.acplus-track
     absent "$entry"
 done
 idle
-test "$(df -Pk "$base" | awk 'END {print $4}')" -ge 45056
+seed_space "$base"
 seed=$(mktemp -d "$base/.tracker-seed.XXXXXX")
 trap 'rm -rf "$seed"' EXIT
 mkdir "$seed/data"
 cat > "$seed/data/egm96_15.gtx"
+sync
+test "$(df -Pk "$base" | awk 'END {print $4}')" -ge 24576
 check_data "$seed"
 idle
 check_system
@@ -731,7 +778,7 @@ echo TRACKER_SEEDED
 def _seed_command(boot_id, inventory, grid):
     _require(boot_id and type(inventory) is StationInventory)
     _require(isinstance(grid, bytes) and sha256(grid).hexdigest() == _GRID)
-    return netrunner_boot_guard(boot_id) + _verification_script(inventory) + _SEED
+    return netrunner_boot_guard(boot_id) + _verification_script(inventory, blank_mode="seed") + _SEED
 
 
 def _command(boot_id, operation, payload=None, *, inventory=None, incoming=None):

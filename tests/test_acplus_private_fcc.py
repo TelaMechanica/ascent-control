@@ -138,6 +138,7 @@ def test_desktop_routes_enforce_edition_and_host_token(server, monkeypatch, edit
     ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.2-3.0', 'Ascent_VRX_Max_19_2_14', 7, 'fcc'),
     ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.2-3.0', 'Ascent_VRX_Max_18_21_7', 0, 'stock'),
     ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.2-3.0', 'Ascent_VRX_Max_19_2_17', 4, 'unknown'),
+    ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.1-3.0', 'Ascent_VRX_Max_19_2_17', 4, 'unknown'),
     (_PROFILE[0], _PROFILE[1], 'Ascent_VRX_Max_19_2_14', 4, 'unknown'),
     ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10', 4, 'stock'),
     ('Ascent_VRX_pro', 'Ascent-VRX-Pro-V3.0-1.0', 'Ascent_VRX_Pro_18_21_10', 7, 'fcc'),

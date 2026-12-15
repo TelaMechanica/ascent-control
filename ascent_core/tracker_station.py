@@ -228,7 +228,7 @@ def _imported(library, version=tracker_bench.STATION_VERSION):
 
 
 def _package_probe(boot_id, version=tracker_bench.STATION_VERSION):
-    base = recovery.netrunner_boot_guard(boot_id) + recovery._verification_script(_inventory(version))
+    base = recovery.netrunner_boot_guard(boot_id) + recovery._verification_script(_inventory(version), blank_mode="observe")
     # The previous release may be parked before its first retirement move.
     # Let the retained archive verify and restore that generation.
     return base + f'''
@@ -244,7 +244,7 @@ if absent "$root" && absent "$held"; then
     absent "$settings"
     absent "$init/.acplus-tracker-paused"
     idle
-    test "$(df -Pk "$base" | awk 'END {print $4}')" -ge 45056
+    if absent "$base"; then seed_space "${base%/*}"; else seed_space "$base"; fi
     echo TRACKER_BLANK
     exit 0
 fi

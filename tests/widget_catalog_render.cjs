@@ -258,6 +258,26 @@ function mount(request, options={}){
  const bootId='12345678-1234-1234-1234-123456789abc';
  const receiver_session={receiver_id:'fixture-id',boot_id:bootId};
  const receiver={device_id:'fixture-id',device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
+ {
+  let reads=0;
+  const view=mount(async(path,method)=>{
+   assert.equal(method,'GET');
+   return ++reads===1?{ok:false,error:'DEVICE_BUSY'}:
+     {ok:true,receiver,receiver_session,installed_version:'2.10.12',files_present:true};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(view.root.textContent.includes('Receiver busy.'));
+  const [resume]=view.timers.values();
+  resume();await flush();
+  assert.equal(reads,2);
+  assert(view.root.textContent.includes('2.10.12'));
+  view.page.close();
+  const stale=mount(async()=>({ok:false,error:'WIDGET_BOOT_CHANGED'}),{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(stale.root.textContent.includes('Receiver session changed.'));
+  assert.equal(stale.timers.size,0);
+  stale.page.close();
+ }
  const lifecycleWidgets=mount(async()=>({ok:true,receiver_session,receiver,installed_version:'2.10.2',
   available_releases:[{id:'old-unload',version:'2.10.2',action:'unload'}],
   lifecycle:{schema:'ascent.widget.lifecycle.v1',receiver,widgets:{netrunner:{receiver_state:'present',receiver_payload_version:'2.10.2',operations:{
