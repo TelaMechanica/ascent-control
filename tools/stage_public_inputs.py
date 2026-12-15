@@ -88,9 +88,36 @@ def stage_max_uart2(record, supplied, cache, output):
         stream.write(payload)
 
 
+def stage_pyserial(root, cache):
+    """Only the Windows serial backend and its license are shipped."""
+    revision = '0e7634747568547b8a7f9fd0c48ed74f16af4b23'
+    archive = acquire({
+        'name': f'pyserial-{revision}.zip',
+        'url': f'https://codeload.github.com/pyserial/pyserial/zip/{revision}',
+        'bytes': 206709,
+        'sha256': '66cd47a9f498e532d6461006939295117afdfcb89c7e71b1f153c755f1c7d55b',
+    }, None, cache)
+    pins = json.loads((root/'release/public-payload.json').read_bytes())['dependencies']['pyembed']
+    with zipfile.ZipFile(archive) as source:
+        for name in ('__init__.py', 'serialutil.py', 'serialwin32.py', 'win32.py', 'LICENSE.txt'):
+            relative = 'serial/' + name
+            data = source.read(f'pyserial-{revision}/' + (name if name == 'LICENSE.txt' else relative))
+            if hashlib.sha256(data).hexdigest() != pins[relative]:
+                raise ValueError('Unexpected serial dependency content')
+            target = root/'pyembed'/relative
+            plain_parents(target, root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.is_symlink() or (target.exists() and digest(target) != pins[relative]):
+                raise ValueError('Unexpected staged serial dependency')
+            if not target.exists():
+                with target.open('xb') as output:
+                    output.write(data)
+
+
 def stage(root, native=None, camera=None, cache=None, max_uart2=None):
     root=Path(root).resolve();records=json.loads((root/'release/dependencies.json').read_text())
     cache=Path(cache) if cache else root/'.stage/downloads'
+    stage_pyserial(root, cache)
     output=root/'runtime/device_tools'
     for key,supplied in [('native',native),('camera',camera)]:unpack(acquire(records[key],supplied,cache),records[key],output)
     stage_max_uart2(records['max_uart2'], max_uart2, cache, output)

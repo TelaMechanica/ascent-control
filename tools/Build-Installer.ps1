@@ -74,6 +74,7 @@ foreach($name in @('pyembed','gstreamer')){
  $destination=Join-Path $source $name
  if($DependencyCache){
   foreach($entry in $payloadSpec.dependencies.$name.PSObject.Properties){
+   if($name -eq 'pyembed' -and $entry.Name.StartsWith('serial/')){continue} # staged separately
    $metadata=Join-Path (Join-Path $source 'release\gstreamer-metadata') $entry.Name
    $from=if($name -eq 'gstreamer' -and (Test-Path -LiteralPath $metadata)){$metadata}else{Join-Path (Join-Path $DependencyCache $name) $entry.Name}
    if(-not(Test-Path -LiteralPath $from) -or (Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.Value){throw ('Dependency cache mismatch: '+$name+'/'+$entry.Name)}
@@ -104,6 +105,8 @@ if($CameraArchive){$staging+=@('--camera-archive',(Resolve-Path -LiteralPath $Ca
 if($MaxUart2Archive){$staging+=@('--max-uart2-archive',(Resolve-Path -LiteralPath $MaxUart2Archive).ProviderPath)}
 & $python @staging
 if($LASTEXITCODE -ne 0){throw 'Public runtime input staging failed'}
+& $python -IB -c "from pathlib import Path; import sys, serial; from serial.serialutil import SerialException; assert serial.VERSION == '3.5' and serial.Serial.__module__ == 'serial.serialwin32' and Path(serial.__file__).resolve().parent == Path(sys.executable).resolve().parent / 'serial'"
+if($LASTEXITCODE -ne 0){throw 'Packaged Windows serial dependency unavailable'}
 & $python -I (Join-Path $source 'tools\verify_public_build.py') --root $source --phase source
 if($LASTEXITCODE -ne 0){throw 'Public source/package boundary verification failed'}
 

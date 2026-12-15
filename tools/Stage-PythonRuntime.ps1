@@ -9,11 +9,8 @@
   our own removes the question entirely and removes "install Python first" from the
   user's path.
 
-  The Ascent Control backend is pure standard library -- serial is ctypes/Win32
-  (caddx_legacy_serial.py), not pyserial -- so the embeddable distribution needs no
-  pip, no site-packages and no build step. sqlite3 (map packages), ctypes (serial),
-  socket/ssl (Ground UDP, tile fetch) are all present as .pyd in the distribution.
-
+  stage_public_inputs.py adds the pinned Windows pySerial backend separately.
+  The embedded interpreter needs no pip or user site-packages.
   The archive is verified by SHA-256 before a single byte is extracted. An installer
   that silently ships whatever the network returned is worse than one that fails.
 #>
