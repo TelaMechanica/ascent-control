@@ -931,3 +931,31 @@ def test_panel_status_handoff(tmp_path, case):
             assert (client.wait(timeout=3) == 0) == (case == 'return')
             if case == 'replaced':
                 assert port.read_bytes() == b'foreign\n'
+
+
+def test_panel_signal_only_for_explicit_unload():
+    service = SimpleNamespace(panel_status_enabled=lambda: True)
+    for operation in ('update', 'switch', 'restore', 'rollback', 'seed'):
+        assert not tr._after_unload(service, operation, 'unload', BOOT)
+    assert not tr._after_unload(service, 'unload', 'backup', BOOT)
+    for value in (False, None, 1):
+        assert not tr._after_unload(SimpleNamespace(panel_status_enabled=lambda: value), 'unload', 'unload', BOOT)
+    for boot in (None, 'invalid'):
+        with pytest.raises(tr.AccessDenied):
+            tr._after_unload(service, 'unload', 'unload', boot)
+
+
+@pytest.mark.parametrize('arm', ['missing', 'stale', 'foreign', 'link'])
+def test_unload_preserves_receipt_with_no_valid_panel_session(rig, arm):
+    service = SimpleNamespace(panel_status_enabled=lambda: True)
+    path = rig.tmp_path / 'after-unload'
+    if arm == 'link':
+        path.symlink_to(rig.rtc)
+    elif arm != 'missing':
+        path.write_text(f"panel-wait-v1:{BOOT if arm == 'foreign' else 'old'}:99999999\n")
+    signal = tr._after_unload(service, 'unload', 'unload', BOOT)
+    script = rig.command(BOOT, 'unload') + signal.replace('/tmp/ascent-panel/after-unload', str(path))
+    result = subprocess.run(['sh', '-c', script], capture_output=True, timeout=6, check=True)
+    assert result.stdout == b'TRACKER_UNLOADED\n' + (b'' if arm == 'missing' else b'PANEL_UNCONFIRMED\n')
+    assert rig.rtc.read_bytes() == b'rtc' and not rig.root.exists()
+    assert (rig.held/'position.conf').read_bytes() == b'never transfer'

@@ -903,12 +903,14 @@ class EnrolledReceiver:
 
 
 class ReceiverService:
-    def __init__(self, *, selector, credentials, enrollments, transport, enabled, rtsp_baseline_db=None):
+    def __init__(self, *, selector, credentials, enrollments, transport, enabled, rtsp_baseline_db=None,
+                 panel_status_enabled=None):
         self._selector = selector
         self._credentials = credentials
         self._enrollments = enrollments
         self._transport = transport
         self._enabled = enabled
+        self.panel_status_enabled = panel_status_enabled
         self._rtsp_baseline_db = rtsp_baseline_db
         self._observations = {}
         self._lock = RLock()

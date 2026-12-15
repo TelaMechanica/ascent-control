@@ -1,5 +1,16 @@
 # Current status
 
+## Independent display after Tracker removal
+
+Widget Manager can signal a separately authorized C01 status provider
+after a verified standalone Tracker unload. Updates and rollback leave
+the provider alone. If startup cannot be confirmed, Widget Manager keeps
+the unload result, reports the display warning and reads status again.
+
+The combined shell and serial tests use a simulated stock process and a
+pseudo-terminal. This change does not provision the provider, enable a
+firmware image or qualify physical display behavior.
+
 ## Tracker loading with an independent display
 
 At 1caeea6, an active independent status bridge could hide Tracker LOAD.

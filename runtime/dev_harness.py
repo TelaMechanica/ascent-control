@@ -705,6 +705,8 @@ def _current_receiver_service():
             transport=ReadinessSsh(channel=SelectedSshChannel()),
             enabled=lambda: service is _RECEIVER_SERVICE and _SERVICE_MODE_ENABLED
                             and os.name == 'nt' and bool(_HOST_SESSION_TOKEN) and not HOST_STATE['shutting_down'],
+            panel_status_enabled=lambda: (APP_EDITION == EDITION_ACPLUS
+                and local_settings.nightwitch_enabled() and local_settings.panel_costume() == 'C01'),
             rtsp_baseline_db=local_settings.config_root() / 'netrunner-rtsp-baselines.sqlite3')
         _RECEIVER_SERVICE = service
     return _RECEIVER_SERVICE
@@ -1194,6 +1196,9 @@ def netrunner_widget_action(body):
     except PackageInvalid:
         return {'ok': False, 'error': 'WIDGET_ARCHIVE_INVALID'}
     except (AccessDenied, CredentialError) as error:
+        if (body.get('widget_id') == 'tracker' and body.get('action') == 'unload'
+                and str(error) == 'TRACKER_UNLOADED_PANEL_UNCONFIRMED'):
+            return {'ok': True, 'widget_id': 'tracker', 'action': 'unload', 'warning': str(error)}
         return {'ok': False, 'error': str(error)}
     except (OSError, subprocess.TimeoutExpired):
         return {'ok': False, 'error': 'WIDGET_OPERATION_UNCONFIRMED'}

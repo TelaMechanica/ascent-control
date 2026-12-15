@@ -225,14 +225,17 @@
       const priorReport=verifiedReport;
       verifiedReport=null;observations.clear();renderStatus();
       receiverNotice.textContent=operation?'Applying receiver widget change…':'Reading receiver widgets…';
-      let actionProblem='',restartRequired=false;
+      let actionProblem='',panelNotice='',restartRequired=false;
       try{
         if(operation){
           const {version,...body}=operation;
           const reply=await request('/api/widgets/manager/action','POST',body).catch(()=>null);
           if(closed)return;
           restartRequired=reply?.ok===true&&reply.reboot_required===true;
-          if(reply?.ok!==true){
+          if(operation.widget_id==='tracker'&&operation.action==='unload'&&
+             reply?.ok===true&&reply.warning==='TRACKER_UNLOADED_PANEL_UNCONFIRMED')
+            panelNotice='Front panel status could not be confirmed. Check Manage Front Panel.';
+          else if(reply?.ok!==true){
             if(operation.widget_id==='mapster'&&['MAPSTER_REVIEWED_PACKAGE_REQUIRED','WIDGET_PROVIDER_ARCHIVE_UNVERIFIED','WIDGET_ARCHIVE_INVALID'].includes(reply?.error))
               actionProblem='Import the verified Mapster ZIP and retry.';
             else if(reply?.error==='TRACKER_PACKAGE_REQUIRED')
@@ -461,12 +464,12 @@
           observe('mapster','—','Unloaded',actions,!actions.length);
         }
         renderStatus();
-        receiverNotice.textContent=actionProblem||(restartRequired?'Restart the receiver to finish applying Mapster changes.':
+        receiverNotice.textContent=[actionProblem,panelNotice].filter(Boolean).join(' ')||(restartRequired?'Restart the receiver to finish applying Mapster changes.':
           operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){
         if(!closed){
           onReceiverReport?.(null);
-          receiverNotice.textContent=[actionProblem,problem.message||'Receiver widget status is unavailable.'].filter(Boolean).join(' ');
+          receiverNotice.textContent=[actionProblem,panelNotice,problem.message||'Receiver widget status is unavailable.'].filter(Boolean).join(' ');
         }
       }finally{
         receiverBusy=false;

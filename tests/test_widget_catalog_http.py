@@ -548,6 +548,14 @@ def test_tracker_station_http_contract(server, monkeypatch, tmp_path, action):
     assert request(server, 'POST', endpoint, token=TOKEN, body=body) == (
         200, dict(ok=True, widget_id='tracker', action=action))
     assert calls == [(service, (binding, target), boot, action, tmp_path/'widgets', tmp_path)]
+    if action == 'unload':
+        from ascent_core.service_access import AccessDenied
+        def missing_panel(*args):
+            raise AccessDenied('TRACKER_UNLOADED_PANEL_UNCONFIRMED')
+        monkeypatch.setattr(tracker_station, 'apply', missing_panel)
+        assert request(server, 'POST', endpoint, token=TOKEN, body=body) == (
+            200, dict(ok=True, widget_id='tracker', action=action, warning='TRACKER_UNLOADED_PANEL_UNCONFIRMED'))
+
 
 
 @pytest.mark.parametrize('action', ['install', 'update', 'recover', 'rollback', 'unload'])

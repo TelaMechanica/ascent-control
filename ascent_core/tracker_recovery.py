@@ -810,6 +810,57 @@ def station_profile(name, hardware, firmware, serial):
     return plan['definition_id'] if plan else None
 
 
+# Only a standalone UNLOAD may wake an already authorized status session.
+# Never leave a queued request or start a new process on the receiver.
+_PANEL_AFTER_UNLOAD = r"""
+request=/tmp/ascent-panel/after-unload
+resume_panel() (
+    ordinary "$request" && test "$(readlink -f "$request")" = "$request" || return 1
+    test "$(wc -c < "$request")" -le 96 || return 1
+    exec 4<"$request"
+    token=/proc/self/fd/4
+    test "$request" -ef "$token" || return 1
+    line=$(cat "$token") || return 1
+    owner=${line##*:}
+    case "$owner" in ''|0*|*[!0-9]*) return 1;; esac
+    test "$line" = "panel-wait-v1:@BOOT@:$owner" || return 1
+    owns=no
+    for fd in /proc/"$owner"/fd/*; do
+        if test "$fd" -ef "$token"; then owns=yes; break; fi
+    done
+    test "$owns" = yes && test "$request" -ef "$token" || return 1
+    flock -nx 4 || return 1
+    attempt=0
+    until absent "$request" && test "$(tail -n 1 "$token")" = panel-active; do
+        test "$attempt" -lt 12 || return 1
+        sleep 1
+        attempt=$((attempt+1))
+    done
+    test "$(cat "$token")" = "$(printf '%s\npanel-active' "$line")" || return 1
+    ordinary "$port" && grep -Eq "^panel-status-v1:$owner:[1-9][0-9]*$" "$port" || return 1
+    panel_mode=observe
+    panel_handoff
+)
+if ! absent "$request"; then
+    # The provider takes the shared installation lock during acquisition.
+    # All retirement and retained-data checks have already completed.
+    exec 9<&-
+    resume_panel || echo PANEL_UNCONFIRMED
+fi
+"""
+
+
+def _after_unload(service, operation, action, boot_id):
+    if operation != 'unload' or action != 'unload':
+        return ''
+    preference = getattr(service, 'panel_status_enabled', None)
+    if not callable(preference) or preference() is not True:
+        return ''
+    _require(bool(boot_id))
+    netrunner_boot_guard(boot_id)
+    return _PANEL_AFTER_UNLOAD.replace('@BOOT@', boot_id)
+
+
 def run(service, reviewed_target, boot_id, operation, path, *, before_unload=None, station=None, previous=None):
     """Private local recovery only. Use a private existing directory for backup/unload.
 
@@ -852,6 +903,8 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
                 command = _command(boot_id, action, data, inventory=inventory, incoming=incoming)
             else:
                 command = _command(boot_id, action, data)
+            resume = _after_unload(service, operation, action, boot_id)
+            command += resume
             if action in ('rehearse', 'restore', 'seed', 'rollback'):
                 command, data = _restore_stream(command, data)
             check()
@@ -879,6 +932,8 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
                     rb'TRACKER_ROLLED_BACK:(settings|bridge|locks|drain|sockets|verify|park)\n', output)
                 if reason:
                     raise AccessDenied('TRACKER_ROLLED_BACK_' + reason[1].decode('ascii').upper())
+            if resume and code == 0 and output == marker + b'PANEL_UNCONFIRMED\n':
+                raise AccessDenied('TRACKER_UNLOADED_PANEL_UNCONFIRMED')
             _require(code == 0 and output == marker)
 
         if station is not None:
