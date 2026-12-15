@@ -1,5 +1,17 @@
 # Current status
 
+## AC and AC+ 0.51.3 candidate
+
+The Ascent VRX Max HF on 18.21.7 can report a generic Max name and a
+different SDK after a clean reboot. The desktop now captures the USB
+parent before reboot and uses the same profile decision as the updater.
+The observed V2.1 transition requires a matching serial, firmware, USB
+parent and correlated control port. The final read must identify the
+original normal receiver.
+
+The normal and clean identities were observed on hardware. Transfer and
+final reboot have only been tested in simulation for this transition.
+
 ## AC and AC+ 0.51.2 candidate
 
 This source version distinguishes the current desktop from 0.51.1.

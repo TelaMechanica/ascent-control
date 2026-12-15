@@ -1723,3 +1723,96 @@ def test_ground_485_blank_clean_identity_needs_continuity(image_file, fault):
             else:
                 assert failure.value.stage == 'verify_clean'
                 assert fw.CMD_REMOTE_UPGRADE not in [item['command'] for item in device.log]
+
+
+@pytest.mark.parametrize('fault', [
+    'none', 'no_anchor', 'no_port', 'changed_anchor', 'serial', 'blank_serial',
+    'name', 'hardware', 'sdk', 'firmware', 'final_serial', 'final_clean',
+])
+def test_max_hf_reconnect_retains_serial_and_usb(image_file, fault):
+    device = FakeDevice()
+    delegate = device._dispatch
+    normal = dict(device_name='Ascent_VRX_max_HF', firmware='Ascent_VRX_Max_18_21_7',
+                  hardware='Ascent-VRX-Max-V2.1-3.0', serial_number='fixture', sdk='18.21.7')
+    clean = dict(normal, device_name='Ascent_VRX_max', hardware='Ascent-VRX-Max-V2.1-0.0',
+                 sdk='18.20.2')
+    final = dict(normal, firmware='Ascent_VRX_Max_19_2_17', sdk='19.2.17')
+    clean.update({
+        'serial': dict(serial_number='another'),
+        'blank_serial': dict(serial_number=''),
+        'name': dict(device_name='Ascent_VRX_max_WF'),
+        'hardware': dict(hardware='Ascent-VRX-Max-V2.2-0.0'),
+        'sdk': dict(sdk='unknown'),
+        'firmware': dict(firmware='Ascent_VRX_Max_19_2_14'),
+    }.get(fault, {}))
+    if fault == 'final_serial':
+        final['serial_number'] = 'another'
+    if fault == 'final_clean':
+        final = clean
+
+    def dispatch(header, payload):
+        if header.command == fw.CMD_FIND_DEVICE:
+            identity = final if device.flashed else clean if device.clean_mode else normal
+            return device._reply(header, device_info_payload(**identity))
+        return delegate(header, payload)
+
+    device._dispatch = dispatch
+    ports = []
+    def proof(port):
+        return fault != 'no_anchor' and (fault != 'changed_anchor' or port == 'COM10')
+
+    with make_session(device, resolver=instant_resolver('COM11')) as session:
+        def run():
+            return fw.run_upgrade(session, fw.inspect_image(image_file),
+                                  correlate_port=None if fault == 'no_port' else ports.append,
+                                  prove_usb_identity=proof)
+        if fault == 'none':
+            result = run()
+            assert result['device_flash_complete'] and result['usb_identity_proven']
+            assert result['firmware_after'] == final['firmware']
+            assert 'COM11' in ports
+            return
+        with pytest.raises(fw.FirmwareUpgradeError) as failure:
+            run()
+        assert failure.value.code == 'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED'
+        commands = [item['command'] for item in device.log]
+        if fault in ('no_anchor', 'no_port'):
+            assert fw.CMD_REBOOT not in commands
+        if fault.startswith('final_'):
+            assert failure.value.evidence['device_flash_complete']
+        else:
+            assert fw.CMD_REMOTE_UPGRADE not in commands
+
+
+def test_max_hf_desktop_binds_usb_before_reboot(monkeypatch, image_file):
+    identity = dict(GOOD_IDENTITY, device_name='Ascent_VRX_max_HF', firmware='Ascent_VRX_Max_18_21_7',
+                    hardware='Ascent-VRX-Max-V2.1-3.0', serial_number='fixture', sdk_version='18.21.7')
+    monkeypatch.setitem(h.ACTIVE_CONNECTION, 'serial_identity', identity)
+    monkeypatch.setitem(h.ACTIVE_CONNECTION, 'candidate', dict(GOOD_CANDIDATE))
+    device = FakeDevice()
+    monkeypatch.setattr(h, 'FirmwareUpgradeSession',
+                        lambda port, **kwargs: make_session(device, resolver=instant_resolver()))
+    calls = []
+
+    def parent(port, container, vid, pid):
+        calls.append(port)
+        return 'original' if port in ('COM10', 'COM11') else 'different'
+
+    def inspect(session, image, **options):
+        assert calls == ['COM10']
+        assert options['prove_usb_identity']('COM11')
+        assert not options['prove_usb_identity']('COM12')
+        raise fw.FirmwareUpgradeError('TEST_STOP', 'stop', stage='qualification')
+
+    monkeypatch.setattr(h, '_firmware_unique_usb_parent', parent)
+    monkeypatch.setattr(h, 'firmware_run_upgrade', inspect)
+    try:
+        h.firmware_select({'path': image_file})
+        with pytest.raises(fw.FirmwareUpgradeError) as error:
+            h._upgrade_firmware_locked(dict(apply=True,
+                expected_image_sha256=h.SELECTED_FIRMWARE['image']['sha256'],
+                acknowledge=h.SELECTED_FIRMWARE['validation']['confirmations_required']))
+        assert error.value.code == 'TEST_STOP'
+        assert calls == ['COM10', 'COM11', 'COM12']
+    finally:
+        h.SELECTED_FIRMWARE.clear()

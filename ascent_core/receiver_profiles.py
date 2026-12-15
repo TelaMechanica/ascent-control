@@ -44,6 +44,14 @@ _REPORTED_MODELS = {
 _MODELS = {name.lower(): profile for name, profile in _REPORTED_MODELS.items()}
 
 
+# Normal and clean command-60 identities are paired per observed board.
+# A shared SoC does not imply that HF can use a WF board revision.
+MAX_WF_NORMAL = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0')
+MAX_WF_CLEAN = ('Ascent_VRX_max', 'Ascent-VRX-Max-V2.2-0.0')
+MAX_HF_NORMAL = ('Ascent_VRX_max_HF', 'Ascent-VRX-Max-V2.1-3.0')
+MAX_HF_CLEAN = ('Ascent_VRX_max', 'Ascent-VRX-Max-V2.1-0.0')
+
+
 def reported_receiver_family(name, *, ignore_case=False):
     """Match a device report without accepting the display resolver's aliases.
 

@@ -55,6 +55,9 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Iterable
 
+from ascent_core.receiver_profiles import (
+    MAX_HF_CLEAN, MAX_HF_NORMAL, MAX_WF_CLEAN, MAX_WF_NORMAL,
+)
 from caddx_read_bundle import (
     ArHeader,
     Decoder,
@@ -434,8 +437,6 @@ def flashed_version_matches(file_label: str, device_label: str) -> bool:
 
 
 _MAX_WF_USB_FIRMWARES = frozenset({'Ascent_VRX_Max_18_20_5', 'Ascent_VRX_Max_19_2_14'})
-_MAX_WF_NORMAL = ('Ascent_VRX_max_WF', 'Ascent-VRX-Max-V2.2-10.0')
-_MAX_WF_CLEAN = ('Ascent_VRX_max', 'Ascent-VRX-Max-V2.2-0.0')
 _GT_PRO_CLEAN = ('Ascent', 'FPV-Ascent-Sky-486-V0.0-0.0')
 _GT_PRO_NORMAL_BEFORE_CLEAN = frozenset({
     ('Ascent_G_Sky_17_5_14', 'FPV-Ascent-Sky-486-V1.0-1.0'),
@@ -443,12 +444,12 @@ _GT_PRO_NORMAL_BEFORE_CLEAN = frozenset({
 })
 
 
-def _max_wf_identity(identity):
+def _max_identity(identity):
     return identity.get('device_name'), identity.get('hardware')
 
 
 def is_observed_max_wf_clean(identity):
-    return identity.get('firmware') in _MAX_WF_USB_FIRMWARES and _max_wf_identity(identity) == _MAX_WF_CLEAN
+    return identity.get('firmware') in _MAX_WF_USB_FIRMWARES and _max_identity(identity) == MAX_WF_CLEAN
 
 
 def is_ground_485_normal(identity):
@@ -462,7 +463,19 @@ def is_ground_485_normal(identity):
 
 def is_legacy_max_wf_usb_profile(identity):
     return (identity.get('firmware') in _MAX_WF_USB_FIRMWARES
-            and _max_wf_identity(identity) in (_MAX_WF_NORMAL, _MAX_WF_CLEAN))
+            and _max_identity(identity) in (MAX_WF_NORMAL, MAX_WF_CLEAN))
+
+
+def is_max_hf_normal(identity):
+    return (_max_identity(identity) == MAX_HF_NORMAL
+            and identity.get('firmware') == 'Ascent_VRX_Max_18_21_7'
+            and identity.get('sdk_version') == '18.21.7')
+
+
+def uses_usb_reconnect_identity(identity):
+    """Use the same board decision for desktop capture and fresh device checks."""
+    return (is_legacy_max_wf_usb_profile(identity) or is_ground_485_normal(identity)
+            or is_max_hf_normal(identity))
 
 
 def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identity_proven: bool = False) -> bool:
@@ -476,7 +489,7 @@ def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identi
     if (usb_identity_proven and is_observed_max_wf_clean(expected)
             and (not str(expected.get('serial_number') or '').strip()
                  or actual.get('serial_number') == expected.get('serial_number'))
-            and actual.get('hardware') == _MAX_WF_NORMAL[1]
+            and actual.get('hardware') == MAX_WF_NORMAL[1]
             and str(actual.get('device_name') or '').lower() in ('ascent_vrx_max_wf', 'ascent_vrx_max')):
         return True
     keys = ('hardware',) if usb_identity_proven and not str(expected.get('serial_number') or '').strip() else ('serial_number', 'hardware')
@@ -1546,11 +1559,21 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str, *,
     complete = all(str(before.get(key) or '').strip() for key in keys)
     # Accept this exact clean-mode transition only with fresh USB continuity.
     known_clean_transition = (stage == 'verify_clean' and usb_identity_proven
-                              and _max_wf_identity(before) == _MAX_WF_NORMAL
+                              and _max_identity(before) == MAX_WF_NORMAL
                               and before.get('firmware') == after.get('firmware')
                               and (not str(before.get('serial_number') or '').strip()
                                    or before.get('serial_number') == after.get('serial_number'))
                               and is_observed_max_wf_clean(after))
+    # The observed HF clean loader retains the serial and firmware but
+    # reports a different SDK. This exception never applies to final readback.
+    hf_clean_transition = (
+        stage == 'verify_clean' and usb_identity_proven and serial_port_correlated
+        and is_max_hf_normal(before) and _max_identity(after) == MAX_HF_CLEAN
+        and after.get('firmware') == before['firmware']
+        and after.get('sdk_version') == '18.20.2'
+        and bool(str(before.get('serial_number') or '').strip())
+        and after.get('serial_number') == before['serial_number']
+    )
     # Ground 485 loses both the normal board revision and serial only in clean mode.
     # Require continuity from the original normal session through the new COM port.
     ground_clean_transition = (
@@ -1575,7 +1598,8 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str, *,
     )
     identity_matches = identity_matches_across_firmware(before, after, usb_identity_proven=usb_identity_proven)
     if not complete or after.get('status') != 0 or not (identity_matches or known_clean_transition
-                                                        or gt_pro_clean_transition or ground_clean_transition):
+                                                        or gt_pro_clean_transition or ground_clean_transition
+                                                        or hf_clean_transition):
         raise FirmwareUpgradeError(
             'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
             'The device identity after reboot could not be matched to the selected unit.',
@@ -1601,9 +1625,14 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
     identity = session.find_device()
     fields = {'device_name': 'device name', 'serial_number': 'serial number', 'hardware': 'hardware ID'}
     missing = [label for name, label in fields.items() if not str(identity.get(name) or '').strip()]
-    exact_usb_profile = is_legacy_max_wf_usb_profile(identity) or is_ground_485_normal(identity)
+    exact_usb_profile = uses_usb_reconnect_identity(identity)
     usb_identity_proven = ((missing == ['serial number'] or (not missing and exact_usb_profile))
                            and prove_usb_identity is not None and prove_usb_identity(session.port) is True)
+    if is_max_hf_normal(identity) and (missing or not usb_identity_proven or correlate_port is None):
+        raise FirmwareUpgradeError(
+            'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED',
+            'Could not verify the Max HF serial and USB connection before reboot.',
+            stage='qualification', evidence={'device_mutation_started': False})
     if usb_identity_proven and missing == ['serial number']:
         missing = []
 
