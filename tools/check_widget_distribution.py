@@ -353,6 +353,7 @@ def _restore_retained(args, parser):
         if name.startswith('ascent-netrunner-') and name not in tracker_bench.UNIFIED_WIDGETS:
             from ascent_core.widget_update_store import configure_netrunner_updates
             configure_netrunner_updates(Path(directory))
+            pins = tracker_bench.signed_netrunner_pins(pins)
         if name.startswith('ascent-tracker-') and name not in tracker_bench.STATION_PACKAGES.values():
             from ascent_core.widget_update_store import configure_tracker_updates
             configure_tracker_updates(Path(directory))

@@ -993,6 +993,9 @@ def test_manager_signed_review_and_approval_are_separate(signed_store, tmp_path,
     monkeypatch.setattr(review, '_check_adapter', adapter)
     info = review.review(root, downloads, body, approve=False)
     assert info['approved'] is False and not root.exists()
+    assert info['provider_sha256'] == s.new['provider']['sha256']
+    assert info['receiver_sha256'] == s.new['bundle']['sha256']
+    assert info['receiver_version'] == s.new['bundle']['version']
     approval = dict(body, confirmed=True, sha256=info['sha256'], catalog_sha256=info['catalog_sha256'])
     for changed in [dict(confirmed=1), dict(sha256='0'*64), dict(catalog_sha256='0'*64)]:
         with pytest.raises(PackageInvalid):
@@ -1008,3 +1011,15 @@ def test_manager_signed_review_and_approval_are_separate(signed_store, tmp_path,
     assert (root/'official-widget-updates-v1.sqlite3').exists()
     assert not (root/name).exists()
     assert not (root/'reviewed-tracker-v1.json').exists()
+
+
+@pytest.mark.parametrize('worker', ['host/aat_flash.py', 'host/aat_flash_plan.py', 'host/widget_server.py'])
+def test_tracker_updated_home_requires_reviewed_workers(monkeypatch, worker):
+    from ascent_core import tracker_bench as bench
+    entry, package = tracker_fixture('dual', version='0.2.3')
+    pins = {key: digest(b'fixture') for key in bench._TRACKER_WORKERS}
+    monkeypatch.setattr(bench, '_TRACKER_WORKERS', pins)
+    assert digest(bench._verified_home(package, entry)) == entry['provider']['sha256']
+    pins[worker] = digest(b'different')
+    with pytest.raises(PackageInvalid, match='adapter worker'):
+        bench._verified_home(package, entry)

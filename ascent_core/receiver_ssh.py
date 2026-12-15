@@ -260,17 +260,41 @@ def _verified_tool(path, digest):
             f"""test "$(sha256sum {path} | cut -d ' ' -f1)" = {digest}""")
 
 
+def _netrunner_transition(transition, before, wanted, *, recovery=False):
+    """Bind a paired upgrade to both receipts and both sets of verified tools."""
+    if transition is None:
+        return '', [], []
+    from .widget_release import PairedRelease
+    old, new = transition
+    if (not all(isinstance(p, PairedRelease) and p.widget == 'netrunner' for p in transition)
+            or old.family != new.family or not before or before == wanted
+            or old.files != before or new.files != wanted):
+        raise AccessDenied('NETRUNNER_RECOVERY_CONFLICT')
+    root = _NETRUNNER_ROOT
+    publish = new.commit(root, old.digest)
+    if recovery:
+        # A disconnect may follow the receipt rename but precede journal cleanup.
+        check = old._read() + f'test "$previous" = {old.digest} || test "$previous" = {new.digest}'
+        publish = (new._read() + f'if test "$previous" = {new.digest}; then\n' +
+                   new.verify(root) + 'else\n' + publish + 'fi\n')
+    else:
+        check = old.verify(root)
+    return (' ' + old.digest + ' ' + new.digest,
+            [f'(\n{check}\n) >/dev/null'], [f'(\n{publish}\n) >/dev/null'])
+
+
 def _pending_netrunner(line):
     fields = line.split()
     match = re.fullmatch(r'pending-([a-f0-9]{16})-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})-([1-9][0-9]{0,8})',
                          fields[0] if fields else '')
-    if not match or len(fields) != 7:
+    if not match or len(fields) not in (7, 9):
         raise AccessDenied('NETRUNNER_RECOVERY_INVALID')
     before = {} if fields[1:4] == ['-'] * 3 else dict(zip(_NETRUNNER_TOOLS, fields[1:4]))
     wanted = dict(zip(_NETRUNNER_TOOLS, fields[4:]))
-    if _netrunner_stamp(before, wanted) != ' '.join(fields[1:]):
+    if (_netrunner_stamp(before, wanted) != ' '.join(fields[1:7])
+            or any(not re.fullmatch('[a-f0-9]{64}', h) for h in fields[7:])):
         raise AccessDenied('NETRUNNER_RECOVERY_INVALID')
-    return (*match.groups(), before, wanted)
+    return (*match.groups(), before, wanted, *fields[7:])
 
 
 def _allows_classic_rsa_host(target):
@@ -408,7 +432,7 @@ class ReadinessSsh:
         commands.append(
             f'if [ -e {lock} ] || [ -L {lock} ]; then test -d {lock}; test ! -L {lock}; '
             f'set -- {lock}/pending-*; test "$#" = 1; test -f "$1"; test ! -L "$1"; '
-            'test "$(wc -c < "$1")" -le 400; echo "${1##*/} $(cat "$1")"; fi')
+            'test "$(wc -c < "$1")" -le 520; echo "${1##*/} $(cat "$1")"; fi')
         commands.append('echo NETRUNNER_INVENTORY_COMPLETE')
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
                                       enrollment.credential, enrollment.check) as (args, env):
@@ -430,14 +454,17 @@ class ReadinessSsh:
             inventory[name] = None if digest == 'absent' else digest
         return inventory, pending
 
-    def recover_netrunner_stage(self, enrollment, *, pending, observed, expected_boot_id):
+    def recover_netrunner_stage(self, enrollment, *, pending, observed, expected_boot_id, transition=None):
         """Finish only verified remaining swaps, exclusively claiming the old journal."""
         from .widget_sdk import recover_dependencies, PackageInvalid
 
         if not expected_boot_id:
             raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
         guard = netrunner_boot_guard(expected_boot_id)
-        tx, old_boot, pid, before, wanted = pending
+        tx, old_boot, pid, before, wanted = pending[:5]
+        suffix, identity, publish = _netrunner_transition(transition, before, wanted, recovery=True)
+        if tuple(suffix.split()) != tuple(pending[5:]):
+            raise AccessDenied('NETRUNNER_RECOVERY_CONFLICT')
         if (not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', old_boot)
                 or not re.fullmatch('[1-9][0-9]{0,8}', pid)):
             raise AccessDenied('NETRUNNER_RECOVERY_INVALID')
@@ -452,7 +479,7 @@ class ReadinessSsh:
         lock = f'{root}/.install-lock'
         backup = f'{root}/.previous-{tx}'
         journal = f'{lock}/pending-{tx}-{old_boot}-{pid}'
-        stamp = _netrunner_stamp(before, wanted)
+        stamp = _netrunner_stamp(before, wanted) + suffix
         checks = [f'test ! -L {root}', f'test "$(readlink -f {root})" = {root}',
                   f'test -d {lock}', f'test ! -L {lock}', f'test -d {backup}', f'test ! -L {backup}',
                   f'test -f {journal}', f'test ! -L {journal}', f'test "$(cat {journal})" = "{stamp}"']
@@ -477,9 +504,9 @@ class ReadinessSsh:
         # A competing recovery can win the rename, but cannot share the result.
         # Every subsequent interruption leaves the same immutable plan to resume.
         command = guard + '; '.join([
-            'set -e', netrunner_writer_guard(root), *checks, f'claim={lock}/pending-{tx}-{expected_boot_id}-$$',
+            'set -e', netrunner_writer_guard(root), *checks, *identity, f'claim={lock}/pending-{tx}-{expected_boot_id}-$$',
             'test ! -e "$claim"', 'test ! -L "$claim"', f'mv {journal} "$claim"',
-            *moves, *final, 'sync', 'rm "$claim"', f'rmdir {lock}', 'echo NETRUNNER_RECOVERED',
+            *moves, *final, 'sync', *publish, 'rm "$claim"', f'rmdir {lock}', 'echo NETRUNNER_RECOVERED',
         ])
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
                                       enrollment.credential, enrollment.check) as (args, env):
@@ -550,7 +577,7 @@ class ReadinessSsh:
             raise AccessDenied('NETRUNNER_BUNDLE_UNCONFIRMED')
 
     def activate_netrunner_stage(self, enrollment, *, transaction, expected_files, expected_current,
-                                expected_boot_id=None):
+                                expected_boot_id=None, transition=None):
         """Activate a verified bundle with a compare-and-swap check on live files."""
         if expected_boot_id is not None and (not isinstance(expected_boot_id, str) or
                 not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)):
@@ -595,18 +622,21 @@ class ReadinessSsh:
             restore.append(f'rm -f {path}')
             moves.append(f'chmod 755 {path}; mv -f {path} {live}')
         lock = f'{root}/.install-lock'
-        stamp = _netrunner_stamp(expected_current or {}, expected_files)
+        suffix, identity, publish = _netrunner_transition(transition, expected_current, expected_files)
+        stamp = _netrunner_stamp(expected_current or {}, expected_files) + suffix
         unlock = f'rm -f "$journal"; rmdir {lock}'
         boot_check = ([f'test "$(cat /proc/sys/kernel/random/boot_id)" = {expected_boot_id}']
                       if expected_boot_id is not None else [])
         command = '; '.join([
             'set -e', 'umask 077', f'test ! -L {root}', f'test "$(readlink -f {root})" = {root}',
-            *boot_check, netrunner_writer_guard(root), f'mkdir {lock}', f"trap 'rmdir {lock}' 0", *tests, f'mkdir {backup}', *copy,
+            *boot_check, netrunner_writer_guard(root), *identity, f'mkdir {lock}', f"trap 'rmdir {lock}' 0", *tests, f'mkdir {backup}', *copy,
             f'journal={lock}/pending-{transaction}-$(cat /proc/sys/kernel/random/boot_id)-$$',
             f'echo "{stamp}" > "$journal"', 'sync',
             "trap '" + '; '.join(['set +e', *restore, f'rmdir {backup}', unlock]) + "' 0",
             "trap 'exit 73' HUP INT TERM", *moves,
             *(_verified_tool(f'{root}/{n}', expected_files[n]) for n in names), 'sync',
+            # Verified files are durable. Preserve the journal if publication fails.
+            *(["trap - 0", *publish] if publish else []),
             f"trap '{unlock}' 0", 'echo NETRUNNER_BUNDLE_ACTIVATED',
         ])
         with self._authenticated_args(enrollment.target, enrollment.host_public_key,
@@ -1118,11 +1148,16 @@ printf '%s\\n' RTSP_ENCODER_SAVED:{wanted}
                 code, reply = self._capture([*args, command], env, source=source, timeout=20)
         return {'rc': code, 'stdout': reply.decode('utf-8', errors='replace')}
 
-    def _upload_reviewed_picker_asset(self, enrollment, filename, payload, *, owner, token):
+    def _upload_reviewed_picker_asset(self, enrollment, filename, payload, *, owner, token, release_version=None):
         from .picker_unload import PICKER_MAX_FILES
 
         name = filename.removeprefix('picker-') if isinstance(filename, str) else ''
-        digest = PICKER_MAX_FILES.get(name)
+        if release_version is None:
+            digest = PICKER_MAX_FILES.get(name)
+        else:
+            from .picker_unload import releases
+            selected = releases().get(release_version)
+            digest = selected.files.get(name) if selected and name in PICKER_MAX_FILES else None
         if (digest is None or filename != 'picker-' + name or not isinstance(payload, bytes)
                 or not 0 < len(payload) <= 1024 * 1024
                 or hashlib.sha256(payload).hexdigest() != digest):

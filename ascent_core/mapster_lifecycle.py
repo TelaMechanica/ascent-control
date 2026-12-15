@@ -5,7 +5,7 @@ import re
 from .mapster_inventory import RELEASES, STATUS_CLOCK, supported_versions
 from .service_access import AccessDenied
 from .widget_release import PairedRelease
-from .widget_sdk import PackageInvalid, verify_release_payload
+from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid, verify_release_payload
 
 VERSION = '1.2.3'
 SETTINGS_VERSION = '1.2.4'
@@ -29,6 +29,39 @@ _FILES = {
 }
 _BOOT = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 
+# Deployed payload member (payload/<name>) -> receiver install path in the receipt.
+_RECEIPT_PATHS = {
+    'ascent_map_engine': 'bin/ascent_map_engine',
+    'ascent-start.sh': 'ascent-start.sh',
+    'ascent_runtime_bridge': 'bin/ascent_runtime_bridge',
+    'libascent_frame_overlay.so': 'bin/libascent_frame_overlay.so',
+    'S99zascent': 'S99zascent',
+}
+
+
+def _baseline_receipt():
+    # Built from the live module digests so tests may repin the bundled payload.
+    return {'bin/ascent_map_engine': _ENGINE, 'ascent-start.sh': _START,
+            'bin/ascent_runtime_bridge': _BRIDGE, 'bin/libascent_frame_overlay.so': _OVERLAY,
+            'S99zascent': _HOOK}
+
+
+def receiver_release(version):
+    """Resolve the receiver payload a Max version deploys.
+
+    Returns (bundle_name, bundle_sha256, member_digests, receipt_files, component_version).
+    A signed payload update supplies all of these from catalog-authenticated bytes;
+    every other version keeps the bundled baseline (receipt-only desktop updates share
+    one payload). The deploy contract (the receipt file set) never changes.
+    """
+    from . import tracker_bench as bench
+    payload = bench.PAYLOAD_UPDATES.get(('mapster', version))
+    if payload is None or payload.get('widget') != 'mapster':
+        return MAPSTER_MAX_RECEIVER_ARCHIVE, _RECEIVER, _FILES, _baseline_receipt(), VERSION
+    receipt = {_RECEIPT_PATHS[name]: dg for name, dg in payload['files'].items()}
+    return (payload['bundle_name'], payload['bundle_sha256'], payload['members'],
+            receipt, payload['component_version'])
+
 
 # Additional providers are installed once, before the desktop starts serving requests.
 # The receiver component and every path it owns stay fixed for this adapter.
@@ -44,11 +77,9 @@ def providers():
 def paired_release(version=SETTINGS_VERSION):
     if version == VERSION or version not in providers():
         raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
-    return PairedRelease('mapster', 'max', version, VERSION, providers()[version],
-                         _RECEIVER, {'bin/ascent_map_engine': _ENGINE, 'ascent-start.sh': _START,
-                                     'bin/ascent_runtime_bridge': _BRIDGE,
-                                     'bin/libascent_frame_overlay.so': _OVERLAY,
-                                     'S99zascent': _HOOK})
+    _, bundle_sha, _, receipt_files, component = receiver_release(version)
+    return PairedRelease('mapster', 'max', version, component, providers()[version],
+                         bundle_sha, receipt_files)
 
 
 def receipt_version(digest):
@@ -70,10 +101,10 @@ def provider_version(desktop):
 
 def build_mapster_max_transfer(desktop, receiver):
     """Verify both zip files. Send only the engine, never an installer or shared asset."""
-    provider_version(desktop)
+    _, bundle_sha, members, _, _ = receiver_release(provider_version(desktop))
     try:
-        return verify_release_payload(receiver, archive_digest=_RECEIVER,
-                                      file_digests=_FILES)['payload/ascent_map_engine']
+        return verify_release_payload(receiver, archive_digest=bundle_sha,
+                                      file_digests=members)['payload/ascent_map_engine']
     except PackageInvalid as exc:
         raise AccessDenied('MAPSTER_PAYLOAD_UNVERIFIED') from exc
 
@@ -109,7 +140,7 @@ single_pid() {
 }
 owned() {
     test "$(readlink "/proc/$1/exe")" = "$engine" &&
-        digest "/proc/$1/exe" @ENGINE@
+        digest "/proc/$1/exe" "$engine_hash"
 }
 inspect() {
     paired=no
@@ -149,7 +180,7 @@ inspect() {
         missing "$marker"
         regular "$engine"
         test -x "$engine"
-        digest "$engine" @ENGINE@
+        digest "$engine" "$engine_hash"
         if test -n "$pid"; then owned "$pid"; fi
         count=4
     fi
@@ -207,6 +238,15 @@ restore() {
             done
             test ! -d "/proc/$started"
         fi
+        if regular "$lock/prior"; then
+            if ! test "$engine" -ef "$lock/prior"; then mv "$lock/prior" "$engine"; fi
+            if regular "$lock/prior_receipt" && ! test "$receipt" -ef "$lock/prior_receipt"; then
+                mv "$lock/prior_receipt" "$receipt"
+            fi
+            if test -z "$(single_pid ascent_map_engine)"; then
+                "$engine" </dev/null >/dev/null 2>&1 &
+            fi
+        fi
         if regular "$lock/old"; then
             missing "$engine"
             mv "$lock/old" "$engine"
@@ -223,7 +263,7 @@ restore() {
         if regular "$lock/publish" && test "$receipt" -ef "$lock/publish"; then rm "$receipt"; fi
         if regular "$lock/withdraw"; then missing "$receipt"; mv "$lock/withdraw" "$receipt"; fi
     fi
-    rm -f "$lock/publish" "$lock/withdraw"
+    rm -f "$lock/publish" "$lock/withdraw" "$lock/prior" "$lock/prior_receipt"
     rm -f "$lock/new" "$lock/old" "$lock/before" "$lock/after"
     rmdir "$lock"
     exit "$rc"
@@ -280,7 +320,7 @@ if test -n "$pid"; then
 fi
 pid=$(single_pid ascent_map_engine)
 test -z "$pid"
-digest "$engine" @ENGINE@
+digest "$engine" "$engine_hash"
 cmp -s "$manifest" "$lock/before"
 mv "$engine" "$lock/old"
 mv "$lock/after" "$manifest"
@@ -303,6 +343,41 @@ test "$count" = 4
 test "$paired" = @PREVIOUS@
 test -n "$pid"
 fresh 0 >/dev/null
+@PUBLISH@
+committed=yes
+sync
+echo MAPSTER_UPDATED
+"""
+
+
+# Verify the complete replacement before interrupting the previous engine.
+# Keep the old executable, receipt and manifest under the same lifecycle lock.
+_SWAP = r"""
+test "$count" = 4
+test "$paired" = @PREVIOUS@
+test -n "$pid"
+fresh 0 >/dev/null
+cat > "$lock/new"
+digest "$lock/new" @ENGINE@
+chmod 755 "$lock/new"
+awk '$2!="bin/ascent_map_engine"' "$manifest" > "$lock/after"
+printf '%s  bin/ascent_map_engine\n' @ENGINE@ >> "$lock/after"
+cmp -s "$manifest" "$lock/before"
+ln "$engine" "$lock/prior"
+if test "$paired" = yes; then ln "$receipt" "$lock/prior_receipt"; fi
+owned "$pid"
+kill "$pid"
+for i in 1 2 3 4 5; do
+    pid=$(single_pid ascent_map_engine)
+    test -n "$pid" || break
+    sleep 1
+done
+test -z "$(single_pid ascent_map_engine)"
+mv "$lock/new" "$engine"
+engine_hash=@ENGINE@
+mv "$lock/after" "$manifest"
+(cd "$root" && sha256sum -c ascent.manifest >/dev/null)
+""" + _LOAD[_LOAD.index('since='):_LOAD.index('regular "$marker"')] + r"""
 @PUBLISH@
 committed=yes
 sync
@@ -445,8 +520,9 @@ def verified_platform_transfer(command, data):
                 and sha256(data).hexdigest() == _PLATFORM_HASH and command == _platform_command(match[0]))
 
 
-def _provision(receiver, package, execute, boot_id):
-    files = verify_release_payload(package, archive_digest=_RECEIVER, file_digests=_FILES)
+def _provision(receiver, package, execute, boot_id, version=VERSION):
+    _, bundle_sha, members, _, _ = receiver_release(version)
+    files = verify_release_payload(package, archive_digest=bundle_sha, file_digests=members)
     data = b''.join(files['payload/' + name] for name in _PLATFORM)
     command = _platform_command(boot_id)
     if not verified_platform_transfer(command, data):
@@ -468,16 +544,33 @@ def _command(boot_id, action, *, version=VERSION, previous=None):
     release = paired_release(version if paired else SETTINGS_VERSION)
     replacing = action == 'update' and previous not in (None, VERSION)
     old = paired_release(previous) if replacing else release
+    swap = action == 'update' and receiver_release(previous)[3] != receiver_release(version)[3]
+    if swap:
+        body = _WRITE + _SWAP
     publish = _REPLACE if replacing else _PUBLISH if paired else ':'
     body = body.replace('@PUBLISH@', publish).replace('@PAIRED@', 'yes' if paired else 'no')
     body = body.replace('@PREVIOUS@', 'yes' if replacing else 'no').replace('@OLD@', old.digest)
     body = body.replace('@DOCUMENT@', release.document)
     expected = ':' if action == 'inventory' else 'test "$current" = ' + old.digest
-    check = _CHECK.replace('@EXPECTED@', expected)
+    engine_hash = receiver_release(previous if swap else version)[3]['bin/ascent_map_engine']
+    if action == 'inventory':
+        # An unpaired engine must match the baseline. Only a verified receipt
+        # selects another engine hash. The shared platform stays byte-identical.
+        for v in _EXTRA_PROVIDERS:
+            paired_engine = receiver_release(v)[3]['bin/ascent_map_engine']
+            if paired_engine != engine_hash:
+                expected += f'\n        if test "$current" = {paired_release(v).digest}; then engine_hash={paired_engine}; fi'
+    check = f'engine_hash={engine_hash}\n' + _CHECK.replace('@EXPECTED@', expected)
     if action == 'inventory':
         check = _EMPTY + 'if empty_platform && missing /opt/.ascent-mapster-first; then echo FRESH; exit 0; fi\n' + check
-    script = (check + body).replace("@RECEIPT@", release.digest).replace('@ENGINE@', _ENGINE).replace('@HOOK@', _HOOK)
-    script = script.replace('@START@', _START).replace('@BRIDGE@', _BRIDGE).replace('@OVERLAY@', _OVERLAY)
+    # The deployed-file digests the receiver verifies come from the SELECTED release
+    # (the bundled baseline, or a signed payload update carrying new engine bytes).
+    _, _, _, receipt, _ = receiver_release(version)
+    script = (check + body).replace("@RECEIPT@", release.digest)
+    script = (script.replace('@ENGINE@', receipt['bin/ascent_map_engine'])
+              .replace('@HOOK@', receipt['S99zascent']).replace('@START@', receipt['ascent-start.sh'])
+              .replace('@BRIDGE@', receipt['bin/ascent_runtime_bridge'])
+              .replace('@OVERLAY@', receipt['bin/libascent_frame_overlay.so']))
     return (f'(set -eu\ntest "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || '
             '{ echo WIDGET_BOOT_CHANGED; exit 9; }\n' + script + ')')
 
@@ -485,10 +578,23 @@ def _command(boot_id, action, *, version=VERSION, previous=None):
 def verified_engine_transfer(command, data):
     """The SSH input exception is bound to both the full command and payload."""
     match = _BOOT.search(command) if isinstance(command, str) else None
-    return bool(match and isinstance(data, bytes) and len(data) == 87944
-                and sha256(data).hexdigest() == _ENGINE
-                and any(command == _command(match[0], 'load', version=v)
-                        for v in providers()))
+    if not (match and isinstance(data, bytes) and 0 < len(data) <= MAX_ARCHIVE_BYTES):
+        return False
+    engine = sha256(data).hexdigest()
+    # Accept the engine bytes of whichever provider version this exact load command
+    # names, so a signed payload update ships genuinely new engine bytes. The digest
+    # is the gate; it comes from the selected release's own (catalog-signed) payload.
+    for v in providers():
+        if engine != receiver_release(v)[3]['bin/ascent_map_engine']:
+            continue
+        if command == _command(match[0], 'load', version=v):
+            return True
+        if v != VERSION and any(
+                receiver_release(old)[3] != receiver_release(v)[3]
+                and command == _command(match[0], 'update', version=v, previous=old)
+                for old in providers()):
+            return True
+    return False
 
 
 def _receipt(reply, error):
@@ -542,7 +648,9 @@ def run_max_lifecycle(receiver, action, desktop, receiver_package, execute, *, b
         if ((action == 'update' and new <= old)
                 or (action == 'rollback' and (installed not in (*_EXTRA_PROVIDERS, PREVIOUS_VRX_VERSION, VRX_VERSION) or new >= old))):
             raise AccessDenied('MAPSTER_STATE_CHANGED')
-        reply = execute(_command(boot_id, 'update', version=version, previous=installed), 15)
+        swap = receiver_release(installed)[3] != receiver_release(version)[3]
+        reply = execute(_command(boot_id, 'update', version=version, previous=installed),
+                        45 if swap else 15, **({'source_data': engine} if swap else {}))
         error = 'MAPSTER_UPDATE_UNCONFIRMED'
         if _receipt(reply, error) != 'MAPSTER_UPDATED\n':
             raise AccessDenied(error)
@@ -554,7 +662,7 @@ def run_max_lifecycle(receiver, action, desktop, receiver_package, execute, *, b
         raise AccessDenied('MAPSTER_STATE_CHANGED')
     loading = action == 'load'
     if loading and before.get('platform_required'):
-        _provision(receiver, receiver_package, execute, boot_id)
+        _provision(receiver, receiver_package, execute, boot_id, version=selected)
     error = 'MAPSTER_LOAD_UNCONFIRMED' if loading else 'MAPSTER_REMOVAL_UNCONFIRMED'
     reply = execute(_command(boot_id, action, version=selected), 35, **({'source_data': engine} if loading else {}))
     if _receipt(reply, error) != ('MAPSTER_LOADED\n' if loading else 'MAPSTER_UNLOADED\n'):

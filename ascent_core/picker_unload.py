@@ -99,6 +99,32 @@ def releases():
             **EXTRA_RELEASES}
 
 
+def payload_extra_release(version, provider_sha256, payload=None):
+    """A retained Max Picker release registered at startup.
+
+    `payload is None` keeps the bundled receiver payload (receipt-only desktop
+    update). A signed payload update carries a newer receiver component: its exact
+    deployed-file digests and bundle digest come from the catalog-authenticated
+    package, so the receiver really evolves while the deploy contract (file set)
+    is unchanged.
+    """
+    if payload is None:
+        return replace(PICKER_RELEASE, version=version, provider_sha256=provider_sha256)
+    files = {name: payload['files'][name] for name in PICKER_MAX_FILES}
+    return replace(PICKER_RELEASE, version=version, provider_sha256=provider_sha256,
+                   bundle_sha256=payload['bundle_sha256'],
+                   component_version=payload['component_version'], files=files)
+
+
+def max_bundle_name(version):
+    """The receiver bundle a given retained version deploys (payload updates rename it)."""
+    if version == PICKER_RELEASE.version or version not in EXTRA_RELEASES:
+        return PICKER_MAX_BUNDLE
+    from .tracker_bench import UNIFIED_WIDGET_SPECS
+    spec = UNIFIED_WIDGET_SPECS.get(f'ascent-picker-{version}.zip')
+    return spec[4] if spec else PICKER_MAX_BUNDLE
+
+
 def version_key(version):
     return tuple(map(int, version.split('.')))
 
@@ -125,21 +151,65 @@ def picker_max_program(archive, *, loading):
         raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
     # Approval was bound to the complete archive, including the original
     # workers. Keep the existing command fingerprints and limits unchanged.
-    return replace(program, archive_digest=digest)
+    release = provider_release(digest)
+    return replace(program, archive_digest=digest,
+                   picker_version=release.version if release.bundle_sha256 != PICKER_RELEASE.bundle_sha256 else '')
+
+
+def bind_picker_worker(program, payload):
+    """Allow only substitutions of exact file hashes and their manifest in pinned scripts."""
+    from base64 import b64encode
+    release = releases().get(program.picker_version)
+    expected = PICKER_MAX_LOAD if program.function == 'managed_load' else PICKER_MAX_UNLOAD
+    if (not release or program != replace(expected, archive_digest=release.provider_sha256,
+                                         picker_version=release.version)
+            or (expected is PICKER_MAX_LOAD and
+                (not isinstance(payload, bytes) or sha256(payload).hexdigest() != release.bundle_sha256))
+            or (expected is PICKER_MAX_UNLOAD and payload is not None)):
+        raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
+
+    def manifest(files):
+        rows = ''.join(f'{files[name]}  {name}\n' for name in PICKER_MAX_FILES)
+        return b64encode(rows.encode()).decode()
+
+    changes = [(old, release.files[name]) for name, old in PICKER_MAX_FILES.items()
+               if old != release.files[name]]
+    changes.append((manifest(PICKER_MAX_FILES), manifest(release.files)))
+
+    def canonicalize(command):
+        canonical = command
+        for old, new in changes:
+            canonical = canonical.replace(new, old)
+        wanted = canonical
+        for old, new in changes:
+            wanted = wanted.replace(old, new)
+        if wanted != command:
+            raise AccessDenied('WIDGET_PROGRAM_COMMAND_UNAPPROVED')
+        return canonical
+
+    return dict(files=dict(release.files), bundle=release.bundle_sha256), canonicalize
 
 
 def picker_max_load_assets(bundle):
-    """Return the exact five upload assets from the reviewed receiver bundle."""
-    if sha256(bundle).hexdigest() != PICKER_RELEASE.bundle_sha256:
+    """Return the exact upload assets from the reviewed receiver bundle.
+
+    The bundle digest selects its own release (the bundled baseline, a receipt-only
+    desktop update sharing that payload, or a signed payload update with new bytes).
+    The payload is always checked against that release's own deployed-file digests;
+    no payload is trusted on its name alone.
+    """
+    release = next((r for r in releases().values()
+                    if r.bundle_sha256 == sha256(bundle).hexdigest()), None)
+    if release is None:
         raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
     try:
         with ZipFile(BytesIO(bundle)) as outer:
             entry = outer.read('variants/max.zip')
         with ZipFile(BytesIO(entry)) as variant:
-            files = {name: variant.read('payload/' + name) for name in PICKER_MAX_FILES}
+            files = {name: variant.read('payload/' + name) for name in release.files}
     except (BadZipFile, KeyError):
         raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED') from None
-    if any(sha256(data).hexdigest() != PICKER_MAX_FILES[name] for name, data in files.items()):
+    if any(sha256(data).hexdigest() != release.files[name] for name, data in files.items()):
         raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
     return {'picker-' + name: data for name, data in files.items()}
 
@@ -152,12 +222,13 @@ def verify_picker_pair(folder, provider, bundle):
     if release is None:
         raise AccessDenied('WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
     name = f'ascent-picker-{release.version}.zip'
+    bundle_name = max_bundle_name(release.version)
     try:
         package = folder.read(name, folder.stat(name), MAX_CONSOLIDATED_BYTES)
         info, components = _unified_widget(package, name, {})
         if (info['id'] != PICKER_RELEASE.widget or info['version'] != release.version
                 or components.get(info['desktop_name']) != provider
-                or components.get(PICKER_MAX_BUNDLE) != bundle):
+                or components.get(bundle_name) != bundle):
             raise ValueError('Component mismatch')
     except (OSError, ValueError):
         raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED') from None
@@ -168,10 +239,14 @@ def picker_max_load_available(library, version=None):
     from .widget_catalog_io import open_folder
     from .widget_sdk import MAX_ARCHIVE_BYTES
 
+    version = version or PICKER_RELEASE.version
+    if version not in releases():
+        return False
+    bundle_name = max_bundle_name(version)
     try:
         with open_folder(library) as folder:
-            provider = read_receiver_provider(folder, provider_names(version or PICKER_RELEASE.version))
-            bundle = folder.read(PICKER_MAX_BUNDLE, folder.stat(PICKER_MAX_BUNDLE), MAX_ARCHIVE_BYTES)
+            provider = read_receiver_provider(folder, provider_names(version))
+            bundle = folder.read(bundle_name, folder.stat(bundle_name), MAX_ARCHIVE_BYTES)
             verify_picker_pair(folder, provider, bundle)
         picker_max_program(provider, loading=True)
         return bool(picker_max_load_assets(bundle))

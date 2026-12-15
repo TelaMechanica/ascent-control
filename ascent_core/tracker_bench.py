@@ -76,6 +76,34 @@ def _reviewed_limit(name):
             else MAX_CONSOLIDATED_BYTES)
 
 
+def extract_receiver_payload(package, bundle_name, variant, required):
+    """Read the deployed payload a signed package carries for a receiver bundle.
+
+    Returns (bundle_bytes, deployed_digests, member_digests) where deployed_digests
+    is the {payload_name: digest} contract and member_digests covers every archive
+    member (adapters that verify the full bundle inventory use the latter). Trust is
+    unchanged: these are the per-file digests of catalog-authenticated bytes.
+    """
+    from io import BytesIO
+    from zipfile import ZipFile
+    from .widget_release import payload_digests, validate_payload_archive
+
+    with ZipFile(BytesIO(package)) as pkg:
+        validate_payload_archive(pkg)
+        raw = pkg.read(bundle_name)
+    data = raw
+    if variant:
+        with ZipFile(BytesIO(raw)) as inner:
+            validate_payload_archive(inner)
+            data = inner.read(variant)
+    deployed = payload_digests(data, names=required)
+    with ZipFile(BytesIO(data)) as archive:
+        members = {info.filename: sha256(archive.read(info)).hexdigest()
+                   for info in archive.infolist()
+                   if not info.filename.endswith('/') and info.orig_filename == info.filename}
+    return raw, deployed, members
+
+
 # Registered once at startup after checking the signed snapshots. A release
 # must have a distinct receiver tree. A newer ZIP alone never changes status.
 STATION_PACKAGES = {STATION_VERSION: STATION_PACKAGE, DUAL_VERSION: DUAL_PACKAGE,
@@ -89,6 +117,11 @@ def station_version_key(version):
 _active_catalog = None
 _netrunner_updates = frozenset()
 _signed_kits = frozenset()
+# Signed receiver-payload updates admitted at startup, keyed by desktop version:
+#   {version: {'widget','bundle_name','bundle_sha256','component_version','files'}}
+# `files` is the full {payload_name: digest} map carried by the signed bundle. Each
+# widget lifecycle reads the subset it deploys. Receipt-only updates leave this empty.
+PAYLOAD_UPDATES = {}
 
 
 def manager_catalog():
@@ -200,15 +233,41 @@ def manager_release_supported(widget, action, release_id):
     return False
 
 
+# These host workers can interact with the companion or open a local server.
+# Only a host release can change them. Tracker Home UI and status logic may
+# change through the publisher-signed station package.
+_TRACKER_WORKERS = {
+    'host/aat_flash.py': '8b231b8ca5c4092bf1cfa23355ade3a1b2282484d13fb9c00bb335b7a8f6d25e',
+    'host/aat_flash_plan.py': '9c1ac7f18baccadae04c20bf3cc16238875d3cdd3f13f62ebab61902b85722b6',
+    'host/widget_server.py': '687799facff46ed969fd22819531b8ef42473f9ca5c394d1971b329ab0abd504',
+}
+
+
+def _verified_home(data, entry):
+    """Read only after verify_package has bound the ZIP, manifest and all members."""
+    provider = entry['provider']
+    name = provider['name']
+    with ZipFile(BytesIO(data)) as outer:
+        view = outer.read(name)
+    if name == STATUS_DESKTOP_BUNDLE:
+        if provider['sha256'] != BUNDLES[name][1]:
+            raise PackageInvalid('Incompatible Tracker Home adapter')
+    else:
+        if name in BUNDLES:
+            raise PackageInvalid('Conflicting Tracker Home adapter')
+        with ZipFile(BytesIO(view)) as archive:
+            for path, digest in _TRACKER_WORKERS.items():
+                if sha256(archive.read(path)).hexdigest() != digest:
+                    raise PackageInvalid('Incompatible Tracker Home adapter worker')
+    return view
+
+
 def _station_home(data, name=STATION_PACKAGE):
     entry = widget_release_catalog.verify_package(manager_catalog(), name, data)
     if (STATION_PACKAGES.get(entry['version']) != name
-            or (entry['version'], entry['package']['sha256']) != BUNDLES[name]
-            or entry['provider']['name'] != STATUS_DESKTOP_BUNDLE
-            or entry['provider']['sha256'] != BUNDLES[STATUS_DESKTOP_BUNDLE][1]):
+            or (entry['version'], entry['package']['sha256']) != BUNDLES[name]):
         raise PackageInvalid('Tracker Home provider differs')
-    with ZipFile(BytesIO(data)) as package:
-        return package.read(STATUS_DESKTOP_BUNDLE)
+    return _verified_home(data, entry)
 
 
 def _read(folder, filename):
@@ -329,6 +388,21 @@ UNIFIED_WIDGET_SPECS = {
 UNIFIED_WIDGETS = frozenset(UNIFIED_WIDGET_SPECS)
 
 
+def _netrunner_bundle(version):
+    payload = PAYLOAD_UPDATES.get(('netrunner', version))
+    return payload['bundle_name'] if payload else NETRUNNER_BUNDLE
+
+
+def _netrunner_variants(data):
+    # The byte identity, not the latest catalog row, determines the names
+    # and digests to derive. Old and new imports must coexist for rollback.
+    digest = sha256(data).hexdigest()
+    for (widget, _), payload in PAYLOAD_UPDATES.items():
+        if widget == 'netrunner' and payload['bundle_sha256'] == digest:
+            return {name: f"netrunner-{name}-{payload['component_version']}" for name in NETRUNNER_VARIANTS}
+    return NETRUNNER_VARIANTS
+
+
 def _netrunner_provider_release(review):
     """A profile-enabled provider identifies one unambiguous package."""
     matches = [(name, version, desktop, bundle)
@@ -337,7 +411,7 @@ def _netrunner_provider_release(review):
     if len(matches) != 1:
         raise ValueError('Ambiguous NetRunner desktop release')
     package, version, desktop, bundle = matches[0]
-    if (package != f'ascent-netrunner-{version}.zip' or bundle != NETRUNNER_BUNDLE
+    if (package != f'ascent-netrunner-{version}.zip' or bundle != _netrunner_bundle(version)
             or desktop != f'ascent-netrunner-bench-{review.build}.zip'):
         raise ValueError('Invalid NetRunner desktop release')
     return package, version, desktop, bundle
@@ -515,7 +589,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
         if sha256(data).hexdigest() != expected:
             raise ValueError('Widget ZIP digest differs')
         item = {'id': widget, 'version': version, 'kind': 'receiver'}
-        if name == NETRUNNER_BUNDLE:
+        if widget == 'netrunner':
             item['profiles'] = _netrunner_profiles(data, pins, version)
     elif pin or release:
         expected = pin[1] if pin else release['sha256']
@@ -637,10 +711,14 @@ def receiver_lifecycle(report, packages):
         if (picker.get('libraries_mapped') is False and picker.get('load_available') is True
                 and (PICKER_RELEASE.version if picker_version == legacy else picker_version) in available):
             picker_offers.append({'action': 'unload', 'id': 'picker-max-' + picker_version, 'version': picker_version})
+        def can_switch(version):
+            return ((known.get(picker_version) or PICKER_RELEASE).files == known[version].files
+                    or (picker_version in available and picker.get('libraries_mapped') is False))
+
         if (picker_state == 'running' and picker.get('load_available') is True
-                and version_key(picker_version) < version_key(current)):
+                and version_key(picker_version) < version_key(current) and can_switch(current)):
             picker_offers.append({'action': 'update', 'id': 'picker-max-' + current, 'version': current})
-        prior = [v for v in available if version_key(v) < version_key(picker_version)]
+        prior = [v for v in available if version_key(v) < version_key(picker_version) and can_switch(v)]
         if picker_state == 'running' and prior and picker.get('load_available') is True:
             rollback = max(prior, key=version_key)
             picker_offers.append(dict(action='rollback', id='picker-max-' + rollback, version=rollback))
@@ -955,7 +1033,7 @@ def _netrunner_profiles(data, pins, version):
                 if info.get('sha256') == card.VARIANT and info['version'] == card.COMPONENT:
                     profiles.append(dict(profile=profile, version=info['version'], manager_release=card.RELEASE))
                     continue
-            release_id = NETRUNNER_VARIANTS.get(profile)
+            release_id = _netrunner_variants(data).get(profile)
             release = pins.get(release_id)
             profiles.append({'profile': profile, 'version': info['version'],
                              'manager_release': release_id if release and
@@ -970,7 +1048,7 @@ def _netrunner_flat_archives(data, pins):
     derived = {}
     try:
         with ZipFile(BytesIO(data)) as outer:
-            for profile, release_id in NETRUNNER_VARIANTS.items():
+            for profile, release_id in _netrunner_variants(data).items():
                 release = pins[release_id]
                 target = BytesIO()
                 with (ZipFile(BytesIO(outer.read(f'variants/{profile}.zip'))) as variant,
@@ -990,6 +1068,125 @@ def _netrunner_flat_archives(data, pins):
     except (KeyError, BadZipFile) as error:
         raise ValueError('NetRunner bundle inventory differs') from error
     return derived
+
+
+def netrunner_flat_archive(variant_bytes, file_order):
+    """Build the flat receiver archive for one profile exactly as the deploy does.
+
+    `file_order` is the deployed file set (same order the synthesized pin records),
+    so the archive digest is reproducible and matches `_netrunner_flat_archives`.
+    """
+    target = BytesIO()
+    with ZipFile(BytesIO(variant_bytes)) as variant, ZipFile(target, 'w') as flat:
+        for name in file_order:
+            blob = variant.read(f'payload/{name}')
+            entry = ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            flat.writestr(entry, blob, compress_type=ZIP_DEFLATED, compresslevel=9)
+    return target.getvalue()
+
+
+def verify_receiver_variant(data, widget, profile, version, names):
+    """The nested package must describe the same target and version as its signed row."""
+    from .widget_release import validate_payload_archive
+    from .widget_sdk import _json
+
+    with ZipFile(BytesIO(data)) as archive:
+        paths = set(validate_payload_archive(archive))
+        if (paths != {'package.json', 'receiver-profile.json', *('payload/' + n for n in names)}
+                or _json(archive.read('receiver-profile.json')) != {'profile': profile}
+                or _json(archive.read('package.json')) != dict(
+                    package_id=widget, version=version, kind='widget', family=widget,
+                    requires_product='ascent-control')):
+            raise ValueError('Receiver variant inventory differs')
+
+
+def netrunner_payload_pin(variant_bytes, base_pin, *, profile, version):
+    """Derive a signed-update receiver pin for one profile from its variant bytes.
+
+    The deployed file set and the channel config (``ascent_wifi_channels``) must
+    match the bundled contract, so the host startup hook stays byte-identical and
+    its digest (`startup_sha256`) carries over unchanged. Only the Wi-Fi worker
+    binaries may differ. Returns a pin dict, or raises ValueError if incompatible.
+    """
+    from .widget_release import payload_digests
+    required = set(base_pin['files'])
+    verify_receiver_variant(variant_bytes, 'netrunner', profile, version, required)
+    files = payload_digests(variant_bytes, names=required)
+    if files.get('ascent_wifi_channels') != base_pin['files'].get('ascent_wifi_channels'):
+        raise ValueError('NetRunner channel config changed; startup contract broken')
+    # Reproducible deployed order: keep the bundled pin's order for the shared files.
+    ordered = {name: files[name] for name in base_pin['files']}
+    archive = netrunner_flat_archive(variant_bytes, ordered)
+    pin = {'files': ordered, 'sha256': sha256(archive).hexdigest(),
+           'version': version, 'widget_id': 'netrunner',
+           'startup_sha256': base_pin['startup_sha256']}
+    if profile != 'max':
+        pin['profile'] = 'pro-18.21.10' if profile == 'pro' else profile
+    return pin
+
+
+def netrunner_receiver_payload(package, bundle_name, bundle_version, base_pins):
+    """Validate a signed NetRunner bundle and synthesize per-profile deploy pins.
+
+    Opens the package and bundle with the shared payload-archive validation, checks
+    the bundle descriptor, and derives a pin per supported profile. Returns
+    (bundle_bytes, {release_id: pin}) or raises ValueError if incompatible.
+    """
+    from .widget_release import validate_payload_archive
+    from .widget_sdk import _json
+
+    with ZipFile(BytesIO(package)) as pkg:
+        validate_payload_archive(pkg)
+        raw = pkg.read(bundle_name)
+    profiles = {}
+    with ZipFile(BytesIO(raw)) as inner:
+        validate_payload_archive(inner)
+        manifest = _json(inner.read('bundle.json'))
+        if not isinstance(manifest, dict) or not isinstance(manifest.get('profiles'), dict):
+            raise ValueError('Invalid NetRunner bundle descriptor')
+        if (manifest.get('schema'), manifest.get('id'), manifest.get('version')) != (
+                'ascent.receiver_widget_bundle.v1', 'netrunner', bundle_version):
+            raise ValueError('NetRunner bundle descriptor differs')
+        from . import netrunner_card
+        expected = {'classic', 'max', 'pro'}
+        if (set(manifest.get('profiles', {})) != expected or
+                set(inner.namelist()) != {'bundle.json', *(f'variants/{p}.zip' for p in expected)}):
+            raise ValueError('NetRunner profile inventory differs')
+        for profile in sorted(expected):
+            path = f'variants/{profile}.zip'
+            variant = inner.read(path)
+            digest = sha256(variant).hexdigest()
+            component = netrunner_card.COMPONENT if profile == 'classic' else bundle_version
+            if manifest['profiles'][profile] != dict(file=path, version=component, sha256=digest):
+                raise ValueError('NetRunner profile descriptor differs')
+            if profile == 'classic':
+                if digest != netrunner_card.VARIANT:
+                    raise ValueError('NetRunner storage kit differs')
+                continue
+            base_pin = base_pins.get(NETRUNNER_VARIANTS.get(profile))
+            if not isinstance(base_pin, dict) or 'files' not in base_pin or 'startup_sha256' not in base_pin:
+                raise ValueError('Missing NetRunner base pin')
+            pin = netrunner_payload_pin(variant, base_pin, profile=profile, version=bundle_version)
+            profiles[f'netrunner-{profile}-{bundle_version}'] = pin
+    return raw, profiles
+
+
+def signed_netrunner_pins(base_pins):
+    """Merge the host download-pins with pins synthesized from signed payload updates.
+
+    The existing pins-driven deploy, status and view paths consume the result
+    unchanged; a receipt-only host leaves it identical to `base_pins`.
+    """
+    merged = dict(base_pins)
+    for (widget, _version), payload in PAYLOAD_UPDATES.items():
+        if widget != 'netrunner':
+            continue
+        for release_id, pin in payload['profiles'].items():
+            merged[release_id] = pin
+    return merged
+
 
 def reviewed_unified_component(library, widget, names):
     """Read an exact reviewed component without importing or unpacking the ZIP.
@@ -1024,12 +1221,18 @@ def netrunner_pairs(profile, pins):
     pin = pins.get(release)
     if not pin or not pin.get('startup_sha256'):
         return None, {}
-    return release, {
-        name: PairedRelease('netrunner', family, version, pin['version'], review.digest,
-                            RECEIVER_BUNDLES[bundle][2], pin['files'])
-        for name, (widget, version, review, _, bundle) in UNIFIED_WIDGET_SPECS.items()
-        if widget == 'netrunner' and review in reviewed_views.PROFILE_NETRUNNERS
-    }
+    pairs = {}
+    for name, (widget, version, review, _, bundle) in UNIFIED_WIDGET_SPECS.items():
+        if widget != 'netrunner' or review not in reviewed_views.PROFILE_NETRUNNERS:
+            continue
+        selected = pin
+        payload = PAYLOAD_UPDATES.get((widget, version))
+        if payload:
+            component = f"netrunner-{family}-{payload['component_version']}"
+            selected = payload['profiles'][component]
+        pairs[name] = PairedRelease(widget, family, version, selected['version'], review.digest,
+                                    RECEIVER_BUNDLES[bundle][2], selected['files'])
+    return release, pairs
 
 
 def imported_netrunner_pair(library, pins, pairs):
@@ -1044,7 +1247,8 @@ def imported_netrunner_pair(library, pins, pairs):
             raw = folder.read(package, entry, MAX_CONSOLIDATED_BYTES)
             _, components = _unified_widget(raw, package, pins)
             desktop, bundle = UNIFIED_WIDGET_SPECS[package][3:]
-            for name in (desktop, bundle, NETRUNNER_VARIANTS[pair.family] + '.zip'):
+            variant = _netrunner_variants(components[bundle])[pair.family]
+            for name in (desktop, bundle, variant + '.zip'):
                 if folder.read(name, folder.stat(name), MAX_CONSOLIDATED_BYTES) != components[name]:
                     raise ValueError('NetRunner imported component differs from selected release')
             return pair
@@ -1061,7 +1265,8 @@ def netrunner_unified_release(library, release_id, pins):
     from .widget_sdk import verify_release_payload
 
     pin = pins.get(release_id)
-    if not isinstance(pin, dict) or release_id not in NETRUNNER_VARIANTS.values():
+    if not isinstance(pin, dict) or (release_id not in NETRUNNER_VARIANTS.values()
+                                     and release_id not in signed_netrunner_pins({})):
         return None
     names = sorted(
         (name for name, release in UNIFIED_WIDGET_SPECS.items()
@@ -1119,7 +1324,7 @@ def import_retained(store, library, name, expected_sha256, pins):
 
 
 def _import_verified(library, name, data, derived, pins):
-    if derived is None and name == NETRUNNER_BUNDLE:
+    if derived is None and RECEIVER_BUNDLES.get(name, ('',))[0] == 'netrunner':
         derived = _netrunner_flat_archives(data, pins)
     if not derived:
         return _store(library, name, data)

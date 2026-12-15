@@ -151,8 +151,8 @@ pidof() {
         return dict(rc=proc.returncode, stdout=proc.stdout.decode())
 
     monkeypatch.setattr(life, '_SETTINGS_PROVIDER', digest(b'settings'))
-    def act(action, desktop=b'desktop', release_id=None):
-        return life.run_max_lifecycle(WF, action, desktop, archive, execute, boot_id=BOOT, release_id=release_id)
+    def act(action, desktop=b'desktop', release_id=None, *, package=archive, receiver=WF):
+        return life.run_max_lifecycle(receiver, action, desktop, package, execute, boot_id=BOOT, release_id=release_id)
 
     try:
         yield act
@@ -383,3 +383,53 @@ def test_fresh_max_platform_transaction(tmp_path, monkeypatch, case):
             assert hook.read_bytes() == b'other'
         else:
             assert not hook.exists()
+
+
+@pytest.mark.parametrize('variant', ['HF', 'WF'])
+def test_engine_change_and_rollback(bench, tmp_path, monkeypatch, variant):
+    from ascent_core import tracker_bench
+    receiver = dict(WF, device_name='Ascent_VRX_max_' + variant)
+    engine = tmp_path / 'root/bin/ascent_map_engine'
+    bench('load', b'settings', receiver=receiver)
+    original = engine.read_bytes()
+    source = tmp_path / 'idle.c'
+    source.write_text(source.read_text().replace('sleep(20)', 'sleep(30)'))
+    subprocess.run(['cc', str(source), '-o', 'replacement'], cwd=tmp_path, check=True)
+    updated = (tmp_path / 'replacement').read_bytes()
+    assert updated != original
+    package = BytesIO()
+    members = {k: k.encode() for k in life._FILES}
+    members['payload/ascent_map_engine'] = updated
+    with ZipFile(package, 'w') as z:
+        for name, data in members.items():
+            z.writestr(name, data)
+    pins = {name: digest(data) for name, data in members.items()}
+    version = '1.2.7'
+    monkeypatch.setitem(life._EXTRA_PROVIDERS, version, digest(b'changed'))
+    monkeypatch.setitem(tracker_bench.PAYLOAD_UPDATES, ('mapster', version), dict(
+        widget='mapster', bundle_name='fixture.zip', bundle_sha256=digest(package.getvalue()),
+        members=pins, component_version=version,
+        files={k[8:]: v for k, v in pins.items() if k.startswith('payload/')}))
+    command = life._command(BOOT, 'update', version=version, previous=life.SETTINGS_VERSION)
+    assert life.verified_engine_transfer(command, updated)
+    assert not life.verified_engine_transfer(command, original)
+    assert not life.verified_engine_transfer(command + ' ', updated)
+
+    def upgrade():
+        return bench('update', b'changed', package=package.getvalue(), receiver=receiver)
+
+    fault = tmp_path / 'interrupt'
+    fault.touch()
+    with pytest.raises(AccessDenied):
+        upgrade()
+    fault.unlink()
+    assert engine.read_bytes() == original
+    assert (tmp_path / 'root/.mapster-release-v1').read_text() == life.paired_release().document
+    import time
+    time.sleep(0.4)
+    assert upgrade()['installed_version'] == version
+    assert engine.read_bytes() == updated
+    assert bench('rollback', b'settings', receiver=receiver)['installed_version'] == life.SETTINGS_VERSION
+    assert engine.read_bytes() == original
+    assert (tmp_path / 'root/var/dataset').read_bytes() == b'retain'
+    assert bench('unload', b'settings', receiver=receiver)['state'] == 'absent'

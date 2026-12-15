@@ -47,16 +47,21 @@ def mapster_max_provider(library):
         return reviewed_unified_component(library, 'mapster', names)
 
 
-def mapster_max_receiver_package(library):
-    """Read a receiver component without writing extracted package files."""
+def mapster_max_receiver_package(library, version=None):
+    """Read a receiver component without writing extracted package files.
+
+    A signed payload update renames the receiver bundle; `version` selects it.
+    """
+    from .mapster_lifecycle import receiver_release
     from .widget_catalog_io import open_folder
     from .widget_sdk import MAX_ARCHIVE_BYTES
+    name = MAPSTER_MAX_RECEIVER_ARCHIVE if version is None else receiver_release(version)[0]
     try:
         with open_folder(library) as folder:
-            return folder.read(MAPSTER_MAX_RECEIVER_ARCHIVE, folder.stat(MAPSTER_MAX_RECEIVER_ARCHIVE), MAX_ARCHIVE_BYTES)
+            return folder.read(name, folder.stat(name), MAX_ARCHIVE_BYTES)
     except FileNotFoundError:
         from .tracker_bench import reviewed_unified_component
-        return reviewed_unified_component(library, 'mapster', (MAPSTER_MAX_RECEIVER_ARCHIVE,))
+        return reviewed_unified_component(library, 'mapster', (name,))
 
 
 def mapster_pair(library, *, rollback_to=None):
@@ -76,8 +81,8 @@ def mapster_pair(library, *, rollback_to=None):
             desktop = folder.read(name, folder.stat(name), MAX_VIEW_BYTES)
         if provider_version(desktop) != rollback_to:
             raise AccessDenied('MAPSTER_PAIR_MISMATCH')
-    receiver = mapster_max_receiver_package(library)
     version = provider_version(desktop)
+    receiver = mapster_max_receiver_package(library, version)
     if version != VERSION:
         package = f'ascent-mapster-{version}.zip'
         with open_folder(library) as folder:

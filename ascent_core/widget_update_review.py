@@ -82,7 +82,9 @@ def review(directory, downloads, body, *, approve):
     digest = sha256(package).hexdigest()
     catalog_digest = sha256(raw).hexdigest()
     result = dict(ok=True, widget=widget, version=row['version'], name=name, sha256=digest,
-                  catalog_sha256=catalog_digest, fingerprint=fingerprint, approved=False)
+                  catalog_sha256=catalog_digest, fingerprint=fingerprint, approved=False,
+                  provider_sha256=row['provider']['sha256'], receiver_sha256=row['bundle']['sha256'],
+                  receiver_version=row['bundle']['version'])
     if approve and (body['sha256'] != digest or body['catalog_sha256'] != catalog_digest):
         raise PackageInvalid('Changed after review')
     policy = f'reviewed-{widget}-v1.json'

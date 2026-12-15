@@ -64,7 +64,7 @@
     const packageStatus=node('p');packageStatus.setAttribute('role','status');packagesBody.appendChild(packageStatus);
     const update=node('details');
     update.appendChild(node('summary','Review a signed widget update'));
-    update.appendChild(node('p','Place the ZIP, catalog.json, catalog.json.sig and publisher.pub in Downloads. Verify the publisher fingerprint through a separate trusted channel. Approval allows desktop code to run after restart.'));
+    update.appendChild(node('p','Place the ZIP, catalog.json, catalog.json.sig and publisher.pub in Downloads. Verify the publisher fingerprint through a separate trusted channel. After approval, restart and import to use the desktop code. Loading or upgrading on the VRX is a separate action.'));
     const filename=node('input'),publisher=node('input');
     for(const [field,label] of [[filename,'ZIP filename'],[publisher,'Trusted publisher fingerprint (SHA256)']]){
       const wrapper=node('label',label);
@@ -98,13 +98,16 @@
         const result=await request('/api/widgets/packages/'+(commit?'approve-update':'review-update'),'POST',body);
         if(closed)return;
         if(result?.ok!==true||result.name!==name||result.fingerprint!==fingerprint||
-           result.approved!==commit||!['sha256','catalog_sha256'].every(k=>/^[a-f0-9]{64}$/.test(result[k]))||
+           result.approved!==commit||!['sha256','catalog_sha256','provider_sha256','receiver_sha256'].every(k=>/^[a-f0-9]{64}$/.test(result[k]))||
            (commit&&(result.sha256!==body.sha256||result.catalog_sha256!==body.catalog_sha256)))throw Error();
         if(commit){
           outcome.textContent='Approved '+name+'. Restart Ascent Control, then import the ZIP in Widget Packages. The VRX has not changed.';
         }else{
+          if(!/^[0-9]+[.][0-9]+[.][0-9]+$/.test(result.receiver_version))throw Error();
           checked=result;
-          outcome.textContent='Verified '+name+' · SHA-256 '+result.sha256+' · Publisher '+fingerprint+'. Approve only if you trust this code.';
+          outcome.textContent='Verified '+name+' · Desktop provider '+result.provider_sha256.slice(0,10)+
+            ' · VRX component '+result.receiver_version+' ('+result.receiver_sha256.slice(0,10)+
+            ') · Package SHA-256 '+result.sha256+' · Publisher '+fingerprint+'. Approve only if you trust both components.';
           approve.hidden=false;
         }
       }catch{

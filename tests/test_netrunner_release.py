@@ -337,3 +337,50 @@ def test_rollback_requires_retained_verified_provider_and_preserves_wifi(bench, 
         bench.act('rollback', '@2.10.11')
     assert bench.marker.read_text() == bench.pair.document
     assert initial == {p.name: (p.stat().st_ino, p.read_bytes()) for p in bench.root.iterdir()}
+
+
+@pytest.mark.parametrize('interruption', [None, 'before_receipt', 'after_receipt'])
+def test_changed_payload_journal_binds_both_receipts(bench, monkeypatch, interruption):
+    old = bench.pair
+    bench.marker.write_text(old.document)
+    data = b'new executable fixture'
+    files = dict(old.files, wpa_supplicant=sha256(data).hexdigest())
+    new = replace(old, version='2.10.13', component_version='2.10.13', files=files)
+    transaction = 'a' * 16
+    staged = Path(receiver_ssh._netrunner_stage_path('wpa_supplicant', transaction))
+    (bench.root / staged.name).write_bytes(data)
+    untouched = bench.root / 'wpa_cli'
+    inode = untouched.stat().st_ino
+    real_capture = bench.ssh._capture
+
+    def capture(args, env, **kwargs):
+        if 'NETRUNNER_BUNDLE_ACTIVATED' in args[-1]:
+            marker = "trap - 0; " if interruption == 'before_receipt' else "echo NETRUNNER_BUNDLE_ACTIVATED"
+            assert args[-1].count(marker) == 1
+            args = [*args[:-1], args[-1].replace(marker, 'kill -9 $$; ')]
+        return real_capture(args, env, **kwargs)
+
+    def activate():
+        bench.ssh.activate_netrunner_stage(bench.lease, transaction=transaction,
+            expected_files=files, expected_current=old.files, expected_boot_id=BOOT,
+            transition=(old, new))
+
+    if interruption:
+        monkeypatch.setattr(bench.ssh, '_capture', capture)
+        with pytest.raises(AccessDenied, match='ACTIVATION_UNCONFIRMED'):
+            activate()
+        observed, pending = bench.ssh.inspect_netrunner_installation(bench.lease)
+        assert pending[5:] == (old.digest, new.digest)
+        assert observed == files
+        assert bench.marker.read_text() == (old if interruption == 'before_receipt' else new).document
+        with pytest.raises(AccessDenied, match='RECOVERY_CONFLICT'):
+            bench.ssh.recover_netrunner_stage(bench.lease, pending=pending, observed=observed,
+                                              expected_boot_id=BOOT, transition=(old, replace(new, version='3.0')))
+        bench.ssh.recover_netrunner_stage(bench.lease, pending=pending, observed=observed,
+                                          expected_boot_id=BOOT, transition=(old, new))
+    else:
+        activate()
+    assert bench.ssh.inspect_netrunner_installation(bench.lease) == (files, None)
+    assert bench.marker.read_text() == new.document
+    assert untouched.stat().st_ino == inode
+    assert (bench.root / 'boot.conf').read_text() == 'preserve-this-setting'

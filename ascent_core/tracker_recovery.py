@@ -51,8 +51,10 @@ class StationInventory:
     directories: str
     current: str
     count: int
+    optional_panel: bool = False
 
     def __post_init__(self):
+        _require(type(self.optional_panel) is bool)
         _require(type(self.count) is int and 0 < self.count <= 1024)
         for value in (self.tree, self.directories, self.current):
             _require(type(value) is str and re.fullmatch(r'[0-9a-f]{64}', value))
@@ -760,7 +762,7 @@ def _verifier(inventory=None):
 OPTIONAL_STATION = StationInventory(
     'cbd5cc0f1385d28e31595434176bcc1c43dc70a92e89e4958516ffaab082c4f8',
     '5bab02c00791007f83536b7d0458802af799ac69b2da866449055000d58e4355',
-    '5477ee788cdb08f3c81df40d17d9a1e9d1ef954483acb9b47ed17fa1592894ba', 658)
+    '5477ee788cdb08f3c81df40d17d9a1e9d1ef954483acb9b47ed17fa1592894ba', 658, optional_panel=True)
 
 
 def _verification_script(inventory=None, *, selecting=False, blank_mode="closed"):
@@ -772,7 +774,7 @@ def _verification_script(inventory=None, *, selecting=False, blank_mode="closed"
     _require(blank_mode in ("observe", "closed", "seed"))
     _require(inventory is not None or blank_mode == "closed")
     return (_COMMON.replace("@BLANK_MODE@", blank_mode).replace('@GRID@', _GRID).replace('@ROOTS@', _ROOTS).replace('@VERIFIER@', _verifier(inventory))
-            .replace('@OPTIONAL_PANEL@', 'yes' if inventory == OPTIONAL_STATION else 'no')
+            .replace('@OPTIONAL_PANEL@', 'yes' if inventory and inventory.optional_panel else 'no')
             .replace('@RETIREMENT@', packaged if inventory is not None else legacy)
             # A read-only selector must let legacy retirement recovery run.
             # All other probes and writes still fail on a conflicting tree.

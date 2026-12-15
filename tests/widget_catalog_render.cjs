@@ -119,6 +119,7 @@ function mount(request, options={}){
    if(!path.endsWith('-update'))return doc('COMPLETE',blank());
    writes.push({path,body});
    return {ok:true,name,fingerprint,sha256:'b'.repeat(64),catalog_sha256:'c'.repeat(64),
+           provider_sha256:'d'.repeat(64),receiver_sha256:'e'.repeat(64),receiver_version:'1.2.1',
            approved:path.endsWith('approve-update')};
   });
   await flush();
@@ -129,6 +130,8 @@ function mount(request, options={}){
   assert(approve.hidden);
   await check.onclick();
   assert(!approve.hidden);
+  assert(view.root.textContent.includes('Desktop provider dddddddddd'));
+  assert(view.root.textContent.includes('VRX component 1.2.1 (eeeeeeeeee)'));
   file.oninput();
   await approve.onclick();
   assert(approve.hidden&&writes.length===1);

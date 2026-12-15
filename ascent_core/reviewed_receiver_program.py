@@ -46,6 +46,14 @@ class Transport:
         return self._request({"upload": filename})
 
 module = importlib.import_module(sys.argv[1])
+if len(sys.argv) == 4:
+    # The immutable Picker adapter already takes a bundle digest in install().
+    # Bind it for this child only. No downloaded code or key chooses these pins.
+    from functools import partial
+    pins = json.loads(sys.argv[3])
+    module.MAX_PAYLOAD_DIGESTS.update(pins["files"])
+    module.install = partial(module.install, bundle_sha256=pins["bundle"])
+
 try:
     result = getattr(module, sys.argv[2])(SimpleNamespace(transport=Transport()))
 except (OSError, ValueError) as error:
@@ -62,6 +70,7 @@ class ReceiverProgram:
     module: str
     function: str
     command_timeouts: dict[str, int]
+    picker_version: str = ''
 
 
 def read_receiver_provider(folder, names):
@@ -103,13 +112,19 @@ def run_receiver_program(archive, program, execute, *, payload=None, upload=None
         if payload is not None:
             (root / 'verified-picker-receiver.zip').write_bytes(payload)
         env = {name: value for name, value in os.environ.items() if name.upper() in _ENV_KEYS}
+        args = [sys.executable, '-I', '-B', '-c', _WORKER, program.module, program.function]
+        canonicalize = None
+        if program.picker_version:
+            from .picker_unload import bind_picker_worker
+            pins, canonicalize = bind_picker_worker(program, payload)
+            args.append(json.dumps(pins))
         with subprocess.Popen(
-            [sys.executable, '-I', '-B', '-c', _WORKER, program.module, program.function],
+            args,
             cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         ) as process:
             try:
-                result = _exchange(process, program.command_timeouts, execute, upload)
+                result = _exchange(process, program.command_timeouts, execute, upload, canonicalize=canonicalize)
                 try:
                     exited = process.wait(timeout=1)
                 except subprocess.TimeoutExpired:
@@ -126,7 +141,7 @@ def run_receiver_program(archive, program, execute, *, payload=None, upload=None
                     process.wait()
 
 
-def _exchange(process, allowed_commands, execute, upload):
+def _exchange(process, allowed_commands, execute, upload, *, canonicalize=None):
     deadline = time.monotonic() + (240 if upload else 120)
     for sent in range(_MAX_COMMANDS + 1):
         pending = Queue(maxsize=1)
@@ -158,7 +173,8 @@ def _exchange(process, allowed_commands, execute, upload):
             if not isinstance(command, str) or type(timeout) is not int:
                 raise AccessDenied('WIDGET_PROGRAM_COMMAND_UNAPPROVED')
             try:
-                digest = sha256(command.encode()).hexdigest()
+                checked = canonicalize(command) if canonicalize else command
+                digest = sha256(checked.encode()).hexdigest()
             except UnicodeEncodeError:
                 raise AccessDenied('WIDGET_PROGRAM_COMMAND_UNAPPROVED') from None
             if allowed_commands.get(digest) != timeout:

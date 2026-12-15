@@ -1,5 +1,12 @@
 # Current status
 
+## AC and AC+ 0.51.11 candidate
+
+Widget Manager shows the signed desktop and receiver component identities.
+Compatible packages may change receiver executables on supported profiles.
+Keep the previous complete import for rollback. Review, restart and import
+before choosing a receiver action. Hardware qualification is pending.
+
 ## AC and AC+ 0.51.10 candidate
 
 Widget Manager reviews signed updates against independently supplied publisher fingerprints. Approval retains compatible packages for startup. Restart and import are separate from receiver changes. Existing receiver payload restrictions remain. Tracker checks display ownership after removal and identifies the matching package required before a station upgrade. Hardware qualification is pending.

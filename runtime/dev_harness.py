@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.10'
+APP_VERSION = '0.51.11'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -1004,6 +1004,11 @@ def panel_helpers_present():
     return True
 
 
+def _netrunner_download_pins():
+    from ascent_core.tracker_bench import signed_netrunner_pins
+    return signed_netrunner_pins(json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8')))
+
+
 def netrunner_widget_status(*, include_panel=True):
     from ascent_core.picker_unload import picker_max_load_available, releases, PICKER_RELEASE
     from ascent_core.service_access import AccessDenied
@@ -1013,7 +1018,7 @@ def netrunner_widget_status(*, include_panel=True):
     try:
         if DEVICE_OPERATION_STATE.get('active'):
             return {'ok': False, 'error': 'DEVICE_BUSY'}
-        pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
+        pins = _netrunner_download_pins()
         service = _receiver_service()
         binding, initial_session = service.widget_manager_session()
         report = service.netrunner_widget_status(library=local_settings.widget_library_root(), release_pins=pins)
@@ -1204,7 +1209,7 @@ def netrunner_widget_action(body):
                 expected_boot_id=session['boot_id'], release_id=body['release_id'],
                 action=body['action'])
             return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
-        pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
+        pins = _netrunner_download_pins()
         transaction = service.apply_netrunner_widget_action(
             reviewed_target=body['expected_target'], library=local_settings.widget_library_root(),
             release_id=body.get('release_id'), release_pins=pins, action=body['action'],
@@ -6981,7 +6986,7 @@ class Handler(SimpleHTTPRequestHandler):
         library = local_settings.widget_library_root().absolute()
         roots = {'library': library, 'downloads': Path.home() / 'Downloads',
                  'application': ROOT.parent, 'application_widgets': ROOT.parent / 'Widgets'}
-        pins = json.loads((ROOT / 'netrunner-download-pins.json').read_text(encoding='utf-8'))
+        pins = _netrunner_download_pins()
         if action == 'discover':
             rejected = []
             packages = tracker_bench.discover(roots, pins, rejected=rejected)

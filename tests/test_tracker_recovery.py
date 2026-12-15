@@ -1079,7 +1079,11 @@ def test_stock_panel_station_health_is_bound_to_verified_release(tmp_path):
 
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as station_socket:
         station_socket.bind(str(run / 'panel-station.sock'))
+        from dataclasses import replace
         assert healthy(recovery.OPTIONAL_STATION)
+        next_release = replace(recovery.OPTIONAL_STATION, tree='a' * 64)
+        assert healthy(next_release)
+        assert not healthy(replace(next_release, optional_panel=False))
         assert not healthy(station.DUAL_STATION)
         assert not healthy(station.PACKAGED)
         parent.write_text('PPid: 999\n')

@@ -2,10 +2,60 @@
 
 from dataclasses import dataclass
 from hashlib import sha256
+from io import BytesIO
 import json
 import re
 from types import MappingProxyType
 from typing import Mapping
+from zipfile import BadZipFile, ZipFile
+
+
+_MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
+
+
+def validate_payload_archive(archive):
+    """Check size and file identity at each ZIP layer before reading any entry."""
+    from .widget_sdk import _archive_names
+    names = _archive_names(archive, max_expanded_bytes=_MAX_PAYLOAD_BYTES, max_files=4096)
+    if any(entry.orig_filename != entry.filename for entry in archive.infolist()):
+        raise ValueError('Ambiguous receiver archive member')
+    return names
+
+
+def payload_digests(archive_bytes, *, names):
+    """Digest the exact deployed payload the signed receiver archive carries.
+
+    `archive_bytes` is a profile variant (``variants/<profile>.zip``) or a flat
+    receiver bundle; the deployed files live under ``payload/``. The caller passes
+    the EXACT deployed file set it already supports, so a signed payload update may
+    change file *bytes* but not the deployment contract (the file set). Trust still
+    comes from the catalog signature over the enclosing bundle's digest; this only
+    reads the per-file digests of already-authenticated bytes. It never executes,
+    extends, or extracts to disk.
+    """
+    if not isinstance(archive_bytes, (bytes, bytearray)) or not 0 < len(archive_bytes) <= _MAX_PAYLOAD_BYTES:
+        raise ValueError('Invalid receiver archive')
+    wanted = {_path(name) for name in names} if names is not None else None
+    if wanted is not None and not wanted:
+        raise ValueError('Missing deployed payload names')
+    found = {}
+    try:
+        with ZipFile(BytesIO(bytes(archive_bytes))) as archive:
+            validate_payload_archive(archive)
+            for info in archive.infolist():
+                if not info.filename.startswith('payload/'):
+                    continue
+                name = _path(info.filename[len('payload/'):])
+                if wanted is not None and name not in wanted:
+                    raise ValueError('Unexpected receiver payload member')
+                if name in found or info.file_size <= 0:
+                    raise ValueError('Duplicate or empty payload member')
+                found[name] = sha256(archive.read(info)).hexdigest()
+    except (BadZipFile, OSError, EOFError) as exc:
+        raise ValueError('Malformed receiver archive') from exc
+    if not found or (wanted is not None and set(found) != wanted):
+        raise ValueError('Deployed payload file set differs from the supported contract')
+    return found
 
 
 def _digest(value):

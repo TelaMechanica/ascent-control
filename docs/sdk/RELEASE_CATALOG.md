@@ -180,19 +180,22 @@ the approved key cannot authorize an existing store signed with another key.
 ## Reviewed Mapster updates on an unchanged desktop
 
 The Mapster adapter accepts a newer first-party desktop provider with the
-same reviewed file layout, SDK contract and exact Max 1.2.3 receiver bundle.
-It grants no new capabilities. A changed engine, different hardware contract
-or new host operation still needs an adapter review. Picker and NetRunner have separate policies below.
+same reviewed file layout and SDK contract. A compatible Max update may
+replace the map engine while keeping the startup hook, startup script,
+runtime bridge and overlay library byte-identical. AC+ validates the old
+receipt and live engine, checks the replacement bytes before stopping the
+old process and requires fresh status from the new engine. The engine and
+manifest are restored on a failed switch while the shell can still run its
+cleanup. Power loss requires a fresh inventory before further action.
 Tracker station updates use the separate checks below.
 
 1. Verify and retain the signed package as above. Use the
    `OfficialWidgetUpdates` directory beneath the fixed application configuration
    directory. Keep it separate from the widget library and downloads.
-2. Review the executable provider and package independently. In that private
-   directory create `reviewed-mapster-v1.json` with a `fingerprint` string
-   and a `packages` object mapping each approved ZIP basename to its full
-   SHA-256. Keep earlier approved versions and their retained packages for
-   recovery. Never take this policy from a widget or publisher download.
+2. Review the package, provider and receiver digests in Widget Manager.
+   Confirm the publisher fingerprint independently. Approval records the
+   selected package in the local policy. Keep earlier approvals and imports
+   for rollback. Never accept a policy file supplied by a widget.
 3. Restart the desktop. Startup uses the system OpenSSH verifier, checks
    the signed catalog against the bundled history and checks every selected
    ZIP before registering any new provider. A failed check leaves only the
@@ -218,31 +221,30 @@ independently review the selected Picker package hashes. Keep all approved
 releases in the current catalog. All active policies must resolve to the same
 authenticated catalog snapshot. Restart and import the selected ZIP.
 
-The Max adapter requires the exact 1.2.1 receiver component, its five pinned
-files and the two reviewed worker modules from Picker 1.2.9. Even a signed
-package cannot change either worker, its command checks or the required
-receiver files. A new worker or changed hardware contract needs a new review.
-With shared components unchanged, update and rollback replace the pairing
-receipt under the existing lease. They preserve the running process, settings
-and shared telemetry. The desktop selects the matching provider on receiver
-readback. Previous verified imports remain available for rollback. A missing
-matching package cannot authorize removal or recovery of a different version.
-After a lost reply, read status before choosing another operation.
+The Max adapter allows changes to the Picker runtime and overlay executables.
+The two shared libraries, startup script, host workers and command templates
+remain pinned. Identical executable sets require only a receipt change.
+When the executables differ, keep both complete imports available. AC+
+checks library use and operates under one lease through unload, verified
+absence, installation and readback. An interrupted switch can leave Picker
+absent. Refresh before choosing LOAD or RECOVER. A receipt must match the
+observed files before AC+ reports the new release as loaded.
 
 ## Reviewed NetRunner updates on an unchanged desktop
 
 Use the same signed catalog and retention procedure with a separate
 `reviewed-netrunner-v1.json` policy. Review the complete provider and approve
 the exact package hash. Keep the prior import and its approval for rollback.
-The host checks the existing receiver bundle, desktop file inventory and
+The host checks the signed receiver bundle, desktop file inventory and
 three modules used to generate the Max Wi-Fi startup script. The host
 rechecks the generated script against its existing pin before use.
 
 The Max and Pro adapters select the newest compatible complete import.
-Upgrade and Roll back both require the same verified receiver components.
-Roll back offers the nearest older complete release. The host changes the
-paired receipt under the receiver lock without restarting Wi-Fi or rewriting
-settings. Missing or changed components prevent a receipt-only switch.
+Roll back requires a retained, complete release. When the executable set
+matches, the host changes only the receipt. A changed tool set requires
+verified old and new packages. The transaction records both release digests
+and stages only changed tools. Recovery checks the journal, selected boot,
+tool hashes and paired receipt before completing the transaction.
 Refresh after an uncertain result and check the reported receiver version
 before acting again. The Ascent VRX storage handoff remains separate.
 
@@ -252,8 +254,10 @@ before acting again. The Ascent VRX storage handoff remains separate.
 Use `reviewed-tracker-v1.json` in the same private directory. Approve the
 exact station package only after reviewing its contents. Use the same policy
 for startup and for `--restore-retained` in a fresh process. The desktop checks
-the existing Tracker Home digest and requires a distinct station tree and
-settings identity. Keep the prior import and approval for rollback where the
+the approved Tracker Home digest and the pinned server and companion workers.
+A new station must preserve the optional display startup contract. Front Panel
+Manager stays under AC+ control. A Tracker update may change the Home view
+and station executable without claiming the stock display. Keep the prior import and approval for rollback where the
 selected profile supports that release. Tracker 0.2.0 targets Ascent VRX Max WF.
 A newer station must declare both Max profiles explicitly to be considered
 on Ascent VRX Max HF. The selected hardware and firmware still have to match.

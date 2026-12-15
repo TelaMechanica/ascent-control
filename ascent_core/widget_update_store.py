@@ -201,14 +201,15 @@ def _activate_tracker(store, approved):
         trees.add(bundled.tree)
     for catalog, name, digest, data, entry in _pending_reviews(store, approved, 'tracker'):
         version = entry['version']
-        provider = entry['provider']
         if (entry['widget'] != 'tracker' or name in bench.BUNDLES
-                or bench.station_version_key(version) <= bench.station_version_key(bench.STATION_VERSION)
-                or provider['name'] != bench.STATUS_DESKTOP_BUNDLE
-                or provider['sha256'] != bench.BUNDLES[bench.STATUS_DESKTOP_BUNDLE][1]):
+                or bench.station_version_key(version) <= bench.station_version_key(bench.STATION_VERSION)):
             raise PackageInvalid('Incompatible Tracker Home adapter')
+        bench._verified_home(data, entry)
         package = tracker_payload.prepare(catalog, name, data, profile='vrx.max.wf')
         inventory = package.inventory
+        if (bench.station_version_key(version) > bench.station_version_key(bench.OPTIONAL_VERSION)
+                and (not inventory.optional_panel or package.profiles != station.recovery.DUAL_PROFILES)):
+            raise PackageInvalid('Incompatible Tracker display or Max profile contract')
         if inventory.current in settings or inventory.tree in trees:
             raise PackageInvalid('Ambiguous Tracker station identity')
         settings.add(inventory.current)
@@ -232,6 +233,130 @@ def activate_mapster_updates(store, approved):
     _activate(store, approved, 'mapster')
 
 
+def _payload_identity(widget, package, bundle, receiver, variant, required):
+    """Admit a signed, newer-compatible receiver payload or reject it.
+
+    A compatible payload update carries a receiver bundle that is NEWER than the
+    bundled one (``bundle.version > receiver.version``) and deploys the EXACT same
+    file contract (``required`` names) with different bytes. Trust is unchanged: the
+    catalog signature already covers ``bundle.sha256``; this only confirms the signed
+    package really contains that bundle and reads the per-file digests. Returns the
+    payload identity, or None if the release is not a compatible payload update.
+    """
+    from hashlib import sha256
+    from zipfile import BadZipFile
+    from . import tracker_bench as bench
+
+    def _parse(value):
+        parts = value.split('.')
+        if not parts or not all(p.isdecimal() for p in parts):
+            raise ValueError('Invalid version')
+        return tuple(map(int, parts))
+
+    name = bundle['name']
+    try:
+        if _parse(bundle['version']) <= _parse(receiver['version']):
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    existing = bench.RECEIVER_BUNDLES.get(name)
+    if existing is not None and existing != (widget, bundle['version'], bundle['sha256']):
+        return None
+    try:
+        from io import BytesIO
+        from zipfile import ZipFile
+        from .widget_sdk import _json
+        raw, files, members = bench.extract_receiver_payload(package, name, variant, required)
+        if widget == 'mapster':
+            from .mapster_lifecycle import _FILES
+            with ZipFile(BytesIO(raw)) as archive:
+                if (set(members) != set(_FILES) or _json(archive.read('receiver-package.json')) != dict(
+                        schema='ascent.mapster.receiver-qualification.v1', id='mapster', receiver_profile='max',
+                        engine_version=bundle['version'], files={'payload/' + k: v for k, v in files.items()})):
+                    return None
+            if any(pin != _FILES['payload/' + name] for name, pin in files.items()
+                   if name != 'ascent_map_engine'):
+                return None
+        if widget == 'picker':
+            from .picker_unload import PICKER_MAX_FILES
+            with ZipFile(BytesIO(raw)) as archive:
+                data = archive.read(variant)
+                classic = 'c2779f95bd2bb8c049596f42996dae47d716b5c972f87408acecf0c516374204'
+                if (set(archive.namelist()) != {'bundle.json', 'variants/classic.zip', variant}
+                        or sha256(archive.read('variants/classic.zip')).hexdigest() != classic
+                        or _json(archive.read('bundle.json')) != dict(
+                            schema='ascent.receiver_widget_bundle.v1', id='picker', version=bundle['version'],
+                            profiles=dict(classic=dict(file='variants/classic.zip', version='1.2.0', sha256=classic),
+                                          max=dict(file=variant, version=bundle['version'], sha256=sha256(data).hexdigest())))):
+                    return None
+                bench.verify_receiver_variant(data, widget, 'max', bundle['version'], required)
+            # Shared libraries and the startup contract remain host-owned.
+            mutable = {'ascent_picker_rt', 'ascent_picker_overlay'}
+            if (any(files[n] != pin for n, pin in PICKER_MAX_FILES.items() if n not in mutable)
+                    or len(set(files.values())) != len(files)
+                    or any(pin in PICKER_MAX_FILES.values() and pin != PICKER_MAX_FILES[n]
+                           for n, pin in files.items())):
+                return None
+        if sha256(raw).hexdigest() != bundle['sha256']:
+            return None
+    except (BadZipFile, KeyError, OSError, EOFError, ValueError):
+        return None
+    return dict(widget=widget, bundle_name=name, bundle_sha256=bundle['sha256'],
+                component_version=bundle['version'], files=files, members=members)
+
+
+def _netrunner_base_pins():
+    """Load the host download-pins (the bundled receiver component contract)."""
+    import json
+    from .widget_release_catalog import MAX_CATALOG_BYTES
+    path = Path(__file__).resolve().parents[1] / 'runtime' / 'netrunner-download-pins.json'
+    with path.open('rb') as stream:
+        raw = stream.read(MAX_CATALOG_BYTES + 1)
+    if len(raw) > MAX_CATALOG_BYTES:
+        raise PackageInvalid('Invalid NetRunner download pins')
+    pins = json.loads(raw)
+    if type(pins) is not dict:
+        raise PackageInvalid('Invalid NetRunner download pins')
+    return pins
+
+
+def _netrunner_payload_identity(package, bundle, receiver, base_pins):
+    """Admit a signed, newer-compatible NetRunner receiver payload across all profiles.
+
+    Each supported profile's ``variants/<profile>.zip`` must deploy the bundled file
+    contract with the channel config unchanged (so the startup hook is unchanged),
+    letting only the Wi-Fi worker binaries differ. Returns the per-profile synthesized
+    pins, or None if the release is not a compatible payload update.
+    """
+    from hashlib import sha256
+    from zipfile import BadZipFile
+    from . import tracker_bench as bench
+
+    def _parse(value):
+        parts = value.split('.')
+        if not parts or not all(p.isdecimal() for p in parts):
+            raise ValueError('Invalid version')
+        return tuple(map(int, parts))
+
+    name = bundle['name']
+    try:
+        if _parse(bundle['version']) <= _parse(receiver['version']):
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    existing = bench.RECEIVER_BUNDLES.get(name)
+    if existing is not None and existing != ('netrunner', bundle['version'], bundle['sha256']):
+        return None
+    try:
+        raw, profiles = bench.netrunner_receiver_payload(package, name, bundle['version'], base_pins)
+        if sha256(raw).hexdigest() != bundle['sha256']:
+            return None
+    except (BadZipFile, KeyError, OSError, EOFError, ValueError):
+        return None
+    return dict(widget='netrunner', bundle_name=name, bundle_sha256=bundle['sha256'],
+                component_version=bundle['version'], profiles=profiles)
+
+
 def _activate(store, approved, widget):
     """Register a fixed snapshot of reviewed first-party updates at startup only."""
     from dataclasses import replace
@@ -251,6 +376,8 @@ def _activate(store, approved, widget):
         extras = {'host/requirements.txt', 'docs/mapster-widget.md', 'receiver/install-max.sh',
                   'receiver/S99zascent', 'receiver/ascent-start.sh'}
         protected = {}
+        # Flat receiver bundle; deployed files are the payload/* members.
+        payload_spec = ('', {n[len('payload/'):] for n in life._FILES if n.startswith('payload/')})
     elif widget == 'picker':
         current = picker.CLASSIC_VERSION
         receiver = dict(name=picker.PICKER_MAX_BUNDLE, version=picker.PICKER_RELEASE.component_version,
@@ -262,12 +389,19 @@ def _activate(store, approved, widget):
                   'receiver/build-classic.py', 'receiver/picker-start.sh', 'receiver/package-classic.py',
                   'receiver/build-max.sh'}
         protected = picker.WORKER_DIGESTS
+        # Max profile variant carries the deployed payload/* files.
+        payload_spec = ('variants/max.zip', set(picker.PICKER_MAX_FILES))
     elif widget == 'netrunner':
         template = views.OBSERVED_AP_NETRUNNER
         _, current, _, name = bench._netrunner_provider_release(template)
         _, component, digest = bench.RECEIVER_BUNDLES[name]
         receiver = dict(name=name, version=component, sha256=digest)
         installed = bench._netrunner_updates
+        # Multi-profile receiver-payload replacement: each profile's variant is
+        # validated against the bundled file contract, and new pins are synthesized
+        # from the signed bundle. `payload_spec` carries the baseline download pins.
+        netrunner_base_pins = _netrunner_base_pins()
+        payload_spec = netrunner_base_pins
         extras = {'vrx/netrunner_runtime/RUN_TESTS.sh', 'receiver/package-max.py',
                   'receiver/build-max.sh', 'host/requirements.txt', 'README.md',
                   'docs/netrunner-widget.md', 'vrx/netrunner_runtime/netrunner_handoff.c',
@@ -284,6 +418,7 @@ def _activate(store, approved, widget):
     reviews = {}
     kits = set()
     providers = {}
+    payloads = {}
     for catalog, name, digest, package, row in _pending_reviews(store, approved, widget):
         version = row['version']
         provider = row['provider']
@@ -291,10 +426,31 @@ def _activate(store, approved, widget):
         bundle = row['bundle']
         if (row['widget'] != widget or name in bench.UNIFIED_WIDGETS
                 or tuple(map(int, version.split('.'))) <= tuple(map(int, current.split('.')))
-                or bundle != receiver or desktop in views.REVIEWS or desktop in reviews
+                or desktop in views.REVIEWS or desktop in reviews
                 or any(r.digest == provider['sha256'] for r in views.REVIEWS.values())
                 or provider['sha256'] in providers.values()):
             raise PackageInvalid('Incompatible release or ambiguous desktop identity')
+        # A release either reuses the bundled receiver payload (receipt-only) or
+        # carries a signed, newer-compatible payload replacement. Everything else
+        # is refused. Trust and the deployed file contract are unchanged.
+        if bundle != receiver:
+            if widget == 'netrunner':
+                payload = _netrunner_payload_identity(package, bundle, receiver, payload_spec) if payload_spec else None
+            else:
+                payload = _payload_identity(widget, package, bundle, receiver, *payload_spec) if payload_spec else None
+            if payload is None:
+                raise PackageInvalid('Incompatible release or ambiguous desktop identity')
+            if any(p['bundle_name'] == payload['bundle_name'] and p != payload
+                   for p in payloads.values()):
+                raise PackageInvalid('Conflicting receiver bundle identity')
+            if widget == 'netrunner':
+                for pin in payload['profiles'].values():
+                    for prior in [*payload_spec.values(),
+                                  *(q for r in payloads.values() for q in r['profiles'].values())]:
+                        if prior.get('profile', 'max') == pin.get('profile', 'max') and (
+                                (prior['version'] == pin['version']) != (prior['files'] == pin['files'])):
+                            raise PackageInvalid('Conflicting NetRunner component identity')
+            payloads[version] = payload
         review = replace(template, revision=provider['revision'], digest=provider['sha256'])
         extra_files, fixed_files = extras, protected
         with ZipFile(BytesIO(package)) as outer:
@@ -333,6 +489,15 @@ def _activate(store, approved, widget):
     bench.UNIFIED_WIDGETS = frozenset(bench.UNIFIED_WIDGET_SPECS)
     bench._signed_kits = bench._signed_kits.union(kits)
     views.REVIEWS = {**views.REVIEWS, **reviews}
+    if payloads:
+        # A signed payload update becomes a first-class receiver bundle the host
+        # can verify, and a lifecycle-readable identity. Receipt-only versions are
+        # absent here and keep deploying the bundled payload.
+        bench.RECEIVER_BUNDLES = {**bench.RECEIVER_BUNDLES,
+            **{p['bundle_name']: (p['widget'], p['component_version'], p['bundle_sha256'])
+               for p in payloads.values()}}
+        bench.PAYLOAD_UPDATES = {**bench.PAYLOAD_UPDATES,
+                                 **{(widget, v): p for v, p in payloads.items()}}
     if widget == 'mapster':
         views.MAPSTER_PROVIDERS = (*reviews.values(), *views.MAPSTER_PROVIDERS)
         life._EXTRA_PROVIDERS = providers
@@ -345,6 +510,6 @@ def _activate(store, approved, widget):
         bench._netrunner_updates = frozenset(additions)
     else:
         views.RUNTIME_PICKERS = (*reviews.values(), *views.RUNTIME_PICKERS)
-        picker.EXTRA_RELEASES = {v: replace(picker.PICKER_RELEASE, version=v, provider_sha256=h)
+        picker.EXTRA_RELEASES = {v: picker.payload_extra_release(v, h, payloads.get(v))
                                  for v, h in providers.items()}
     bench._active_catalog = catalog

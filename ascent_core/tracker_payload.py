@@ -88,6 +88,14 @@ def _encode(files, links):
     return packed.getvalue()
 
 
+# Keep the stock-display handoff bound to the reviewed 0.2.2 startup contract.
+# Receiver executables may advance without changing ownership of the display.
+_PANEL_STARTUP = {
+    'uart-session': '71ed7dba68722d25d3671ee36c6fa3652674e965bb3f9659758d03cf28792949',
+    'S99ztracker': 'cc203d6197b61b40046f6b2b686b831ccb641ed47d9a401a5c409f02213d5e4c',
+}
+
+
 def _inventory(files, links, current):
     """Match the receiver's LC_ALL=C find/sort/sha256sum output."""
     _require({name.split('/')[0] for name in files} == set(_ROOTS.split()))
@@ -99,7 +107,9 @@ def _inventory(files, links, current):
     manifest = ''.join(sha256(files[k][0]).hexdigest() + '  ' + k + '\n' for k in sorted(files))
     folders = ''.join(name + '\n' for name in sorted(dirs))
     return StationInventory(sha256(manifest.encode()).hexdigest(),
-                            sha256(folders.encode()).hexdigest(), current, len(files))
+                            sha256(folders.encode()).hexdigest(), current, len(files),
+                            optional_panel=all(sha256(files[path][0]).hexdigest() == pin
+                                               for path, pin in _PANEL_STARTUP.items()))
 
 
 def prepare(catalog, filename, data, *, profile, previous=None):

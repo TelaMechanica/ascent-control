@@ -3,7 +3,7 @@
 from pathlib import Path
 import hashlib
 ROOT=Path(__file__).resolve().parents[1]/"runtime/www"
-LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': 'c963c92ec58d81c56d08533fb9433febdf30dbd51c0b3a30360540a207e19d3c', 'app.js': 'c666462f25f9917cc60457caa1ccf931713fd0f898ebc576e34086d550a951d3', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65', 'domains/widget_catalog.js': '2d063b398be68f9900fb65d78c8e74597739262c253cf3d5d176ede9ba96e3f6'}
+LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': 'c963c92ec58d81c56d08533fb9433febdf30dbd51c0b3a30360540a207e19d3c', 'app.js': 'c666462f25f9917cc60457caa1ccf931713fd0f898ebc576e34086d550a951d3', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65', 'domains/widget_catalog.js': '6c37cb2e32bedf79c9a4ec55bcc51039470d85cd995b892572d89ec12931485a'}
 # 2026-12-15: retry busy status reads only and distinguish session failures.
 # 2026-12-15: remove the clock row and explain widget status and panel ownership.
 # 2026-12-15: gate optional Tracker controls on the active receiver.
@@ -273,3 +273,6 @@ PREVIOUS_PINS.append(('app.js', '97fbcd610aad5fae68c19ba44759aacadd60889e8fc13f1
 
 # 2026-12-15: offer signed package review with independent publisher verification.
 PREVIOUS_PINS.append(('domains/widget_catalog.js', 'f1bd1dfe36bd0d39bd80993b4dc36df5970e590d9382d55594dd6abde45e024f'))
+
+# 2026-12-15: review signed provider and receiver component identities together.
+PREVIOUS_PINS.append(('domains/widget_catalog.js', '2d063b398be68f9900fb65d78c8e74597739262c253cf3d5d176ede9ba96e3f6'))
