@@ -185,9 +185,18 @@ def _component(entry, kind, data):
         _check(manifest['id'] == widget, 'Component widget differs')
 
 
-def support_archives(filename):
+def support_archives(filename, *, bundled=False):
     # The catalog authenticates the complete ZIP. Only host-reviewed archive
     # sets can extend the standard three members of a distribution.
+    # A later signed desktop update may retain the complete reviewed kit.
+    # A three-member desktop distribution still grants no support files.
+    if bundled:
+        for widget, current in (('picker', '1.2.10'), ('mapster', '1.2.6')):
+            prefix = f'ascent-{widget}-'
+            if filename.startswith(prefix) and filename.endswith('.zip'):
+                if _version(filename[len(prefix):-4]) > _version(current):
+                    filename = prefix + current + '.zip'
+                break
     if filename in ('ascent-mapster-1.2.5.zip', 'ascent-mapster-1.2.6.zip'):
         from .mapster_status import CLASSIC_ARCHIVES, INDUSTRIAL_ARCHIVES, INDUSTRIAL_PACKAGE
         extra = INDUSTRIAL_ARCHIVES if filename == INDUSTRIAL_PACKAGE else {}
@@ -209,11 +218,11 @@ def verify_package(catalog, filename, package, *, previous=None):
            sha256(package).hexdigest() == entry['package']['sha256'], 'Package digest or size differs')
     manifest = {'id': entry['widget'], 'schema': PACKAGE_SCHEMA, 'version': entry['version']}
     expected = {entry[key]['name']: entry[key]['sha256'] for key in ('provider', 'bundle')}
-    expected.update(support_archives(filename))
     expected['widget-package.json'] = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     try:
         with ZipFile(BytesIO(package)) as archive:
             names = _archive_names(archive, max_expanded_bytes=limit)
+            expected.update(support_archives(filename, bundled=len(names) > 3))
             _check(set(names) == expected.keys(), 'Package inventory differs')
             for info in archive.infolist():
                 content = archive.read(info)

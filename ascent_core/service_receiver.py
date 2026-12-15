@@ -3835,7 +3835,7 @@ echo NETRUNNER_STARTUP_SAVED
             CLASSIC_STOCK_ABSENCE_COMMAND, classic_boot_guard, run_mapster_classic_stock_action,
             run_mapster_classic_industrial_reload, run_mapster_classic_industrial_unload, run_mapster_classic_inventory,
         )
-        from .tracker_bench import verified_support_files
+        from .tracker_bench import support_source, verified_support_files
         from .mapster_status import (
             CLASSIC_PACKAGE, INDUSTRIAL_PACKAGE, INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE,
             industrial_ready, industrial_paired, industrial_upgrade_ready, run_industrial_start,
@@ -3861,9 +3861,11 @@ echo NETRUNNER_STARTUP_SAVED
             raise AccessDenied('MAPSTER_ACTION_INVALID')
         try:
             from pathlib import Path
-            package = (INDUSTRIAL_PACKAGE if industrial_release or (Path(library) / INDUSTRIAL_PACKAGE).exists()
+            source = support_source(library, INDUSTRIAL_PACKAGE)
+            # Keep the component identity separate from the containing ZIP.
+            package = (INDUSTRIAL_PACKAGE if industrial_release or (Path(library) / source).exists()
                        else CLASSIC_PACKAGE)
-            archives = verified_support_files(library, package)
+            archives = verified_support_files(library, source if package == INDUSTRIAL_PACKAGE else package)
         except (OSError, ValueError):
             raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED') from None
         with self.enrolled(target, key_type=None) as enrollment:

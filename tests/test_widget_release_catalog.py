@@ -766,3 +766,58 @@ def test_signed_tracker_requires_distinct_station_and_identical_home(signed_stor
     assert station._desktop(tmp_path)
     (tmp_path / name).write_bytes(data + b'changed')
     assert not station._desktop(tmp_path)
+
+
+def test_later_picker_can_retain_only_a_complete_unchanged_support_kit(monkeypatch):
+    from ascent_core import picker_unload
+    row, _, provider = fixture('1.2.11')
+    original = {name: name.encode() for name in picker_unload.CLASSIC_ARCHIVES}
+    monkeypatch.setattr(picker_unload, 'CLASSIC_ARCHIVES', {k: digest(v) for k, v in original.items()})
+
+    def check(kit):
+        payload = zipped({**provider, **kit})
+        row['package']['sha256'] = digest(payload)
+        return catalog.verify_package(encode(doc(row)), row['package']['name'], payload)
+
+    assert check(original) == row
+    assert check({}) == row  # Signed updates without a kit still work.
+    for name in original:
+        with pytest.raises(PackageInvalid, match='inventory differs'):
+            check({k: v for k, v in original.items() if k != name})
+        with pytest.raises(PackageInvalid, match='member differs'):
+            check({**original, name: b'changed'})
+    with pytest.raises(PackageInvalid, match='inventory differs'):
+        check({**original, 'additional.zip': b'unknown'})
+
+
+@pytest.mark.parametrize('widget,old,new', [('mapster', '1.2.6', '1.2.7'), ('picker', '1.2.10', '1.2.11')])
+def test_signed_kit_cannot_cross_widgets_or_replace_previous_generation(widget, old, new):
+    previous = catalog.support_archives(f'ascent-{widget}-{old}.zip')
+    name = f'ascent-{widget}-{new}.zip'
+    assert previous and catalog.support_archives(name, bundled=True) == previous
+    assert catalog.support_archives(name) == {}
+    assert catalog.support_archives(f'ascent-{widget}-1.2.4.zip', bundled=True) == {}
+    assert catalog.support_archives(f'ascent-tracker-{new}.zip', bundled=True) == {}
+
+
+def test_signed_support_source_is_scoped_and_preserves_original(tmp_path, monkeypatch):
+    from ascent_core import tracker_bench as bench
+    base = 'ascent-picker-1.2.10.zip'
+    earlier = 'ascent-picker-1.2.11.zip'
+    latest = 'ascent-picker-1.2.12.zip'
+    other = 'ascent-mapster-1.2.13.zip'
+    preview = 'ascent-picker-1.2.14.zip'
+    monkeypatch.setattr(bench, '_active_catalog', b'fixture')
+    monkeypatch.setattr(bench, '_signed_kits', frozenset({earlier, latest, other}))
+    for name in (earlier, latest, other, preview):
+        widget, version = name[7:-4].split('-')
+        monkeypatch.setitem(bench.UNIFIED_WIDGET_SPECS, name, (widget, version))
+        (tmp_path / name).touch()
+    assert bench.support_source(tmp_path, base) == latest
+    (tmp_path / latest).unlink()
+    assert bench.support_source(tmp_path, base) == earlier
+    (tmp_path / base).write_bytes(b'broken')
+    assert bench.support_source(tmp_path, base) == base
+    (tmp_path / base).unlink()
+    monkeypatch.setattr(bench, '_active_catalog', None)
+    assert bench.support_source(tmp_path, base) == base

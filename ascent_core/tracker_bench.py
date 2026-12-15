@@ -81,6 +81,7 @@ def station_version_key(version):
 
 _active_catalog = None
 _netrunner_updates = frozenset()
+_signed_kits = frozenset()
 
 
 def manager_catalog():
@@ -358,14 +359,42 @@ def verify_provider_import(folder, widget, version, desktop):
         raise PackageInvalid('Widget release components differ')
 
 
+def support_source(library, package):
+    """Locate identical support bytes without changing a receiver receipt."""
+    if not _signed_kits or _active_catalog is None:
+        return package
+    # Prefer the original, and never silently fall back around damaged files.
+    try:
+        (Path(library) / package).lstat()
+        return package
+    except FileNotFoundError:
+        pass
+    pins = widget_release_catalog.support_archives(package)
+    if not pins:
+        return package
+    candidates = sorted((name for name in _signed_kits if name in UNIFIED_WIDGET_SPECS),
+                        key=lambda name: station_version_key(UNIFIED_WIDGET_SPECS[name][1]), reverse=True)
+    for name in candidates:
+        if widget_release_catalog.support_archives(name, bundled=True) != pins:
+            continue
+        try:
+            (Path(library) / name).lstat()
+            return name
+        except FileNotFoundError:
+            continue
+    return package
+
+
 def verified_support_files(library, package):
     '''Bind the full imported release and every component to one catalog snapshot.'''
-    support = widget_release_catalog.support_archives(package)
-    if not support or package not in UNIFIED_WIDGET_SPECS:
+    if package not in UNIFIED_WIDGET_SPECS:
         raise PackageInvalid('Unsupported widget archive set')
     with open_folder(library) as folder:
         raw = folder.read(package, folder.stat(package), MAX_CONSOLIDATED_BYTES)
         _, components = _unified_widget(raw, package, {})
+        support = widget_release_catalog.support_archives(package, bundled=len(components) > 2)
+        if not support:
+            raise PackageInvalid('Unsupported widget archive set')
         for name, data in components.items():
             if folder.read(name, folder.stat(name), MAX_CONSOLIDATED_BYTES) != data:
                 raise PackageInvalid('Widget release components differ')
@@ -380,11 +409,13 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
     support = widget_release_catalog.support_archives(name)
     if name in _netrunner_updates or support:
         widget_release_catalog.verify_package(manager_catalog(), name, data)
+    signed_update = False
     if widget in ('mapster', 'picker') and _active_catalog is not None:
         from .mapster_lifecycle import _EXTRA_PROVIDERS
         from .picker_unload import EXTRA_RELEASES
         if version in (_EXTRA_PROVIDERS if widget == 'mapster' else EXTRA_RELEASES):
             widget_release_catalog.verify_package(manager_catalog(), name, data)
+            signed_update = True
     expected = {desktop: review.digest, receiver: RECEIVER_BUNDLES[receiver][2], **support}
     # Only the original unversioned bundles predate widget-package.json.
     if name != f'ascent-{widget}.zip':
@@ -400,6 +431,8 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
     try:
         with ZipFile(BytesIO(data)) as archive:
             entries = archive.infolist()
+            if signed_update and len(entries) > 3:
+                expected.update(widget_release_catalog.support_archives(name, bundled=True))
             if (len(entries) != len(expected) or {entry.filename for entry in entries} != set(expected)
                     or sum(entry.file_size for entry in entries) > MAX_CONSOLIDATED_BYTES):
                 raise ValueError('Widget package inventory differs')

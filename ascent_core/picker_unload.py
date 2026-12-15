@@ -361,7 +361,8 @@ def _classic_assets(library):
     if CLASSIC_PACKAGE not in tracker_bench.UNIFIED_WIDGET_SPECS:
         raise FileNotFoundError(CLASSIC_PACKAGE)
     try:
-        assets = tracker_bench.verified_support_files(library, CLASSIC_PACKAGE)
+        source = tracker_bench.support_source(library, CLASSIC_PACKAGE)
+        assets = tracker_bench.verified_support_files(library, source)
     except ValueError as exc:
         raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED') from exc
     if any(sha256(assets.get(name, b'')).hexdigest() != pin for name, pin in CLASSIC_ARCHIVES.items()):

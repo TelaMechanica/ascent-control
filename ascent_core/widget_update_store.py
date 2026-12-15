@@ -118,6 +118,13 @@ def configure_netrunner_updates(directory):
     _configure_updates(directory, 'netrunner')
 
 
+# The first-generation startup and lifecycle scripts must remain unchanged.
+PICKER_KIT_WORKERS = {
+    'receiver/classic-picker-lifecycle.sh': '4e0c496aac3130faf821d692f67f878c09df1e43b555c1bec6e62016df62d23f',
+    'receiver/stage-classic-startup.sh': '4026e175db2c9e3ddc16efdd655044ae839e569f2689258564f816ec3e5a0321',
+}
+
+
 # The startup generator imports these modules on the host outside the view.
 NETRUNNER_BOOT_FILES = {
     'host/netrunner_persist.py': 'b12b4fb23a5805ed058f22c1b9c63668b8abf2bb9d76c4ab2dbc11655fc666bd',
@@ -251,6 +258,7 @@ def _activate(store, approved, widget):
         raise PackageInvalid('Invalid widget activation request')
     additions = {}
     reviews = {}
+    kits = set()
     providers = {}
     catalog = bench._active_catalog
     for name, digest in approved.items():
@@ -270,21 +278,29 @@ def _activate(store, approved, widget):
                 or provider['sha256'] in providers.values()):
             raise PackageInvalid('Incompatible release or ambiguous desktop identity')
         review = replace(template, revision=provider['revision'], digest=provider['sha256'])
+        extra_files, fixed_files = extras, protected
         with ZipFile(BytesIO(package)) as outer:
             data = outer.read(desktop)
+            if widget in ('picker', 'mapster') and len(outer.infolist()) > 3:
+                kits.add(name)
+            if widget == 'picker' and name in kits:
+                # The two additional workers belong only to the reviewed kit.
+                # A batch may also contain an earlier provider without a support kit.
+                extra_files = extras | PICKER_KIT_WORKERS.keys()
+                fixed_files = {**protected, **PICKER_KIT_WORKERS}
         if len(data) > views.MAX_VIEW_BYTES:
             raise PackageInvalid('Oversize widget desktop')
         with ZipFile(BytesIO(data)) as archive:
             # Keep the ordinary SDK archive limit unchanged. This provider has
             # a larger, exact inventory and only review.files can be launched.
-            expected = set(review.files) | extras
+            expected = set(review.files) | extra_files
             manifest = widget + '-bundle.json'
             files = _archive_names(archive, max_expanded_bytes=bench.MAX_CONSOLIDATED_BYTES,
                                    max_files=len(expected) + 1)
             hashes = _json(archive.read(manifest))['files']
             if (type(hashes) is not dict or set(files) != set(hashes) | {manifest}
                     or set(hashes) != expected
-                    or any(hashes.get(path) != pin for path, pin in protected.items())
+                    or any(hashes.get(path) != pin for path, pin in fixed_files.items())
                     or any(sha256(archive.read(path)).hexdigest() != expected
                            for path, expected in hashes.items())):
                 raise PackageInvalid('Widget desktop inventory differs')
@@ -295,6 +311,7 @@ def _activate(store, approved, widget):
     # No server threads exist yet. Publish only after every snapshot validates.
     bench.UNIFIED_WIDGET_SPECS = {**bench.UNIFIED_WIDGET_SPECS, **additions}
     bench.UNIFIED_WIDGETS = frozenset(bench.UNIFIED_WIDGET_SPECS)
+    bench._signed_kits = bench._signed_kits.union(kits)
     views.REVIEWS = {**views.REVIEWS, **reviews}
     if widget == 'mapster':
         views.MAPSTER_PROVIDERS = (*reviews.values(), *views.MAPSTER_PROVIDERS)
