@@ -4118,6 +4118,9 @@ function localServicePanel(){
   const receiverSelected=deviceOwnsServiceMode(),advanced=advancedOn();
   if(!state.app?.local_credential_preparation||(!receiverSelected&&!advanced))return '';
   const w=localServiceState(),manual=manualServiceState();
+  const status=state.serviceEnrollment;
+  const label=status?.identity===vendorRfIdentity()?status.label:'CHECKING…';
+  const verified=!w.busy&&status?.identity===vendorRfIdentity()&&status.authenticated===true;
   let body='';
   if(state.app.service_mode_enabled===false){
     body=notice('Service Mode is off for this desktop session. Receiver enrollment and saved keys are preserved.');
@@ -4128,6 +4131,8 @@ function localServicePanel(){
   if(receiverSelected){
     if(w.blocker){
       body='<div class="notice warn">Automatic Service Mode setup is not available for this receiver and firmware: '+esc(w.blocker)+'. The receiver was not changed. If this receiver already authorizes your key, use the manual verification under Advanced.</div>';
+    }else if(verified){
+      body='<p>Service Mode is active on this receiver — your key is verified. Use DISABLE SERVICE MODE below to end this desktop session. To re-check the key, use the manual verification under Advanced.</p>';
     }else{
       body='<p>Activate verifies this PC’s key. If setup is needed, activation installs the managed key on the selected receiver over USB.</p>';
       body+=`<div class="actions"><button id="serviceActivate" ${w.busy?'disabled':''}>ACTIVATE SERVICE MODE</button></div>`;
@@ -4207,9 +4212,6 @@ function localServicePanel(){
       body+=`<button class="secondary" id="serviceDisable" ${w.busy?'disabled':''}>DISABLE SERVICE MODE</button>`;
       body+='<p>Disabling closes receiver-connected widget views for this desktop session and keeps your keys.</p>';
     }
-    const status=state.serviceEnrollment;
-    const label=status?.identity===vendorRfIdentity()?status.label:'CHECKING…';
-    const verified=!w.busy&&status?.identity===vendorRfIdentity()&&status.authenticated===true;
     const access=verified?'VERIFIED':w.busy||label==='CHECKING…'?'CHECKING…':'NOT VERIFIED';
     body=kv('Enrollment',val(label,label==='ENROLLMENT STATUS UNAVAILABLE'?'warnc':'muted'),false)
       +kv('Receiver access',val(access,verified?'good':'muted'),false)+body;
