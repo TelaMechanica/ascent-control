@@ -247,6 +247,12 @@
               actionProblem='Import the reviewed Tracker package before unloading.';
             else if(reply?.error==='TRACKER_PREFLIGHT_UNCONFIRMED')
               actionProblem='Tracker did not confirm readiness. No change was sent. Check the refreshed receiver status.';
+            else if(reply?.error==='TRACKER_RESTORE_SPACE')
+              actionProblem='Tracker needs more internal storage to verify a restore. The station was left running.';
+            else if(reply?.error==='TRACKER_REHEARSAL_UNCONFIRMED')
+              actionProblem='Tracker could not confirm the restore check. No stop request was sent. Refresh receiver status.';
+            else if(reply?.error?.startsWith('TRACKER_ROLLED_BACK_'))
+              actionProblem='Tracker could not finish unloading. The previous station restarted. Refresh receiver status.';
             else if(reply?.error==='TRACKER_RECOVERY_UNVERIFIED')
               actionProblem='Tracker recovery could not be verified. Keep the saved copy and refresh this receiver.';
             else if(reply?.error==='PICKER_REVIEWED_PACKAGE_REQUIRED'||reply?.error==='WIDGET_PROVIDER_ARCHIVE_UNVERIFIED')
@@ -451,7 +457,9 @@
           if(pickerState==='running'||pickerState==='runtime_unavailable'){
             const status=pickerState==='running'?'Loaded':'Runtime unavailable';
             const reason=picker.operations?.unload?.reason;
-            const hint=reason==='picker_libraries_in_use'?' · Unload blocked while VRX libraries are in use':
+            const hint=reason==='picker_overlay_in_use'?' · The receiver is using the Picker display overlay. Unload unavailable.':
+              reason==='picker_uart_in_use'?' · The receiver is using Picker’s serial library. Shared ownership unverified. Unload unavailable.':
+              reason==='picker_libraries_in_use'?' · The receiver is still using Picker files. Unload unavailable.':
               reason==='picker_package_required'?' · Import the matching Picker package before unloading':'';
             observe('picker',pickerVersion??'—',status+hint,actions);
           }else if(pickerState==='interrupted'){

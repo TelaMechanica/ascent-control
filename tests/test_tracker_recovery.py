@@ -1064,3 +1064,29 @@ def test_stock_panel_station_health_is_bound_to_verified_release(tmp_path):
         (run / 'panel-reply.sock').unlink()
         (proc / 'cmdline').write_bytes(b'other\0--no-panel\0')
         assert not healthy(recovery.OPTIONAL_STATION)
+
+
+def test_station_rehearsal_uses_restore_floor_only_for_packaged_ubifs(rig):
+    data = _backup(rig)
+    legacy = rig.command(BOOT, 'rehearse', data)
+    inventory = tr.StationInventory(tr._TREE, tr._DIRECTORIES, tr._CURRENT, len(rig.manifest))
+    legacy_data = data
+    data = tr._bundle(data, inventory=inventory)
+    packaged = rig.adapt(tr._command(BOOT, 'rehearse', data, inventory=inventory))
+    mounts = rig.tmp_path / 'simulated-mounts'
+
+    def run(script, filesystem, available):
+        payload = legacy_data if script == legacy else data
+        mounts.write_text(f'ubi / {filesystem} rw 0 0\\n')
+        script = script.replace('/proc/mounts', str(mounts))
+        script = script.replace('available=$(free_kib "$base")', f'available={available}')
+        script = script.replace('reclaimed=$(cd "$root" && du -sk $files', 'reclaimed=$(echo 20480')
+        return subprocess.run(['sh', '-c', script], input=payload, capture_output=True)
+
+    assert run(legacy, 'ubifs', 7664).returncode == 81
+    assert run(packaged, 'ext4', 7664).returncode == 81
+    assert run(packaged, 'ubifs', 4095).returncode == 81
+    checked = run(packaged, 'ubifs', 7664)
+    assert checked.returncode == 0, checked.stderr
+    assert checked.stdout == b'TRACKER_REHEARSED\n'
+    assert rig.bridge.exists() and rig.settings.exists() and not rig.held.exists()

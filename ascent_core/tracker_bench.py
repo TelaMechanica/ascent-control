@@ -660,7 +660,9 @@ def receiver_lifecycle(report, packages):
     if picker.get('component_version') == legacy and picker_version in known and picker_state in ('running', 'runtime_unavailable'):
         widgets['picker']['receiver_component_version'] = legacy
     if family == 'max' and picker_state in ('running', 'runtime_unavailable') and picker.get('libraries_mapped') is True:
-        widgets['picker']['operations']['unload']['reason'] = 'picker_libraries_in_use'
+        widgets['picker']['operations']['unload']['reason'] = {
+            'overlay': 'picker_overlay_in_use', 'uart': 'picker_uart_in_use',
+        }.get(picker.get('mapped_component'), 'picker_libraries_in_use')
     elif (family == 'max' and picker_version in (*known, legacy)
           and (picker.get('load_available') is not True
                or (PICKER_RELEASE.version if picker_version == legacy else picker_version) not in available)):

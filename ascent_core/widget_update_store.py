@@ -191,7 +191,7 @@ def _activate_tracker(store, approved):
     from . import tracker_bench as bench, tracker_payload, tracker_station as station
     if (type(approved) is not dict or not 1 <= len(approved) <= 32
             or store.baseline != bench.station_catalog() or
-            any(v != bench.DUAL_VERSION for v in station.EXTRA_INVENTORIES)):
+            any(v not in (bench.DUAL_VERSION, bench.OPTIONAL_VERSION) for v in station.EXTRA_INVENTORIES)):
         raise PackageInvalid('Invalid Tracker activation request')
     inventories, packages, pins, profiles = {}, {}, {}, {}
     settings = {station.PACKAGED.current, station.recovery._CURRENT}

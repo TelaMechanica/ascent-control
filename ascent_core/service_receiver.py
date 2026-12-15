@@ -644,7 +644,7 @@ _PICKER_MAX_INVENTORY = r"""set -e
 
         maps=/proc/$pid/maps
         shared=/usrdata/ascent/widget-deps-v1/libascent_uart_mirror_tap.so
-        if grep -Fq /usrdata/ascent/widgets/picker/libascent_frame_overlay.so "$maps"; then mapped=yes
+        if grep -Fq /usrdata/ascent/widgets/picker/libascent_frame_overlay.so "$maps"; then mapped=overlay
         else test "$?" -eq 1
         fi
         if grep -Fq /usrdata/ascent/widgets/picker/libascent_uart_mirror_tap.so "$maps"; then
@@ -674,7 +674,7 @@ _PICKER_MAX_INVENTORY = r"""set -e
                        done
                    )
                fi; }; then :
-            else mapped=yes
+            elif [ "$mapped" = no ]; then mapped=uart
             fi
         else test "$?" -eq 1
         fi
@@ -1927,8 +1927,9 @@ class ReceiverService:
             return None
         lines = output.splitlines()
         if (len(lines) != len(_PICKER_MAX_FILES) + 5 or lines[-1] != 'PICKER_INVENTORY_COMPLETE'
-                or any(line not in (field + ' yes', field + ' no')
-                       for field, line in zip(('running', 'mapped', 'startup'), lines[-4:-1]))):
+                or lines[-4] not in ('running yes', 'running no')
+                or lines[-3] not in ('mapped no', 'mapped yes', 'mapped overlay', 'mapped uart')
+                or lines[-2] not in ('startup yes', 'startup no')):
             return None
         files = {}
         for expected, receipt in zip(_PICKER_MAX_FILES, lines):
@@ -1950,7 +1951,9 @@ class ReceiverService:
                 return {'state': 'Interrupted'}
             return {'state': 'Absent' if absent else 'Unknown'}
         # Stock processes can keep the Picker libraries mapped after its runtime exits.
-        installed = {'version': PICKER_RELEASE.component_version, 'libraries_mapped': lines[-3] == 'mapped yes'}
+        installed = {'version': PICKER_RELEASE.component_version, 'libraries_mapped': lines[-3] != 'mapped no'}
+        if lines[-3] in ('mapped overlay', 'mapped uart'):
+            installed['mapped_component'] = lines[-3].split()[1]
         if paired:
             if lines[-2] != 'startup yes':
                 return {'state': 'Unknown'}

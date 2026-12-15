@@ -1034,6 +1034,11 @@ def test_picker_manager_distinguishes_exact_payload_from_live_owner(monkeypatch)
     changed = inventory.replace(next(iter(_PICKER_MAX_FILES.values())), 'f' * 64)
     replies.append({'rc': 0, 'stdout': changed + paired})
     assert service.picker_max_inventory(reviewed_target=binding) == {'state': 'Unknown'}
+    for component in ('overlay', 'uart'):
+        replies.extend([{'rc': 0, 'stdout': inventory + trailer.replace('mapped no', 'mapped ' + component)},
+                        {'rc': 0, 'stdout': owner + '\n'}])
+        result = service.picker_max_inventory(reviewed_target=binding)
+        assert result['libraries_mapped'] and result['mapped_component'] == component
     for running in ('yes', 'no'):
         flags = trailer.replace('mapped no', 'mapped yes').replace('running yes', 'running ' + running)
         replies.append({'rc': 0, 'stdout': inventory + flags})

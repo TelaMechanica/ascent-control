@@ -418,7 +418,7 @@ function mount(request, options={}){
     operations:{unload:{available:false,offers:[],reason:'picker_libraries_in_use'}}
    }}}}),{advanced:false,selectedTarget:receiver});
   await flush();
-  assert(manager.root.textContent.includes('Loaded · Unload blocked while VRX libraries are in use'));
+  assert(manager.root.textContent.includes('Loaded · The receiver is still using Picker files. Unload unavailable.'));
   assert(!walk(manager.root).some(node=>node.textContent==='Unload'));
   manager.page.close();
  }

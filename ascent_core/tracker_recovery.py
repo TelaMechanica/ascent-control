@@ -527,11 +527,17 @@ _REHEARSE = _LIVE + _TEMP_STAGE + """
 mv -T "$stage/tree" "$stage/verified"
 verify "$stage/verified"
 available=$(free_kib "$base")
-test "$available" -ge 4096
+test "$available" -ge 4096 || exit 81
 reclaimed=$(cd "$root" && du -sk $files | awk '{n+=$1} END {print n}')
 required=$(du -sk "$stage/verified" | awk '{print $1}')
-test "$((available+reclaimed))" -ge 38912
-test "$((available+reclaimed))" -ge "$((required+4096))"
+# Use the same verified-package UBIFS reserve as restore. The scratch
+# tree lives on tmpfs and its uncompressed allocation is not a UBIFS cost.
+if [ "@PACKAGED_REHEARSAL@" = yes ] && compressed_volume "$base"; then
+    test "$((available+reclaimed))" -ge 24576 || exit 81
+else
+    test "$((available+reclaimed))" -ge 38912 || exit 81
+    test "$((available+reclaimed))" -ge "$((required+4096))" || exit 81
+fi
 healthy
 echo TRACKER_REHEARSED
 """
@@ -815,6 +821,7 @@ def _command(boot_id, operation, payload=None, *, inventory=None, incoming=None)
             # The running tree and both services must first match their old
             # inventory. Only the two scratch trees use the candidate inventory.
             script = _LIVE + _verifier(incoming) + script.removeprefix(_LIVE)
+        script = script.replace('@PACKAGED_REHEARSAL@', 'yes' if inventory is not None else 'no')
         action = script.replace('@ARCHIVE@', sha256(payload).hexdigest())
     else:
         _require(payload is None)
@@ -996,6 +1003,10 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
                 marker = b'TRACKER_SEEDED\n'
             if action == 'rehearse':
                 marker = b'TRACKER_REHEARSED\n'
+            if action == 'rehearse' and (code != 0 or output != marker):
+                if code == 81:
+                    raise AccessDenied('TRACKER_RESTORE_SPACE')
+                raise AccessDenied('TRACKER_REHEARSAL_UNCONFIRMED')
             if action == 'unload' and code == 75:
                 reason = re.fullmatch(
                     rb'TRACKER_ROLLED_BACK:(settings|bridge|locks|drain|sockets|verify|park)\n', output)
