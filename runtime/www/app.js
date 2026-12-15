@@ -1186,13 +1186,16 @@ function bindInstalledPanel(inputs){
   const buttons=['up','down','left','right','center'];
   let receipt=null,identity=null,generation=0,pending=false;
   function key(report){
+    const owner=report?.panel_updater?.state;
+    const direct=owner==='present'&&report.tracker_boot?.installed===false&&report.tracker_boot?.startup===false;
+    const bridge=owner==='tracker'&&report.tracker_boot?.installed===true;
     if(panelReceiverReason()||!report?.ok||state.activeConnection?.network_target||
-       report.tracker_boot?.installed!==true||report.tracker_boot?.paused||report.panel_updater?.state!=='tracker'||
+       (!direct&&!bridge)||report.tracker_boot?.paused||
        !Number.isInteger(report.panel_selection_epoch)||!report.receiver_session?.boot_id||
        report.receiver_session.receiver_id!==report.receiver?.device_id||
        widgetReceiverKey(report.receiver)!==widgetReceiverKey(selectedWidgetTarget()))return '';
     return JSON.stringify([widgetReceiverKey(report.receiver),report.receiver_session.receiver_id,
-      report.receiver_session.boot_id,report.panel_selection_epoch]);
+      report.receiver_session.boot_id,report.panel_selection_epoch,owner]);
   }
   function describe(options){
     const actions=state.app.shared_panel_profile.actions;
@@ -1205,7 +1208,7 @@ function bindInstalledPanel(inputs){
       generation++;identity=current;receipt=null;
       summary.textContent='';status.textContent='';
     }
-    if(!current)status.textContent=panelReceiverReason()||'Requires a connected Max with the compatible Tracker bridge running.';
+    if(!current)status.textContent=panelReceiverReason()||'Connect a Max with the panel available or the compatible Tracker bridge running.';
     inspect.disabled=!current||pending||!!stage.dataset.pending;
     save.disabled=inspect.disabled||!receipt?.writable||inputs.some(el=>el.dataset.pending);
   };
@@ -1251,7 +1254,7 @@ function bindInstalledPanel(inputs){
       if(!current())return;
       receipt=null;summary.textContent='';
       status.textContent=writing?'Save unverified. Read installed options before retrying.':
-        'Options unavailable. Check the Tracker bridge and panel firmware. Older versions may lack readback.';
+        'Options unavailable. Check the panel connection and firmware. Older versions may lack readback.';
     }finally{
       pending=false;delete stage.dataset.pending;delete inspect.dataset.pending;
       inputs.forEach(el=>el.disabled=false);

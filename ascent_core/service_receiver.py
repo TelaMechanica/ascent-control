@@ -75,26 +75,7 @@ def _panel_receipt(reply):
     return doc
 
 
-def _factory_transition_command(boot_id, *, probe_only=False):
-    """One exclusive MAX maintenance session. No image transfer or widget changes."""
-    if not isinstance(boot_id, str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id):
-        raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
-
-    def frame(op, data):
-        return bytes((254, 239, op, 0, len(data))) + data + sum(data).to_bytes(2, 'big') + b'\r\n'
-
-    def packet(op, data):
-        return ''.join('\\%03o' % byte for byte in frame(op, data))
-
-    nonce = secrets.token_bytes(4)
-    cases = []
-    for mode in (1, 2):
-        for patch in (4, 5):
-            scan = frame(0x74, bytes((1, mode, patch)) + nonce).hex()
-            request = packet(0xf5, nonce + bytes((mode, patch)) + b'FACT')
-            cases.append(f"  *{scan}*) patch={patch}; request='{request}' ;;")
-    # Vendor version request and lock handshake from the MAX stock-panel bench probe.
-    script = (r"""set -eu
+_PANEL_MAINTENANCE = r"""set -eu
 umask 077
 lock=/tmp/esp/lock
 uart=/dev/ttyS0
@@ -169,7 +150,170 @@ capture() {
   stop_read
   hex=$(od -An -v -tx1 "$work/raw" | tr -d ' \n')
 }
-""" + ("" if probe_only else r"""capture '@PROBE@'
+"""
+
+
+def _panel_packet(opcode, data):
+    frame = bytes((254, 239, opcode, 0, len(data))) + data + sum(data).to_bytes(2, 'big') + b'\r\n'
+    return ''.join('\\%03o' % byte for byte in frame)
+
+
+def _direct_save_program(expected, selectors, first, header, update, verify):
+    """Check the whole inspected state on the receiver under the same UART lease."""
+    pins = [bytes((1, 1, patch)) + bytes.fromhex(digest)
+            for costume, factory, digest in _APPROVED_PANEL_OPTIONS
+            for patch in (4, 5) if costume == 'C01' and factory == f'1.18.{patch}'
+            and re.fullmatch('[0-9a-f]{64}', digest) and digest != '0' * 64]
+    if not pins:
+        raise AccessDenied('PANEL_OPTIONS_READ_ONLY_OR_CHANGED')
+    allowed = '|'.join((pin[:3] + first + pin[3:]).hex() for pin in pins)
+    # Only a fixed approved build and an exact GET may supply panel-specific
+    # bytes. Keep those bytes out of the command and out of the browser.
+    return r"""
+case "$before" in @ALLOWED@) ;; *) exit 2 ;; esac
+build=$(printf '%s' "$before" | cut -c1-6,15-78)
+test "$(printf '%s' "$state" | cut -c1-20)" = '@HEADER@'
+test "$(printf '%s' "$state" | cut -c75-92)" = "00$(printf '%s' "$build" | cut -c7-22)"
+snapshot=$(printf '%s' "$state" | cut -c21-74)
+case "$snapshot" in ?[13579bdf]*|000000000000*|????????????0000000000000000*) exit 2 ;; esac
+test "$(printf '%s' "$snapshot" | cut -c29-36)" != ffffffff || exit 2
+# Octal escapes preserve zero bytes through shell command substitution.
+octets() {
+  awk -v data="$1" -v frame="$2" 'BEGIN {
+    digits="0123456789abcdef"
+    if (frame) printf "\\376\\357\\370\\000\\046"
+    for(i=1;i<=length(data);i+=2) {
+      a=index(digits,substr(data,i,1)); b=index(digits,substr(data,i+1,1))
+      if(!a || !b) exit 1
+      value=(a-1)*16+b-1; sum+=value
+      printf "\\%03o", value
+    }
+    if (frame) printf "\\%03o\\%03o\\015\\012",int(sum/256),sum%256
+  }'
+}
+binary=$(octets "$build$snapshot" 0)
+revision=$(printf '%b' "$binary" | sha256sum)
+test "${revision%% *}" = "@EXPECTED@" || exit 2
+binding=$(printf '%s' "$snapshot" | cut -c1-36)
+packet=$(octets "@UPDATE@${binding}@VALUES@00" 1)
+read_reply "$packet" 120 46
+read_reply '@VERIFY@' 120 46
+""".replace('@ALLOWED@', allowed).replace('@HEADER@', header.hex()).replace(
+        '@EXPECTED@', expected).replace('@UPDATE@', update.hex()).replace(
+        '@VALUES@', bytes(selectors).hex()).replace('@VERIFY@', _panel_packet(0xf8, verify + bytes(28)))
+
+
+def _direct_panel_query(boot_id, expected=None, selectors=None):
+    """Inspect or save while the stock owner has yielded and Tracker is absent."""
+    if type(boot_id) is not str or not re.fullmatch('[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', boot_id):
+        raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+    first, last, txn = secrets.token_bytes(4), secrets.token_bytes(4), secrets.token_bytes(8)
+    if not all(map(any, (first, last, txn))) or first == last:
+        raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+    header = b'\x01\x01' + txn
+    script = _PANEL_MAINTENANCE.replace('@BOOT@', boot_id) + r"""
+read_reply() {
+  clear_path
+  test -d /usrdata && test -x /usrdata && test -x /etc/init.d || exit 2
+  for parent in /usrdata/ascent /usrdata/ascent/widgets; do
+    if [ -e "$parent" ] || [ -L "$parent" ]; then
+      test -d "$parent" && test -x "$parent" && test ! -L "$parent" || exit 2
+    fi
+  done
+  for absent in /usrdata/ascent/widgets/tracker /etc/init.d/S99ztracker-settings; do
+    test ! -e "$absent" && test ! -L "$absent" || exit 2
+  done
+  test -f "$lock" && test ! -L "$lock" || exit 2
+  test "$(cat "$lock")" = "panel-return:$$"
+  free_uart || exit 2
+  capture "$1"
+  parsed=$(od -An -v -tu1 "$work/raw" | awk -v op="$2" -v size="$3" '
+    { for(i=1;i<=NF;i++) b[++n]=$i }
+    END {
+      for(i=1;i+8+size<=n;i++) {
+        if(b[i]!=254 || b[i+1]!=239 || b[i+2]!=op || b[i+3]!=0 || b[i+4]!=size) continue
+        if(b[i+7+size]!=13 || b[i+8+size]!=10) continue
+        sum=0; s=""
+        for(j=0;j<size;j++){ sum+=b[i+5+j]; s=s sprintf("%02x", b[i+5+j]) }
+        if(b[i+5+size]*256+b[i+6+size]!=sum || found) exit 1
+        found=1; answer=s
+      }
+      if(!found) exit 1
+      print answer
+    }') || exit 2
+  echo "$parsed"
+}
+"""
+    script += f"""read_reply '{_panel_packet(0xf6, first)}' 118 39
+before=$parsed
+read_reply '{_panel_packet(0xf8, header + bytes(28))}' 120 46
+state=$parsed
+"""
+    challenge = (first, header, last)
+    if expected is not None or selectors is not None:
+        if (type(expected) is not str or not re.fullmatch('[a-f0-9]{64}', expected)
+                or not _valid_panel_selectors(selectors)):
+            raise AccessDenied('PANEL_OPTIONS_INVALID')
+        update, verify = b'\x01\x02' + secrets.token_bytes(8), b'\x01\x01' + secrets.token_bytes(8)
+        if not any(update[2:]) or not any(verify[2:]) or len({header[2:], update[2:], verify[2:]}) != 3:
+            raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+        script += _direct_save_program(expected, selectors, first, header, update, verify)
+        challenge += (update, verify, expected, bytes(selectors))
+    script += f"read_reply '{_panel_packet(0xf6, last)}' 118 39\n"
+    return script, challenge
+
+
+def _direct_panel_receipt(reply, challenge):
+    raw = reply.get('stdout')
+    saving = len(challenge) == 7
+    pattern = r'[a-f0-9]{78}\n' + r'[a-f0-9]{92}\n' * (3 if saving else 1) + r'[a-f0-9]{78}\nRELEASED\n'
+    if reply.get('rc') != 0 or not isinstance(raw, str) or not re.fullmatch(pattern, raw):
+        raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+    first, state, *results, last = map(bytes.fromhex, raw.splitlines()[:-1])
+    build = first[:3] + first[7:]
+    if (first[3:7] != challenge[0] or last[3:7] != challenge[2] or state[:10] != challenge[1]
+            or build != last[:3] + last[7:] or first[0] != 1 or first[1] not in (1, 2)
+            or first[2] not in (4, 5) or state[10] & 1 or not any(state[10:16]) or not any(state[16:24])
+            or state[37] or state[38:] != build[3:11] or not _valid_panel_selectors(list(state[28:37]))):
+        raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+    if saving:
+        update, verify, expected, selectors = challenge[3:]
+        generation = int.from_bytes(state[24:28], 'big')
+        if (generation == 0xffffffff or hashlib.sha256(build + state[10:37]).hexdigest() != expected
+                or build[1] != 1 or ('C01', f'1.18.{build[2]}', build[3:].hex()) not in _APPROVED_PANEL_OPTIONS):
+            raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+        wanted = state[10:24] + (generation + 1).to_bytes(4, 'big') + selectors + state[37:]
+        if results != [update + wanted, verify + wanted]:
+            raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+        state = results[1]
+    doc = dict(revision=hashlib.sha256(build + state[10:37]).hexdigest(), digest=build[3:].hex(),
+               costume=f'C0{build[1]}', factory=f'1.18.{build[2]}', generation=int.from_bytes(state[24:28], 'big'),
+               buttons=list(state[28:33]), fields=list(state[33:37]))
+    result = _panel_receipt(dict(rc=0, stdout=json.dumps(doc)))
+    result['writable'] = result['writable'] and doc['costume'] == 'C01'
+    return result
+
+
+def _factory_transition_command(boot_id, *, probe_only=False):
+    """One exclusive MAX maintenance session. No image transfer or widget changes."""
+    if not isinstance(boot_id, str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id):
+        raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+
+    def frame(op, data):
+        return bytes((254, 239, op, 0, len(data))) + data + sum(data).to_bytes(2, 'big') + b'\r\n'
+
+    def packet(op, data):
+        return ''.join('\\%03o' % byte for byte in frame(op, data))
+
+    nonce = secrets.token_bytes(4)
+    cases = []
+    for mode in (1, 2):
+        for patch in (4, 5):
+            scan = frame(0x74, bytes((1, mode, patch)) + nonce).hex()
+            request = packet(0xf5, nonce + bytes((mode, patch)) + b'FACT')
+            cases.append(f"  *{scan}*) patch={patch}; request='{request}' ;;")
+    # Vendor version request and lock handshake from the MAX stock-panel bench probe.
+    script = (_PANEL_MAINTENANCE + ("" if probe_only else r"""capture '@PROBE@'
 case "$hex" in
 @CASES@
   *) echo NO_MATCH; exit 3 ;;
@@ -1344,7 +1488,7 @@ class ReceiverService:
         with self.enrolled(target, key_type=key_type) as enrollment:
             return self._transport.read_network_inventory(enrollment)
 
-    def panel_options(self, *, reviewed_target, binding, boot_id, expected=None, selectors=None):
+    def panel_options(self, *, reviewed_target, binding, boot_id, expected=None, selectors=None, direct=False):
         """Read through the UART owner. A save requires the exact inspected revision."""
         self._require()
         target = self._selector.capture()
@@ -1354,6 +1498,15 @@ class ReceiverService:
                 or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         saving = expected is not None or selectors is not None
+        if direct:
+            command, challenge = _direct_panel_query(boot_id, expected, selectors)
+            with self.enrolled(target, key_type=None) as enrollment:
+                enrollment.check()
+                reply = self._transport._run_reviewed_widget_command(enrollment, command, 24)
+                enrollment.check()
+                if self._selector.capture().binding != binding:
+                    raise AccessDenied('RECEIVER_BINDING_CHANGED')
+                return _direct_panel_receipt(reply, challenge)
         if saving and (type(expected) is not str or not re.fullmatch('[0-9a-f]{64}', expected)
                        or not _valid_panel_selectors(selectors)):
             raise AccessDenied('PANEL_OPTIONS_INVALID')

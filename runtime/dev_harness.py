@@ -8017,8 +8017,11 @@ class Handler(SimpleHTTPRequestHandler):
                     raise AccessDenied('DEVICE_BUSY')
                 startup = service.tracker_boot_inventory(reviewed_target=target) or {}
                 owner = service.panel_updater_inventory(reviewed_target=target) or {}
-                if (startup.get('installed') is not True or startup.get('paused')
-                        or owner.get('state') != 'tracker'):
+                direct = (options and startup.get('installed') is False
+                          and startup.get('startup') is False and not startup.get('paused')
+                          and owner.get('state') == 'present')
+                if not direct and (startup.get('installed') is not True or startup.get('paused')
+                                   or owner.get('state') != 'tracker'):
                     raise AccessDenied('TRACKER_UNAVAILABLE')
                 if not local_settings.nightwitch_enabled():
                     raise AccessDenied('FRONT_PANEL_DISABLED')
@@ -8036,6 +8039,8 @@ class Handler(SimpleHTTPRequestHandler):
                         operation.update(expected=body['revision'], selectors=[
                             codes[buttons[b]] for b in local_settings.PANEL_BUTTONS] + [
                             local_settings.PANEL_FIELDS.index(f) for f in fields])
+                    if direct:
+                        operation['direct'] = True
                     receipt = service.panel_options(**operation)
                     names = {v: k for k, v in codes.items()}
                     result = dict(ok=True, options=dict(

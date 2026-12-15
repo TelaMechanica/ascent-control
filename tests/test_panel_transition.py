@@ -243,3 +243,118 @@ def test_transfer_stage_reserves_only_after_digest_and_checks_receipt():
     target.firmware='unknown'
     with pytest.raises(AccessDenied):
         send()
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux receiver terminal fixture')
+@pytest.mark.parametrize('fault', ['none', 'stale', 'changed', 'duplicate', 'bad_sum', 'wrong_build',
+    'save', 'save_stale', 'save_lost', 'save_changed', 'save_hook', 'save_tree', 'save_mismatch', 'save_digest', 'save_nonce', 'save_busy'])
+def test_options_without_tracker(tmp_path, fault, monkeypatch):
+    import termios
+    master, slave = os.openpty()
+    original = termios.tcgetattr(slave)
+    name = os.ttyname(slave)
+    stage = tmp_path / 'fw'
+    stage.mkdir()
+    boot = tmp_path / 'boot'
+    boot.write_text(BOOT)
+    from ascent_core.service_receiver import _direct_panel_query, _direct_panel_receipt
+    from ascent_core.service_access import AccessDenied
+    import hashlib
+    import ascent_core.service_receiver as receiver
+    digest = bytes(range(1, 33))
+    state = bytes((2, 1, 2, 3, 4, 5)) + bytes(range(8)) + (4).to_bytes(4,'big') + bytes((0,2,3,4,0,4,7,8,5))
+    values = [3,6,10,11,2,5,2,4,7]
+    revision = hashlib.sha256(bytes((1,1,5)) + digest + state).hexdigest()
+    saving = fault.startswith('save')
+    if saving:
+        monkeypatch.setattr(receiver, '_APPROVED_PANEL_OPTIONS', {('C01','1.18.5',digest.hex())})
+        script, challenges = _direct_panel_query(BOOT, revision, values)
+    else:
+        script, challenges = _direct_panel_query(BOOT)
+    script = script.replace('/usrdata', str(tmp_path)).replace('/etc/init.d/S99ztracker', str(tmp_path/'hook'))
+    script = script.replace('/etc/init.d', str(tmp_path))
+    script = script.replace('/tmp/esp', str(tmp_path)).replace(
+        '/dev/ttyS0', name).replace('/ar8030soc/fw', str(stage)).replace(
+        '/proc/sys/kernel/random/boot_id', str(boot)).replace('/etc/init.d/S99ztracker', str(tmp_path/'hook'))
+    # The fixture holds a slave fd so it can compare termios after the script exits.
+    script = script.replace('/proc/[0-9]*/fd/', '/proc/999999999/fd/')
+    script = script.replace('gui=$(pidof GlassesUI)', 'gui=123').replace(
+        'ls -l "/proc/$gui/fd" 2>/dev/null | grep -F " -> $uart" >/dev/null',
+        'test ! -e "$lock"')
+    lock = tmp_path / 'lock'
+    def read(size):
+        data = b''
+        while len(data) < size:
+            assert select.select([master], [], [], 4)[0], data
+            data += os.read(master, size - len(data))
+        return data
+    try:
+        with subprocess.Popen(['sh', '-c', script], stdout=subprocess.PIPE) as process:
+
+            first, header, last = challenges[:3]
+            assert read(13) == frame(0xf6, first)
+            assert lock.exists()
+            payload = bytes((1, 1, 5)) + first + (bytes(32) if fault == 'save_digest' else digest)
+            os.write(master, frame(0x76, payload))
+            assert read(47) == frame(0xf8, header + bytes(28))
+            if fault == 'save_hook':
+                (tmp_path/'hook-settings').symlink_to('missing')
+            if fault == 'save_tree':
+                (tmp_path/'ascent/widgets').mkdir(parents=True)
+                (tmp_path/'ascent/widgets/tracker').symlink_to('missing')
+            if fault == 'save_stale':
+                state = state[:-1] + bytes([1])
+            if fault == 'save_busy':
+                (tmp_path/'hook').touch()
+            answer = (bytes(10) if fault in ('stale','save_nonce') else header) + state + bytes(1)
+            answer += bytes(8) if fault=='wrong_build' else digest[:8]
+            response = frame(0x78, answer)
+            if fault=='bad_sum':
+                response = response[:-4] + bytes(2) + response[-2:]
+            os.write(master, response * (2 if fault=='duplicate' else 1))
+            refused = fault in ('bad_sum','duplicate','save_tree','save_hook','save_stale','save_digest','save_nonce','save_busy')
+            if saving and not refused:
+                update, verify = challenges[3:5]
+                assert read(47) == frame(0xf8, update + state[:18] + bytes(values) + bytes(1))
+                wanted = state[:14] + (5).to_bytes(4,'big') + bytes(values) + bytes(1) + digest[:8]
+                if fault != 'save_lost':
+                    os.write(master, frame(0x78, update + wanted))
+                    assert read(47) == frame(0xf8, verify + bytes(28))
+                    if fault == 'save_mismatch':
+                        wanted = state + bytes(1) + digest[:8]
+                    os.write(master, frame(0x78, verify + wanted))
+            if not refused and fault != 'save_lost':
+                assert read(13) == frame(0xf6, last)
+                end = bytes((1, 1, 4 if fault in ('changed','save_changed') else 5)) + last + digest
+                os.write(master, frame(0x76, end))
+            output = process.communicate(timeout=6)[0].decode()
+            assert not select.select([master], [], [], .05)[0]
+            assert not lock.exists() and original == termios.tcgetattr(slave)
+            reply = dict(rc=process.returncode,stdout=output)
+            if fault == 'save':
+                receipt = _direct_panel_receipt(reply, challenges)
+                assert receipt['generation'] == 5 and receipt['writable']
+                assert receipt['buttons'] + receipt['fields'] == values
+                assert receipt['revision'] != revision
+                return
+            if fault == 'none':
+                receipt = _direct_panel_receipt(reply, challenges)
+                assert receipt['revision'] == hashlib.sha256(payload[:3]+digest+state).hexdigest()
+                assert receipt['buttons'] == [0,2,3,4,0] and receipt['fields'] == [4,7,8,5]
+                assert receipt['generation'] == 4 and not receipt['writable']
+                reply['stdout'] = output.replace('RELEASED','RELEASE_UNKNOWN')
+            with pytest.raises(AccessDenied):
+                _direct_panel_receipt(reply, challenges)
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+def test_direct_panel_save_requires_exact_approval(monkeypatch):
+    import ascent_core.service_receiver as receiver
+    from ascent_core.service_access import AccessDenied
+    monkeypatch.setattr(receiver, '_APPROVED_PANEL_OPTIONS', frozenset())
+    with pytest.raises(AccessDenied, match='READ_ONLY'):
+        receiver._direct_panel_query(BOOT, 'a'*64, [0]*9)
+    with pytest.raises(AccessDenied, match='INVALID'):
+        receiver._direct_panel_query(BOOT, 'a'*64, [0]*8+[9])

@@ -747,6 +747,18 @@ def test_panel_options_inspect_and_confirm_preserve_independent_draft(tmp_path, 
         assert send()[0] == 409
         startup['paused'] = False
         assert not calls
+        startup['installed'] = False
+        owner['state'] = 'present'
+        startup['startup'] = True
+        assert send(**save)[0] == 409 and not calls
+        startup['startup'] = False
+        status, result = send()
+        assert status == 200 and result['options']['writable']
+        assert len(calls) == 1 and calls.pop()['direct'] is True
+        assert send(**save)[0] == 200
+        assert calls.pop()['direct'] is True
+        owner['state'] = 'tracker'
+        startup['installed'] = True
         status, result = send()
         assert status == 200 and result['ok']
         receipt = result['options']
