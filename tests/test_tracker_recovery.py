@@ -782,10 +782,22 @@ def test_package_manager_real_shell_boundary(rig, monkeypatch, fault):
     assert rig.rtc.read_bytes() == b'rtc'
 
 
+def test_wf_17_accepts_both_packaged_releases_for_rollback(tmp_path):
+    from ascent_core import tracker_station as station, tracker_bench as bench
+    receiver = dict(device_name='Ascent_VRX_max_WF', firmware='Ascent_VRX_Max_19_2_17',
+                    hardware='Ascent-VRX-Max-V2.2-10.0', serial_number='fixture-only')
+    assert station.legacy_supported(receiver)
+    for version in ('0.2.0', '0.2.1'):
+        assert station.package_supported(version, station.receiver_profile(receiver), receiver['firmware'])
+        assert bench.manager_release_supported('tracker', 'install', 'tracker-max-wf-' + version)
+        assert station._imported(tmp_path, version) is None
+
+
+# Only these combinations need the additional dual-profile declaration.
 @pytest.mark.parametrize('variant,board,release', [
     ('HF', 'V2.1-3.0', '14'), ('HF', 'V2.1-3.0', '17'),
     ('HF', 'V2.2-3.0', '14'), ('HF', 'V2.2-3.0', '17'),
-    ('WF', 'V2.2-10.0', '14'), ('WF', 'V2.2-10.0', '17'),
+    ('WF', 'V2.2-10.0', '14'),
 ])
 def test_dual_profile_station_requires_signed_coverage(rig, monkeypatch, variant, board, release):
     from ascent_core import tracker_station as station, tracker_bench as bench, tracker_payload as stage
