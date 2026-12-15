@@ -1,5 +1,15 @@
 # Current status
 
+## AC and AC+ 0.51.2 candidate
+
+This source version distinguishes the current desktop from 0.51.1.
+It includes the recent Widget Manager, portable restore, receiver
+selection and Max panel changes. Widget package versions stay independent.
+The public build excludes the optional display package.
+
+Installer verification and physical acceptance remain open. No new
+firmware approval or release tag accompanies this version change.
+
 ## Independent display package verification
 
 The optional Max package checks a fresh C01 build receipt before starting
