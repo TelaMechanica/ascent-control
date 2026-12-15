@@ -56,3 +56,37 @@ def test_mapster_catalog_actions_roundtrip_through_browser_and_host(monkeypatch)
             reviewed_target=(binding, target), boot_id=session['boot_id'], library=ROOT,
             action=body['action'], release_id=release)
         service.mapster_max_operation.reset_mock()
+
+
+def test_pending_mapster_import_requires_a_fresh_matching_host_offer():
+    import json
+    from ascent_core import tracker_bench
+
+    target = dict(device_id='fixture-id', serial_number='fixture', device_name='Ascent_VRX_Max_WF',
+                  firmware='Ascent_VRX_Max_19_2_17', hardware='Ascent-VRX-Max-V2.2-10.0')
+    session = dict(receiver_id=target['device_id'], boot_id='12345678-1234-1234-1234-123456789abc')
+    package = dict(id='mapster', name='ascent-mapster-1.2.6.zip', source='downloads',
+                   kind='unified', version='1.2.6', sha256='a' * 64)
+
+    def report(installed, provider, *, epoch=1, running=True):
+        inventory = dict(ok=True, installed_version=installed, files_present=True,
+                         runtime_verified=running, lifecycle_release='mapster-max-' + provider)
+        value = dict(ok=True, receiver=target, receiver_session=session, selection_epoch=epoch,
+                     mapster_inventory=inventory)
+        value['lifecycle'] = tracker_bench.receiver_lifecycle(value, [
+            dict(id='mapster', kind='unified', source='library', version=provider)])
+        return value
+
+    before = report('1.2.4', '1.2.4')
+    row = before['lifecycle']['widgets']['mapster']
+    assert not row['operations']['update']['available']
+    assert row['importable_upgrades'] == ['1.2.6', '1.2.5']
+    done = report('1.2.6', '1.2.6')
+    for snapshot in (done, report('1.2.4', '1.2.4', running=False)):
+        assert not snapshot['lifecycle']['widgets']['mapster'].get('importable_upgrades')
+    inputs = dict(pkg=package, before=before, done=done, ready=report('1.2.4', '1.2.6'),
+                  changed=report('1.2.4', '1.2.6', epoch=3))
+    result = subprocess.run(['node', 'tests/widget_catalog_render.cjs', '--mapster-import'],
+                            input=json.dumps(inputs), cwd=ROOT, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout == 'verified'

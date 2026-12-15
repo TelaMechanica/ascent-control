@@ -62,6 +62,36 @@ function mount(request, options={}){
  return {root,timers,page};
 }
 (async()=>{
+ if(process.argv[2]==='--mapster-import'){
+  const {pkg,before,done,ready,changed}=JSON.parse(fs.readFileSync(0,'utf8'));
+  for(const next of [ready,changed,before]){
+   let imports=0,writes=0;
+   const view=mount(async(path,method,body)=>{
+    if(path.endsWith('/discover'))return {ok:true,packages:imports?[pkg,{...pkg,source:'library'}]:[pkg]};
+    if(path.endsWith('/import')){
+     assert.equal(body.sha256,pkg.sha256);assert.equal(body.name,pkg.name);
+     imports++;return {ok:true};
+    }
+    if(path.endsWith('/action')){
+     writes++;assert.equal(imports,1);assert.equal(next,ready);assert.equal(method,'POST');
+     assert.equal(body.widget_id,'mapster');assert.equal(body.action,'update');
+     assert.equal(body.release_id,'mapster-max-'+pkg.version);
+     assert.equal(body.expected_selection_epoch,before.selection_epoch);
+     assert.equal(body.expected_boot_id,before.receiver_session.boot_id);
+     return {ok:true};
+    }
+    assert(path.endsWith('/manager/status'));
+    return writes?done:imports?next:before;
+   },{advanced:false,observePackages:true,selectedTarget:before.receiver});
+   await flush();
+   const upgrade=button(view.root,'Import and upgrade to '+pkg.version);
+   assert(upgrade);await upgrade.onclick();await flush();
+   assert.equal(imports,1);assert.equal(writes,next===ready?1:0);
+   assert(view.root.textContent.includes(writes?'Widget status verified.':'VRX unchanged'));
+   view.page.close();
+  }
+  process.stdout.write('verified');return;
+ }
  if(process.argv[2]==='--mapster-host'){
   const snapshots=JSON.parse(fs.readFileSync(0,'utf8')),actions=[];
   const version=snapshots[1].lifecycle.widgets.mapster.receiver_payload_version;

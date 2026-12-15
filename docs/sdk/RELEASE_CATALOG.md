@@ -16,13 +16,14 @@ Mapster, NetRunner, Picker and Tracker. It checks the pinned Tracker ZIP before
 opening it, checks the Home provider against its own pin, and verifies both
 nested manifests. Standalone desktop ZIPs are ineligible.
 
-To reconstruct the bundled sequence from the six reviewed artifacts, run
+To reconstruct the bundled sequence from the nine reviewed artifacts, run
 
 ```sh
-python tools/check_widget_distribution.py --sequence 3 --catalog \
+python tools/check_widget_distribution.py --sequence 5 --catalog \
   ascent-mapster-1.2.3.zip ascent-mapster-1.2.4.zip \
+  ascent-mapster-1.2.5.zip ascent-mapster-1.2.6.zip \
   ascent-netrunner-2.10.11.zip ascent-netrunner-2.10.12.zip \
-  ascent-picker-1.2.9.zip ascent-tracker-0.2.0.zip > catalog-3.json
+  ascent-picker-1.2.9.zip ascent-picker-1.2.10.zip ascent-tracker-0.2.0.zip > catalog-5.json
 ```
 
 Compare parsed JSON with runtime/widget-release-catalog.json. The command
@@ -120,8 +121,14 @@ the check succeeded. See [publisher trust](PUBLISHER_TRUST.md).
 
 ## Widget Manager acceptance
 
-The bundled sequence 3 retains all sequence 2 packages and adds Mapster 1.2.4.
-The latter pairs a new desktop with the same Max 1.2.3 engine. A verified
+The bundled sequence 5 retains earlier releases alongside Picker 1.2.10
+and Mapster 1.2.6. On a supported Max installation, Widget Manager can
+offer a compatible newer Mapster package from disk. The desktop imports
+the selected ZIP and asks for a fresh receiver observation. The update
+requires the same receiver, selection, boot, running version and an exact
+offer for the imported release. If any check fails, the import stays local.
+
+Mapster 1.2.4 through 1.2.6 pair new desktops with the same Max 1.2.3 engine. A verified
 upgrade records the paired release without replacing the engine or restarting
 its process. The receiver file digests and paired receipt must agree. An
 unknown receipt cannot be inferred from the engine version alone. The

@@ -724,6 +724,7 @@ def receiver_lifecycle(report, packages):
         reviewed_release = _MAPSTER_RELEASES.get(family)
         installed = mapster.get('installed_version')
         mapster_state = 'unknown'
+        importable = []
         offers = []
         if family == 'classic' and mapster.get('ok') is True:
             release, version = reviewed_release
@@ -781,6 +782,16 @@ def receiver_lifecycle(report, packages):
                 if (mapster_state == 'running' and version in providers()
                         and tuple(map(int, installed.split('.'))) < tuple(map(int, version.split('.')))):
                     offers.append({'action': 'update', 'id': release, 'version': version})
+                # Disk discovery may suggest an import. Only the new observation
+                # after import can offer an actual receiver operation.
+                if mapster_state == 'running':
+                    try:
+                        importable = sorted(
+                            (v for v in providers() if version_key(v) > version_key(installed)
+                             and manager_release_supported('mapster', 'update', 'mapster-max-' + v)),
+                            key=version_key, reverse=True)
+                    except (OSError, PackageInvalid):
+                        importable = []
                 if installed in (*_EXTRA_PROVIDERS, PREVIOUS_VRX_VERSION, VRX_VERSION) and mapster_state == 'running':
                     retained = {item.get('version') for item in packages if item.get('id') == 'mapster'
                                 and item.get('kind') == 'unified' and item.get('source') == 'library'}
@@ -798,6 +809,8 @@ def receiver_lifecycle(report, packages):
                 if mapster.get('unload_available', family == 'max') is True:
                     offers.append({'action': 'unload', 'id': release, 'version': version})
         widget('mapster', mapster_state, installed, offers)
+        if importable:
+            widgets['mapster']['importable_upgrades'] = importable
     return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
             'receiver_session': report.get('receiver_session'), 'widgets': widgets}
 

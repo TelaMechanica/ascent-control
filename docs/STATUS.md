@@ -76,7 +76,7 @@ The [offline checker](sdk/RELEASE_CATALOG.md#retain-and-restore-signed-releases)
 
 ## Tracker packages and catalog verification
 
-The distribution tool can regenerate the bundled catalog from all six reviewed ZIPs across the four canonical widgets. This offline check does not install or launch a widget.
+The distribution tool can regenerate the bundled catalog from all nine reviewed ZIPs across the four canonical widgets. This offline check does not install or launch a widget.
 
 The [SDK checker](sdk/RELEASE_CATALOG.md) verifies catalog signatures offline
 when supplied an independently trusted fingerprint. Tracker staging separates
