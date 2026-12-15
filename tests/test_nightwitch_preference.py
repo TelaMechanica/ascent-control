@@ -772,6 +772,20 @@ def test_panel_options_inspect_and_confirm_preserve_independent_draft(tmp_path, 
         assert status == 200 and saved['options']['bindings'] == draft and saved['options']['fields'] == fields
         assert calls[-1] == dict(reviewed_target=receiver, binding=binding, boot_id=session['boot_id'],
                                  expected='a'*64, selectors=[0,2,3,4,0,4,7,8,5])
+        install = dict(action='provision', confirmed=True, revision=current['revision'])
+        assert send(**install)[0] == 409
+        assert send(**dict(install, confirmed=False))[0] == 400
+        assert send(**dict(install, path='other'))[0] == 400
+        assert send(**dict(install, revision='d'*64))[0] == 409
+        uploads = []
+        def provision(*args, expected=None):
+            if expected:
+                uploads.append(expected)
+            return 'present' if uploads else 'absent'
+        monkeypatch.setattr(desktop, 'panel_display_files', provision)
+        assert send()[1]['display_files'] == 'absent'
+        assert send(**install)[1]['display_files'] == 'present'
+        assert uploads == [current['revision']]
         def restart(**kwargs):
             session['boot_id'] = 'changed'
             return current

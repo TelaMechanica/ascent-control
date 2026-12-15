@@ -977,6 +977,23 @@ def _netrunner_ap_start_refusal(error):
     return {'ok': False, 'message': messages.get(str(error), 'Access point start was not confirmed. Refresh Network before retrying.')}
 
 
+def panel_display_files(service, target, binding, boot, receipt, *, expected=None):
+    """Optional C01 file package. Missing inputs must leave option reads and saves usable."""
+    from ascent_core import panel_status
+    from ascent_core.service_access import AccessDenied
+    path = ROOT / 'panel-templates' / panel_status.NAME
+    if (receipt.get('costume') != 'C01' or local_settings.panel_costume() != 'C01'
+            or not panel_helpers_present() or not path.is_file()):
+        return None
+    import front_panel_firmware as firmware
+    if not firmware.released('C01'):
+        return None
+    image = firmware.shared_transfer_image('C01', firmware._CANDIDATES['C01'])
+    if image[-32:].hex() != receipt['digest']:
+        raise AccessDenied('PANEL_STATUS_UNVERIFIED')
+    return panel_status.provision(service, target, binding, boot, receipt, path, expected=expected)
+
+
 def panel_helpers_present():
     """The public desktop omits the private panel preview and its images."""
     from importlib.util import find_spec
@@ -7992,10 +8009,13 @@ class Handler(SimpleHTTPRequestHandler):
                 body = self._read_json_body()
                 keys = {'receiver', 'boot_id', 'selection_epoch'}
                 save = options and body.get('action') == 'save'
+                provision = options and body.get('action') == 'provision'
                 if options:
                     keys.add('action')
                     if save:
                         keys.update(('confirmed', 'revision', 'bindings', 'fields'))
+                    elif provision:
+                        keys.update(('confirmed', 'revision'))
                     elif body.get('action') != 'inspect':
                         raise ValueError()
                 else:
@@ -8006,6 +8026,8 @@ class Handler(SimpleHTTPRequestHandler):
                         or not body['receiver']['device_id']
                         or ((save or not options) and (body['confirmed'] is not True
                                                        or not isinstance(body['fields'], list)))
+                        or (provision and (body['confirmed'] is not True or not isinstance(body['revision'], str)
+                                           or not re.fullmatch('[0-9a-f]{64}', body['revision'])))
                         or (save and (not isinstance(body['bindings'], dict)
                                       or not isinstance(body['revision'], str)
                                       or not re.fullmatch('[0-9a-f]{64}', body['revision'])))):
@@ -8047,12 +8069,27 @@ class Handler(SimpleHTTPRequestHandler):
                     if direct:
                         operation['direct'] = True
                     receipt = service.panel_options(**operation)
+                    files = None
+                    if provision:
+                        if receipt['revision'] != body['revision']:
+                            raise AccessDenied('PANEL_STATUS_UNVERIFIED')
+                        files = panel_display_files(service, target, binding, session['boot_id'],
+                                                    receipt, expected=body['revision'])
+                        if files != 'present' or service.panel_options(**operation) != receipt:
+                            raise AccessDenied('PANEL_STATUS_UNVERIFIED')
+                    elif not save:
+                        try:
+                            files = panel_display_files(service, target, binding, session['boot_id'], receipt)
+                        except (AccessDenied, CredentialError, OSError, ValueError, subprocess.TimeoutExpired):
+                            files = 'unknown'
                     names = {v: k for k, v in codes.items()}
                     result = dict(ok=True, options=dict(
                         revision=receipt['revision'], costume=receipt['costume'], factory=receipt['factory'],
                         digest=receipt['digest'], generation=receipt['generation'], writable=receipt['writable'],
                         bindings={k: names[v] for k, v in zip(local_settings.PANEL_BUTTONS, receipt['buttons'])},
                         fields=[local_settings.PANEL_FIELDS[v] for v in receipt['fields']]))
+                    if files:
+                        result['display_files'] = files
                 else:
                     service.stage_panel_fields(**operation, fields=fields)
                     result = dict(ok=True, persistent=True, fields=fields)

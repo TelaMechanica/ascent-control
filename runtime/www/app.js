@@ -1183,6 +1183,8 @@ let refreshInstalledPanel=()=>{};
 function bindInstalledPanel(inputs){
   const inspect=$('#inspectPanelOptions'),save=$('#savePanelOptions'),status=$('#installedPanelStatus');
   const summary=$('#installedPanelOptions'),stage=$('#stagePanelFields');
+  const install=$('#installPanelStatus');
+  let files=null;
   const buttons=['up','down','left','right','center'];
   let receipt=null,identity=null,generation=0,pending=false;
   function key(report){
@@ -1205,19 +1207,26 @@ function bindInstalledPanel(inputs){
   refreshInstalledPanel=report=>{
     const current=key(report);
     if(current!==identity){
-      generation++;identity=current;receipt=null;
+      generation++;identity=current;receipt=null;files=null;
       summary.textContent='';status.textContent='';
     }
     if(!current)status.textContent=panelReceiverReason()||'Connect a Max with the panel available or the compatible Tracker bridge running.';
     inspect.disabled=!current||pending||!!stage.dataset.pending;
+    install.hidden=!receipt||!['absent','pending'].includes(files);
+    install.disabled=install.hidden||inspect.disabled||inputs.some(el=>el.dataset.pending);
     save.disabled=inspect.disabled||!receipt?.writable||inputs.some(el=>el.dataset.pending);
   };
-  async function exchange(writing){
+  async function exchange(writing,provision=false){
     const report=widgetReceiverReport;
     if(!identity||key(report)!==identity||pending||stage.dataset.pending||
        (writing?save.disabled||!receipt?.writable:inspect.disabled))return;
-    const body={action:writing?'save':'inspect',receiver:report.receiver,
+    if(provision&&install.disabled)return;
+    const body={action:provision?'provision':writing?'save':'inspect',receiver:report.receiver,
       boot_id:report.receiver_session.boot_id,selection_epoch:report.panel_selection_epoch};
+    if(provision){
+      if(!window.confirm('Install independent display files on this Max? Allow 24 MiB free during installation. The files use 10 MiB afterward. Startup and firmware stay unchanged.'))return;
+      Object.assign(body,{confirmed:true,revision:receipt.revision});
+    }
     if(writing){
       Object.assign(body,{confirmed:true,revision:receipt.revision,
         bindings:{...state.app.shared_panel_profile.bindings},fields:[...state.app.panel_fields]});
@@ -1230,9 +1239,9 @@ function bindInstalledPanel(inputs){
       state.view==='frontpanel'&&$('#inspectPanelOptions')===inspect;
     widgetReceiverGeneration++;
     pending=true;stage.dataset.pending=inspect.dataset.pending='true';
-    inspect.disabled=save.disabled=stage.disabled=true;
+    install.disabled=inspect.disabled=save.disabled=stage.disabled=true;
     inputs.forEach(el=>el.disabled=true);
-    status.textContent=writing?'Saving and verifying panel options…':'Reading installed panel options…';
+    status.textContent=provision?'Installing and verifying display files…':writing?'Saving and verifying panel options…':'Reading installed panel options…';
     try{
       const {ok,data}=await rfPost('/api/front-panel/options',body);
       if(!current())return;
@@ -1242,18 +1251,23 @@ function bindInstalledPanel(inputs){
           !Number.isInteger(value.generation)||typeof value.writable!=='boolean'||
           buttons.some(k=>!Object.hasOwn(state.app.shared_panel_profile.actions,value.bindings?.[k]))||
           !Array.isArray(value.fields)||value.fields.length!==4||value.fields.some(k=>!Object.hasOwn(panelLineNames,k))||
+          (provision&&(data.display_files!=='present'||value.revision!==receipt.revision||value.digest!==receipt.digest))||
           (writing&&(value.revision===receipt.revision||value.generation!==receipt.generation+1||
             value.digest!==receipt.digest||value.costume!==receipt.costume||value.factory!==receipt.factory||
             buttons.some(k=>value.bindings[k]!==body.bindings[k])||value.fields.some((v,i)=>v!==body.fields[i]))))throw new Error();
+      files=value.costume==='C01'?data.display_files:null;
       receipt=value;
       summary.textContent=value.costume+' · Factory '+value.factory+' · Generation '+value.generation+
         '\nRunning application SHA-256 '+value.digest+'\n'+describe(value);
       status.textContent=(writing?'Saved and verified. ':'Read from the panel. ')+
         (value.writable?'Local preferences remain separate.':'Read only. This build or generation is unavailable for saves.');
+      if(files==='present')status.textContent+=' Independent display files verified. Startup is separate.';
+      if(files==='pending')status.textContent+=' Display file installation is incomplete.';
+      if(files==='unknown')status.textContent+=' Independent display files could not be verified.';
     }catch{
       if(!current())return;
       receipt=null;summary.textContent='';
-      status.textContent=writing?'Save unverified. Read installed options before retrying.':
+      status.textContent=provision?'Installation unverified. Read installed options before retrying.':writing?'Save unverified. Read installed options before retrying.':
         'Options unavailable. Check the panel connection and firmware. Older versions may lack readback.';
     }finally{
       pending=false;delete stage.dataset.pending;delete inspect.dataset.pending;
@@ -1262,6 +1276,7 @@ function bindInstalledPanel(inputs){
     }
   }
   inspect.onclick=()=>exchange(false);
+  install.onclick=()=>exchange(false,true);
   save.onclick=()=>exchange(true);
 }
 
@@ -1325,7 +1340,8 @@ function sharedPanelPreview(){
   return (state.app.edition==='acplus'?panel('INSTALLED ON PANEL',
     '<div id="installedPanelOptions" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>'+
     '<div class="toolbar"><button id="inspectPanelOptions" class="secondary" disabled>Read installed options</button>'+
-    '<button id="savePanelOptions" class="action" disabled>Save buttons and lines to panel</button></div>'+
+    '<button id="savePanelOptions" class="action" disabled>Save buttons and lines to panel</button>'+
+    '<button id="installPanelStatus" class="secondary" hidden disabled>Install independent display files</button></div>'+
     '<p id="installedPanelStatus" role="status"></p>'):'')+
     panel('SHARED PANEL PREVIEW','<p class="muted">Choose a Nightwitch sprite, 5D controls and four display lines. Changes are saved on this computer.</p>'+
     '<div class="setting-row"><label for="panelCostume">Nightwitch Sprite</label><select id="panelCostume"><option value="C01">Mild</option>'+(state.app.panel_costumes?.includes('C02')?'<option value="C02">Wild</option>':'')+'</select></div>'+

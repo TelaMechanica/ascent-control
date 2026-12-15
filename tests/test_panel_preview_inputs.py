@@ -35,6 +35,13 @@ def test_panel_preview_cannot_replace_shared_source_or_repin_code(tmp_path):
         return read(variant, baseline, panel=True)
 
     assert check() == spec
+    package = tool['PANEL_FILES']
+    (variant/package).write_bytes(b'unreviewed')
+    files[package] = dict(private_sha256=digest(variant/package), public_sha256=None, publish=True)
+    with pytest.raises(ValueError, match='independent display package'):
+        check()
+    files.pop(package)
+    (variant/package).unlink()
     image = 'runtime/panel-templates/C01.bin'
     original = (variant / image).read_bytes()
     (variant / image).write_bytes(b'\x00' + b'/'.join((b'', b'Users', b'test-fixture', b'sdk.c')))

@@ -1,5 +1,17 @@
 # Current status
 
+## Independent display files on Max
+
+An approved C01 build with the exact file bundle can offer a separate
+installation from Read installed options. The desktop checks the selected
+Max profile, running image, panel revision, boot and receiver binding.
+A lost acknowledgement triggers a fresh inventory without a second upload.
+The existing inspection and save controls still work without a bundle.
+
+The public build omits the bundle. Release lists remain closed. This
+change stages files only. Independent startup, maintenance handoff and
+physical qualification are open. No firmware or enrollment changes.
+
 ## Independent display after Tracker removal
 
 Widget Manager can signal a separately authorized C01 status provider

@@ -5,6 +5,7 @@ const {boot} = require('./public_ui_render_check.cjs');
 async function main() {
   let deployable=false;
   const optionCalls=[];
+  let displayFiles;
   let canWrite=false,failRead=false;
   const installed={costume:'C01',factory:'1.18.5',digest:'d'.repeat(64),revision:'a'.repeat(64),generation:7,
     bindings:{up:'mode',down:'wifi',left:'none',right:'tracker.source',center:'netrunner.ip'},
@@ -17,10 +18,11 @@ async function main() {
       optionCalls.push(body);
       if(failRead)return {ok:false,json:async()=>({ok:false})};
       const receipt={...installed,writable:canWrite};
+      if(body.action==='provision')displayFiles='present';
       if(body.action==='save'){
         Object.assign(receipt,{generation:8,revision:'b'.repeat(64),bindings:body.bindings,fields:body.fields});
       }
-      return {ok:true,json:async()=>({ok:true,options:receipt})};
+      return {ok:true,json:async()=>({ok:true,options:receipt,display_files:displayFiles})};
     }
     if(url==='/api/front-panel/stage-fields'){
       const body=JSON.parse(options.body);
@@ -240,6 +242,23 @@ async function main() {
   await save.onclick();
   assert.match(optionStatus.textContent,/Saved and verified/);
   assert.equal(optionCalls.at(-1).action,'save');
+  const fileInstall=element('#installPanelStatus');
+  assert.equal(fileInstall.hidden,true);
+  displayFiles='absent';
+  await inspect.onclick();
+  assert.equal(fileInstall.hidden,false);
+  const oldConfirm=context.window.confirm;
+  context.window.confirm=()=>false;
+  await fileInstall.onclick();
+  assert.equal(optionCalls.at(-1).action,'inspect');
+  context.window.confirm=message=>message.includes('independent display files');
+  await fileInstall.onclick();
+  assert.deepEqual(optionCalls.at(-1),{receiver,boot_id:session.boot_id,selection_epoch:4,
+    action:'provision',confirmed:true,revision:installed.revision});
+  assert.equal(fileInstall.hidden,true);
+  assert.match(optionStatus.textContent,/Independent display files verified/);
+  context.window.confirm=oldConfirm;
+  displayFiles=undefined;
   accept({...direct,tracker_boot:{installed:true,startup:false}});
   assert.equal(inspect.disabled,true);
   assert.equal(summary.textContent,'');

@@ -13,6 +13,8 @@ from verify_public_build import expected_files, verify
 
 
 OVERLAY = 'release/acplus-private-overlay.json'
+PANEL_FILES = 'runtime/panel-templates/ascent-panel-status-max.zip'
+PANEL_FILES_SHA = '40afdddad0211c1811a8026f59a375a6c613c0c9288dfcaebd448abd435f8ddc'
 NATIVE_DELTA = {'AscentControl.dll', 'AscentControl.pdb'}
 
 
@@ -71,12 +73,16 @@ def read_overlay(root, source, *, panel=False):
                      'runtime/acplus_wallpaper.py'}
     if panel:
         # Panel controls now live in both editions. The preview contributes
-        # only the three pinned modules and C01 firmware.
+        # pinned helpers, C01 and optionally its independent file component.
         fixed_source = set()
         fixed_payload = {
             'runtime/front_panel_firmware.py', 'runtime/tracker_pairing.py', 'runtime/panel_mapster.py',
             'runtime/panel-templates/C01.bin',
         }
+        if PANEL_FILES in overlay['files']:
+            if overlay['files'][PANEL_FILES]['private_sha256'] != PANEL_FILES_SHA:
+                raise ValueError('Unexpected independent display package')
+            fixed_payload.add(PANEL_FILES)
     # The overlay is a reviewed file inventory, never a caller-selected module loader.
     if set(overlay['files']) != fixed_source | fixed_payload:
         raise ValueError('Private AC+ inputs differ from the approved inventory')
