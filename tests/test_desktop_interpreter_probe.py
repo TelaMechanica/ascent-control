@@ -63,3 +63,19 @@ def test_actual_native_request_policy_rejects_other_views_origins_and_subresourc
     report = json.loads(result.stdout)
     assert report['passed'] and report['token_policy_cases'] >= 40
     assert report['browser_frame_isolation_proven'] is False
+
+
+def test_widget_manager_routes_match_native_policy_and_probe():
+    import re
+    root = ROOT/'runtime/www'
+    policy = (ROOT/'src/Ascent.Desktop/ServiceHostRequestPolicy.cs').read_text()
+    probe = (ROOT/'tools/testing/interpreter_probe/Program.cs').read_text()
+    routes = set()
+    for js in (root/'app.js', root/'domains/widget_catalog.js'):
+        routes.update(re.findall(r"'(/api/widgets/manager[^']*)'", js.read_text()))
+    assert '/api/widgets/manager/status' in routes
+    for path in routes:
+        verb = 'POST' if path.endswith('/action') else 'GET'
+        entry = f'("{verb}", "{path}")'
+        assert entry + ' => true' in policy
+        assert entry in probe

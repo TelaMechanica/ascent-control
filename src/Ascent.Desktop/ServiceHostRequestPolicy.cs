@@ -48,6 +48,7 @@ internal static class ServiceHostRequestPolicy
             ("POST", "/api/widgets/packages/profile") => true,
             ("GET", "/api/widgets/local/catalog") => true,
             ("GET", "/api/widgets/manager") => true,
+            ("GET", "/api/widgets/manager/status") => true,
             ("POST", "/api/widgets/manager/action") => true,
             ("POST", "/api/widgets/local/rescan") => true,
             ("POST", "/api/widgets/local/open-folder") => true,

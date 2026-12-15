@@ -131,7 +131,7 @@
       return row;
     }
     const receiverRows=node('tbody');
-    const receiverNotice=node('p');
+    const receiverNotice=node('p'),trackerNotice=node('p',undefined,'muted');
     const importedVersions=new Map(), desktopOnly=new Set(), observations=new Map(), incoming=new Map();
     let verifiedReport=null;
     function pendingUpgrade(id,observed){
@@ -163,6 +163,10 @@
     }
     function renderStatus(){
       receiverRows.replaceChildren();
+      const tracker=observations.get('tracker');
+      trackerNotice.textContent=tracker?.entries?.some(e=>['install','unload','recover'].includes(e.action))
+        ? 'Tracker uses the front panel serial port at startup. Panel controls require Tracker-compatible firmware. LOAD does not flash the panel. UNLOAD returns the port to the stock display.'
+        : '';
       const ids=new Set([...importedVersions.keys(),...observations.keys()]);
       for(const id of [...ids].sort()){
         const observed=observations.get(id);
@@ -209,6 +213,7 @@
       receiverTable.appendChild(packageHeader(true));
       receiverTable.appendChild(receiverRows);
       receiverBody.appendChild(receiverTable);
+      receiverBody.appendChild(trackerNotice);
       receiverPanel.appendChild(receiverBody);
       root.appendChild(receiverPanel);
     }
@@ -272,18 +277,26 @@
         for(let attempt=0; ;attempt++){
           // An overlapping clock check or panel read owns the device. Retry
           // only a refused read. No action or timed-out request is replayed.
+          let transientReads=0;
           for(const delay of [0,750,2000,4000,8000,12000,12000]){
             if(delay){
-              receiverNotice.textContent='Receiver busy. Waiting to read widget status…';
+              receiverNotice.textContent=report?.error==='DEVICE_BUSY'
+                ? 'Receiver busy. Waiting to read widget status…'
+                : 'Receiver connection interrupted. Retrying widget status…';
               await waitForStatus(delay);
               if(closed||refreshAfterImport&&!operation)return;
             }
             report=await request('/api/widgets/manager/status','GET');
             if(closed||refreshAfterImport&&!operation)return;
-            if(report?.ok===true||report?.error!=='DEVICE_BUSY')break;
+            if(report?.ok===true)break;
+            if(report?.error==='DEVICE_BUSY')continue;
+            if(!['RECEIVER_CHANNEL_FAILED','SSH_OBSERVATION_TIMEOUT','WIDGET_STATUS_UNAVAILABLE'].includes(report?.error)
+                ||++transientReads>=2)break;
           }
           if(report?.ok!==true){
             const reason=report?.error;
+            if(reason==='DESKTOP_HOST_SESSION_REQUIRED')throw Error('Desktop session unavailable. Restart Ascent Control to reconnect Widget Manager.');
+            if(reason==='RECEIVER_CHANNEL_FAILED')throw Error('Receiver connection failed. Check USB networking and refresh widget status.');
             if(reason==='DEVICE_BUSY')throw Error('Receiver is still busy. Refresh widget status when the current operation finishes.');
             if(reason==='WIDGET_BOOT_CHANGED'||reason==='RECEIVER_BINDING_CHANGED')
               throw Error('Receiver session changed. Refresh the selected receiver.');

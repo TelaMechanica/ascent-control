@@ -2660,11 +2660,6 @@ function bindMaxEthernet(){
   };
 }
 
-const clockLabels={pending:'WAITING FOR VERIFIED RECEIVER',syncing:'SYNCHRONIZING UTC',
-    synchronized:'UTC SYNCHRONIZED · RTC POWER-OFF RETENTION NOT VERIFIED',
-    unavailable:'UTC SYNCHRONIZATION UNAVAILABLE · WILL RETRY',busy:'WAITING FOR RECEIVER OPERATION',
-    needs_enrollment:'RECEIVER SSH ENROLLMENT REQUIRED · WILL RETRY',pc_clock_invalid:'PC CLOCK IS NOT VALID · WILL RETRY',
-    write_unconfirmed:'CLOCK CHANGE NOT CONFIRMED · RECONNECT TO RECHECK'};
 function renderDevice(){
   const i=ident(); const s=state.status; const d=state.devices||{}; const c=state.activeConnection?.candidate||{};
   const pd=productDoc(); const t=state.activeConnection?.transport||{};
@@ -2785,8 +2780,6 @@ function renderDevice(){
     +kv('Link',s?.link||'OFFLINE',false)
     +kv('Serial',i?.serial_number||'—')
     +kv('Hardware',i?.hardware||'—')
-    +(clockLabels[state.connections?.clock_sync?.state]
-      ?`<div class="kv"><span>Receiver clock</span><span id="receiverClockStatus">${esc(clockLabels[state.connections.clock_sync.state])}</span></div>`:'')
     +`</div></div>`;
 
   if(['air','camera_hub'].includes(state.capabilities?.role)){
@@ -7038,8 +7031,6 @@ function showConnectProblem(message){
 
 async function refreshConnections(){
   state.connections=await fetchJson('/api/connections',true);
-  const clock=$('#receiverClockStatus');
-  if(clock)clock.textContent=clockLabels[state.connections?.clock_sync?.state]||'STATUS UNAVAILABLE';
   const sel=$('#connectionSelect'); if(!sel)return;
   const prev=sel.value||'auto'; const cs=state.connections?.candidates||[];
   const profiles=state.connections?.network_profiles||[];

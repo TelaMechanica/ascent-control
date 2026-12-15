@@ -1,5 +1,13 @@
 # Current status
 
+## AC and AC+ 0.51.6 candidate
+
+The Windows host now recognizes the dedicated Widget Manager status GET
+from its trusted desktop view. A transient channel failure can repeat a
+status read once. Widget actions are never replayed. Tracker explains
+front panel ownership. Device Info no longer displays the clock row.
+Background clock recovery remains enabled.
+
 ## AC and AC+ 0.51.5 candidate
 
 Ascent VRX Max HF and WF on 19.2.17 use the same verified external

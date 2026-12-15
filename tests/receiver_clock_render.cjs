@@ -14,7 +14,7 @@ for (const [state, wording] of [
   ui.state.connections = {clock_sync: {state}};
   ui.renderDevice();
   const html = ctx.document.querySelector('#content').innerHTML;
-  assert(html.includes('id="receiverClockStatus"'), state);
-  assert(html.includes(wording), state);
-  assert(!html.includes('&lt;span id="receiverClockStatus"'), state);
+  assert(!html.includes('receiverClockStatus'), state);
+  assert(!html.includes(wording), state);
+  assert(!html.includes('Receiver clock'), state);
 }

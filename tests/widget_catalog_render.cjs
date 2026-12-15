@@ -278,6 +278,22 @@ function mount(request, options={}){
   assert.equal(stale.timers.size,0);
   stale.page.close();
  }
+ {
+  let reads=0;
+  const view=mount(async(path,method)=>{
+   assert.equal(method,'GET');
+   reads++;
+   return {ok:false,error:'RECEIVER_CHANNEL_FAILED'};
+  },{advanced:false,selectedTarget:receiver});
+  await flush();
+  assert(view.root.textContent.includes('Retrying widget status'));
+  const [resume]=view.timers.values();
+  resume();await flush();
+  assert.equal(reads,2);
+  assert(view.root.textContent.includes('Check USB networking'));
+  assert(!button(view.root,'Load'));
+  view.page.close();
+ }
  const lifecycleWidgets=mount(async()=>({ok:true,receiver_session,receiver,installed_version:'2.10.2',
   available_releases:[{id:'old-unload',version:'2.10.2',action:'unload'}],
   lifecycle:{schema:'ascent.widget.lifecycle.v1',receiver,widgets:{netrunner:{receiver_state:'present',receiver_payload_version:'2.10.2',operations:{
@@ -808,6 +824,7 @@ function mount(request, options={}){
       legacy:present,startup:present,operations:{[present?'unload':'load']:offer}}}}};
   },{advanced:false,selectedTarget:receiver});
   await flush();
+  assert(view.root.textContent.includes('Tracker-compatible firmware'));
   await button(view.root,loaded?'Unload':'Load').onclick();
   assert.equal(action.widget_id,'tracker');
   assert.equal(action.release_id,'tracker-max-wf-station');
