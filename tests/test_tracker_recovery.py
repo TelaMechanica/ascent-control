@@ -863,3 +863,71 @@ def test_dual_profile_station_requires_signed_coverage(rig, monkeypatch, variant
         apply('unload')
         assert (rig.held / 'position.conf').read_bytes() == b'never transfer'
         assert rig.rtc.read_bytes() == b'rtc'
+
+
+@pytest.mark.skipif(not Path('/proc/self/fd').exists(), reason='Linux descriptor fixture')
+@pytest.mark.parametrize('case', ['return', 'unknown', 'wrong_parent', 'other_owner',
+                                  'wrong_stock', 'no_ack', 'timeout', 'replaced', 'wrong_bridge', 'bad_ack'])
+def test_panel_status_handoff(tmp_path, case):
+    import fcntl
+    import time
+    from ascent_core import tracker_station as station
+    uart, gui, port = (tmp_path/name for name in ('tty', 'GlassesUI', 'lock'))
+    uart.touch()
+    gui.touch(mode=0o755)
+    proc = tmp_path/'proc'
+    for pid in ('21', '22', '23', '24'):
+        (proc/pid/'fd').mkdir(parents=True)
+    bridge = proc/'22'
+    (bridge/'exe').write_bytes(b'other' if case == 'wrong_bridge' else b'bridge')
+    (bridge/'status').write_text('PPid: 99\n' if case == 'wrong_parent' else 'PPid: 21\n')
+    (bridge/'fd/5').symlink_to(uart)
+    (proc/'21/fd/3').symlink_to(port)
+    if case == 'other_owner':
+        (proc/'24/fd/5').symlink_to(uart)
+    # Use real lease descriptors and locks, with synthetic process identities.
+    raw = station._package_probe(BOOT)
+    assert 'panel_mode=observe' in raw
+    assert 'panel_mode=restore' not in raw
+    code = raw[raw.index('base=/usrdata'):raw.index('check_system()')]
+    code += raw[raw.index('uart_released()'):raw.index('unbound_socket()')]
+    code = (code.replace('/proc/', str(proc)+'/').replace(str(proc)+'/self/', '/proc/self/')
+            .replace('/dev/ttyS0', str(uart)).replace('/ar8030soc/GlassesUI', str(gui))
+            .replace('/tmp/esp/lock', str(port)).replace('/usrdata/ascent/widgets', str(tmp_path/'widgets'))
+            .replace('/etc/init.d', str(tmp_path/'init')).replace('/tmp/ascent-tracker', str(tmp_path/'run'))
+            .replace('42c3e80cf633d5918de717482d7124eca1523469e70b9e638dfa91df2e6714b0',
+                     sha256(b'bridge').hexdigest()).replace('sleep 1', 'sleep .05'))
+    command = ['sh', '-ec', code + 'panel_mode=$1; idle', 'sh']
+    with port.open('xb', buffering=0) as owner:
+        owner.write(b'foreign\n' if case == 'unknown' else b'panel-status-v1:21:23\n')
+        allowed = case not in ('unknown', 'wrong_parent', 'other_owner', 'wrong_bridge')
+        assert (subprocess.run([*command, 'observe']).returncode == 0) == allowed
+        assert subprocess.run([*command, 'closed']).returncode != 0
+        if not allowed:
+            assert subprocess.run([*command, 'restore']).returncode != 0
+            return
+        with subprocess.Popen([*command, 'restore']) as client:
+            until = time.monotonic() + 3
+            while True:
+                try:
+                    fcntl.flock(owner, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    fcntl.flock(owner, fcntl.LOCK_UN)
+                except BlockingIOError:
+                    break
+                assert client.poll() is None and time.monotonic() < until
+                time.sleep(.005)
+            if case != 'timeout':
+                (bridge/'fd/5').unlink()
+                port.unlink()
+                stock = proc/('24' if case == 'wrong_stock' else '23')
+                (stock/'exe').symlink_to(gui)
+                (stock/'fd/5').symlink_to(uart)
+                if case == 'replaced':
+                    port.write_bytes(b'foreign\n')
+                if case != 'no_ack':
+                    if case == 'bad_ack':
+                        owner.write(b'changed\n')
+                    owner.write(b'stock-returned\n')
+            assert (client.wait(timeout=3) == 0) == (case == 'return')
+            if case == 'replaced':
+                assert port.read_bytes() == b'foreign\n'

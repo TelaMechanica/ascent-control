@@ -90,7 +90,7 @@ def _probe(service, reviewed_target, boot_id, script):
 def _inspect(service, reviewed_target, boot_id, action):
     script = recovery._command(boot_id, 'backup').removesuffix(recovery._CAPTURE)
     if action != 'unload':
-        script = script.removesuffix(recovery._LIVE) + recovery._RESUMABLE + """
+        script = script.removesuffix(recovery._LIVE) + '\npanel_mode=observe\n' + recovery._RESUMABLE + """
 if [ "$resume" = yes ]; then echo TRACKER_RESUME; exit 0; fi
 """
     reply = _probe(service, reviewed_target, boot_id, script + '\necho TRACKER_READY\n')
@@ -227,6 +227,7 @@ def _package_probe(boot_id, version=tracker_bench.STATION_VERSION):
     # The previous release may be parked before its first retirement move.
     # Let the retained archive verify and restore that generation.
     return base + f'''
+panel_mode=observe
 if [ -L "$held/station-settings/current" ] &&
    [ "$(readlink "$held/station-settings/current")" = "{recovery._CURRENT}" ]; then
     exit 76

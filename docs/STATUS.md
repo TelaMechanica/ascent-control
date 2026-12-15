@@ -1,5 +1,17 @@
 # Current status
 
+## Tracker loading with an independent display
+
+At 1caeea6, an active independent status bridge could hide Tracker LOAD.
+Status now recognizes a compatible bridge without interrupting the display.
+Only a confirmed operation can request the port. It waits for the original
+stock process to regain exclusive ownership before continuing. Unknown
+owners, changed leases and missing acknowledgements stop the change.
+
+The shell and serial fixtures cover observation and handback. The provider
+requires separate provisioning and physical qualification. No firmware,
+installed application or widget release changes are included.
+
 ## Widget Manager after a receiver change
 
 At 80c03a5, switching away and back during an upgrade or rollback could

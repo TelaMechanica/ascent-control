@@ -259,9 +259,57 @@ uart_released() {
     done
     return 0
 }
-idle() {
+# Only the independent status bridge may yield to an absent Tracker.
+# Observe without interrupting the display. A confirmed restore requests
+# handback on this lease inode under the existing Tracker install lock.
+panel_handoff() (
+    absent "$root" && absent "$main" && absent "$settings" || return 1
+    ordinary "$port" && test "$(wc -c < "$port")" -le 64 || return 1
+    exec 4<"$port"
+    lease=/proc/self/fd/4
+    test "$lease" -ef "$port" || return 1
+    line=$(cat "$lease") || return 1
+    case "$line" in *[!a-z0-9:-]*) return 1;; esac
+    printf '%s\n' "$line" | grep -Eq '^panel-status-v1:[1-9][0-9]*:[1-9][0-9]*$' || return 1
+    test "$(wc -c < "$lease")" = "$((${#line}+1))" || return 1
+    stock=${line##*:}
+    parent=${line%:*}
+    parent=${parent#*:}
+    owns=no
+    for fd in /proc/"$parent"/fd/*; do
+        if test "$fd" -ef "$lease"; then owns=yes; break; fi
+    done
+    test "$owns" = yes || return 1
+    uart=
+    for fd in /proc/[0-9]*/fd/*; do
+        test "$fd" -ef /dev/ttyS0 || continue
+        test -z "$uart" || return 1
+        uart=$fd
+    done
+    test -n "$uart" || return 1
+    bridge=${uart%/fd/*}
+    test "$(awk '/^PPid:/ {print $2}' "$bridge/status")" = "$parent" || return 1
+    test "$(digest "$bridge/exe")" = 42c3e80cf633d5918de717482d7124eca1523469e70b9e638dfa91df2e6714b0 || return 1
+    ordinary "$port" && test "$port" -ef "$lease" && test "$(cat "$lease")" = "$line" || return 1
+    test "$panel_mode" = observe && return 0
+    test "$panel_mode" = restore || return 1
+    flock -nx 4 || return 1
+    n=0
+    until absent "$port" && test "$(tail -n 1 "$lease")" = stock-returned; do
+        test "$n" -lt 10 || return 1
+        sleep 1
+        n=$((n+1))
+    done
+    test "$(cat "$lease")" = "$(printf '%s\nstock-returned' "$line")" || return 1
     uart_released || return 1
-    for f in "$run/bridge.pid" "$run/settings.pid" "$port"; do
+    for fd in /proc/"$stock"/fd/*; do
+        if test "$fd" -ef /dev/ttyS0; then return 0; fi
+    done
+    return 1
+)
+panel_mode=closed
+idle() {
+    for f in "$run/bridge.pid" "$run/settings.pid"; do
         absent "$f" || return 1
     done
     for exe in /proc/[0-9]*/exe; do
@@ -271,6 +319,11 @@ idle() {
         absent "$f" && continue
         test "${1:-}" = stopping && unbound_socket "$f" || return 1
     done
+    if absent "$port"; then
+        uart_released
+    else
+        test -z "${1:-}" && panel_handoff
+    fi
 }
 unbound_socket() {
     test "$(readlink -f "$run")" = "$run" && test ! -L "$1" && test -S "$1" || return 1
@@ -652,6 +705,7 @@ def _verification_script(inventory=None, *, selecting=False):
 # Stage the grid separately so resume and subsequent restore take the same path.
 _GRID = 'c02a6eb70a7a78efebe5adf3ade626eb75390e170bb8b3f36136a2c28f5326a0'
 _SEED = r"""
+panel_mode=restore
 for entry in "$root" "$held" "$retired" "$main" "$settings" "$init/.acplus-tracker-paused"; do
     absent "$entry"
 done
@@ -696,6 +750,8 @@ def _command(boot_id, operation, payload=None, *, inventory=None, incoming=None)
     else:
         _require(payload is None)
         action = _LIVE + (_CAPTURE if operation == 'backup' else _DETACH)
+    if operation == 'restore':
+        base += '\npanel_mode=restore\n'
     return netrunner_boot_guard(boot_id) + base + action
 
 
@@ -707,6 +763,7 @@ def _rollback_parked(boot_id, candidate, legacy, destination=None):
     """
     _require(boot_id and type(candidate) is StationInventory and _bundle(legacy, inventory=destination) == legacy)
     check = r"""
+panel_mode=restore
 absent "$root"
 absent "$retired"
 absent "$main"
