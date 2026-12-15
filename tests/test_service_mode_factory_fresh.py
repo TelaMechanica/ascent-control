@@ -15,7 +15,8 @@ firmware designation drop, or a re-introduced attempt gate) turns this red.
 """
 import pytest
 
-from test_service_mode_activate import _wire  # reuses the real-wiring harness
+# Import the autouse fixture too. Keep test audit data outside the runtime tree.
+from test_service_mode_activate import _isolate_service_mode_audit, _wire
 
 
 # (label, target, install platform) -- exact catalog identifiers, factory versions.
