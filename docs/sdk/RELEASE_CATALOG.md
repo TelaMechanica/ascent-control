@@ -176,7 +176,7 @@ The Mapster adapter accepts a newer first-party desktop provider with the
 same reviewed file layout, SDK contract and exact Max 1.2.3 receiver bundle.
 It grants no new capabilities. A changed engine, different hardware contract
 or new host operation still needs an adapter review. Picker and NetRunner have separate policies below.
-Tracker retains its bundled admission rules.
+Tracker station updates use the separate checks below.
 
 1. Verify and retain the signed package as above. Use the
    `OfficialWidgetUpdates` directory beneath the fixed application configuration
@@ -238,3 +238,28 @@ paired receipt under the receiver lock without restarting Wi-Fi or rewriting
 settings. Missing or changed components prevent a receipt-only switch.
 Refresh after an uncertain result and check the reported receiver version
 before acting again. The Ascent VRX storage handoff remains separate.
+
+
+## Reviewed Tracker station updates
+
+Use `reviewed-tracker-v1.json` in the same private directory. Approve the
+exact station package only after reviewing its contents. Use the same policy
+for startup and for `--restore-retained` in a fresh process. The desktop checks
+the existing Tracker Home digest and requires a distinct station tree and
+settings identity. Keep the prior import and approval for rollback where the
+selected profile supports that release. Tracker 0.2.0 targets Ascent VRX Max WF.
+A newer station must declare both Max profiles explicitly to be considered
+on Ascent VRX Max HF. The selected hardware and firmware still have to match.
+The Ascent VRX and Ascent VRX Pro do not support Tracker.
+
+## After upgrading the desktop
+
+Keep the retained ZIPs and approval files. On startup each adapter verifies
+the publisher, catalog history, ZIP bytes and approval digest for every
+selected release. When a release now matches a bundled catalog entry exactly,
+the desktop keeps its built-in registration and continues checking the other
+approvals. This lets a later compatible version load without removing a prior
+approval. A missing or altered retained ZIP, a mismatched digest or an entry
+for another widget still invalidates that widget's update batch. The bundled
+releases remain available. Restore the matching package and recheck the
+approval before restarting.

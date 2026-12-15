@@ -1071,9 +1071,27 @@ active_ui() {
     [ "$tick" -le "$now" ] && [ "$((now-tick))" -le 3000 ] || return 1
     executable=$(sha256sum "/proc/$pid/exe") || return 1
     [ "${executable%% *}" = 4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06 ] &&
-    grep -qF "$root/libascent_native_qt_overlay.so" "/proc/$pid/maps"
+    mapped_overlay
 }
-"""
+mapped_overlay() {
+    current="$root/libascent_native_qt_overlay.so"
+    prior=/usrdata/ascent/.industrial-before-shared/libascent_native_qt_overlay.so
+    for library in "$current" "$prior"; do
+        [ -f "$library" ] && [ "$(readlink -f "$library")" = "$library" ] || return 1
+        checksum=$(sha256sum "$library") || return 1
+        [ "${checksum%% *}" = @OVERLAY_SHA@ ] || return 1
+        inode=$(ls -i "$library" | awk '{print $1}')
+        [ -n "$inode" ] || return 1
+        if awk -v inode="$inode" -v path="$library" '
+            ("i" $5) == ("i" inode) && $6 == path && NF == 6 {found=1}
+            END {exit !found}
+        ' "/proc/$pid/maps"; then
+            return 0
+        fi
+    done
+    return 1
+}
+""".replace('@OVERLAY_SHA@', _CLASSIC_SHARED_FILES['libascent_native_qt_overlay.so'])
 
 
 CLASSIC_OVERLAY_STATUS_COMMAND = _CLASSIC_OVERLAY_PROBE + """

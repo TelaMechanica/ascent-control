@@ -164,22 +164,38 @@ def _configure_updates(directory, widget):
         _activate(store, settings['packages'], widget)
 
 
+def _pending_reviews(store, approved, widget):
+    """Reverify every retained approval, including releases the host now bundles."""
+    from . import tracker_bench as bench
+
+    bundled = {row['package']['name']: row for row in validate_catalog(store.baseline)['releases']
+               if row['widget'] == widget}
+    catalog = bench._active_catalog
+    for name, digest in approved.items():
+        raw, package = store.snapshot(name, digest)
+        if catalog is not None and catalog != raw:
+            raise PackageInvalid('Catalog changed during startup')
+        catalog = raw
+        row = verify_package(raw, name, package, previous=store.baseline)
+        if row['widget'] != widget:
+            raise PackageInvalid('Approval belongs to a different widget')
+        if row == bundled.get(name):
+            # An exact bundled row already has a host adapter. Keep its ZIP
+            # available for rollback without registering its provider twice.
+            continue
+        yield raw, name, digest, package, row
+
+
 def _activate_tracker(store, approved):
     # Accept independently versioned station payloads for the existing Home adapter.
     from . import tracker_bench as bench, tracker_payload, tracker_station as station
     if (type(approved) is not dict or not 1 <= len(approved) <= 32
             or store.baseline != bench.station_catalog() or station.EXTRA_INVENTORIES):
         raise PackageInvalid('Invalid Tracker activation request')
-    catalog = bench._active_catalog
     inventories, packages, pins, profiles = {}, {}, {}, {}
     settings = {station.PACKAGED.current, station.recovery._CURRENT}
     trees = {station.PACKAGED.tree, station.recovery._TREE}
-    for name, digest in approved.items():
-        raw, data = store.snapshot(name, digest)
-        if catalog is not None and catalog != raw:
-            raise PackageInvalid('Catalog changed during startup')
-        catalog = raw
-        entry = verify_package(raw, name, data, previous=store.baseline)
+    for catalog, name, digest, data, entry in _pending_reviews(store, approved, 'tracker'):
         version = entry['version']
         provider = entry['provider']
         if (entry['widget'] != 'tracker' or name in bench.BUNDLES
@@ -187,7 +203,7 @@ def _activate_tracker(store, approved):
                 or provider['name'] != bench.STATUS_DESKTOP_BUNDLE
                 or provider['sha256'] != bench.BUNDLES[bench.STATUS_DESKTOP_BUNDLE][1]):
             raise PackageInvalid('Incompatible Tracker Home adapter')
-        package = tracker_payload.prepare(raw, name, data, profile='vrx.max.wf')
+        package = tracker_payload.prepare(catalog, name, data, profile='vrx.max.wf')
         inventory = package.inventory
         if inventory.current in settings or inventory.tree in trees:
             raise PackageInvalid('Ambiguous Tracker station identity')
@@ -197,6 +213,8 @@ def _activate_tracker(store, approved):
         inventories[version] = inventory
         packages[version] = name
         pins[name] = (version, digest)
+    if not inventories:
+        return
     # Server has not started. Publish only once every reviewed ZIP passes.
     bench.BUNDLES = {**bench.BUNDLES, **pins}
     bench.STATION_PACKAGES = {**bench.STATION_PACKAGES, **packages}
@@ -262,13 +280,7 @@ def _activate(store, approved, widget):
     reviews = {}
     kits = set()
     providers = {}
-    catalog = bench._active_catalog
-    for name, digest in approved.items():
-        raw, package = store.snapshot(name, digest)
-        if catalog is not None and catalog != raw:
-            raise PackageInvalid('Catalog changed during startup')
-        catalog = raw
-        row = verify_package(raw, name, package, previous=store.baseline)
+    for catalog, name, digest, package, row in _pending_reviews(store, approved, widget):
         version = row['version']
         provider = row['provider']
         desktop = provider['name']
@@ -310,6 +322,8 @@ def _activate(store, approved, widget):
         reviews[desktop] = review
         providers[version] = review.digest
 
+    if not additions:
+        return
     # No server threads exist yet. Publish only after every snapshot validates.
     bench.UNIFIED_WIDGET_SPECS = {**bench.UNIFIED_WIDGET_SPECS, **additions}
     bench.UNIFIED_WIDGETS = frozenset(bench.UNIFIED_WIDGET_SPECS)

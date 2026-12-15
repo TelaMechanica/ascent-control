@@ -1,4 +1,6 @@
 """First-generation Widget Manager routing. No network or hardware."""
+import hashlib
+import subprocess
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -318,3 +320,52 @@ def test_shared_upload_checks_both_parts_before_execution(tmp_path):
     r = subprocess.run(['sh','-c',launcher], input=upload.payload, cwd=tmp_path, capture_output=True)
     assert r.returncode == 0 and r.stdout == b'AC_WIDGET_READY_V1\n'
     assert target.read_bytes() == payload
+
+
+@pytest.mark.parametrize('case', [
+    'current', 'retained', 'deleted', 'stale', 'hidden', 'unloaded',
+    'unrelated', 'wrong_inode', 'changed_prior', 'changed_current', 'symlink',
+    'missing_prior', 'missing_current', 'current_only',
+])
+def test_overlay_attachment_after_directory_move(tmp_path, case):
+    base = tmp_path / 'usrdata/ascent'
+    current = base / 'native-widgets-v1'
+    prior = base / '.industrial-before-shared'
+    proc = tmp_path / 'proc/123'
+    temp = tmp_path / 'tmp'
+    for folder in (current, prior, proc, temp, base / 'widget_state'):
+        folder.mkdir(parents=True)
+    lib = 'libascent_native_qt_overlay.so'
+    (current / '.enabled').touch()
+    (temp / 'ascent_native_widgets.enable').touch()
+    (proc.parent / 'uptime').write_text('100 0\n')
+    (proc / 'exe').write_bytes(b'fixture')
+    (temp / 'ascent_native_overlay_bridge_status').write_text(
+        f'pid=123\nnative_overlay_ms={90000 if case == "stale" else 99900}\n'
+        f'attached=1\nmap_hidden={int(case == "hidden")}\n')
+    if case == 'unloaded':
+        (base / 'widget_state/mapster.unloaded').touch()
+    for folder in (current, prior):
+        (folder / lib).write_bytes(b'overlay')
+    mapped = (current if case in ('current', 'current_only') else prior) / lib
+    if case == 'symlink':
+        mapped.unlink()
+        mapped.symlink_to(current / lib)
+    if case in ('changed_prior', 'changed_current'):
+        ((prior if case == 'changed_prior' else current) / lib).write_bytes(b'other')
+    inode = mapped.stat().st_ino + int(case == 'wrong_inode')
+    if case in ('current_only', 'missing_prior'):
+        (prior / lib).unlink()
+    if case == 'missing_current':
+        (current / lib).unlink()
+    suffix = {'deleted': ' (deleted)', 'unrelated': '.backup'}.get(case, '')
+    (proc / 'maps').write_text(f'1000-2000 r-xp 00000000 08:01 {inode} {mapped}{suffix}\n')
+    command = ms.CLASSIC_OVERLAY_STATUS_COMMAND
+    for path in ('/tmp/', '/proc/', '/usrdata/'):
+        command = command.replace(path, str(tmp_path) + path)
+    command = command.replace('4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06',
+                              hashlib.sha256(b'fixture').hexdigest())
+    command = command.replace(ms.CLASSIC_STOCK_FILES[lib], hashlib.sha256(b'overlay').hexdigest())
+    result = subprocess.check_output(['sh', '-c', command], text=True)
+    expected = 'ATTACHED' if case in ('current', 'current_only', 'retained') else 'UNVERIFIED'
+    assert result == f'MAPSTER_OVERLAY_{expected}\n'

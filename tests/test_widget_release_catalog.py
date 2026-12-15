@@ -786,7 +786,7 @@ def test_signed_mapster_snapshot_requires_approval_and_complete_import(signed_st
 def test_signed_tracker_requires_distinct_station_and_identical_home(signed_store, monkeypatch, tmp_path, change):
     from ascent_core import tracker_bench as bench, tracker_payload, tracker_station as station
     from ascent_core import widget_update_store as updates
-    prior, _ = tracker_fixture()
+    prior, previous = tracker_fixture()
     new, data = tracker_fixture(change, version='0.2.1')
     base = encode(doc(prior))
     raw = encode(doc(prior, new, sequence=2))
@@ -819,7 +819,31 @@ def test_signed_tracker_requires_distinct_station_and_identical_home(signed_stor
     assert not station.EXTRA_INVENTORIES and not station.EXTRA_PROFILES and name not in bench.BUNDLES
     assert not bench.manager_release_supported('tracker', 'update', 'tracker-max-wf-0.2.1')
     inventory.tree = 'new'
-    updates._activate_tracker(store, approved)
+    old_name = prior['package']['name']
+    store.retain(*signed_store.inputs(raw, prior, previous))
+    with pytest.raises(PackageInvalid):
+        updates._activate_tracker(store, {**approved, old_name: '0' * 64})
+    assert not station.EXTRA_INVENTORIES and name not in bench.BUNDLES
+    # The local policy kept the old release for rollback. The newer desktop
+    # already bundles its adapter. Either policy order must still load the update.
+    retained = {old_name: digest(previous)}
+    policy = {**approved, **retained} if change else {**retained, **approved}
+    if change == 'dual':
+        # A fresh restore process must load the same independent approvals as the host.
+        library = tmp_path / 'restored'
+        monkeypatch.setattr(distribution.sys, 'argv', [
+            'distribution', '--restore-retained', str(tmp_path), signed_store.fingerprint,
+            name, digest(data), '--output-directory', str(library)])
+        with pytest.raises(SystemExit):
+            distribution.main()
+        assert not library.exists()
+        (tmp_path / 'reviewed-tracker-v1.json').write_bytes(encode(dict(
+            fingerprint=signed_store.fingerprint, packages=policy)))
+        distribution.main()
+        assert (library / name).read_bytes() == data
+    else:
+        updates._activate_tracker(store, policy)
+    assert bench.HOME_PROVIDERS.count(old_name) == 1
     assert station.EXTRA_PROFILES['0.2.1'] == package.profiles
     assert station.package_supported('0.2.1', 'vrx.max.wf', 'Ascent_VRX_Max_19_2_17')
     assert station.package_supported('0.2.1', 'vrx.max.hf', 'Ascent_VRX_Max_19_2_17') == (change == 'dual')
@@ -885,3 +909,36 @@ def test_signed_support_source_is_scoped_and_preserves_original(tmp_path, monkey
     (tmp_path / base).unlink()
     monkeypatch.setattr(bench, '_active_catalog', None)
     assert bench.support_source(tmp_path, base) == base
+
+
+@pytest.mark.parametrize('widget', ['picker', 'tracker'])
+def test_host_catches_up_to_signed_package_without_registering_twice(widget, signed_store, monkeypatch):
+    from ascent_core import tracker_bench as bench, widget_update_store as updates
+    from ascent_core import tracker_station as station, reviewed_views as views
+    if widget == 'tracker':
+        row, data = tracker_fixture()
+    else:
+        row, data, _ = fixture('1.2.9')
+    base = encode(doc(row))
+    name = row['package']['name']
+    store = signed_store.open(base)
+    store.retain(*signed_store.inputs(base, row, data))
+    monkeypatch.setattr(bench, 'station_catalog', lambda: base)
+    monkeypatch.setattr(bench, '_active_catalog', None)
+
+    def apply(policy):
+        if widget == 'tracker':
+            updates._activate_tracker(store, policy)
+        else:
+            updates._activate(store, policy, widget)
+
+    original = bench.UNIFIED_WIDGET_SPECS, bench.BUNDLES, views.REVIEWS, station.EXTRA_INVENTORIES
+    with pytest.raises(PackageInvalid):
+        apply({name: '0' * 64})
+    with pytest.raises(PackageInvalid):
+        updates._activate(store, {name: digest(data)}, 'mapster')
+    apply({name: digest(data)})
+    assert all(a is b for a, b in zip(original, (
+        bench.UNIFIED_WIDGET_SPECS, bench.BUNDLES, views.REVIEWS, station.EXTRA_INVENTORIES)))
+    assert bench._active_catalog is None
+    assert store.snapshot(name, digest(data)) == (base, data)
