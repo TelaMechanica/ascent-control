@@ -1446,6 +1446,34 @@ fi
         'payload.sha256', 'uart-launch.sh', 'ui-launch.sh',
     )
 
+    def _classic_startup_version(self, enrollment, boot_id):
+        """Read the installed shared-startup version under the bound boot.
+
+        Routes a 1.2.10/1.2.11/1.2.12 host, or an interrupted prefix (which keeps
+        its pre-transition payload), to the worker that completes it. Returns None
+        when no verified shared payload is present.
+        """
+        from io import BytesIO
+        from .picker_unload import CLASSIC_STARTUP_PAYLOADS
+        if not isinstance(boot_id, str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id):
+            raise AccessDenied('WIDGET_HOST_PAYLOAD_UNVERIFIED')
+        boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 70'
+        root = '/usrdata/ascent/native-widgets-v1'
+        command = (f'{boot_guard}\n'
+                   f'test -f "{root}/payload.sha256" && test ! -L "{root}/payload.sha256" || exit 5\n'
+                   f'sha256sum "{root}/payload.sha256"')
+        with self._authenticated_args(
+                enrollment.target, enrollment.host_public_key, enrollment.credential,
+                enrollment.check, stdin=True, channel_timeout=20) as (args, env):
+            enrollment.check()
+            reply = self._classic_picker_transfer(enrollment, args, env, command, BytesIO(b''))
+        if reply.get('rc') == 70:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if reply.get('rc') != 0:
+            return None
+        fields = reply.get('stdout', '').split()
+        return CLASSIC_STARTUP_PAYLOADS.get(fields[0]) if fields else None
+
     def _provision_classic_widget_host(self, enrollment, startup, boot_id, *, transition=None):
         """Provision common startup files for the first-generation Ascent VRX.
 
@@ -1463,11 +1491,19 @@ fi
             raise AccessDenied('WIDGET_HOST_PAYLOAD_UNVERIFIED')
         worker = 'change-classic-startup.sh' if transition else 'stage-classic-startup.sh'
         files = self._CLASSIC_WIDGET_HOST_FILES
-        expected = (LEGACY_ARCHIVES['classic-widget-startup-1.2.11.zip'] if transition == 'rollback'
-                    else CLASSIC_ARCHIVES[CLASSIC_STARTUP_KIT])
+        # Each transition step is one pinned (kit, stage-worker) pair. Upgrade
+        # advances 1.2.10->1.2.11 (observer worker) or 1.2.11->1.2.12 (display
+        # worker); rollback reverses each with the same worker and the lower kit.
+        kit12, stage12 = CLASSIC_ARCHIVES[CLASSIC_STARTUP_KIT], CLASSIC_ARCHIVES[CLASSIC_STARTUP_WORKER]
+        kit11 = LEGACY_ARCHIVES['classic-widget-startup-1.2.11.zip']
+        stage11 = LEGACY_ARCHIVES['classic-widget-stage-1.2.11.zip']
+        kit10 = LEGACY_ARCHIVES['classic-widget-startup-1.2.10.zip']
+        admitted = {'upgrade': {(kit12, stage12), (kit11, stage11)},
+                    'rollback': {(kit11, stage12), (kit10, stage11)},
+                    None: {(kit12, stage12)}}[transition]
+        pair = (hashlib.sha256(kit_bytes).hexdigest(), hashlib.sha256(worker_bytes).hexdigest())
         if (not isinstance(boot_id, str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
-                or hashlib.sha256(kit_bytes).hexdigest() != expected
-                or hashlib.sha256(worker_bytes).hexdigest() != CLASSIC_ARCHIVES[CLASSIC_STARTUP_WORKER]):
+                or pair not in admitted):
             raise AccessDenied('WIDGET_HOST_PAYLOAD_UNVERIFIED')
         boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 70'
         with ZipFile(BytesIO(kit_bytes)) as kit, ZipFile(BytesIO(worker_bytes)) as work:

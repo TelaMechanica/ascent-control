@@ -497,3 +497,45 @@ def read_prior_classic_status_kit(library):
 def read_classic_picker_startup(library):
     assets = _classic_assets(library)
     return assets[CLASSIC_STARTUP_KIT], assets[CLASSIC_STARTUP_WORKER]
+
+
+#: The payload.sha256 file digest a receiver reports for each installed shared
+#: startup version. A partial transition keeps its pre-transition payload, so
+#: this routes an interrupted prefix to the worker that completes it.
+CLASSIC_STARTUP_PAYLOADS = {
+    '7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41': '1.2.10',
+    'e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347': '1.2.11',
+    '84c66b1f4619e5714a41d0c2f651b8eebd1cc3c69179e8ab58658c3626ba19e3': '1.2.12',
+}
+
+
+def read_classic_picker_transitions(library):
+    """Startup kits and stage workers for routing 1.2.10 -> 1.2.11 -> 1.2.12.
+
+    Each worker stays paired with its own pinned kit: the 1.2.11 observer worker
+    advances/rolls back 1.2.10<->1.2.11, the 1.2.12 display worker 1.2.11<->1.2.12.
+    """
+    assets = _classic_assets(library)
+    return {
+        'kit': {'1.2.10': assets['classic-widget-startup-1.2.10.zip'],
+                '1.2.11': assets['classic-widget-startup-1.2.11.zip'],
+                '1.2.12': assets[CLASSIC_STARTUP_KIT]},
+        'stage': {'1.2.11': assets['classic-widget-stage-1.2.11.zip'],
+                  '1.2.12': assets[CLASSIC_STARTUP_WORKER]},
+    }
+
+
+def classic_startup_steps(current, direction, pieces):
+    """Ordered (kit, stage-worker) steps to reach 1.2.12, or roll back toward 1.2.10.
+
+    The final step always re-runs the destination worker, which verifies the full
+    state without reapplying when the host already matches it.
+    """
+    kit, stage = pieces['kit'], pieces['stage']
+    if direction == 'upgrade':
+        order = ['1.2.11', '1.2.12']
+        start = {'1.2.10': 0, '1.2.11': 1, '1.2.12': 1}[current]
+        return [(kit[v], stage[v]) for v in order[start:]]
+    plan = [('1.2.11', '1.2.12'), ('1.2.10', '1.2.11')]
+    start = {'1.2.12': 0, '1.2.11': 1, '1.2.10': 1}[current]
+    return [(kit[k], stage[s]) for k, s in plan[start:]]

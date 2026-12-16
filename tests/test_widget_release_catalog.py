@@ -871,8 +871,15 @@ def test_signed_tracker_requires_distinct_station_and_identical_home(signed_stor
 def test_later_picker_can_retain_only_a_complete_unchanged_support_kit(monkeypatch):
     from ascent_core import picker_unload
     row, _, provider = fixture('1.2.14')
-    original = {name: name.encode() for name in picker_unload.CLASSIC_ARCHIVES}
-    monkeypatch.setattr(picker_unload, 'CLASSIC_ARCHIVES', {k: digest(v) for k, v in original.items()})
+    # The current kit carries both transition pairs plus the 1.2.10 rollback kit.
+    two_step = ('classic-widget-stage-1.2.11.zip', 'classic-widget-startup-1.2.11.zip',
+                'classic-widget-startup-1.2.10.zip')
+    names = list(picker_unload.CLASSIC_ARCHIVES) + list(two_step)
+    original = {name: name.encode() for name in names}
+    monkeypatch.setattr(picker_unload, 'CLASSIC_ARCHIVES',
+                        {k: digest(original[k]) for k in picker_unload.CLASSIC_ARCHIVES})
+    monkeypatch.setattr(picker_unload, 'LEGACY_ARCHIVES',
+                        {**picker_unload.LEGACY_ARCHIVES, **{k: digest(original[k]) for k in two_step}})
 
     def check(kit):
         payload = zipped({**provider, **kit})

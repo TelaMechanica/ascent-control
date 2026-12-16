@@ -2361,8 +2361,24 @@ class ReceiverService:
             raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
         return reply['stdout'].rstrip('\n')
 
+    def _classic_host_version(self, reviewed_target, boot_id):
+        self._require()
+        target = self._selector.capture()
+        if (target.binding, self._widget_target_document(target)) != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        from .receiver_profiles import widget_dependency_plan
+        plan = widget_dependency_plan(target.device_name, target.hardware, target.firmware)
+        if (not plan or plan['definition_id'] != 'vrx.classic' or not target.serial_number):
+            raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            version = self._transport._classic_startup_version(enrollment, boot_id)
+            enrollment.check()
+        return version
+
     def apply_picker_classic_action(self, *, reviewed_target, library, boot_id, action):
-        from .picker_unload import read_classic_picker_kit, read_classic_picker_startup
+        from .picker_unload import (read_classic_picker_kit, read_classic_picker_startup,
+                                    read_classic_picker_transitions, classic_startup_steps)
 
         if action not in ('install', 'unload', 'update', 'recover'):
             raise AccessDenied('WIDGET_REQUEST_INVALID')
@@ -2379,10 +2395,17 @@ class ReceiverService:
         # yield a loadable layout fails closed below (shared_layout_verified), so a
         # staging receipt is never mistaken for success.
         def migrate():
-            startup = read_classic_picker_startup(library)
-            result = self._classic_widget_host_step(reviewed_target, boot_id, startup, transition='upgrade')
-            if result != 'CLASSIC_WIDGET_STARTUP_VERIFIED':
+            # Route a clean or interrupted host 1.2.10 -> 1.2.11 -> 1.2.12, each
+            # worker on its own pinned kit, verifying the full state and re-checking
+            # the boot between steps. A direct 1.2.10 -> 1.2.12 jump never happens.
+            pieces = read_classic_picker_transitions(library)
+            version = self._classic_host_version(reviewed_target, boot_id)
+            if version is None:
                 raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
+            for step in classic_startup_steps(version, 'upgrade', pieces):
+                result = self._classic_widget_host_step(reviewed_target, boot_id, step, transition='upgrade')
+                if result != 'CLASSIC_WIDGET_STARTUP_VERIFIED':
+                    raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
 
         if action == 'recover':
             if inventory.get('startup_interrupted') is not True:

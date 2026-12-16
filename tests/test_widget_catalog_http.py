@@ -663,7 +663,8 @@ def test_classic_picker_manager_verifies_lifecycle(server, monkeypatch, tmp_path
         calls.append(transition)
         return dict(rc=0, stdout='CLASSIC_WIDGET_STARTUP_VERIFIED')
 
-    transport = SimpleNamespace(_classic_picker_step=run, _provision_classic_widget_host=provision)
+    transport = SimpleNamespace(_classic_picker_step=run, _provision_classic_widget_host=provision,
+                                _classic_startup_version=lambda _enrollment, observed_boot: '1.2.11')
     service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None, enrollments=None,
                               transport=transport, enabled=lambda: True)
     identity = service._widget_target_document(target)
@@ -672,6 +673,10 @@ def test_classic_picker_manager_verifies_lifecycle(server, monkeypatch, tmp_path
     monkeypatch.setattr(service, 'picker_classic_runtime', lambda **_: {'state': 'Loaded', 'version': '1.2.0'})
     monkeypatch.setattr(picker_unload, 'read_classic_picker_kit', lambda _library: b'reviewed')
     monkeypatch.setattr(picker_unload, 'read_classic_picker_startup', lambda _library: (b'host', b'worker'))
+    # From a 1.2.11 host the single upgrade step runs the 1.2.12 display worker.
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_transitions',
+                        lambda _library: {'kit': {'1.2.10': b'k10', '1.2.11': b'k11', '1.2.12': b'host'},
+                                          'stage': {'1.2.11': b's11', '1.2.12': b'worker'}})
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
 

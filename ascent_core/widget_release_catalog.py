@@ -219,17 +219,25 @@ def support_archives(filename, *, bundled=False):
         digest = PICKER_STARTUP[CLASSIC_PICKER_KIT] if version == '1.2.12' else LEGACY_ARCHIVES[lifecycle]
         return {lifecycle: digest, **shared_startup(version)}
 
+    def two_step():
+        # A current release carries both transition pairs so a clean host can be
+        # routed 1.2.10 -> 1.2.11 -> 1.2.12 with each worker on its own pinned kit,
+        # plus the retained 1.2.10 startup as the 1.2.11 rollback target. The
+        # 1.2.11 stage and startup stay byte-identical to the prior release.
+        return {**shared_startup('1.2.11'),
+                'classic-widget-startup-1.2.10.zip': LEGACY_ARCHIVES['classic-widget-startup-1.2.10.zip']}
+
     if filename in ('ascent-netrunner-2.10.13.zip', 'ascent-netrunner-2.10.14.zip'):
         return {'classic-usb-policy-v1.zip': '31d779e7f086450df1e5f63518d2cf10415bbbd476dfc37ea6316e56ddfe2db1'}
     if filename == 'ascent-picker-1.2.13.zip':
-        return picker_kit('1.2.12')
+        return {**picker_kit('1.2.12'), **two_step()}
     if filename == 'ascent-picker-1.2.12.zip':
         return picker_kit('1.2.11')
     if filename in ('ascent-picker-1.2.10.zip', 'ascent-picker-1.2.11.zip'):
         return picker_kit('1.2.10')
     if filename == 'ascent-mapster-1.2.8.zip':
         from .mapster_status import CLASSIC_ARCHIVES, INDUSTRIAL_ARCHIVES
-        return {**CLASSIC_ARCHIVES, **INDUSTRIAL_ARCHIVES, **shared_startup('1.2.12')}
+        return {**CLASSIC_ARCHIVES, **INDUSTRIAL_ARCHIVES, **shared_startup('1.2.12'), **two_step()}
     if filename == 'ascent-mapster-1.2.7.zip':
         from .mapster_status import CLASSIC_ARCHIVES, INDUSTRIAL_ARCHIVES
         return {**CLASSIC_ARCHIVES, **INDUSTRIAL_ARCHIVES, **shared_startup('1.2.11')}
