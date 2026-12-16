@@ -2092,10 +2092,17 @@ def _mapster_receiver_reads(service, config_root=None, *, expected_release=None)
 
     release = None
 
-    def verified():
+    def installed():
+        # Opening the desktop view and reading live status must not require an
+        # active map or a working display overlay. A missing map, an idle engine
+        # or a failed overlay are reported inside the view, not treated as a
+        # reason to refuse opening it -- "a running receiver process does not
+        # establish visible map rendering", and neither does its absence prove
+        # the widget cannot open. This confirms only that the reviewed release is
+        # present and owned on the still-selected receiver and the same boot.
         nonlocal release
         inventory = _mapster_live_inventory(service, selected, boot)
-        if inventory.get('ok') is not True or inventory.get('runtime_verified') is not True:
+        if inventory.get('ok') is not True:
             raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
         if release is not None and release != inventory.get('installed_version'):
             raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
@@ -2105,10 +2112,22 @@ def _mapster_receiver_reads(service, config_root=None, *, expected_release=None)
         observed = session()
         if observed['boot_id'] != boot:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
+        return inventory, observed
+
+    def confirmed_session():
+        return installed()[1]
+
+    def verified():
+        # The strict gate for receiver-mutating or render-dependent operations
+        # (catalog, map selection, dataset deploy, RC zoom): these do need the
+        # engine actively publishing. Opening and status do not.
+        inventory, observed = installed()
+        if inventory.get('runtime_verified') is not True:
+            raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
         return observed
 
     def status():
-        verified()
+        installed()
         report = service.mapster_renderer_status(reviewed_target=selected)
         if session()['boot_id'] != boot:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
@@ -2171,7 +2190,7 @@ def _mapster_receiver_reads(service, config_root=None, *, expected_release=None)
     if config_root is not None:
         operations['mapster_deploy'] = deploy
     return dict(binding=(binding, target, boot), mapster_operations=operations,
-                mapster_reads=(current, lambda: locked(verified), lambda: locked(status)))
+                mapster_reads=(current, lambda: locked(confirmed_session), lambda: locked(status)))
 
 
 def _ethernet_cot_capability():

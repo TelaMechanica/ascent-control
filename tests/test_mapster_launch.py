@@ -36,10 +36,15 @@ def test_live_mapster_view_rechecks_receiver_boot_and_runtime():
     current, session, status = options['mapster_reads']
     assert current() == {} and session()['boot_id'] == service.boot
     assert status()['renderer'] == 'ACTIVE'
+    # A missing map / idle engine / failed overlay (runtime_verified False) must
+    # NOT prevent opening the view or reading live status -- only receiver-
+    # mutating or render-dependent operations require an actively rendering engine.
     service.running = False
-    for operation in (status, session, lambda: app._mapster_receiver_reads(service)):
-        with pytest.raises(AccessDenied, match='MAPSTER_RUNTIME_UNAVAILABLE'):
-            operation()
+    assert app._mapster_receiver_reads(service)['binding'] == (1, service.target, service.boot)
+    assert session()['boot_id'] == service.boot
+    assert status()['renderer'] == 'ACTIVE'
+    with pytest.raises(AccessDenied, match='MAPSTER_RUNTIME_UNAVAILABLE'):
+        options['mapster_operations']['mapster_catalog']()
     service.running = True
     service.boot = '87654321-1234-1234-1234-123456789abc'
     for operation in (status, session):
@@ -49,6 +54,55 @@ def test_live_mapster_view_rechecks_receiver_boot_and_runtime():
     for operation in (current, status, session):
         with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
             operation()
+
+
+def test_mapster_opens_and_reports_status_when_the_map_is_missing():
+    # Regression for "Could not open Mapster": an installed, owned Mapster on the
+    # selected receiver and boot must open (yield a binding so the discovery
+    # monitor carries receiver_boot_id/selection_epoch) even when no map is
+    # published and the display overlay has failed. The degraded state is
+    # reported, and only live operations are refused.
+    service = Service()
+    service.running = False  # runtime_verified False: idle engine, map missing
+
+    def degraded(*, reviewed_target):
+        assert reviewed_target == service.capture_mapster_view()
+        return dict(connected=True, renderer='IDLE', map=None,
+                    map_file_missing=True, overlay_failed=True, overlay_attached=False)
+
+    service.mapster_renderer_status = degraded
+    options = app._mapster_receiver_reads(service)
+    assert options['binding'] == (1, service.target, service.boot)
+    current, session, status = options['mapster_reads']
+    report = status()
+    assert report['renderer'] == 'IDLE' and report['map_file_missing'] and report['overlay_failed']
+    assert session()['boot_id'] == service.boot
+    # Live, render-dependent operations are still refused until the engine renders.
+    with pytest.raises(AccessDenied, match='MAPSTER_RUNTIME_UNAVAILABLE'):
+        options['mapster_operations']['mapster_catalog']()
+
+
+def test_mapster_sidebar_discovery_monitor_carries_binding_for_app_match():
+    # The sidebar (app.js) opens a Mapster view only if the discovery monitor it
+    # gets back matches view.boot / view.epoch, i.e. carries receiver_boot_id and
+    # selection_epoch. Those come from view.binding, which the host sets only when
+    # _mapster_receiver_reads returns (the view opened). Prove the monitor exposes
+    # them, so a map-less, idle-but-reachable Mapster is matchable and opens.
+    from types import SimpleNamespace
+    from ascent_core.reviewed_views import ReviewedViews, REVIEWS, VRX_MAPSTER
+
+    name = next(n for n, r in REVIEWS.items() if r is VRX_MAPSTER)
+    binding = SimpleNamespace(selection_epoch=7)
+    view = SimpleNamespace(url='http://127.0.0.1:5000/', release={'release_sha256': 'a' * 64},
+                           binding=(binding, {'device_id': 'fixture'}, 'boot-xyz'),
+                           process=SimpleNamespace(poll=lambda: None))
+    views = ReviewedViews()
+    views._running[name] = view
+    [monitor] = views.status()
+    assert monitor['id'] == 'mapster'
+    assert monitor['receiver_boot_id'] == 'boot-xyz' and monitor['selection_epoch'] == 7
+    assert monitor['receiver'] == {'device_id': 'fixture'}
+    assert monitor['url'] == 'http://127.0.0.1:5000/'
 
 
 def test_mapster_discards_renderer_reply_after_reboot():
@@ -239,10 +293,14 @@ def test_vrx_sidebar_uses_manager_evidence_when_waiting_for_first_map(tmp_path, 
     service.mapster_catalog = lambda **kw: {'maps': []}
     review = INDUSTRIAL_MAPSTER if version == '1.2.6' else SHARED_MAPSTER
     assert version_for_digest(review.digest) == version
+    service.mapster_deploy_package = lambda **kw: {'ok': True, 'installed': True}
     options = app._mapster_receiver_reads(service, tmp_path, expected_release=version)
     assert options['binding'] == (1, service.target, service.boot)
     assert options['mapster_operations']['mapster_catalog']() == {'maps': []}
     assert options['mapster_reads'][2]()['overlay_failed'] is True
+    # First-map installation is permitted while the engine runs with no map yet.
+    first_map = dict(filename='first.sqlite', digest='b' * 64, projection='EPSG:4326', tile_count=4, centre=None)
+    assert options['mapster_operations']['mapster_deploy'](first_map, lambda: None)['installed'] is True
     with pytest.raises(AccessDenied, match='MAPSTER_RELEASE_CHANGED'):
         app._mapster_receiver_reads(service, expected_release='1.2.5')
     service.running = False

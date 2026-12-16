@@ -878,6 +878,45 @@ def test_enroll_aircraft_requires_verified_selected_usb_and_reads_own_id(server,
     assert switches == ['COM7']
 
 
+def test_vrx_mapster_sidebar_load_threads_binding_when_runtime_is_idle(server, monkeypatch, tmp_path):
+    # Actual sidebar open: when the Mapster runtime is idle / map-missing -- so
+    # _mapster_receiver_reads returns a binding under the fix instead of raising --
+    # the load handler must thread that binding into the opened view. Only then does
+    # the discovery monitor carry receiver_boot_id/selection_epoch and app.js match
+    # it (instead of "Could not open Mapster").
+    from ascent_core import mapster_lifecycle, reviewed_views
+
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path / 'library')
+    monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', True)
+    monkeypatch.setattr(app, '_receiver_service', lambda: object())
+    monkeypatch.setattr(app, '_ethernet_cot_capability',
+                        lambda: (_ for _ in ()).throw(OSError('no ethernet in test')))
+    monkeypatch.setattr(mapster_lifecycle, 'version_for_digest', lambda digest: '1.2.7')
+
+    binding = (1, {'device_id': 'fixture', 'device_name': 'Ascent_VRX'}, 'boot-xyz')
+    reads = {'binding': binding, 'mapster_operations': {},
+             'mapster_reads': (lambda: {}, lambda: {'boot_id': 'boot-xyz'}, lambda: {'renderer': 'IDLE'})}
+    seen = {}
+
+    def receiver_reads(service, config_root=None, *, expected_release=None):
+        seen['expected_release'] = expected_release
+        return reads
+
+    monkeypatch.setattr(app, '_mapster_receiver_reads', receiver_reads)
+    captured = {}
+    monkeypatch.setattr(server.reviewed_widget_views, 'load', lambda *a, **kw: captured.update(kw))
+
+    name = next(n for n, r in reviewed_views.REVIEWS.items() if r is reviewed_views.VRX_MAPSTER)
+    status, doc = request(server, 'POST', '/api/widgets/packages/load', token=TOKEN,
+                          body={'name': name, 'source': 'library'})
+    assert (status, doc) == (200, {'ok': True})
+    # The idle-but-reachable receiver binding was threaded into the opened view.
+    assert captured['binding'] == binding
+    assert 'mapster_reads' in captured and 'mapster_operations' in captured
+    assert seen['expected_release'] == '1.2.7'
+
+
 @pytest.mark.parametrize('reason', ['other_device', 'second_port', 'existing_adapter', 'wrong_role'])
 def test_enrollment_rechecks_before_usb_switch(monkeypatch, reason):
     identity = dict(device_name='Ascent_GT_pro', hardware='fixture', firmware='fixture', serial_number='one')

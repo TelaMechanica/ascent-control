@@ -1493,12 +1493,93 @@ def test_reviewed_widget_command_uses_the_real_authenticated_channel_path(tmp_pa
     assert lifetimes == [25]
 
 
+def test_classic_picker_real_upgrade_load_command_is_framed_not_truncated():
+    # Real-package regression for the 1.2.11 -> 1.2.12 upgrade: the production LOAD
+    # command embeds the reviewed release manifest and per-file verification three
+    # times (the absent / prior / connected branches). Built from the real
+    # PairedRelease code it exceeds the receiver command buffer, so it MUST be
+    # framed through stdin -- otherwise the receiver truncates it, no sentinel
+    # returns, and the upgrade raises PICKER_CLASSIC_STEP_UNCONFIRMED (the field bug).
+    from tempfile import TemporaryFile
+    from types import SimpleNamespace
+    from ascent_core.picker_unload import classic_pair
+    from ascent_core.receiver_ssh import ReadinessSsh, _WidgetUpload
+
+    pair, prior, connected = classic_pair(), classic_pair('1.2.10'), classic_pair('1.2.11')
+    root = '/usrdata/ascent/native-widgets-v1'
+    # The real per-release content that drives the command past the buffer.
+    command = (pair.probe() + 'sh "$stage/worker" load\n'
+               + pair.commit(root) + prior.commit(root) + connected.commit(root))
+    assert len(command.encode('utf-8')) > ReadinessSsh._WIDGET_COMMAND_LIMIT
+
+    seen = {}
+    def capture(args, env, *, source, timeout):
+        seen['argv'], seen['source'] = args[-1], source
+        return 0, b'RELEASE_COMMITTED\n\n__AC_WIDGET_RC__0\n'
+
+    transport = ReadinessSsh(channel=None, capture=capture)
+    enrollment = SimpleNamespace(check=lambda: None)
+    with TemporaryFile() as src:
+        src.write(b'TARPAYLOAD')
+        src.seek(0)
+        reply = transport._classic_picker_transfer(enrollment, ['ssh'], None, command, src)
+    assert reply == {'rc': 0, 'stdout': 'RELEASE_COMMITTED\n'}
+    assert isinstance(seen['source'], _WidgetUpload)
+    # The oversized script and the release digests never reach argv.
+    assert 'RELEASE_COMMITTED' not in seen['argv']
+    assert pair.digest not in seen['argv'] and connected.digest not in seen['argv']
+
+
 def test_default_widget_capture_accepts_explicit_timeout():
     import sys
     from ascent_core.receiver_ssh import _capture_keyscan
 
     code, output = _capture_keyscan([sys.executable, '-c', 'print("fixture")'], None, timeout=2)
     assert code == 0 and output.splitlines() == [b'fixture']
+
+
+@pytest.mark.parametrize('oversized', [True, False])
+def test_classic_picker_transfer_frames_an_oversized_command_off_argv(oversized):
+    # The classic LOAD script embeds the full release manifest and per-file
+    # verification three times (~9.8 KiB) and must not be passed on argv, where
+    # the receiver command buffer (~8 KiB) silently truncates it and no sentinel
+    # footer returns -> PICKER_CLASSIC_STEP_UNCONFIRMED. An oversized script must
+    # be framed through stdin with the shared upload launcher, exactly as every
+    # other reviewed widget transfer already is.
+    from io import BytesIO
+    from tempfile import TemporaryFile
+    from types import SimpleNamespace
+    from ascent_core.receiver_ssh import ReadinessSsh, _WidgetUpload
+
+    marker = 'PICKER_FLEET_COMMIT_MARKER'
+    command = 'set -eu\ntar -xf - -C "$stage"\n' + (
+        f'# {marker}\n' + 'echo RELEASE_COMMITTED; ' * 900 if oversized else f'echo {marker}')
+    seen = {}
+
+    def capture(args, env, *, source, timeout):
+        seen['argv_tail'] = args[-1]
+        seen['source'] = source
+        if isinstance(source, _WidgetUpload):
+            # The launcher carries no command bytes; the script arrives on stdin.
+            assert marker not in args[-1]
+            assert source.boundary > 7000 and source.payload.endswith(b'TARDATA')
+        return 0, b'RELEASE_COMMITTED\n\n__AC_WIDGET_RC__0\n'
+
+    transport = ReadinessSsh(channel=None, capture=capture)
+    enrollment = SimpleNamespace(check=lambda: None)
+    with TemporaryFile() as source:
+        source.write(b'TARDATA')
+        source.seek(0)
+        reply = transport._classic_picker_transfer(enrollment, ['ssh'], None, command, source)
+
+    assert reply == {'rc': 0, 'stdout': 'RELEASE_COMMITTED\n'}
+    if oversized:
+        assert isinstance(seen['source'], _WidgetUpload)
+        assert marker not in seen['argv_tail']
+    else:
+        # A short command keeps the direct argv path and the raw stdin payload.
+        assert not isinstance(seen['source'], _WidgetUpload)
+        assert marker in seen['argv_tail']
 
 
 @pytest.mark.parametrize(('mode', 'has_network', 'owned', 'released'), [
@@ -1934,11 +2015,12 @@ def test_classic_picker_stream_requires_footer(status, output, ok):
         return status, output
 
     ssh = ReadinessSsh(channel=None, capture=capture)
+    enrollment = SimpleNamespace(check=lambda: None)
     if ok:
-        assert ssh._classic_picker_transfer([], {}, 'fixture', b'input') == {'rc': 0, 'stdout': 'result\n'}
+        assert ssh._classic_picker_transfer(enrollment, [], {}, 'fixture', b'input') == {'rc': 0, 'stdout': 'result\n'}
     else:
         with pytest.raises(AccessDenied, match='PICKER_CLASSIC_STEP_UNCONFIRMED'):
-            ssh._classic_picker_transfer([], {}, 'fixture', b'input')
+            ssh._classic_picker_transfer(enrollment, [], {}, 'fixture', b'input')
     assert calls == [b'input']
 
 

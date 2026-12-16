@@ -1420,7 +1420,7 @@ fi
                     enrollment.check, stdin=True, channel_timeout=35,
                 ) as (args, env):
                     enrollment.check()
-                    return self._classic_picker_transfer(args, env, command, source)
+                    return self._classic_picker_transfer(enrollment, args, env, command, source)
 
     #: The 8 common startup files of the shared Classic widget-host layout.
     _CLASSIC_WIDGET_HOST_FILES = (
@@ -1527,20 +1527,34 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
                     enrollment.check, stdin=True, channel_timeout=35,
                 ) as (args, env):
                     enrollment.check()
-                    return self._classic_picker_transfer(args, env, command, source)
+                    return self._classic_picker_transfer(enrollment, args, env, command, source)
 
-    def _classic_picker_transfer(self, args, env, command, source):
+    def _classic_picker_transfer(self, enrollment, args, env, command, source):
         # Some Dropbear builds reset the channel at teardown. A stream transfer
         # never retries. Require a complete final footer and a subsequent probe.
         wrapped = ('( ' + command + '\n)\n__ac_rc=$?\n'
                    'printf "\\n%s%d\\n" ' + "'" + self._WIDGET_RC_SENTINEL + "'" + ' "$__ac_rc"\n')
-        _, data = self._capture([*args, wrapped], env, source=source, timeout=30)
+        wrapped_bytes = wrapped.encode('utf-8')
+        # The classic LOAD script embeds the full release manifest and per-file
+        # verification three times, so it exceeds the receiver command buffer
+        # (~8 KiB). Frame an oversized script through stdin with the shared upload
+        # launcher -- exactly as every other reviewed widget transfer does -- so
+        # the receiver never silently truncates it on argv. The tar payload the
+        # script reads from stdin is carried after the script by the same launcher.
+        if len(wrapped_bytes) > self._WIDGET_COMMAND_LIMIT:
+            upload = _WidgetUpload(wrapped_bytes, source.read(), enrollment.check)
+            _, data = self._capture([*args, upload.launcher()], env, source=upload, timeout=30)
+        else:
+            _, data = self._capture([*args, wrapped], env, source=source, timeout=30)
         final = re.search(rb'\n' + re.escape(self._WIDGET_RC_SENTINEL.encode()) + rb'([0-9]{1,3})\n\Z', data)
         if not final:
             raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
         return {'rc': int(final[1]), 'stdout': data[:final.start()].decode('ascii', errors='replace')}
 
     _WIDGET_RC_SENTINEL = '__AC_WIDGET_RC__'
+    #: Scripts larger than this are framed through stdin instead of argv, because
+    #: the receiver command buffer (~8 KiB) truncates an oversized remote command.
+    _WIDGET_COMMAND_LIMIT = 7000
 
     def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
         """Execute one step already verified by the host-owned program registry.
@@ -1568,7 +1582,7 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
                 raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
             # Larger reviewed scripts exceed the receiver command buffer.
             # Frame those through stdin without relaxing the input size limit.
-            framed_upload = ((len(source_data) <= 8192 and len(wrapped.encode('utf-8')) > 7000)
+            framed_upload = ((len(source_data) <= 8192 and len(wrapped.encode('utf-8')) > self._WIDGET_COMMAND_LIMIT)
                              or verified_platform_transfer(command, source_data) or verified_upgrade(command, source_data)
                              or verified_upload(command, source_data)
                              or verified_usb_upload(command, source_data)

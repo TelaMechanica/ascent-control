@@ -91,8 +91,19 @@ def test_ascent_vrx_picker_verified_package(tmp_path, firmware, monkeypatch):
         return subprocess.run(['sh', '-c', translate(command)], input=payload, capture_output=True, timeout=15)
 
     def capture(args, env, *, source, timeout):
+        # An oversized classic command (e.g. Load) is framed through stdin with the
+        # shared _WidgetUpload launcher: the payload is script+tar and args[-1] is
+        # the splitter launcher. Emulate the launcher here -- split the payload at
+        # its boundary and run the embedded script with the tar on stdin -- rather
+        # than passing the whole script on argv, which the receiver would truncate.
+        if isinstance(source, receiver_ssh._WidgetUpload):
+            command = source.payload[:source.boundary].decode()
+            tar_source = BytesIO(source.payload[source.boundary:])
+        else:
+            command = args[-1]
+            tar_source = source
         stream = BytesIO()
-        with TarFile(fileobj=source) as archive, TarFile(fileobj=stream, mode='w') as tar:
+        with TarFile(fileobj=tar_source) as archive, TarFile(fileobj=stream, mode='w') as tar:
             for info in archive:
                 data = archive.extractfile(info).read()
                 if info.name in ('stage-classic-startup.sh', 'change-classic-startup.sh', 'classic-picker-lifecycle.sh'):
@@ -100,7 +111,7 @@ def test_ascent_vrx_picker_verified_package(tmp_path, firmware, monkeypatch):
                 info.size = len(data)
                 tar.addfile(info, BytesIO(data))
         # The reviewed stream must handle a lost SSH exit after a valid footer.
-        return 255, run(args[-1], stream.getvalue()).stdout
+        return 255, run(command, stream.getvalue()).stdout
 
     def reviewed(enrollment, script, timeout, *, source_data=None):
         result = run(script, translate(source_data.decode()).encode() if source_data else None)
