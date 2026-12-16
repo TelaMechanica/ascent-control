@@ -78,7 +78,7 @@
     })().finally(()=>{syncing=null;});
     return syncing;
   }
-  function mount({root, document, request, advanced=false, onLoadedWidgets, onReceiverReport, selectedTarget=null, connected=false, schedule=global.setTimeout, cancel=global.clearTimeout}) {
+  function mount({root, document, request, advanced=false, onLoadedWidgets, onReceiverReport, selectedTarget=null, connected=false, receiverFamily=null, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
     root.replaceChildren();
@@ -250,11 +250,13 @@
     }
     function renderStatus(){
       receiverRows.replaceChildren();
-      const tracker=observations.get('tracker');
+      const showTracker=!['classic','pro'].includes(receiverFamily);
+      const tracker=showTracker&&observations.get('tracker');
       trackerNotice.textContent=tracker?.entries?.some(e=>['install','unload','recover'].includes(e.action))
         ? 'Tracker 0.2.2 leaves the stock display in control. Panel controls require Tracker-compatible firmware. Older versions can take the panel port at startup. LOAD does not flash the panel.'
         : '';
       const ids=new Set([...importedVersions.keys(),...observations.keys()]);
+      if(!showTracker)ids.delete('tracker');
       for(const id of [...ids].sort()){
         const observed=observations.get(id);
         if(observed?.importedOnly&&!importedVersions.has(id))continue;
@@ -311,6 +313,7 @@
         finishWait=()=>{cancel(token);finishWait=null;resolve();};
       });
     }
+    const labels={recover:'Resume',install:'Load',update:'Upgrade',rollback:'Roll back',unload:'Unload',show:'Show overlay',hide:'Hide overlay'};
     async function refreshReceiver(operation,afterImport){
       if(!selectedTarget||closed||receiverBusy)return;
       receiverBusy=true;
@@ -370,7 +373,19 @@
               actionProblem='Recovery could not verify the earlier update. Check the package and receiver before retrying.';
             else if(reply?.error==='WIDGET_BOOT_CHANGED')
               actionProblem='The receiver restarted. Review the refreshed widget status before trying again.';
-            else actionProblem='The receiver did not verify the widget change.';
+            else {
+              const reasons={
+                WIDGET_HOST_SETUP_UNCONFIRMED:'Shared widget startup files were not confirmed.',
+                MAPSTER_CLASSIC_STARTUP_UNCONFIRMED:'Mapster startup could not be attached.',
+                MAPSTER_CLASSIC_ACTION_UNCONFIRMED:'Mapster runtime change was not confirmed.',
+                MAPSTER_PAIR_MISMATCH:'Mapster files and the receiver release record do not match.',
+                MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED:'The existing Mapster installation could not be identified.',
+                DEVICE_BUSY:'Another receiver operation is in progress.'
+              };
+              const code=typeof reply?.error==='string'&&/^(?:MAPSTER|PICKER|TRACKER|NETRUNNER|WIDGET|SERVICE|SSH|RECEIVER|DEVICE)_[A-Z_]{1,64}$/.test(reply.error)?reply.error:'';
+              const reason=reasons[code]||'The receiver did not verify the widget change.';
+              actionProblem=titles[operation.widget_id]+' · '+labels[operation.action]+' — '+reason+(code?' ('+code+')':'');
+            }
           }
         }
         let report,bootId;
@@ -496,7 +511,6 @@
             lastUnload=null;
           }else actionProblem='The receiver did not verify the requested version.';
         }
-        const labels={recover:'Resume',install:'Load',update:'Upgrade',rollback:'Roll back',unload:'Unload',show:'Show overlay',hide:'Hide overlay'};
         function lifecycleActions(widgetId){
           const operations=widgets?.[widgetId]?.operations;
           const actions=widgets?.[widgetId]?.receiver_state==='interrupted'?[['recover','recover'],['rollback','rollback']]:[['load','install'],['update','update'],['rollback','rollback'],['unload','unload']];

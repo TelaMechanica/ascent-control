@@ -369,3 +369,53 @@ def test_overlay_attachment_after_directory_move(tmp_path, case):
     result = subprocess.check_output(['sh', '-c', command], text=True)
     expected = 'ATTACHED' if case in ('current', 'current_only', 'retained') else 'UNVERIFIED'
     assert result == f'MAPSTER_OVERLAY_{expected}\n'
+
+
+@pytest.mark.parametrize('previous', ['absent', 'unexpected'])
+def test_empty_receiver_uses_current_mapster_and_creates_receipt(monkeypatch, tmp_path, previous):
+    from ascent_core import picker_unload as picker
+    target = SimpleNamespace(binding=SimpleNamespace(receiver_identity='fixture', selection_epoch=7),
+                             host='fixture', source_ip='fixture',
+                             **{k: v for k, v in TARGET.items() if k != 'device_id'})
+    transport = Mock()
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=transport, enabled=lambda: True)
+    service.enrolled = lambda *a, **kw: nullcontext(Mock())
+    (tmp_path / ms.INDUSTRIAL_PACKAGE).touch()
+    archives = {ms.CLASSIC_STATUS_ARCHIVE: b'fixture', picker.CLASSIC_STARTUP_KIT: b'kit',
+                picker.CLASSIC_STARTUP_WORKER: b'worker'}
+    monkeypatch.setattr(tracker_bench, 'verified_support_files', lambda *_: archives)
+    monkeypatch.setattr(ms, 'run_mapster_classic_inventory', lambda *_: dict(error='MAPSTER_CLASSIC_INVENTORY_UNVERIFIED'))
+    monkeypatch.setattr(ms, 'shared_engine_transfer', lambda _: b'payload')
+    monkeypatch.setattr(mapster_shared, 'verified_engine_transfer', lambda cmd, data: data == b'payload')
+    pair = mapster_shared.shared_pair()
+    guard = ms.classic_boot_guard(BOOT)
+    steps = []
+    def run(enrollment, cmd, timeout, **kwargs):
+        steps.append(cmd)
+        if cmd == mapster_shared.inventory_command(BOOT):
+            return dict(rc=3)
+        reply = {guard + ms.CLASSIC_STOCK_ABSENCE_COMMAND: 'MAPSTER_CLASSIC_RUNTIME_ABSENT',
+                 guard + pair.probe(): 'release ' + previous,
+                 mapster_shared.boot_command(BOOT): 'SHARED_WIDGET_BOOT_ATTACHED',
+                 mapster_shared.action_command(BOOT, 'install'): 'MAPSTER_SHARED_RUNNING',
+                 guard + pair.commit(mapster_shared.ROOT, create_only=True): 'RELEASE_COMMITTED'}
+        return dict(rc=0, stdout=reply[cmd] + '\n')
+    transport._run_reviewed_widget_command.side_effect = run
+    transport._provision_classic_widget_host.return_value = dict(rc=0, stdout='CLASSIC_WIDGET_HOST_READY\n')
+    binding = service.capture_mapster_view()
+    inventory = ms.classic_manager_status(service, binding, BOOT, tmp_path)
+    row = tracker_bench.receiver_lifecycle(dict(receiver=TARGET, receiver_session=SESSION,
+                                                 mapster_inventory=inventory), [])['widgets']['mapster']
+    assert row['operations']['load']['offers'] == [
+        dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.6')]
+    args = dict(reviewed_target=binding, boot_id=BOOT, library=tmp_path, action='install',
+                stock=True, industrial_release=ms.SHARED_RELEASE)
+    if previous != 'absent':
+        with pytest.raises(AccessDenied, match='MAPSTER_PAIR_MISMATCH'):
+            service.mapster_classic_inventory(**args)
+        transport._provision_classic_widget_host.assert_not_called()
+        return
+    assert service.mapster_classic_inventory(**args)['state'] == 'stock_loaded'
+    transport._provision_classic_widget_host.assert_called_once()
+    assert steps[-1] == guard + pair.commit(mapster_shared.ROOT, create_only=True)

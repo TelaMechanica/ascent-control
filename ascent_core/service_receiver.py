@@ -4256,8 +4256,26 @@ echo NETRUNNER_STARTUP_SAVED
                 if report.get('error') == 'MAPSTER_CLASSIC_INVENTORY_UNVERIFIED':
                     absent = execute(CLASSIC_STOCK_ABSENCE_COMMAND, 10)
                     if absent.get('rc') == 0 and absent.get('stdout') == 'MAPSTER_CLASSIC_RUNTIME_ABSENT\n':
-                        return {'ok': True, 'state': 'stock_absent', 'stock_kit_verified': True}
+                        return {'ok': True, 'state': 'stock_absent', 'stock_kit_verified': True,
+                                'shared_release': package == INDUSTRIAL_PACKAGE}
                 return report
+            if shared_release:
+                # No shared host exists. Never fall through to a legacy reload
+                # or overwrite a retained receipt for a different installation.
+                if action != 'install':
+                    raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+                absent = execute(CLASSIC_STOCK_ABSENCE_COMMAND, 10)
+                if absent.get('rc') != 0 or absent.get('stdout') != 'MAPSTER_CLASSIC_RUNTIME_ABSENT\n':
+                    raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
+                pair = shared.shared_pair()
+                proof = shared_step(guard + pair.probe())
+                if proof.get('rc') != 0 or proof.get('stdout') != 'release absent\n':
+                    raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                result = shared_action(provision=True)
+                receipt = shared_step(guard + pair.commit(shared.ROOT, create_only=True))
+                if receipt.get('rc') != 0 or receipt.get('stdout') != 'RELEASE_COMMITTED\n':
+                    raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                return result
             if stock:
                 def stock_stage(program, transfer, command, timeout):
                     check()

@@ -37,7 +37,12 @@ FIRMWARE = {
 
 
 @pytest.mark.parametrize('firmware', FIRMWARE)
-def test_ascent_vrx_picker_verified_package(tmp_path, firmware):
+def test_ascent_vrx_picker_verified_package(tmp_path, firmware, monkeypatch):
+    # The stock Ascent VRX mv rejects GNU no-target-directory.
+    mv = tmp_path / 'mv'
+    mv.write_text('#!/bin/sh\nif [ "$1" = -T ]; then exit 1; fi\nexec /bin/mv "$@"\n')
+    mv.chmod(0o755)
+    monkeypatch.setenv('PATH', str(tmp_path) + os.pathsep + os.environ['PATH'])
     downloads = Path(os.environ['ASCENT_PICKER_PACKAGE_DIR'])
     library = tmp_path / 'widgets'
     assert tracker_bench.import_candidate(

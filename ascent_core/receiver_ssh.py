@@ -1455,7 +1455,24 @@ mkdir "$tmp"; created_tmp=1
 mkdir "$input"; created_input=1
 tar -xf - -C "$tmp"
 {copies}
-staged=$(sh "$tmp/{worker}") || exit 4
+# The pinned staging worker requests a no-target-directory rename.
+# Stock BusyBox lacks -T. Give the source its final basename inside a
+# private directory, then move to the known parent without overwriting.
+# A competing destination leaves the source in place even on exit 0.
+staged=$(sh -c '
+mv() {{
+    [ "$#" = 3 ] && [ "$1" = -T ] && [ "$2" = "$candidate" ] && [ "$3" = "$root" ] || return 1
+    [ ! -e "$root" ] && [ ! -L "$root" ] || return 1
+    slot=$(mktemp -d "$parent/.publish.XXXXXX") || return 1
+    next="$slot/native-widgets-v1"
+    command mv "$candidate" "$next" || {{ rmdir "$slot"; return 1; }}
+    candidate="$next"
+    command mv -n "$next" "$parent/" || return 1
+    [ ! -e "$next" ] && [ ! -L "$next" ] || return 1
+    rmdir "$slot"
+}}
+. "$1"
+' sh "$tmp/{worker}") || exit 4
 test "$staged" = CLASSIC_WIDGET_STARTUP_STAGED || exit 4
 mkdir -p /usrdata/ascent/widget_state
 test "$(readlink -f /usrdata/ascent/widget_state)" = /usrdata/ascent/widget_state

@@ -579,6 +579,19 @@ function mount(request, options={}){
   manager.page.close();
  }
 
+ for(const [family,model,visible] of [['classic','Ascent_VRX',false],['pro','Ascent_VRX_Pro',false],
+     ['max','Ascent_VRX_max_WF',true],['max','Ascent_VRX_max_HF',true]]){
+   const target={...receiver,device_name:model};
+   const page=mount(async path=>path.endsWith('/packages/discover')?
+     {ok:true,packages:packages.filter(pkg=>pkg.id==='tracker')}:
+     {ok:true,receiver_session,receiver:target,files_present:false},
+     {selectedTarget:target,receiverFamily:family,observePackages:true,advanced:false});
+   await flush();
+   const [library,status]=walk(page.root).filter(n=>n.tagName==='table');
+   assert(library.textContent.includes('Tracker'));
+   assert.equal(status.textContent.includes('Tracker'),visible,model);
+   page.page.close();
+ }
  let failureCode='PICKER_REMOVAL_UNCONFIRMED';
  let failedAction=false, readsAfterFailure=0;
  const failed=mount(async(path)=>{
@@ -593,7 +606,11 @@ function mount(request, options={}){
  await flush();
  await button(failed.root,'Unload').onclick();
  assert.equal(readsAfterFailure,1);
- assert(failed.root.textContent.includes('The receiver did not verify the widget change.'));
+ assert(failed.root.textContent.includes('Unload'));
+ assert(failed.root.textContent.includes('PICKER_REMOVAL_UNCONFIRMED'));
+ failureCode='untrusted device string';
+ await button(failed.root,'Unload').onclick();
+ assert(!failed.root.textContent.includes(failureCode));
  assert.equal(walk(failed.root).filter(node=>node.textContent==='Loaded'&&node.className==='good').length,2);
  assert(button(failed.root,'Unload'));
  failureCode='PICKER_RECEIVER_LOCK_HELD';

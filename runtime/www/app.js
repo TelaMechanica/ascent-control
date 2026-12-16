@@ -6126,7 +6126,9 @@ function closeWidgetCatalogPage(){
 function renderWidgetManager(){
   const target=selectedWidgetTarget();
   const connected=state.activeConnection?.connected===true;
-  const targetKey=widgetReceiverKey(target)??(connected?'unverified':null);
+  const receiverFamily=connected&&state.capabilities?.product?.raw===ident()?.device_name
+    ?state.capabilities?.receiver_profile?.family:null;
+  const targetKey=JSON.stringify([widgetReceiverKey(target),connected,receiverFamily]);
   if(widgetCatalogPage&&widgetCatalogTarget===targetKey)return;
   closeWidgetCatalogPage();
   widgetCatalogTarget=targetKey;
@@ -6139,7 +6141,7 @@ function renderWidgetManager(){
   }
   widgetCatalogPage=globalThis.AscentWidgetCatalog.mount({root:$('#content'),document,
     advanced:advancedOn(),
-    selectedTarget:target,connected,
+    selectedTarget:target,connected,receiverFamily,
     onReceiverReport:acceptWidgetReceiverReport,
     onLoadedWidgets:syncLoadedWidgetMenu,
     request:(path,method,body)=>(path==='/api/widgets/manager/status'?widgetStatusRead:fetchJson)(

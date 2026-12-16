@@ -1,5 +1,13 @@
 # Current status
 
+## AC and AC+ 0.51.15 candidate
+
+Ascent VRX shared startup now handles the stock move utility without the GNU
+no-target-directory flag. Fresh Mapster installs use the 1.2.6 release record
+when imported. Tracker remains in the desktop library and appears in receiver
+status only on supported families when the hardware profile is known.
+Physical widget installation and switching remain to be verified.
+
 ## AC and AC+ 0.51.14 candidate
 
 Manage Fleet restores USB aircraft enrollment. Connect one aircraft, read its

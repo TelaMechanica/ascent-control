@@ -3,7 +3,7 @@
 from pathlib import Path
 import hashlib
 ROOT=Path(__file__).resolve().parents[1]/"runtime/www"
-LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': 'c963c92ec58d81c56d08533fb9433febdf30dbd51c0b3a30360540a207e19d3c', 'app.js': 'f77ec47a6dac6b1d87880707890de058133ad79b42cf32c9b3c9b134d6580737', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65', 'domains/widget_catalog.js': '2509db8254ecec9f61318db963fc6f0dede15b8d43dd9caed61f572c82d21b92'}
+LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': 'c963c92ec58d81c56d08533fb9433febdf30dbd51c0b3a30360540a207e19d3c', 'app.js': 'f7e5f5cc6e0077d87cdc7f70a8d5a47173ce32abdfb045fa0405a2a1a83c4ebb', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65', 'domains/widget_catalog.js': '31a71769799bcb8f085ef5304bcc82485d6954013444f88fa3f1f294ebc75c53'}
 # 2026-12-15: retry busy status reads only and distinguish session failures.
 # 2026-12-15: remove the clock row and explain widget status and panel ownership.
 # 2026-12-15: gate optional Tracker controls on the active receiver.
@@ -288,3 +288,9 @@ PREVIOUS_PINS.append(('app.js', '66b6a5f8b81a6c1b3b8beb6fb2a37e3d3c4f0a50ee87c15
 
 # 2026-12-15 Restore aircraft enrollment in Manage Fleet.
 PREVIOUS_PINS.append(('app.js', 'f280f2733095d9c32736558be9112fac466db01d910dba2315a4f87601dbaac9'))
+
+# 2026-12-15 Filter receiver rows and identify failed widget operations.
+PREVIOUS_PINS.append(('app.js', 'f77ec47a6dac6b1d87880707890de058133ad79b42cf32c9b3c9b134d6580737'))
+
+# 2026-12-15 Filter receiver rows and identify failed widget operations.
+PREVIOUS_PINS.append(('domains/widget_catalog.js', '2509db8254ecec9f61318db963fc6f0dede15b8d43dd9caed61f572c82d21b92'))
