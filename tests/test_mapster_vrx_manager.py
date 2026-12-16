@@ -477,3 +477,21 @@ def test_interrupted_shared_startup_only_offers_recovery(monkeypatch, tmp_path):
         assert app.netrunner_widget_action(request)['ok']
     svc.apply_picker_classic_action.assert_called_once()
     assert svc.mapster_classic_inventory.call_args.kwargs['action'] == 'recover'
+
+
+@pytest.mark.parametrize('migration_available', [False, True])
+def test_shared_prior_receipt_needs_new_support_before_upgrade(tmp_path, migration_available):
+    service = Mock()
+    service.mapster_classic_inventory.return_value = dict(
+        ok=True, shared_release=True, shared_version='1.2.6', stock_kit_verified=True,
+        startup_update_supported=migration_available, state='stock_loaded', runtime_active=True)
+    service.mapster_renderer_status.return_value = dict(connected=True, engine_publishing=True)
+    inventory = ms.classic_manager_status(service, TARGET, BOOT, tmp_path)
+    report = dict(receiver=TARGET, receiver_session=SESSION, mapster_inventory=inventory)
+    row = tracker_bench.receiver_lifecycle(report, [])['widgets']['mapster']
+    assert row['receiver_payload_version'] == '1.2.6'
+    assert row['operations']['unload']['available']
+    assert row['operations']['update']['available'] is migration_available
+    if migration_available:
+        assert row['operations']['update']['offers'] == [
+            dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.7')]

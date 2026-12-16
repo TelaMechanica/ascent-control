@@ -4143,10 +4143,20 @@ echo NETRUNNER_STARTUP_SAVED
         try:
             from pathlib import Path
             source = support_source(library, INDUSTRIAL_PACKAGE)
-            # Keep the component identity separate from the containing ZIP.
-            package = (INDUSTRIAL_PACKAGE if industrial_release or (Path(library) / source).exists()
-                       else CLASSIC_PACKAGE)
-            archives = verified_support_files(library, source if package == INDUSTRIAL_PACKAGE else package)
+            # A retained 1.2.6 can identify and unload its own shared installation.
+            # Only the new package supplies the verified startup migration worker.
+            prior_package = 'ascent-mapster-1.2.6.zip'
+            prior_only = False
+            if not (Path(library) / source).exists() and not (Path(library) / source).is_symlink():
+                prior_only = ((action == 'status' or (shared_release and action == 'unload'))
+                              and (Path(library) / prior_package).is_file())
+            if prior_only:
+                package = source = prior_package
+            elif industrial_release or (Path(library) / source).exists() or (Path(library) / source).is_symlink():
+                package = INDUSTRIAL_PACKAGE
+            else:
+                package = source = CLASSIC_PACKAGE
+            archives = verified_support_files(library, source)
         except (OSError, ValueError):
             raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED') from None
         with self.enrolled(target, key_type=None) as enrollment:
@@ -4219,7 +4229,8 @@ echo NETRUNNER_STARTUP_SAVED
                             runtime_active=loading, reboot_required=False)
 
             snapshot = shared_step(shared.inventory_command(boot_id))
-            if snapshot.get('rc') == 5 and (action == 'status' or action == 'recover'):
+            if (package == INDUSTRIAL_PACKAGE and snapshot.get('rc') == 5
+                    and action in ('status', 'recover')):
                 partial = shared_step(shared.interrupted_command(boot_id))
                 if partial.get('rc') == 0 and partial.get('stdout') == 'STARTUP_INTERRUPTED\n':
                     if action == 'recover':
@@ -4237,7 +4248,7 @@ echo NETRUNNER_STARTUP_SAVED
                 state = states.get(snapshot.get('stdout'))
                 if snapshot.get('rc') != 0 or state is None:
                     raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
-                if package == INDUSTRIAL_PACKAGE or action != 'status':
+                if package == INDUSTRIAL_PACKAGE or prior_only or action != 'status':
                     pair = shared.shared_pair()
                     proof = shared_step(guard + pair.probe())
                     prior = shared.shared_pair(prior=True)
@@ -4246,6 +4257,8 @@ echo NETRUNNER_STARTUP_SAVED
                     paired = proof.get('stdout') == f'release {pair.digest}\n'
                     if proof.get('rc') != 0 or not (paired or proof.get('stdout') == 'release absent\n'):
                         raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                    if prior_only and (not paired or pair != prior):
+                        raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED')
                     if paired and action == 'status':
                         proof = shared_step(guard + pair.verify(shared.ROOT))
                         if proof.get('rc') != 0 or proof.get('stdout') != 'RELEASE_VERIFIED\n':
@@ -4270,8 +4283,11 @@ echo NETRUNNER_STARTUP_SAVED
                         raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                 if action == 'status':
                     return dict(ok=True, state=state, stock_kit_verified=True,
-                                shared_release=package == INDUSTRIAL_PACKAGE and (paired or state == 'stock_unloaded'),
-                                shared_version=pair.version if package == INDUSTRIAL_PACKAGE and paired else None,
+                                shared_release=prior_only or (package == INDUSTRIAL_PACKAGE
+                                                              and (paired or state == 'stock_unloaded')),
+                                startup_update_supported=package == INDUSTRIAL_PACKAGE,
+                                shared_version=pair.version if (prior_only or package == INDUSTRIAL_PACKAGE)
+                                and paired else None,
                                 runtime_active=state == 'stock_loaded')
                 if shared_release:
                     if action == 'unload':

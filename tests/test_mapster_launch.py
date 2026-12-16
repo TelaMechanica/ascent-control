@@ -214,9 +214,10 @@ def test_new_mapster_release_preserves_rc_and_rejects_desktop_drift():
 
 
 @pytest.mark.parametrize('build', ['14', '17'])
-def test_vrx_sidebar_uses_manager_evidence_when_waiting_for_first_map(tmp_path, monkeypatch, build):
+@pytest.mark.parametrize('version', ['1.2.6', '1.2.7'])
+def test_vrx_sidebar_uses_manager_evidence_when_waiting_for_first_map(tmp_path, monkeypatch, build, version):
     from ascent_core.mapster_lifecycle import version_for_digest
-    from ascent_core.reviewed_views import INDUSTRIAL_MAPSTER
+    from ascent_core.reviewed_views import INDUSTRIAL_MAPSTER, SHARED_MAPSTER
 
     service = Service()
     service.target = dict(device_id='fixture', device_name='Ascent_VRX',
@@ -227,7 +228,7 @@ def test_vrx_sidebar_uses_manager_evidence_when_waiting_for_first_map(tmp_path, 
         assert reviewed_target == service.capture_mapster_view() and library == tmp_path
         if boot_id != service.boot:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
-        return dict(ok=True, state='stock_loaded', shared_release=True,
+        return dict(ok=True, state='stock_loaded', shared_release=True, shared_version=version,
                     stock_kit_verified=True, runtime_active=service.running)
 
     service.mapster_classic_inventory = inventory
@@ -236,7 +237,8 @@ def test_vrx_sidebar_uses_manager_evidence_when_waiting_for_first_map(tmp_path, 
         connected=True, renderer='IDLE', engine_publishing=False,
         map_file_missing=True, overlay_failed=True, overlay_attached=False)
     service.mapster_catalog = lambda **kw: {'maps': []}
-    version = version_for_digest(INDUSTRIAL_MAPSTER.digest)
+    review = INDUSTRIAL_MAPSTER if version == '1.2.6' else SHARED_MAPSTER
+    assert version_for_digest(review.digest) == version
     options = app._mapster_receiver_reads(service, tmp_path, expected_release=version)
     assert options['binding'] == (1, service.target, service.boot)
     assert options['mapster_operations']['mapster_catalog']() == {'maps': []}

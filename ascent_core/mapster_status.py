@@ -643,7 +643,8 @@ def classic_manager_status(service, reviewed_target, boot_id, library):
     version = '1.2.6' if paired else '1.2.5'
     if shared:
         version = inventory.get('shared_version') or '1.2.7'
-        details['update_available'] = version == '1.2.6' and active
+        details['update_available'] = (version == '1.2.6' and active
+                                       and inventory.get('startup_update_supported') is True)
     return dict(ok=True, stock=stock, files_present=loaded or staged,
                 lifecycle_release=INDUSTRIAL_RELEASE if paired else SHARED_RELEASE if shared else None,
                 installed_version=version if loaded or staged else None,
