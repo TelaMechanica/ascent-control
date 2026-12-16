@@ -652,3 +652,62 @@ def test_two_units_share_a_device_ip_and_are_never_merged(tmp_path):
         assert h.ACTIVE_CONNECTION["candidate"]["serial_com"] == "COM10"
         assert r["/api/status"][1]["ifindex"] == 29
         assert bench.get_fresh("/api/status")[1]["source_ip"] == "192.168.3.103"
+
+
+def test_discovery_retries_a_timeout_during_continuous_polling(monkeypatch):
+    from types import SimpleNamespace
+
+    clock = [100]
+    calls = []
+    inventory = {'usb': [dict(PNPClass='Ports', Name='USB Serial Device (COM7)',
+                              PNPDeviceID=SERIAL_PNP)]}
+    monkeypatch.setattr(h, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(h, 'DISCOVERY_IDENTITY', {})
+    monkeypatch.setattr(h, 'threading', SimpleNamespace(
+        Thread=lambda target, args, name, daemon: SimpleNamespace(start=lambda: target(*args))))
+
+    def identity(port):
+        calls.append((clock[0], port))
+        if len(calls) == 1:
+            raise RuntimeError('serial write failed (Win32 121)')
+        return {'device_name': 'Ascent_GT_Pro'}
+
+    monkeypatch.setattr(h, 'serial_identity', identity)
+    for tick in range(100, 112):
+        clock[0] = tick
+        h._schedule_identity_probes(inventory)
+        if tick == 101:
+            pending, = h._build_connection_candidates(inventory)
+            assert not pending['identity_proven']
+    assert calls == [(100, 'COM7'), (103, 'COM7')]
+    found, = h._build_connection_candidates(inventory)
+    assert found['identity_proven'] and found['device_name'] == 'Ascent_GT_Pro'
+    assert found['identity_error'] is None
+
+
+def test_discovery_backoff_and_port_change(monkeypatch):
+    from types import SimpleNamespace
+
+    clock = [0]
+    calls = []
+    row = dict(PNPClass='Ports', Name='USB Serial Device (COM7)', PNPDeviceID=SERIAL_PNP)
+    monkeypatch.setattr(h, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(h, 'DISCOVERY_IDENTITY', {})
+    monkeypatch.setattr(h, 'threading', SimpleNamespace(
+        Thread=lambda target, args, name, daemon: SimpleNamespace(start=lambda: target(*args))))
+
+    def probe(port):
+        calls.append(clock[0])
+        if port == 'COM7':
+            raise RuntimeError('timeout')
+        return {'device_name': 'Ascent_GT_Pro'}
+
+    monkeypatch.setattr(h, 'serial_identity', probe)
+    for tick in range(80):
+        clock[0] = tick
+        if tick == 76:
+            row['Name'] = 'USB Serial Device (COM8)'
+        h._schedule_identity_probes({'usb': [row]})
+    assert calls == [0, 3, 9, 21, 45, 75, 76]
+    assert h.DISCOVERY_IDENTITY[SERIAL_PNP]['port'] == 'COM8'
+    assert h.DISCOVERY_IDENTITY[SERIAL_PNP]['identity']['device_name'] == 'Ascent_GT_Pro'

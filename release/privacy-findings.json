@@ -35,7 +35,7 @@
     },
     {
       "item_id": "c7a9fffa7deb24e435d0ec22d5d915746f0620e6f7bad7046982e8bccc28b183",
-      "sha256": "10419db5e4acb5c221f56993234e818a08401bd96e7621d0badd3b5d94c5d9fc",
+      "sha256": "e324e925939fe1946de1661834bb295b8a8bbb7abe59cbed59615f67ed3686e9",
       "findings": [
         "device-address"
       ],
@@ -51,7 +51,7 @@
     },
     {
       "item_id": "88ecb7d5a7a95d123e074a142c547288701bc5f4c0fed7534e3bb854ac828f29",
-      "sha256": "2c04f7e893575f65e4799007f4d50eda52bb7663c76ad2a19540df8dec55ce54",
+      "sha256": "2aea72fd6283b753f7d29d150dc7dd1822699a55c9bc3af922f8d5ae496b0225",
       "findings": [
         "computer-label"
       ],

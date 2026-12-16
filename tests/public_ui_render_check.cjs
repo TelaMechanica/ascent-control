@@ -71,6 +71,13 @@ function boot(options={}) {
 module.exports={boot};
 if(require.main===module){
 const ctx=boot(),ui=ctx.__ui;
+const discovery=vm.runInContext('discoveryStatus',ctx);
+ok(discovery(null)==='NO DEVICE','Disconnected USB has no retry claim');
+ok(discovery({identity_error:'serial write failed (Win32 121)'})==='USB TIMEOUT · RETRYING AUTOMATICALLY',
+   'A timed-out identity request differs from initial identification');
+ok(discovery({identity_error:'other'}).startsWith('IDENTITY UNAVAILABLE'),'Other failures are not labeled timeouts');
+ok(discovery({identity_error:'old',identity_probe_in_progress:true}).startsWith('IDENTIFYING'),
+   'A fresh attempt supersedes the previous error');
 {
   const failed=boot();
   Object.assign(failed.__ui.state,{fw:{},fwStage:'confirm',fwError:{

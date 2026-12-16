@@ -7050,6 +7050,12 @@ function showConnectProblem(message){
   if(n) n.textContent=safeErr(message);
 }
 
+function discoveryStatus(candidate){
+  if(!candidate)return 'NO DEVICE';
+  if(candidate.identity_probe_in_progress||!candidate.identity_error)return 'IDENTIFYING ASCENT DEVICE…';
+  if(/Win32 121\b/.test(candidate.identity_error))return 'USB TIMEOUT · RETRYING AUTOMATICALLY';
+  return 'IDENTITY UNAVAILABLE · RETRYING AUTOMATICALLY';
+}
 async function refreshConnections(){
   state.connections=await fetchJson('/api/connections',true);
   const sel=$('#connectionSelect'); if(!sel)return;
@@ -7117,10 +7123,10 @@ async function refreshConnections(){
     $('#deviceName').textContent=candidateLabel(first);
     const img=$('#deviceImage'); if(first.device_image){img.src=first.device_image;img.classList.remove('hidden');applyRenderProvenance(img,first.device_image_provenance)}else{img.removeAttribute('src');img.classList.add('hidden');img.removeAttribute('title')}
   } else if(!state.activeConnection?.connected && !first?.identity_proven){
-    setConnectButton(cs.length?'idle':'none',
-      cs.length?'Identifying…':'No Ascent device detected');
+    const message=discoveryStatus(first);
+    setConnectButton(cs.length?'idle':'none',cs.length?message:'No Ascent device detected');
     setLabel($('#deviceKicker'),'DETECTED DEVICE');
-    setLabel($('#deviceName'), cs.length?'IDENTIFYING ASCENT DEVICE…':'NO DEVICE');
+    setLabel($('#deviceName'),message);
     const img=$('#deviceImage'); img.removeAttribute('src');img.classList.add('hidden');
   }
 }

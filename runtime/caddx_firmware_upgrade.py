@@ -440,6 +440,7 @@ _MAX_WF_USB_FIRMWARES = frozenset({'Ascent_VRX_Max_18_20_5', 'Ascent_VRX_Max_19_
 _GT_PRO_CLEAN = ('Ascent', 'FPV-Ascent-Sky-486-V0.0-0.0')
 _GT_PRO_NORMAL_BEFORE_CLEAN = frozenset({
     ('Ascent_G_Sky_17_5_14', 'FPV-Ascent-Sky-486-V1.0-1.0'),
+    ('Ascent_G_Sky_18_21_3', 'FPV-Ascent-Sky-486-V1.0-1.0'),
     ('Ascent_G_Sky_19_2_14', 'FPV-Ascent-Sky-486-V1.0-4.0'),
 })
 
@@ -1585,7 +1586,7 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str, *,
         and after.get('hardware') == 'FPV-Ascent-Gnd-485-V0.0-0.0'
         and after.get('serial_number') == ''
     )
-    # The two observed GT Pro units kept their serial across the clean reboot.
+    # The observed GT Pro units kept their serial across the clean reboot.
     # Require that serial and the freshly correlated physical USB connection.
     gt_pro_clean_transition = (
         stage == 'verify_clean' and serial_port_correlated

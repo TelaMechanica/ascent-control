@@ -1,5 +1,19 @@
 # Current status
 
+## AC and AC+ 0.51.13 candidate
+
+Background identification retries a failed read after three seconds and
+backs off to a maximum of thirty seconds. USB inventory polling no longer
+postpones the retry. The desktop distinguishes USB timeouts from pending
+identification. No firmware writes are retried by discovery.
+
+GT Pro starting on 18.21.3 with Sky 486 V1.0-1.0 can report the generic
+486 V0.0-0.0 identity during clean reboot. Require the original nonempty
+serial, same firmware, correlated port, successful status and unchanged
+transfer size. Final verification still requires normal identity. The
+clean transition was observed on hardware. Transfer and final readback
+on this build still need physical qualification.
+
 ## AC and AC+ 0.51.12 candidate
 
 At startup and on Widget Manager scans, AC+ copies the newest verified

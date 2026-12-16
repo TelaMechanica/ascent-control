@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.12'
+APP_VERSION = '0.51.13'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -3721,7 +3721,8 @@ def _probe_serial_cache(pnp_id: str, port: str) -> None:
         return
     with DISCOVERY_LOCK:
         row = DISCOVERY_IDENTITY.setdefault(pnp_id, {})
-        if row.get("probing"):
+        if (row.get("probing") or row.get("identity") is not None
+                or time.monotonic() < row.get("retry_at", 0)):
             return
         row.update({"probing": True, "port": port, "last_seen": time.monotonic()})
     try:
@@ -3732,13 +3733,19 @@ def _probe_serial_cache(pnp_id: str, port: str) -> None:
         # Not a device failure. Clear the in-progress marker and leave whatever the
         # previous probe established untouched so the UI does not flicker.
         with DISCOVERY_LOCK:
-            row = DISCOVERY_IDENTITY.get(pnp_id)
-            if row is not None:
+            if DISCOVERY_IDENTITY.get(pnp_id) is row:
                 row.update({"probing": False, "last_seen": time.monotonic()})
         return
     except Exception as exc:
         result = {"probing": False, "identity": None, "error": sanitize_error(f"{type(exc).__name__}: {exc}"), "port": port, "last_seen": time.monotonic()}
     with DISCOVERY_LOCK:
+        # The one-second inventory poll advances last_seen even on a failed
+        # probe. Use a separate deadline measured from command completion.
+        if DISCOVERY_IDENTITY.get(pnp_id) is not row:
+            return
+        if result["identity"] is None:
+            delay = min(30, row.get("retry_delay", 0) * 2 or 3)
+            result.update(retry_at=result["last_seen"] + delay, retry_delay=delay)
         DISCOVERY_IDENTITY[pnp_id] = result
 
 def _schedule_identity_probes(inv: dict) -> None:
@@ -3755,7 +3762,12 @@ def _schedule_identity_probes(inv: dict) -> None:
         seen.add(pnp)
         with DISCOVERY_LOCK:
             cached = DISCOVERY_IDENTITY.get(pnp)
-            should = cached is None or (cached.get("identity") is None and not cached.get("probing") and time.monotonic() - cached.get("last_seen", 0) > 3.0)
+            if cached is not None and cached.get("port") != port:
+                DISCOVERY_IDENTITY.pop(pnp)
+                cached = None
+            should = cached is None or (
+                cached.get("identity") is None and not cached.get("probing")
+                and time.monotonic() >= cached.get("retry_at", 0))
             if cached:
                 cached["last_seen"] = time.monotonic()
         if should:

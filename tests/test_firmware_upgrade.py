@@ -1088,7 +1088,7 @@ def test_max_wf_19_2_14_clean_alias_requires_matching_serial_and_usb():
                                      'verify_final', usb_identity_proven=True)
 
 
-@pytest.mark.parametrize(('version', 'board'), [('17_5_14', '1.0'), ('19_2_14', '4.0')])
+@pytest.mark.parametrize(('version', 'board'), [('17_5_14', '1.0'), ('18_21_3', '1.0'), ('19_2_14', '4.0')])
 def test_gt_pro_normal_start_completes_one_upgrade_through_generic_clean_identity(image_file, version, board):
     device = FakeDevice()
     delegate = device._dispatch
@@ -1116,10 +1116,11 @@ def test_gt_pro_normal_start_completes_one_upgrade_through_generic_clean_identit
     assert ports == ['COM10', 'COM11', 'COM11', 'COM11', 'COM11']
 
 
+@pytest.mark.parametrize('source_version', ['17_5_14', '18_21_3'])
 @pytest.mark.parametrize('invalid', ['serial_missing', 'serial_mismatch', 'hardware', 'firmware',
                                      'status', 'uncorrelated', 'wrong_stage', 'unknown_before'])
-def test_gt_pro_clean_alias_refuses_any_missing_identity_evidence(invalid):
-    normal = {'device_name': 'Ascent_GT_pro', 'firmware': 'Ascent_G_Sky_17_5_14',
+def test_gt_pro_clean_alias_refuses_any_missing_identity_evidence(invalid, source_version):
+    normal = {'device_name': 'Ascent_GT_pro', 'firmware': f'Ascent_G_Sky_{source_version}',
               'hardware': 'FPV-Ascent-Sky-486-V1.0-1.0', 'serial_number': 'fixture', 'status': 0}
     clean = dict(normal, device_name='Ascent', hardware='FPV-Ascent-Sky-486-V0.0-0.0')
     if invalid == 'serial_missing':
