@@ -823,6 +823,29 @@ function mount(request, options={}){
   assert(view.root.textContent.includes('Widget status verified.'));
   view.page.close();
  }
+ for(const failed of [false,true]){
+  let action;
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    assert(!action);action=body;return {ok:true};
+   }
+   const present=!!action;
+   const offer={available:true,offers:[{release_id:'mapster-classic-stock-1.2.6',receiver_payload_version:'1.2.6'}]};
+   return {...verified,receiver:classic,selection_epoch:17,
+    mapster_inventory:{ok:true,files_present:present,runtime_verified:present,installed_version:present?'1.2.6':null,
+     map_file_missing:true,overlay_attached:false,overlay_failed:failed},
+    lifecycle:{...bound,receiver:classic,widgets:{mapster:{receiver_state:present?'running':'absent',
+     receiver_payload_version:present?'1.2.6':null,operations:{[present?'unload':'load']:offer}}}}};
+  },{advanced:false,selectedTarget:classic});
+  await flush();
+  await button(view.root,'Load 1.2.6').onclick();await flush();
+  assert(view.root.textContent.includes('Loaded · Map file missing'));
+  assert(view.root.textContent.includes(failed?'Display overlay failed':'Overlay not confirmed'));
+  assert(view.root.textContent.includes(failed?'stock display':'Open Mapster to load a map.'));
+  assert(!view.root.textContent.includes('did not verify'));
+  assert(button(view.root,'Unload'));
+  view.page.close();
+ }
  for(const stock of [true,false])for(const loaded of [true,false]){
   let action;
   const release_id=stock?'mapster-classic-stock-1.2.5':'mapster-classic-1.2.5';

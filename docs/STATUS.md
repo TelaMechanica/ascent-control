@@ -1,5 +1,13 @@
 # Current status
 
+## AC and AC+ 0.51.16 candidate
+
+On Ascent VRX, Widget Manager distinguishes an idle Mapster engine waiting
+for a map from an unavailable runtime. A receiver display fallback remains
+visible after refresh. On 19.2.17 the engine and bridge survived reboot,
+but the overlay failed and RC input remains unverified. This reporting
+change does not replace the receiver components.
+
 ## AC and AC+ 0.51.15 candidate
 
 Ascent VRX shared startup now handles the stock move utility without the GNU

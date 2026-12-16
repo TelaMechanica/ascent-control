@@ -1326,11 +1326,14 @@ class ReceiverService:
         target = self._selector.capture()
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        overlay_failed = False
         with self.enrolled(target, key_type=None) as enrollment:
             report = read_mapster_renderer(target, enrollment.check)
             if target.device_name == 'Ascent_VRX':
                 overlay = self._transport._run_reviewed_widget_command(enrollment, CLASSIC_OVERLAY_STATUS_COMMAND, 10)
                 enrollment.check()
+                overlay_failed = (overlay.get('rc') == 0
+                                  and overlay.get('stdout') == 'MAPSTER_OVERLAY_FAILED\n')
                 report = {**report, 'overlay_attached': overlay.get('rc') == 0
                           and overlay.get('stdout') == 'MAPSTER_OVERLAY_ATTACHED\n'}
         cot = report.get('cot')
@@ -1341,6 +1344,7 @@ class ReceiverService:
         else:
             cot = {k: cot[k] for k in ('observed', *counters)}
         return {'connected': True, 'widget_active': False, 'cot': cot,
+                **({'overlay_failed': overlay_failed} if target.device_name == 'Ascent_VRX' else {}),
                 'overlay_attached': report.get('overlay_attached') is True,
                 'engine_publishing': report['renderer'] == 'ACTIVE', 'renderer': report['renderer'],
                 'map': report.get('active_map_name') or None, 'zoom_min': report.get('min_zoom'),

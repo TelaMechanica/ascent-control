@@ -325,7 +325,7 @@ def test_shared_upload_checks_both_parts_before_execution(tmp_path):
 @pytest.mark.parametrize('case', [
     'current', 'retained', 'deleted', 'stale', 'hidden', 'unloaded',
     'unrelated', 'wrong_inode', 'changed_prior', 'changed_current', 'symlink',
-    'missing_prior', 'missing_current', 'current_only',
+    'missing_prior', 'missing_current', 'current_only', 'failed', 'linked_failure',
 ])
 def test_overlay_attachment_after_directory_move(tmp_path, case):
     base = tmp_path / 'usrdata/ascent'
@@ -360,6 +360,13 @@ def test_overlay_attachment_after_directory_move(tmp_path, case):
         (current / lib).unlink()
     suffix = {'deleted': ' (deleted)', 'unrelated': '.backup'}.get(case, '')
     (proc / 'maps').write_text(f'1000-2000 r-xp 00000000 08:01 {inode} {mapped}{suffix}\n')
+    if case in ('failed', 'linked_failure'):
+        (temp / 'ascent_native_overlay_bridge_status').unlink()
+        marker = temp / 'ascent_native_overlay_failed'
+        if case == 'failed':
+            marker.touch()
+        else:
+            marker.symlink_to(current / '.enabled')
     command = ms.CLASSIC_OVERLAY_STATUS_COMMAND
     for path in ('/tmp/', '/proc/', '/usrdata/'):
         command = command.replace(path, str(tmp_path) + path)
@@ -368,6 +375,8 @@ def test_overlay_attachment_after_directory_move(tmp_path, case):
     command = command.replace(ms.CLASSIC_STOCK_FILES[lib], hashlib.sha256(b'overlay').hexdigest())
     result = subprocess.check_output(['sh', '-c', command], text=True)
     expected = 'ATTACHED' if case in ('current', 'current_only', 'retained') else 'UNVERIFIED'
+    if case == 'failed':
+        expected = 'FAILED'
     assert result == f'MAPSTER_OVERLAY_{expected}\n'
 
 
@@ -419,3 +428,29 @@ def test_empty_receiver_uses_current_mapster_and_creates_receipt(monkeypatch, tm
     assert service.mapster_classic_inventory(**args)['state'] == 'stock_loaded'
     transport._provision_classic_widget_host.assert_called_once()
     assert steps[-1] == guard + pair.commit(mapster_shared.ROOT, create_only=True)
+
+
+@pytest.mark.parametrize('firmware', ['19.2.14', '19.2.17'])
+@pytest.mark.parametrize('change,verified', [
+    ({}, True), ({'renderer': 'ACTIVE'}, False), ({'connected': False}, False),
+    ({'engine_publishing': None}, False), ({'map_file_missing': False}, False),
+])
+def test_idle_mapster_requires_live_engine_and_explained_idle(tmp_path, firmware, change, verified):
+    svc = Mock()
+    receiver = dict(TARGET, firmware=firmware)
+    svc.mapster_classic_inventory.return_value = dict(
+        ok=True, state='stock_loaded', runtime_active=True, stock_kit_verified=True, shared_release=True)
+    svc.mapster_renderer_status.return_value = dict(
+        connected=True, renderer='IDLE', engine_publishing=False, map_file_missing=True,
+        overlay_attached=False, overlay_failed=True) | change
+    result = ms.classic_manager_status(svc, (None, receiver), BOOT, tmp_path)
+    assert result['runtime_verified'] is verified
+    assert result['installed_version'] == '1.2.6'
+    row = tracker_bench.receiver_lifecycle(
+        dict(receiver=receiver, receiver_session=SESSION, mapster_inventory=result), [])['widgets']['mapster']
+    assert row['receiver_state'] == ('running' if verified else 'runtime_unavailable')
+    if verified:
+        assert result['map_file_missing'] and result['overlay_failed'] and not result['overlay_attached']
+        assert row['operations']['unload']['available']
+    svc.mapster_classic_inventory.return_value['runtime_active'] = False
+    assert not ms.classic_manager_status(svc, (None, receiver), BOOT, tmp_path)['runtime_verified']

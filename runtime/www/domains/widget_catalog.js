@@ -607,6 +607,7 @@
           observe('tracker','—',entries.length&&!report.tracker_inventory?.package_action?'Unloaded · Recovery saved':'Unloaded',entries,!entries.length);
         }
         const mapster=widgets?.mapster;
+        let mapsterNotice='';
         if(mapster?.legacy===true&&mapster.receiver_state==='running'){
           const upgrades=lifecycleActions('mapster').filter(entry=>entry.action==='update'&&
             Number.isInteger(report.selection_epoch));
@@ -617,8 +618,20 @@
           observe('mapster','—','Industrial AC stopped · Load starts Mapster and Picker',entries,!entries.length);
         }else if(['running','runtime_unavailable'].includes(mapster?.receiver_state)){
           const version=mapster.receiver_payload_version;
+          const inventory=report.mapster_inventory;
+          const running=mapster.receiver_state==='running';
+          const status=[running?'Loaded':'Runtime unavailable'];
+          if(inventory?.ok===true&&inventory.installed_version===version&&inventory.files_present===true){
+            if(running&&inventory.map_file_missing===true)status.push('Map file missing');
+            if(inventory.overlay_failed===true){
+              status.push('Display overlay failed');
+              mapsterNotice='Mapster is installed. The receiver fell back to its stock display.';
+            }else if(inventory.overlay_attached===false)status.push('Overlay not confirmed');
+            if(running&&inventory.map_file_missing===true&&!mapsterNotice)
+              mapsterNotice='Open Mapster to load a map.';
+          }
           if(typeof version==='string'&&version)
-            observe('mapster',version,mapster.receiver_state==='running'?'Loaded':'Runtime unavailable',
+            observe('mapster',version,status.join(' · '),
               lifecycleActions('mapster').filter(entry=>entry.action==='unload'?
                 entry.version===version:['install','update','rollback'].includes(entry.action)));
         }else if(mapster?.receiver_state==='absent'){
@@ -627,6 +640,7 @@
         }
         renderStatus();
         receiverNotice.textContent=[actionProblem,panelNotice].filter(Boolean).join(' ')||(restartRequired?'Restart the receiver to finish applying Mapster changes.':
+          mapsterNotice&&(!operation||operation.widget_id==='mapster')?mapsterNotice:
           operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){
         if(!closed){

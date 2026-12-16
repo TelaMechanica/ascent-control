@@ -618,10 +618,21 @@ def classic_manager_status(service, reviewed_target, boot_id, library):
                 else mapster_classic_packages_available(library, unloading=loaded))
     verified = verified and not inventory.get('missing_pair')
     active = False
+    details = {}
     if loaded and inventory.get('runtime_active') is True:
         try:
             renderer = service.mapster_renderer_status(reviewed_target=reviewed_target)
-            active = renderer.get('connected') is True and renderer.get('engine_publishing') is True
+            if renderer.get('connected') is True:
+                # A live bridge can report an idle engine waiting for its first map.
+                # Neither a process alone nor an unexplained idle reply is sufficient.
+                waiting = (renderer.get('renderer') == 'IDLE'
+                           and renderer.get('engine_publishing') is False
+                           and renderer.get('map_file_missing') is True)
+                active = renderer.get('engine_publishing') is True or waiting
+                details['map_file_missing'] = waiting
+                details['overlay_failed'] = renderer.get('overlay_failed') is True
+                if type(renderer.get('overlay_attached')) is bool:
+                    details['overlay_attached'] = renderer['overlay_attached']
         except (AccessDenied, OSError):
             # Preserve verified file evidence even if the renderer is down.
             pass
@@ -632,7 +643,7 @@ def classic_manager_status(service, reviewed_target, boot_id, library):
                 lifecycle_release=INDUSTRIAL_RELEASE if paired else SHARED_RELEASE if shared else None,
                 installed_version=version if loaded or staged else None,
                 runtime_verified=active, load_available=verified and not loaded,
-                unload_available=verified and loaded)
+                unload_available=verified and loaded, **details)
 
 
 def verify_mapster_classic_stock_kit(archives):
@@ -1105,6 +1116,8 @@ if [ ! -e "$marker" ] && [ ! -L "$marker" ] &&
     [ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ] &&
     active_ui && [ "$(field attached)" = 1 ] && [ "$(field map_hidden)" = 0 ]; then
     echo MAPSTER_OVERLAY_ATTACHED
+elif [ -f /tmp/ascent_native_overlay_failed ] && [ ! -L /tmp/ascent_native_overlay_failed ]; then
+    echo MAPSTER_OVERLAY_FAILED
 else
     echo MAPSTER_OVERLAY_UNVERIFIED
 fi
