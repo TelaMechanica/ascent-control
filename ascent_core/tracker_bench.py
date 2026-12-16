@@ -28,7 +28,7 @@ OPTIONAL_VERSION = '0.2.2'
 OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = 'f7dbd2bd1b724a25f774a69cca38074f664d76c4e46e677b8bc18b7df15b685a'
+STATION_CATALOG_SHA256 = '829cfa6aff958f563dbbf13b1552eb1d38b07cab9ffba3d6240b399b2452034c'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -304,6 +304,10 @@ def _store(library, filename, data):
 
 
 UNIFIED_WIDGET_SPECS = {
+    'ascent-mapster-1.2.8.zip': (
+        'mapster', '1.2.8', reviewed_views.SHARED_MAPSTER,
+        'ascent-mapster-bench-a0f44c1.zip', 'ascent-mapster-max-1.2.3.zip',
+    ),
     'ascent-mapster-1.2.7.zip': (
         'mapster', '1.2.7', reviewed_views.SHARED_MAPSTER,
         'ascent-mapster-bench-a0f44c1.zip', 'ascent-mapster-max-1.2.3.zip',
@@ -331,6 +335,10 @@ UNIFIED_WIDGET_SPECS = {
     'ascent-picker.zip': (
         'picker', '1.2.1', reviewed_views.CURRENT_PICKER,
         'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
+    'ascent-picker-1.2.13.zip': (
+        'picker', '1.2.13', reviewed_views.DISPLAY_PICKER,
+        'ascent-picker-bench-d1eb173.zip', 'ascent-picker-1.2.1-bundle.zip',
     ),
     'ascent-picker-1.2.12.zip': (
         'picker', '1.2.12', reviewed_views.OBSERVER_PICKER,

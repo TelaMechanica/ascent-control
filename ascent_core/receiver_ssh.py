@@ -1288,8 +1288,9 @@ tar -xf - -C "$stage"
         if (action not in ('status', 'load', 'unload') or not isinstance(boot_id, str)
                 or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
                 or (hashlib.sha256(kit).hexdigest() != CLASSIC_ARCHIVES[CLASSIC_PICKER_KIT]
-                    and not (action == 'status' and hashlib.sha256(kit).hexdigest() ==
-                             LEGACY_ARCHIVES['ascent-picker-classic-lifecycle-1.2.10.zip']))):
+                    and not (action == 'status' and hashlib.sha256(kit).hexdigest() in (
+                             LEGACY_ARCHIVES['ascent-picker-classic-lifecycle-1.2.10.zip'],
+                             LEGACY_ARCHIVES['ascent-picker-classic-lifecycle-1.2.11.zip'])))):
             raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
         boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 70'
         pair = classic_pair()
@@ -1446,7 +1447,7 @@ fi
             raise AccessDenied('WIDGET_HOST_PAYLOAD_UNVERIFIED')
         worker = 'change-classic-startup.sh' if transition else 'stage-classic-startup.sh'
         files = self._CLASSIC_WIDGET_HOST_FILES
-        expected = (LEGACY_ARCHIVES['classic-widget-startup-1.2.10.zip'] if transition == 'rollback'
+        expected = (LEGACY_ARCHIVES['classic-widget-startup-1.2.11.zip'] if transition == 'rollback'
                     else CLASSIC_ARCHIVES[CLASSIC_STARTUP_KIT])
         if (not isinstance(boot_id, str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
                 or hashlib.sha256(kit_bytes).hexdigest() != expected

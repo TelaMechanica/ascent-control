@@ -70,6 +70,7 @@ PICKER_RELEASE = PairedRelease(
 
 # Keep old views identifiable, but never give a legacy unload provider write access.
 _PICKER_MAX_PRESENTATIONS = {
+    'ascent-picker-bench-d1eb173.zip': '93aeeac28a9ef3ea97b1ed1286e3cdc77acb8724e10677c4b803d6fd078f868a',
     'ascent-picker-bench-0a901ec.zip': 'b9faa066e2b43b3ab7fd6479291b6c5d8b25a0c4d2bd41854749d270547dbfb3',
     'ascent-picker-bench-c92487b.zip': 'f91dee4131dbb85046faf602ae99fc586efbb530e8e42383dafcd4d9979b8daf',
     'ascent-picker-bench-cc430a4.zip': 'abf8508f12cd4a49458e9d641fa83aa466dcd1982c90e992e0440b03b5912f9d',
@@ -94,6 +95,8 @@ EXTRA_RELEASES = {}
 def releases():
     return {PICKER_RELEASE.version: PICKER_RELEASE,
             CLASSIC_VERSION: replace(PICKER_RELEASE, version=CLASSIC_VERSION,
+                                     provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-d1eb173.zip']),
+            '1.2.12': replace(PICKER_RELEASE, version='1.2.12',
                                      provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-0a901ec.zip']),
             '1.2.11': replace(PICKER_RELEASE, version='1.2.11',
                                      provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-7b8ab1f.zip']),
@@ -408,21 +411,26 @@ def lock_commands(owner, token):
 
 # First-generation revision 16. The running owner is a component, never a
 # paired desktop version until a receiver receipt and all three files match.
-CLASSIC_VERSION = '1.2.12'
+CLASSIC_VERSION = '1.2.13'
 CLASSIC_PACKAGE = f'ascent-picker-{CLASSIC_VERSION}.zip'
 CLASSIC_PICKER_RELEASE = f'picker-classic-{CLASSIC_VERSION}'
 LEGACY_ARCHIVES = {
     'ascent-picker-classic-lifecycle-1.2.10.zip': 'fae80718f281e2dd64c6eb35d1ff1d4f81c5bb30db8daac2d40bb80033c8aae7',
     'classic-widget-stage-1.2.10.zip': 'c9ddea70fae7ece3f108aa30162555fc4c83017ddc3bfee80457791186f7f3ba',
     'classic-widget-startup-1.2.10.zip': '0d83fda0d79aea8c9468fddee32c495c7cc76eefc56e9a8bd6af84bceda4ff23',
+    # The prior shipped shared startup. Retained so a 1.2.12 install can roll back
+    # to 1.2.11 and so an existing 1.2.11 receiver is observed read-only.
+    'ascent-picker-classic-lifecycle-1.2.11.zip': '01512684522d81dec08e594e4dee083e4bef8e7b97b32646503a821ef3b87162',
+    'classic-widget-stage-1.2.11.zip': '39d4b1c517babc9f8ccd344ead2eae690d3023d9272f50481ad5d36eab09d0be',
+    'classic-widget-startup-1.2.11.zip': '7259412f0b6379ea79978fe5ce2fdb02071fb74129863b0484091fa7940988ad',
 }
-CLASSIC_PICKER_KIT = 'ascent-picker-classic-lifecycle-1.2.11.zip'
-CLASSIC_STARTUP_WORKER = 'classic-widget-stage-1.2.11.zip'
-CLASSIC_STARTUP_KIT = 'classic-widget-startup-1.2.11.zip'
+CLASSIC_PICKER_KIT = 'ascent-picker-classic-lifecycle-1.2.12.zip'
+CLASSIC_STARTUP_WORKER = 'classic-widget-stage-1.2.12.zip'
+CLASSIC_STARTUP_KIT = 'classic-widget-startup-1.2.12.zip'
 CLASSIC_ARCHIVES = {
-    CLASSIC_PICKER_KIT: '01512684522d81dec08e594e4dee083e4bef8e7b97b32646503a821ef3b87162',
-    CLASSIC_STARTUP_WORKER: '39d4b1c517babc9f8ccd344ead2eae690d3023d9272f50481ad5d36eab09d0be',
-    CLASSIC_STARTUP_KIT: '7259412f0b6379ea79978fe5ce2fdb02071fb74129863b0484091fa7940988ad',
+    CLASSIC_PICKER_KIT: '108d1973435a45d80b6bb4f960ccc4976771d61aa4c8c09054dfb68f14c64ea5',
+    CLASSIC_STARTUP_WORKER: 'e95a1b492333ae47cb4d1eeed8c40c4680c6c0153a9558bdf42b06e11ff889bd',
+    CLASSIC_STARTUP_KIT: 'ebddfd79c092f60d6b3b823ef7db1ce69f9ad7ef8408fcfbe604c70b42d39786',
 }
 CLASSIC_FILES = {
     'ascent_picker_rt': '52a7c762d95dc13da22810e6c2b2c745a9d4dc7df02de8d77f38de11541a1ced',

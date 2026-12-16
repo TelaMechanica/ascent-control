@@ -96,6 +96,28 @@
         "version": "1.2.3"
       },
       "package": {
+        "name": "ascent-mapster-1.2.8.zip",
+        "sha256": "0a778dd5b9fa73c8714f547d52da3db39ad4db6b2cd25f02c0bae15b977696e3"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-mapster-bench-a0f44c1.zip",
+        "revision": "a0f44c10f027170e5a7cec660260dc265d9f1bf9",
+        "sha256": "98a1d4fcc384e00ce02fd7298b0a20223e3f21dc3319ebf675d1ce44365de8a5"
+      },
+      "repository": "TelaMechanica/ascent-mapster",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "1.2.8",
+      "widget": "mapster"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
+        "name": "ascent-mapster-max-1.2.3.zip",
+        "sha256": "fea8f474538f8e309744f02386e61332fc127b29105d49b86daecf015e82352c",
+        "version": "1.2.3"
+      },
+      "package": {
         "name": "ascent-mapster-1.2.7.zip",
         "sha256": "fdd2932f9eeaaf3aa496abf1e643b967c8a3c3447c0064da8327dc74634cbdd4"
       },
@@ -250,6 +272,28 @@
         "version": "1.2.1"
       },
       "package": {
+        "name": "ascent-picker-1.2.13.zip",
+        "sha256": "7e49099fe2f45baa2da0693ba7bd79c7be2f6ba855f668f14c824c23d54a7b5a"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-picker-bench-d1eb173.zip",
+        "revision": "d1eb173aca0f65616dca828706b7d3e6dea4d67c",
+        "sha256": "93aeeac28a9ef3ea97b1ed1286e3cdc77acb8724e10677c4b803d6fd078f868a"
+      },
+      "repository": "TelaMechanica/ascent-picker",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "1.2.13",
+      "widget": "picker"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
+        "name": "ascent-picker-1.2.1-bundle.zip",
+        "sha256": "5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a",
+        "version": "1.2.1"
+      },
+      "package": {
         "name": "ascent-picker-1.2.12.zip",
         "sha256": "991274f04639bc1eee7b2528c31cac532d81126473be19ea79787269206619ac"
       },
@@ -355,5 +399,5 @@
   ],
   "repository": "TelaMechanica/ascent-control",
   "schema": "ascent.widget.release-catalog.v1",
-  "sequence": 11
+  "sequence": 12
 }

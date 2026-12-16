@@ -681,7 +681,7 @@ def test_classic_picker_manager_verifies_lifecycle(server, monkeypatch, tmp_path
     offered = operations['load' if action == 'install' else action]
     assert offered['available'] == bool(layout)
     if layout:
-        assert offered['offers'] == [{'release_id': picker_unload.CLASSIC_PICKER_RELEASE, 'receiver_payload_version': '1.2.12'}]
+        assert offered['offers'] == [{'release_id': picker_unload.CLASSIC_PICKER_RELEASE, 'receiver_payload_version': picker_unload.CLASSIC_VERSION}]
     calls.clear()
     code, response = request(server, 'POST', '/api/widgets/manager/action', token=TOKEN, body={
         'widget_id': 'picker', 'action': action, 'confirm': True, 'release_id': picker_unload.CLASSIC_PICKER_RELEASE,

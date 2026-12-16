@@ -196,32 +196,47 @@ def support_archives(filename, *, bundled=False):
     # sets can extend the standard three members of a distribution.
     # A later signed desktop update may retain the complete reviewed kit.
     # A three-member desktop distribution still grants no support files.
+    from .picker_unload import (CLASSIC_ARCHIVES as PICKER_STARTUP, CLASSIC_PICKER_KIT,
+                                CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER, LEGACY_ARCHIVES)
     if bundled:
-        for widget, current in (('picker', '1.2.12'), ('mapster', '1.2.7'), ('netrunner', '2.10.14')):
+        for widget, current in (('picker', '1.2.13'), ('mapster', '1.2.8'), ('netrunner', '2.10.14')):
             prefix = f'ascent-{widget}-'
             if filename.startswith(prefix) and filename.endswith('.zip'):
                 if _version(filename[len(prefix):-4]) > _version(current):
                     filename = prefix + current + '.zip'
                 break
+
+    def shared_startup(version):
+        # The stage + startup kit a release ships. 1.2.12 is current; the rest
+        # are retained in LEGACY_ARCHIVES so prior releases stay verifiable.
+        if version == '1.2.12':
+            return {name: PICKER_STARTUP[name] for name in (CLASSIC_STARTUP_WORKER, CLASSIC_STARTUP_KIT)}
+        return {f'classic-widget-{part}-{version}.zip': LEGACY_ARCHIVES[f'classic-widget-{part}-{version}.zip']
+                for part in ('stage', 'startup')}
+
+    def picker_kit(version):
+        lifecycle = (f'ascent-picker-classic-lifecycle-{version}.zip')
+        digest = PICKER_STARTUP[CLASSIC_PICKER_KIT] if version == '1.2.12' else LEGACY_ARCHIVES[lifecycle]
+        return {lifecycle: digest, **shared_startup(version)}
+
     if filename in ('ascent-netrunner-2.10.13.zip', 'ascent-netrunner-2.10.14.zip'):
         return {'classic-usb-policy-v1.zip': '31d779e7f086450df1e5f63518d2cf10415bbbd476dfc37ea6316e56ddfe2db1'}
+    if filename == 'ascent-picker-1.2.13.zip':
+        return picker_kit('1.2.12')
     if filename == 'ascent-picker-1.2.12.zip':
-        from .picker_unload import CLASSIC_ARCHIVES
-        return CLASSIC_ARCHIVES
+        return picker_kit('1.2.11')
+    if filename in ('ascent-picker-1.2.10.zip', 'ascent-picker-1.2.11.zip'):
+        return picker_kit('1.2.10')
+    if filename == 'ascent-mapster-1.2.8.zip':
+        from .mapster_status import CLASSIC_ARCHIVES, INDUSTRIAL_ARCHIVES
+        return {**CLASSIC_ARCHIVES, **INDUSTRIAL_ARCHIVES, **shared_startup('1.2.12')}
     if filename == 'ascent-mapster-1.2.7.zip':
         from .mapster_status import CLASSIC_ARCHIVES, INDUSTRIAL_ARCHIVES
-        from .picker_unload import CLASSIC_ARCHIVES as startup, CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER
-        return {**CLASSIC_ARCHIVES, **INDUSTRIAL_ARCHIVES,
-                **{name: startup[name] for name in (CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER)}}
+        return {**CLASSIC_ARCHIVES, **INDUSTRIAL_ARCHIVES, **shared_startup('1.2.11')}
     if filename in ('ascent-mapster-1.2.5.zip', 'ascent-mapster-1.2.6.zip'):
-        from .mapster_status import CLASSIC_ARCHIVES, INDUSTRIAL_ARCHIVES, INDUSTRIAL_PACKAGE
+        from .mapster_status import CLASSIC_ARCHIVES, INDUSTRIAL_ARCHIVES
         extra = INDUSTRIAL_ARCHIVES if filename == 'ascent-mapster-1.2.6.zip' else {}
-        from .picker_unload import CLASSIC_ARCHIVES as startup, CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER
-        from .picker_unload import LEGACY_ARCHIVES
-        return {**CLASSIC_ARCHIVES, **extra, **{n: d for n, d in LEGACY_ARCHIVES.items() if n.startswith('classic-')}}
-    if filename in ('ascent-picker-1.2.10.zip', 'ascent-picker-1.2.11.zip'):
-        from .picker_unload import LEGACY_ARCHIVES
-        return LEGACY_ARCHIVES
+        return {**CLASSIC_ARCHIVES, **extra, **shared_startup('1.2.10')}
     return {}
 
 
