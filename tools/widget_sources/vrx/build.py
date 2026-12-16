@@ -14,7 +14,9 @@ SHARED = {
 UI = 'abcdc5cda766206174c1a9a9d30bf2861f21a64a19ae4b6b7b03d54464848c0d'
 
 
-def build(reference, supervisor, output):
+def build(reference, supervisor, output, *, startup_version='1.2.10'):
+    if startup_version not in ('1.2.10', '1.2.11'):
+        raise ValueError('Unknown shared startup version')
     files = {name: (reference / name).read_bytes() for name in SHARED}
     if any(sha256(files[name]).hexdigest() != pin for name, pin in SHARED.items()):
         raise ValueError('Unverified shared input')
@@ -25,6 +27,15 @@ def build(reference, supervisor, output):
     if sha256(ui).hexdigest() != UI:
         raise ValueError('Unexpected UI launcher')
     files['ui-launch.sh'] = ui
+    if startup_version == '1.2.11':
+        # The shared host already recognizes this Ground build. Its passive
+        # observer must select the same build without admitting unknown ones.
+        old = b'1abc70673b05110c79833d85e9e066193f4c10f962c18e26805f1fe88699ae19'
+        current = b'28d82894a1e11f3ae59b69b1ee6d53e975bce725e0283c25e55269c620a7b99d'
+        launcher = files['uart-launch.sh'].replace(old + b'|', old + b'|' + current + b'|', 1)
+        if sha256(launcher).hexdigest() != '7f11572a2ff9bf8b5d813a22c0ec9e14b6223e6a1d78c8428bc9a699f564940c':
+            raise ValueError('Unexpected observer launcher')
+        files['uart-launch.sh'] = launcher
     files['native-start.sh'] = supervisor.read_bytes()
     pins = {name: sha256(data).hexdigest() for name, data in sorted(files.items())}
     manifest = {'files': pins, 'schema': 'ascent.widgets.classic-startup.v1'}
@@ -45,4 +56,5 @@ if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     for name in ('reference', 'supervisor', 'output'):
         parser.add_argument(name, type=Path)
+    parser.add_argument('--startup-version', choices=('1.2.10', '1.2.11'), default='1.2.10')
     print(json.dumps(build(**vars(parser.parse_args())), indent=2))
