@@ -1329,6 +1329,11 @@ elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {connected.digest}
 {connected.verify(root)}
     ) >/dev/null
     echo PICKER_CLASSIC_CONNECTED
+elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {predecessor.digest} ]; then
+    (
+{predecessor.verify(root)}
+    ) >/dev/null
+    echo PICKER_CLASSIC_PREDECESSOR
 elif [ "$state" = PICKER_CLASSIC_ABSENT ] && [ "$previous" != absent ]; then
     echo PICKER_CLASSIC_PARTIAL
 else
@@ -1345,6 +1350,10 @@ if [ "$previous" = {prior.digest} ]; then
 elif [ "$previous" = {connected.digest} ]; then
     (
 {connected.remove(root)}
+    ) >/dev/null
+elif [ "$previous" = {predecessor.digest} ]; then
+    (
+{predecessor.remove(root)}
     ) >/dev/null
 else
     (

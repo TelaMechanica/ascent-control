@@ -327,7 +327,7 @@ def boot_command(boot_id):
 
 # Both imported ZIPs are checked by the host. Never send arbitrary archives
 # through the widget channel or run the legacy supervisor after conversion.
-HOST_TRANSFER = '77f2e035eac237d8412b68fc5ee8b3dd3c89e34d54b8e54872f66b3a755aca14'
+HOST_TRANSFER = 'ba0e7c254bcafbe3a0dd29d6279dab8cc4438d8fcffbded7db0d5732146cbe9b'
 
 
 def upgrade_payload(library, archives):
@@ -450,8 +450,8 @@ for name in ascent_map_engine ascent_runtime_bridge gui_run.original.sh fpv_gnd_
     cp -p "$root/$name" "$candidate/$name"
 done
 check_hash "$candidate/native-start.sh" df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507
-check_hash "$candidate/payload.sha256" e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347
-check_hash "$candidate/manifest.json" 2529ab691edb4a4e2263ec517b26fafc6bfa67c0a858f859ac82f39a312a0c8c
+check_hash "$candidate/payload.sha256" 84c66b1f4619e5714a41d0c2f651b8eebd1cc3c69179e8ab58658c3626ba19e3
+check_hash "$candidate/manifest.json" 5e1f4e0f82b109be4743e01a831d953832694bb3fbc75e310e152270759246ba
 (cd "$candidate" && sha256sum -c payload.sha256 >/dev/null)
 mkdir -p "$state"
 : > "$work/picker.enabled"
