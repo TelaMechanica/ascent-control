@@ -101,6 +101,18 @@ for(const fn of ['renderDevice','renderFleet','renderSettings','renderDiagnostic
  catch(error){ok(false,fn+': '+error.stack);}
 }
 for(const edition of ['ac','acplus']){
+ const fleet=boot(),manager=fleet.__ui;
+ manager.state.app={edition};
+ const fleetHtml=()=>{manager.renderFleet();return fleet.document.querySelector('#content').innerHTML;};
+ ok(!fleetHtml().includes('fleetAircraftRead'),edition+' offline enrollment guidance');
+ manager.state.activeConnection={connected:true,serial_identity:{port:'COM7',device_name:'Ascent_GT_pro'}};
+ manager.state.capabilities={connection_state:'connected_recognized',role:'air'};
+ ok(fleetHtml().includes('id="fleetAircraftRead"'),edition+' connected aircraft ID reader');
+ manager.state.activeConnection=null;
+ manager.state.enroll={result:{bb_id:['01','23','45','67'].join(':')}};
+ ok(fleetHtml().includes('id="fleetAircraftSave"'),edition+' can name aircraft after USB serial disappears');
+ manager.state.enroll={saved:true};
+ ok(fleetHtml().includes('AIRCRAFT SAVED'),edition+' enrollment confirmation');
  const device=boot(),screen=device.__ui;
  screen.state.app={edition};
  screen.state.status={link:'LINKED'};

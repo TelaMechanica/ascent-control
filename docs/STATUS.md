@@ -1,5 +1,14 @@
 # Current status
 
+## AC and AC+ 0.51.14 candidate
+
+Manage Fleet restores USB aircraft enrollment. Connect one aircraft, read its
+ID, save its name, then power-cycle to restore USB serial. Naming does not
+pair the aircraft or write firmware. Picker reads the saved fleet names.
+
+GT Pro final verification accepts the observed serial prefix only for the
+matched board, correlated port and exact 18.21.3 to 19.2.17 transition.
+
 ## AC and AC+ 0.51.13 candidate
 
 Background identification retries a failed read after three seconds and

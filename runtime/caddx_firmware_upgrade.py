@@ -479,14 +479,24 @@ def uses_usb_reconnect_identity(identity):
             or is_max_hf_normal(identity))
 
 
-def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identity_proven: bool = False) -> bool:
+def identity_matches_across_firmware(expected: dict, actual: dict, *, usb_identity_proven: bool = False,
+                                     final_port_correlated: bool = False) -> bool:
     """Same physical unit, when the firmware string is legitimately allowed to change.
 
     `caddx_vendor_write.stable_identity_matches` also compares `firmware`, which is
     right for the RF lane and wrong twice over here: clean mode may report a different
     firmware string, and after a successful flash it certainly does. device_name,
-    serial_number and hardware are the fields that must not move.
+    hardware and unit identity must match. The observed GT Pro prefix is
+    specific to final readback and does not change general serial matching.
     """
+    serial = expected.get('serial_number')
+    if (final_port_correlated and expected.get('device_name') == actual.get('device_name') == 'Ascent_GT_pro'
+            and expected.get('hardware') == actual.get('hardware') == 'FPV-Ascent-Sky-486-V1.0-1.0'
+            and expected.get('firmware') == 'Ascent_G_Sky_18_21_3'
+            and actual.get('firmware') == 'Ascent_G_Sky_19_2_17'
+            and isinstance(serial, str) and re.fullmatch(r'[0-9]{4}', serial)
+            and actual.get('serial_number') == '1_' + serial and actual.get('status') == 0):
+        return True
     if (usb_identity_proven and is_observed_max_wf_clean(expected)
             and (not str(expected.get('serial_number') or '').strip()
                  or actual.get('serial_number') == expected.get('serial_number'))
@@ -1597,7 +1607,9 @@ def _require_reconnected_identity(before: dict, after: dict, stage: str, *,
         and bool(str(before.get('serial_number') or '').strip())
         and before.get('serial_number') == after.get('serial_number')
     )
-    identity_matches = identity_matches_across_firmware(before, after, usb_identity_proven=usb_identity_proven)
+    identity_matches = identity_matches_across_firmware(
+        before, after, usb_identity_proven=usb_identity_proven,
+        final_port_correlated=stage == 'verify_final' and serial_port_correlated)
     if not complete or after.get('status') != 0 or not (identity_matches or known_clean_transition
                                                         or gt_pro_clean_transition or ground_clean_transition
                                                         or hf_clean_transition):
@@ -1724,7 +1736,8 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
             correlate_port(session.port)
         post = session.reread_identity()
         require_usb_continuity(final_stage)
-        _require_reconnected_identity(identity, post, final_stage, usb_identity_proven=usb_identity_proven)
+        _require_reconnected_identity(identity, post, final_stage, usb_identity_proven=usb_identity_proven,
+                                      serial_port_correlated=correlate_port is not None)
         if correlate_port is not None:
             correlate_port(session.port)
     except (FirmwareUpgradeError, ProbeError, OSError) as exc:
@@ -1740,6 +1753,7 @@ def run_upgrade(session: FirmwareUpgradeSession, image: dict, *,
         'ok': True,
         'device_flash_complete': True,
         'usb_identity_proven': usb_identity_proven,
+        'final_port_correlated': correlate_port is not None,
         'operation_id': OPERATION_ID,
         'plan': plan.document(),
         'identity_before': identity,

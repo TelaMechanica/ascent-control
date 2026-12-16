@@ -1096,6 +1096,9 @@ def test_gt_pro_normal_start_completes_one_upgrade_through_generic_clean_identit
               'hardware': f'FPV-Ascent-Sky-486-V1.0-{board}', 'serial_number': 'fixture'}
     clean = dict(normal, device_name='Ascent', hardware='FPV-Ascent-Sky-486-V0.0-0.0')
     final = dict(normal, firmware='Ascent_G_Sky_19_2_17')
+    if version == '18_21_3':
+        normal['serial_number'] = clean['serial_number'] = '0042'
+        final['serial_number'] = '1_0042'
 
     def dispatch(header, payload):
         if header.command == fw.CMD_FIND_DEVICE:
@@ -1817,3 +1820,21 @@ def test_max_hf_desktop_binds_usb_before_reboot(monkeypatch, image_file):
         assert calls == ['COM10', 'COM11', 'COM12']
     finally:
         h.SELECTED_FIRMWARE.clear()
+
+
+@pytest.mark.parametrize('change', [
+    {'serial_number': '1_0043'}, {'serial_number': '2_0042'}, {'serial_number': '1_42'},
+    {'serial_number': '1_00042'}, {'device_name': 'Ascent_GT_pro_z40'}, {'hardware': 'other'},
+    {'firmware': 'Ascent_G_Sky_19_2_14'}, {'status': 1}])
+def test_gt_pro_prefix_requires_exact_final_identity_and_usb(change):
+    source = dict(device_name='Ascent_GT_pro', firmware='Ascent_G_Sky_18_21_3',
+                  hardware='FPV-Ascent-Sky-486-V1.0-1.0', serial_number='0042', status=0)
+    final = dict(source, firmware='Ascent_G_Sky_19_2_17', serial_number='1_0042')
+    assert fw.identity_matches_across_firmware(source, final, final_port_correlated=True)
+    assert not fw.identity_matches_across_firmware(source, final)
+    assert not fw.identity_matches_across_firmware(final, source, final_port_correlated=True)
+    for candidate, phase, bound in [(dict(final, **change), 'verify_final', True),
+                                    (final, 'verify_final', False), (final, 'verify_clean', True)]:
+        with pytest.raises(fw.FirmwareUpgradeError) as failure:
+            fw._require_reconnected_identity(source, candidate, phase, serial_port_correlated=bound)
+        assert failure.value.code == 'FIRMWARE_RECONNECT_IDENTITY_UNVERIFIED'

@@ -825,3 +825,60 @@ def test_automatic_imports_only_newest_verified_download_without_conflicts():
         assert not bench.automatic_imports([row], [dict(row, source='library')])
     library = [dict(row, source='library') for row in newest.values()]
     assert not bench.automatic_imports(rows + library, [])
+
+
+def test_enroll_aircraft_requires_verified_selected_usb_and_reads_own_id(server, monkeypatch, tmp_path):
+    bb_id = ":".join(("01", "23", "45", "67"))
+    identity = {"device_name": "Ascent_GT_pro", "serial_number": "fixture", "hardware": "fixture", "firmware": "fixture"}
+    target = {"port": "COM7", "identity": identity}
+    monkeypatch.setattr(app, "_device_config_target", lambda: target)
+    monkeypatch.setattr(app, "_sky_candidate_count", lambda: 1)
+    monkeypatch.setattr(app, "serial_identity", lambda port: identity)
+    switches = []
+    monkeypatch.setattr(app, "switch_fleet_aircraft_usb_mode", switches.append)
+    monkeypatch.setattr(app, "_sky_rndis_transport", lambda: (
+        {"state": "resolved", "binding": {"source_ip": "127.0.0.1", "ifindex": 1}}
+        if switches else {"state": "no_adapter"}))
+    monkeypatch.setattr(app, "sky_rndis_identity", lambda **kwargs: {
+        "ok": True, "aircraft_bb_id": bb_id})
+    path = "/api/fleet/aircraft-identity"
+    assert request(server, "POST", path, body={"port": "COM7"})[0] == 403
+    assert request(server, "POST", path, token=TOKEN, body={"port": "COM8"})[0] == 409
+    assert switches == []
+    assert request(server, "POST", path, token=TOKEN, body={"port": "COM7"}) == (
+        200, {"ok": True, "bb_id": bb_id, "model": "Ascent_GT_pro"})
+    assert switches == ["COM7"]
+    assert not app.DEVICE_OPERATION_STATE["active"]
+    from ascent_core import reviewed_views
+    monkeypatch.setattr(app.local_settings, 'config_root', lambda: tmp_path)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path / 'Widgets')
+    monkeypatch.setattr(reviewed_views, 'migrate_picker_preferences', lambda *_: None)
+    monkeypatch.setattr(app, 'SERVICE_MODE_AVAILABLE', False)
+    callbacks = {}
+    monkeypatch.setattr(server.reviewed_widget_views, 'load', lambda *args, **kw: callbacks.update(kw))
+    name = next(n for n, r in reviewed_views.REVIEWS.items() if r == reviewed_views.PROFILE_PICKER)
+    assert request(server, 'POST', '/api/widgets/packages/load', token=TOKEN,
+                   body={'name': name, 'source': 'library'})[0] == 200
+    assert callbacks['picker_aliases']() == {'entries': []}
+    body = dict(bb_id=bb_id, nickname='Test aircraft', identity='aircraft_vtx')
+    status, saved = request(server, 'POST', '/api/vtx-nicknames', token=TOKEN, body=body)
+    assert status == 200 and saved['store']['entries'][bb_id]['nickname'] == body['nickname']
+    assert callbacks['picker_aliases']() == {'entries': [dict(bb_id=bb_id, nickname=body['nickname'])]}
+    assert switches == ['COM7']
+
+
+@pytest.mark.parametrize('reason', ['other_device', 'second_port', 'existing_adapter', 'wrong_role'])
+def test_enrollment_rechecks_before_usb_switch(monkeypatch, reason):
+    identity = dict(device_name='Ascent_GT_pro', hardware='fixture', firmware='fixture', serial_number='one')
+    if reason == 'wrong_role':
+        identity['device_name'] = 'Ascent_VRX'
+    monkeypatch.setattr(app, '_device_config_target', lambda: {'port': 'COM7', 'identity': identity})
+    monkeypatch.setattr(app, '_sky_candidate_count', lambda: 2 if reason == 'second_port' else 1)
+    monkeypatch.setattr(app, '_sky_rndis_transport', lambda: {
+        'state': 'resolved' if reason == 'existing_adapter' else 'no_adapter'})
+    monkeypatch.setattr(app, 'serial_identity', lambda port: dict(identity, serial_number='two')
+                        if reason == 'other_device' else identity)
+    monkeypatch.setattr(app, 'switch_fleet_aircraft_usb_mode', lambda *_: pytest.fail('unexpected switch'))
+    with pytest.raises(ValueError):
+        app.read_fleet_aircraft_identity({'port': 'COM7'})
+    assert not app.DEVICE_OPERATION_STATE['active']
