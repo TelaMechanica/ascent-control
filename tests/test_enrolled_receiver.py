@@ -1990,3 +1990,18 @@ def test_classic_rsa_is_scoped_and_still_requires_the_exact_pin(tmp_path):
     with pytest.raises(AccessDenied, match='HOST_KEY_UNSUPPORTED'):
         with transport._authenticated_args(other, host_key, synthetic(), lambda: None):
             pytest.fail('Enabled the Classic legacy host algorithm on a MAX')
+
+
+@pytest.mark.parametrize('digest,expected', [
+    ('1abc70673b05110c79833d85e9e066193f4c10f962c18e26805f1fe88699ae19', 'stock'),
+    ('28d82894a1e11f3ae59b69b1ee6d53e975bce725e0283c25e55269c620a7b99d', 'stock'),
+    ('c4594e260576b684aeef65ade0fcd86e1a91858645293ad5c3ce8aef3817b044', 'spectator60'),
+    ('0' * 64, None),
+])
+def test_vrx_stream_recognition_is_independent_of_radio_or_asset_status(digest, expected):
+    report = ('\n__CLASSIC_SD__\nexfat:rw\nEND\n__CLASSIC_STREAM__\n' + digest +
+              '\nEND\n__CLASSIC_WIFI_ASSETS__\nABSENT\nEND\n')
+    result = ReceiverService._netrunner_classic_handoff(dict(rc=0, stdout=report))
+    assert result.get('running_profile') == expected
+    assert result['wifi_assets'] == 'absent'
+    assert 'card_radio' not in result

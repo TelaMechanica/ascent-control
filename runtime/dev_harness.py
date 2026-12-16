@@ -1081,30 +1081,11 @@ def netrunner_widget_status(*, include_panel=True):
                     local_settings.widget_library_root(), local_settings.config_root())
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['tracker_inventory'] = {'state': 'unknown'}
-            try:
-                from ascent_core.mapster_status import mapster_max_release
-                from ascent_core.mapster_inventory import supported_versions
-                library = local_settings.widget_library_root()
-                probe = dict(reviewed_target=(binding, target), boot_id=initial_session['boot_id'])
-                if '1.2.3' in supported_versions(target) and (version := mapster_max_release(library)):
-                    try:
-                        result = service.mapster_max_operation(**probe, library=library)
-                        report['mapster_inventory'] = dict(result, lifecycle_release='mapster-max-' + version)
-                    except AccessDenied as exc:
-                        if str(exc) != 'MAPSTER_OWNERSHIP_UNVERIFIED':
-                            raise
-                        # Older installations still have a read-only status path.
-                        report['mapster_inventory'] = service.mapster_inventory(**probe)
-                else:
-                    report['mapster_inventory'] = service.mapster_inventory(**probe)
-            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
-                report['mapster_inventory'] = {'ok': False, 'error': 'MAPSTER_STATUS_UNAVAILABLE'}
         from ascent_core import tracker_bench
-        if family == 'classic':
-            from ascent_core.mapster_status import classic_manager_status
+        if family in ('classic', 'max'):
             try:
-                report['mapster_inventory'] = classic_manager_status(
-                    service, (binding, target), initial_session['boot_id'], local_settings.widget_library_root())
+                report['mapster_inventory'] = _mapster_live_inventory(
+                    service, (binding, target), initial_session['boot_id'])
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['mapster_inventory'] = {'ok': False, 'error': 'MAPSTER_STATUS_UNAVAILABLE'}
         packages = tracker_bench.discover({'library': local_settings.widget_library_root()}, pins)
@@ -2052,6 +2033,28 @@ def max_ethernet_status(connection_token=None):
                 'message': sanitize_error(str(exc)), 'controls': {'eligible': False}}
 
 
+def _mapster_live_inventory(service, selected, boot):
+    """Use the same profile, release and runtime evidence for the manager and sidebar."""
+    from ascent_core.mapster_inventory import supported_versions
+    from ascent_core.mapster_status import classic_manager_status, mapster_max_release
+    from ascent_core.service_access import AccessDenied
+
+    target = selected[1]
+    library = local_settings.widget_library_root()
+    if resolve_receiver_profile(target.get('device_name'), target.get('firmware')).get('family') == 'classic':
+        return classic_manager_status(service, selected, boot, library)
+    probe = dict(reviewed_target=selected, boot_id=boot)
+    if '1.2.3' in supported_versions(target) and (version := mapster_max_release(library)):
+        try:
+            result = service.mapster_max_operation(**probe, library=library)
+            return dict(result, lifecycle_release='mapster-max-' + version)
+        except AccessDenied as exc:
+            if str(exc) != 'MAPSTER_OWNERSHIP_UNVERIFIED':
+                raise
+            # Older installations still have a read-only status path.
+    return service.mapster_inventory(**probe)
+
+
 def _mapster_receiver_reads(service, config_root=None, *, expected_release=None):
     """Expose Mapster controls only while the same qualified receiver and boot remain selected."""
     from ascent_core.service_access import AccessDenied
@@ -2091,7 +2094,7 @@ def _mapster_receiver_reads(service, config_root=None, *, expected_release=None)
 
     def verified():
         nonlocal release
-        inventory = service.mapster_inventory(reviewed_target=selected, boot_id=boot)
+        inventory = _mapster_live_inventory(service, selected, boot)
         if inventory.get('ok') is not True or inventory.get('runtime_verified') is not True:
             raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
         if release is not None and release != inventory.get('installed_version'):

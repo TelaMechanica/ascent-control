@@ -2828,6 +2828,7 @@ fi
         profiles = {
             'c4594e260576b684aeef65ade0fcd86e1a91858645293ad5c3ce8aef3817b044': 'spectator60',
             '1abc70673b05110c79833d85e9e066193f4c10f962c18e26805f1fe88699ae19': 'stock',
+            '28d82894a1e11f3ae59b69b1ee6d53e975bce725e0283c25e55269c620a7b99d': 'stock',
         }
         if profile := re.fullmatch(r'([0-9a-f]{64})\nEND\n', stream):
             if profile[1] in profiles:

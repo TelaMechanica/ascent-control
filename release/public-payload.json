@@ -505,8 +505,8 @@
       "target": "runtime/caddx_vendor_write.py"
     },
     {
-      "bytes": 483014,
-      "sha256": "91a8efcd45d02b96f962b4944232f2ec2b38f017b4a45fcd143dbfa9d242fe45",
+      "bytes": 482778,
+      "sha256": "ee33890b1766d680f33ef4bf4eea8cf78a63866059cd2c9b08c37931ee618d39",
       "source": "runtime/dev_harness.py",
       "target": "runtime/dev_harness.py"
     },
@@ -1153,8 +1153,8 @@
       "target": "ascent_core/service_enrollment.py"
     },
     {
-      "bytes": 275183,
-      "sha256": "25e660549624338ce669c2c139463fb402f3c7d81673b6ca188ae026c69b16f8",
+      "bytes": 275272,
+      "sha256": "89e4d72a582314a196b3d106e1b69818a1878a4b6d72be5d518ac66a7aba9fe4",
       "source": "ascent_core/service_receiver.py",
       "target": "ascent_core/service_receiver.py"
     },
@@ -1522,7 +1522,7 @@
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "59e2cc9d47b762cbfbfccfc7d00950194388c13b004807d620506ae5bc5b21e0",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "25e660549624338ce669c2c139463fb402f3c7d81673b6ca188ae026c69b16f8",
+    "ascent_core/service_receiver.py": "89e4d72a582314a196b3d106e1b69818a1878a4b6d72be5d518ac66a7aba9fe4",
     "ascent_core/service_records.py": "f820aa940a69f4d3167d941995180f569fa4c9242ce32bea7526973f85f47960",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
     "ascent_core/tracker_bench.py": "779069cb213f18a20bcff3a2c8c8fcace69973326b351c53b269e40c312b7222",
@@ -1676,7 +1676,7 @@
     "runtime/caddx_tile_image.py": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
     "runtime/caddx_vendor_write.py": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
     "runtime/caddx_widget_config.py": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
-    "runtime/dev_harness.py": "91a8efcd45d02b96f962b4944232f2ec2b38f017b4a45fcd143dbfa9d242fe45",
+    "runtime/dev_harness.py": "ee33890b1766d680f33ef4bf4eea8cf78a63866059cd2c9b08c37931ee618d39",
     "runtime/device_capability.py": "fa9d47b46e2922ca5dfb0de1e65566c7bf691d7e7c332954a5c0216811af2911",
     "runtime/device_config_store.py": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
     "runtime/device_naming.py": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
@@ -1806,7 +1806,7 @@
     "tests/test_desktop_receiver_profile.py": "9b6426cb3872de9e7c75a55d6042b30283c25031ab5070e518bd4a2b93e79f14",
     "tests/test_device_config.py": "31d1c9e3d35f1bc3242566792cd9dc074e7a7d27cd1f691a07785199e6d950ea",
     "tests/test_device_session_integration.py": "e324e925939fe1946de1661834bb295b8a8bbb7abe59cbed59615f67ed3686e9",
-    "tests/test_enrolled_receiver.py": "71c412a4d039120adc5ae2f36ce89cfdc8a1a1cf875b12020b37b4e44f3e17db",
+    "tests/test_enrolled_receiver.py": "659741a73505c79fdd341390b0ffe6a844ac15a677750de927b608a7940a1984",
     "tests/test_firmware_upgrade.py": "6ae208e8f6468d4d4e821a0b83124be0d5ade14ff0bfa8052b16323a2062b134",
     "tests/test_framework_review_followup.py": "32ca385a2f3573f4fd8ebf60a603fb5ffdd2d9ea859da36d29f86301e96b1c39",
     "tests/test_framework_scaffold.py": "e0470cc35a5abcbcb2de221f26687b1424681ea5d2371cd293153f1dd2bc6e34",
@@ -1824,7 +1824,7 @@
     "tests/test_mapster_cot_ethernet.py": "f7ca2f83c6d0bffe6d1cc8ce954ae4591e79142c9dabbcfecf6b013c79f57676",
     "tests/test_mapster_cot_recovery.py": "da6aee309de1f57deefbf3f74fadd1cd090a093b52e23db897588b81c6f8e53a",
     "tests/test_mapster_inventory.py": "2a678c2c3e1c1aba39d9fdda3cd0f0dd84248f5be43e4b6b2ed1f64018289483",
-    "tests/test_mapster_launch.py": "11e5ec009efe2dde4bc65b225a94ced847ac699472724e24b93055a2437967c1",
+    "tests/test_mapster_launch.py": "7b5e586df20f31fe8eab240787ecb0c2fd1278435865d829f8a159163068a3d7",
     "tests/test_mapster_layout_recovery.py": "09bca36c2798a5482de6aa3d7fa7f37f7837313fbe268311bc8b35b672a603aa",
     "tests/test_mapster_max_lifecycle.py": "4a5ea9447201f144fb3f3a03753a8743e1b3a78a4172823f9e692d570be100e1",
     "tests/test_mapster_rc_recovery.py": "700268c7d89d3e3361d7da3433de92ed456eea30e39f80e3e8ee22be6202655c",

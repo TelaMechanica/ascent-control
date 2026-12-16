@@ -211,3 +211,42 @@ def test_new_mapster_release_preserves_rc_and_rejects_desktop_drift():
         app._mapster_receiver_reads(service, expected_release='1.2.3')
     options = app._mapster_receiver_reads(service, expected_release='1.2.4')
     assert {'mapster_rc_read', 'mapster_rc_apply', 'mapster_select', 'mapster_visibility'} <= set(options['mapster_operations'])
+
+
+@pytest.mark.parametrize('build', ['14', '17'])
+def test_vrx_sidebar_uses_manager_evidence_when_waiting_for_first_map(tmp_path, monkeypatch, build):
+    from ascent_core.mapster_lifecycle import version_for_digest
+    from ascent_core.reviewed_views import INDUSTRIAL_MAPSTER
+
+    service = Service()
+    service.target = dict(device_id='fixture', device_name='Ascent_VRX',
+                          hardware='FPV-Ascent-Gnd-485-V1.1-1.0', firmware='Ascent_G_Gnd_19_2_' + build)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
+
+    def inventory(*, reviewed_target, boot_id, library):
+        assert reviewed_target == service.capture_mapster_view() and library == tmp_path
+        if boot_id != service.boot:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        return dict(ok=True, state='stock_loaded', shared_release=True,
+                    stock_kit_verified=True, runtime_active=service.running)
+
+    service.mapster_classic_inventory = inventory
+    service.mapster_inventory = lambda **kw: pytest.fail('Max inventory used on Ascent VRX')
+    service.mapster_renderer_status = lambda **kw: dict(
+        connected=True, renderer='IDLE', engine_publishing=False,
+        map_file_missing=True, overlay_failed=True, overlay_attached=False)
+    service.mapster_catalog = lambda **kw: {'maps': []}
+    version = version_for_digest(INDUSTRIAL_MAPSTER.digest)
+    options = app._mapster_receiver_reads(service, tmp_path, expected_release=version)
+    assert options['binding'] == (1, service.target, service.boot)
+    assert options['mapster_operations']['mapster_catalog']() == {'maps': []}
+    assert options['mapster_reads'][2]()['overlay_failed'] is True
+    with pytest.raises(AccessDenied, match='MAPSTER_RELEASE_CHANGED'):
+        app._mapster_receiver_reads(service, expected_release='1.2.5')
+    service.running = False
+    with pytest.raises(AccessDenied, match='MAPSTER_RUNTIME_UNAVAILABLE'):
+        options['mapster_operations']['mapster_catalog']()
+    service.running = True
+    service.boot = '87654321-1234-1234-1234-123456789abc'
+    with pytest.raises(AccessDenied, match='WIDGET_BOOT_CHANGED'):
+        options['mapster_reads'][2]()
