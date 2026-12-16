@@ -23,5 +23,5 @@ def test_verified_startup_identity(ground, kernel):
 
 def test_support_kit_cannot_be_assumed():
     assert support_archives(usb.PACKAGE)[usb.KIT]
-    assert not support_archives('ascent-netrunner-2.10.14.zip')
-    assert support_archives('ascent-netrunner-2.10.14.zip', bundled=True) == support_archives(usb.PACKAGE)
+    assert not support_archives('ascent-netrunner-2.10.15.zip')
+    assert support_archives('ascent-netrunner-2.10.15.zip', bundled=True) == support_archives(usb.PACKAGE)

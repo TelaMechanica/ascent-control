@@ -463,7 +463,8 @@ def test_official_catalog_includes_all_current_canonical_widget_packages():
     ('netrunner','recover','netrunner-max-2.10.2@012345',False),
     ('netrunner','install','netrunner-max-2.10.2@0123456789abcdef',False),
     ('netrunner','update','netrunner-max-2.10.2@2.10.13',True),
-    ('netrunner','update','netrunner-max-2.10.2@2.10.14',False),
+    ('netrunner','update','netrunner-max-2.10.2@2.10.14',True),
+    ('netrunner','update','netrunner-max-2.10.2@2.10.15',False),
 ])
 def test_request_catalog_respects_release_adapter_and_legacy_limits(name, action, rid, expected):
     from ascent_core import tracker_bench as bench

@@ -28,7 +28,7 @@ OPTIONAL_VERSION = '0.2.2'
 OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = '44f14df79790a11769cacce75744b6841d7b0d65ffd15425b2da455117cdf642'
+STATION_CATALOG_SHA256 = 'f7dbd2bd1b724a25f774a69cca38074f664d76c4e46e677b8bc18b7df15b685a'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -375,6 +375,10 @@ UNIFIED_WIDGET_SPECS = {
     'ascent-netrunner-2.10.8.zip': (
         'netrunner', '2.10.8', reviewed_views.AP_DEFAULTS_NETRUNNER,
         'ascent-netrunner-bench-f853ee4.zip', NETRUNNER_BUNDLE,
+    ),
+    'ascent-netrunner-2.10.14.zip': (
+        'netrunner', '2.10.14', reviewed_views.VRX_WIFI_SETUP_NETRUNNER,
+        'ascent-netrunner-bench-ea5bb60.zip', NETRUNNER_BUNDLE,
     ),
     'ascent-netrunner-2.10.13.zip': (
         'netrunner', '2.10.13', reviewed_views.USB_POLICY_NETRUNNER,

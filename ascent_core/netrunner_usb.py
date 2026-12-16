@@ -15,7 +15,7 @@ from zipfile import ZipFile
 from . import netrunner_card as card
 from .service_access import AccessDenied
 
-PACKAGE = 'ascent-netrunner-2.10.13.zip'
+PACKAGE = 'ascent-netrunner-2.10.14.zip'
 KIT = 'classic-usb-policy-v1.zip'
 ADAPTER = '1af95d6e189d93a46c31c79f5302713964e2560a723bb29c22b40d392d07d5c4'
 START = '/usrdata/run.sh'

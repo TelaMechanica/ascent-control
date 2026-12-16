@@ -197,13 +197,13 @@ def support_archives(filename, *, bundled=False):
     # A later signed desktop update may retain the complete reviewed kit.
     # A three-member desktop distribution still grants no support files.
     if bundled:
-        for widget, current in (('picker', '1.2.12'), ('mapster', '1.2.7'), ('netrunner', '2.10.13')):
+        for widget, current in (('picker', '1.2.12'), ('mapster', '1.2.7'), ('netrunner', '2.10.14')):
             prefix = f'ascent-{widget}-'
             if filename.startswith(prefix) and filename.endswith('.zip'):
                 if _version(filename[len(prefix):-4]) > _version(current):
                     filename = prefix + current + '.zip'
                 break
-    if filename == 'ascent-netrunner-2.10.13.zip':
+    if filename in ('ascent-netrunner-2.10.13.zip', 'ascent-netrunner-2.10.14.zip'):
         return {'classic-usb-policy-v1.zip': '31d779e7f086450df1e5f63518d2cf10415bbbd476dfc37ea6316e56ddfe2db1'}
     if filename == 'ascent-picker-1.2.12.zip':
         from .picker_unload import CLASSIC_ARCHIVES
