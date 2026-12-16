@@ -136,14 +136,20 @@ def test_ascent_vrx_picker_verified_package(tmp_path, firmware, monkeypatch):
     neighbour.write_text('preserved')
     config.write_text('preserved')
     from zipfile import ZipFile
-    with ZipFile(downloads / 'ascent-picker-1.2.11.zip') as previous:
-        old = previous.read('classic-widget-startup-1.2.10.zip')
-    # Exercise both exact interrupted prefixes through the real status and
-    # transfer code, never through an unverified write to the installed tree.
-    for prefix in (1, 2):
+    # The shipped upgrade is the 1.2.11 -> 1.2.12 display transition. Its
+    # predecessor kit (the exact 1.2.11 startup) is the rollback target and the
+    # base the interrupted prefixes are built from.
+    with ZipFile(downloads / 'ascent-picker-1.2.12.zip') as previous:
+        old = previous.read('classic-widget-startup-1.2.11.zip')
+    # Exercise each exact interrupted prefix through the real status and transfer
+    # code, never through an unverified write to the installed tree. The transfer
+    # writes the four changed files in a fixed order, so every prefix is a
+    # genuine crash point the worker must still complete.
+    changes = ('libascent_native_qt_overlay.so', 'ui-launch.sh', 'manifest.json', 'payload.sha256')
+    for prefix in (1, 2, 3):
         with ZipFile(BytesIO(old)) as earlier, ZipFile(BytesIO(startup[0])) as current:
-            for index, name in enumerate(('uart-launch.sh', 'manifest.json', 'payload.sha256')):
-                (root/name).write_bytes((current if index < prefix else earlier).read(name))
+            for name in earlier.namelist():
+                (root/name).write_bytes((current if name in changes[:prefix] else earlier).read(name))
         step('status', 'STARTUP_INTERRUPTED')
         assert run(mapster_shared.interrupted_command(BOOT), None).stdout == b'STARTUP_INTERRUPTED\n'
         receipt = ssh._provision_classic_widget_host(lease, startup, BOOT, transition='upgrade')

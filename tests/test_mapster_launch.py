@@ -268,7 +268,7 @@ def test_new_mapster_release_preserves_rc_and_rejects_desktop_drift():
 
 
 @pytest.mark.parametrize('build', ['14', '17'])
-@pytest.mark.parametrize('version', ['1.2.6', '1.2.7'])
+@pytest.mark.parametrize('version', ['1.2.6', '1.2.8'])
 def test_vrx_sidebar_uses_manager_evidence_when_waiting_for_first_map(tmp_path, monkeypatch, build, version):
     from ascent_core.mapster_lifecycle import version_for_digest
     from ascent_core.reviewed_views import INDUSTRIAL_MAPSTER, SHARED_MAPSTER

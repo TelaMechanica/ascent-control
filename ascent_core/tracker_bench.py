@@ -871,12 +871,14 @@ def receiver_lifecycle(report, packages):
                         'receiver_session': report.get('receiver_session'), 'widgets': widgets}
             from .mapster_status import INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE
             if mapster.get('lifecycle_release') == SHARED_RELEASE and mapster.get('stock') is True:
-                release, version = SHARED_RELEASE, '1.2.7'
-                if installed == '1.2.6':
+                release, version = SHARED_RELEASE, '1.2.8'
+                # The Industrial 1.2.6 baseline and the retained 1.2.7 shared
+                # release are each reported by their own receipt and upgrade to 1.2.8.
+                if installed in ('1.2.6', '1.2.7'):
                     version = installed
                     if (mapster.get('update_available') is True and mapster.get('files_present') is True
                             and mapster.get('runtime_verified') is True):
-                        offers.append(dict(action='update', id=release, version='1.2.7'))
+                        offers.append(dict(action='update', id=release, version='1.2.8'))
             if mapster.get('lifecycle_release') == INDUSTRIAL_RELEASE and not mapster.get('stock'):
                 release, version = INDUSTRIAL_RELEASE, '1.2.6'
             if mapster.get('lifecycle_release') == INDUSTRIAL_START:
@@ -945,7 +947,7 @@ def receiver_lifecycle(report, packages):
                 and mapster.get('startup_interrupted') is True):
             from .mapster_status import SHARED_RELEASE
             widget('mapster', 'interrupted', None,
-                   [dict(action='recover', id=SHARED_RELEASE, version='1.2.7')], ('recover',))
+                   [dict(action='recover', id=SHARED_RELEASE, version='1.2.8')], ('recover',))
         else:
             widget('mapster', mapster_state, installed, offers)
         if importable:

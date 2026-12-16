@@ -65,8 +65,8 @@ def test_pending_mapster_import_requires_a_fresh_matching_host_offer():
     target = dict(device_id='fixture-id', serial_number='fixture', device_name='Ascent_VRX_Max_WF',
                   firmware='Ascent_VRX_Max_19_2_17', hardware='Ascent-VRX-Max-V2.2-10.0')
     session = dict(receiver_id=target['device_id'], boot_id='12345678-1234-1234-1234-123456789abc')
-    package = dict(id='mapster', name='ascent-mapster-1.2.7.zip', source='downloads',
-                   kind='unified', version='1.2.7', sha256='a' * 64)
+    package = dict(id='mapster', name='ascent-mapster-1.2.8.zip', source='downloads',
+                   kind='unified', version='1.2.8', sha256='a' * 64)
 
     def report(installed, provider, *, epoch=1, running=True):
         inventory = dict(ok=True, installed_version=installed, files_present=True,
@@ -80,12 +80,12 @@ def test_pending_mapster_import_requires_a_fresh_matching_host_offer():
     before = report('1.2.4', '1.2.4')
     row = before['lifecycle']['widgets']['mapster']
     assert not row['operations']['update']['available']
-    assert row['importable_upgrades'] == ['1.2.7', '1.2.6', '1.2.5']
-    done = report('1.2.7', '1.2.7')
+    assert row['importable_upgrades'] == ['1.2.8', '1.2.6', '1.2.5']
+    done = report('1.2.8', '1.2.8')
     for snapshot in (done, report('1.2.4', '1.2.4', running=False)):
         assert not snapshot['lifecycle']['widgets']['mapster'].get('importable_upgrades')
-    inputs = dict(pkg=package, before=before, done=done, ready=report('1.2.4', '1.2.7'),
-                  changed=report('1.2.4', '1.2.7', epoch=3))
+    inputs = dict(pkg=package, before=before, done=done, ready=report('1.2.4', '1.2.8'),
+                  changed=report('1.2.4', '1.2.8', epoch=3))
     result = subprocess.run(['node', 'tests/widget_catalog_render.cjs', '--mapster-import'],
                             input=json.dumps(inputs), cwd=ROOT, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr

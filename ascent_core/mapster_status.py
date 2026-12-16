@@ -406,7 +406,7 @@ _CLASSIC_STOCK_WORKERS = {
 }
 
 
-INDUSTRIAL_PACKAGE = 'ascent-mapster-1.2.7.zip'
+INDUSTRIAL_PACKAGE = 'ascent-mapster-1.2.8.zip'
 _MIGRATE_PROGRAM = ReceiverProgram(
     '99e4fbc9de922469d21c77e4def467efb234e09d05c3320e54e53951d948a542',
     (*_CLASSIC_UNLOAD_PROGRAM.files, 'host/mapster_classic_migrate.py'),
@@ -436,7 +436,7 @@ CLASSIC_ARCHIVES = {
     CLASSIC_STOCK_PAYLOAD: _CLASSIC_STOCK_PAYLOAD_DIGEST,
     **{name: program.archive_digest for name, program in _CLASSIC_STOCK_WORKERS.items()},
 }
-SHARED_RELEASE = 'mapster-classic-shared-1.2.7'
+SHARED_RELEASE = 'mapster-classic-shared-1.2.8'
 INDUSTRIAL_START = 'mapster-classic-industrial-1.2.6'
 INDUSTRIAL_RELEASE = 'mapster-classic-1.2.6'
 INDUSTRIAL_ROOT = '/usrdata/ascent/native-widgets-v1'
@@ -642,8 +642,10 @@ def classic_manager_status(service, reviewed_target, boot_id, library):
     shared = inventory.get('shared_release') is True and stock
     version = '1.2.6' if paired else '1.2.5'
     if shared:
-        version = inventory.get('shared_version') or '1.2.7'
-        details['update_available'] = (version == '1.2.6' and active
+        version = inventory.get('shared_version') or '1.2.8'
+        # The Industrial 1.2.6 baseline and the retained 1.2.7 shared release
+        # both upgrade to the current 1.2.8; 1.2.8 itself is already current.
+        details['update_available'] = (version in ('1.2.6', '1.2.7') and active
                                        and inventory.get('startup_update_supported') is True)
     return dict(ok=True, stock=stock, files_present=loaded or staged,
                 lifecycle_release=INDUSTRIAL_RELEASE if paired else SHARED_RELEASE if shared else None,
@@ -1092,8 +1094,16 @@ active_ui() {
     now=$(awk '{printf "%.0f", $1*1000}' /proc/uptime)
     [ "$tick" -le "$now" ] && [ "$((now-tick))" -le 3000 ] || return 1
     executable=$(sha256sum "/proc/$pid/exe") || return 1
-    [ "${executable%% *}" = 4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06 ] &&
-    mapped_overlay
+    # The original UI attaches with either the stock adapter or the corrected
+    # 19.2.17 adapter. The 19.2.17 UI attaches only with the corrected adapter,
+    # since the stock adapter fails the 19.2.17 base compositor preimage.
+    case "${executable%% *}" in
+        4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06)
+            mapped_overlay @OVERLAY_SHA@ @FINAL_SHA@ ;;
+        b05695c528c7e582eeb51324c63b01c6ff2767c377cc66bf78dad0353b92d935)
+            mapped_overlay @FINAL_SHA@ ;;
+        *) return 1 ;;
+    esac
 }
 mapped_overlay() {
     current="$root/libascent_native_qt_overlay.so"
@@ -1101,7 +1111,11 @@ mapped_overlay() {
     for library in "$current" "$prior"; do
         [ -f "$library" ] && [ "$(readlink -f "$library")" = "$library" ] || return 1
         checksum=$(sha256sum "$library") || return 1
-        [ "${checksum%% *}" = @OVERLAY_SHA@ ] || return 1
+        accepted=
+        for want in "$@"; do
+            if [ "${checksum%% *}" = "$want" ]; then accepted=1; fi
+        done
+        [ -n "$accepted" ] || return 1
         inode=$(ls -i "$library" | awk '{print $1}')
         [ -n "$inode" ] || return 1
         if awk -v inode="$inode" -v path="$library" '
@@ -1113,7 +1127,8 @@ mapped_overlay() {
     done
     return 1
 }
-""".replace('@OVERLAY_SHA@', _CLASSIC_SHARED_FILES['libascent_native_qt_overlay.so'])
+""".replace('@OVERLAY_SHA@', _CLASSIC_SHARED_FILES['libascent_native_qt_overlay.so']).replace(
+    '@FINAL_SHA@', '38e8e407c6e865db2150a75196c47f4f480b23295ff6391cc775e6e52af2a851')
 
 
 CLASSIC_OVERLAY_STATUS_COMMAND = _CLASSIC_OVERLAY_PROBE + """

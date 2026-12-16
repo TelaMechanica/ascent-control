@@ -44,7 +44,9 @@ shared() {
     { { approved "$root/manifest.json" dbe276b3a23d0ce169ec901c55b5301bbc02555a33e00cda05c6d23060264622 &&
         approved "$root/payload.sha256" 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41; } ||
       { approved "$root/manifest.json" 2529ab691edb4a4e2263ec517b26fafc6bfa67c0a858f859ac82f39a312a0c8c &&
-        approved "$root/payload.sha256" e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347; }; } &&
+        approved "$root/payload.sha256" e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347; } ||
+      { approved "$root/manifest.json" 5e1f4e0f82b109be4743e01a831d953832694bb3fbc75e310e152270759246ba &&
+        approved "$root/payload.sha256" 84c66b1f4619e5714a41d0c2f651b8eebd1cc3c69179e8ab58658c3626ba19e3; }; } &&
     (cd "$root" && while read -r expected name; do
         approved "$name" "$expected" || exit 1
         case "$name" in *.sh) [ -x "$name" ] || exit 1;; esac
@@ -197,13 +199,26 @@ observe
 
 
 def interrupted_command(boot_id):
-    """Identify only the two interrupted prefixes of the shared startup change.
+    """Identify an interrupted prefix of a supported shared startup change.
 
+    The transfer writes the four changed files in a fixed order, so a prefix is
+    recognised by its first changed file already advanced while its last is not.
     This read does not authorize a write. The transfer worker also checks all
     unchanged files, directory ownership and the current boot under its lock.
     """
     return 'set -eu\n' + classic_boot_guard(boot_id) + _CHECK + r"""
 directory "$state" && regular "$root/.enabled" || exit 5
+# Current display transition (shared 1.2.11 -> 1.2.12): the Qt overlay is written
+# first and payload.sha256 last, so the new overlay beside the prior payload is a
+# genuine interrupted prefix (overlay, ui-launch.sh and manifest.json in order)
+# that the transfer worker can still complete.
+if approved "$root/libascent_native_qt_overlay.so" 38e8e407c6e865db2150a75196c47f4f480b23295ff6391cc775e6e52af2a851 &&
+   approved "$root/payload.sha256" e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347; then
+    echo STARTUP_INTERRUPTED
+    exit 0
+fi
+# Prior observer transition (shared 1.2.10 -> 1.2.11): the launcher is added
+# before payload.sha256 advances past the 1.2.10 manifest.
 approved "$root/uart-launch.sh" 7f11572a2ff9bf8b5d813a22c0ec9e14b6223e6a1d78c8428bc9a699f564940c || exit 5
 approved "$root/payload.sha256" 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41 || exit 5
 approved "$root/manifest.json" dbe276b3a23d0ce169ec901c55b5301bbc02555a33e00cda05c6d23060264622 ||
@@ -334,14 +349,21 @@ def upgrade_payload(library, archives):
     return data
 
 
-def shared_pair(*, prior=False):
+#: The current shared Mapster release and the retained predecessor whose receipt
+#: must still be recognized. Both desktop providers are byte-identical, so the
+#: installed release is distinguished by its receipt, never by the provider hash.
+SHARED_VERSION = '1.2.8'
+SHARED_PREDECESSOR = '1.2.7'
+
+
+def shared_pair(*, prior=False, version=SHARED_VERSION):
     from .mapster_status import _CLASSIC_COMPONENTS, industrial_pair
     from dataclasses import replace
     from .reviewed_views import SHARED_MAPSTER
     pair = replace(industrial_pair(), bundle_sha256=TRANSFER_SHA256, files=_CLASSIC_COMPONENTS)
     if prior:
         return pair
-    return replace(pair, version='1.2.7', provider_sha256=SHARED_MAPSTER.digest)
+    return replace(pair, version=version, provider_sha256=SHARED_MAPSTER.digest)
 
 
 def verified_upgrade(command, data):
@@ -485,4 +507,4 @@ def upgrade(boot_id, data, dispatch):
     reply = dispatch(command, data)
     if reply.get('rc') != 0 or reply.get('stdout') != 'SHARED_UPGRADE_VERIFIED\n':
         raise AccessDenied('MAPSTER_CLASSIC_MIGRATION_UNCONFIRMED')
-    return dict(ok=True, state='stock_loaded', installed_version='1.2.7', runtime_active=True)
+    return dict(ok=True, state='stock_loaded', installed_version=SHARED_VERSION, runtime_active=True)

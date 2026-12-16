@@ -439,14 +439,23 @@ CLASSIC_FILES = {
 }
 
 
+#: The shared startup lifecycle each supported Picker widget version ships.
+_CLASSIC_LIFECYCLE = {
+    CLASSIC_VERSION: 'ascent-picker-classic-lifecycle-1.2.12.zip',
+    '1.2.12': 'ascent-picker-classic-lifecycle-1.2.11.zip',
+    '1.2.11': 'ascent-picker-classic-lifecycle-1.2.10.zip',
+    '1.2.10': 'ascent-picker-classic-lifecycle-1.2.10.zip',
+}
+
+
 def classic_pair(version=CLASSIC_VERSION):
     from .tracker_bench import UNIFIED_WIDGET_SPECS
     spec = UNIFIED_WIDGET_SPECS.get(f'ascent-picker-{version}.zip')
-    if version not in ('1.2.10', '1.2.11', CLASSIC_VERSION) or not spec or spec[:2] != ('picker', version):
+    if version not in _CLASSIC_LIFECYCLE or not spec or spec[:2] != ('picker', version):
         raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED')
-    return PairedRelease('picker', 'classic', version, '1.2.0', spec[2].digest,
-                         (CLASSIC_ARCHIVES[CLASSIC_PICKER_KIT] if version == CLASSIC_VERSION else
-                          LEGACY_ARCHIVES['ascent-picker-classic-lifecycle-1.2.10.zip']), CLASSIC_FILES)
+    name = _CLASSIC_LIFECYCLE[version]
+    lifecycle = CLASSIC_ARCHIVES[name] if name in CLASSIC_ARCHIVES else LEGACY_ARCHIVES[name]
+    return PairedRelease('picker', 'classic', version, '1.2.0', spec[2].digest, lifecycle, CLASSIC_FILES)
 
 
 def _classic_assets(library, *, observation_only=False):
@@ -462,13 +471,13 @@ def _classic_assets(library, *, observation_only=False):
             try:
                 (Path(library) / source).lstat()
             except FileNotFoundError:
-                for prior in ('ascent-picker-1.2.11.zip', 'ascent-picker-1.2.10.zip'):
+                for prior in ('ascent-picker-1.2.12.zip', 'ascent-picker-1.2.11.zip', 'ascent-picker-1.2.10.zip'):
                     try:
                         (Path(library) / prior).lstat()
                     except FileNotFoundError:
                         continue
                     legacy = tracker_bench.verified_support_files(library, prior)
-                    return {CLASSIC_PICKER_KIT: legacy['ascent-picker-classic-lifecycle-1.2.10.zip']}
+                    return {CLASSIC_PICKER_KIT: legacy[_CLASSIC_LIFECYCLE[prior[len('ascent-picker-'):-len('.zip')]]]}
         assets = tracker_bench.verified_support_files(library, source)
     except ValueError as exc:
         raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED') from exc

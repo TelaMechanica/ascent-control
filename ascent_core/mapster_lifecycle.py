@@ -11,7 +11,7 @@ VERSION = '1.2.3'
 SETTINGS_VERSION = '1.2.4'
 _SETTINGS_PROVIDER = '7f3b48eb266e973517d37c88b0be0d4ed93c6550efc20f3104eeb5edd05d9b72'
 PREVIOUS_VRX_VERSION = '1.2.5'
-VRX_VERSION = '1.2.7'
+VRX_VERSION = '1.2.8'
 _VRX_PROVIDER = '0ab5883c523ab710d7ab5e22798e90cf26b81fc5185ea519668a8487c7540140'
 MAPSTER_MAX_PROVIDERS = ('ascent-mapster-bench-a0f44c1.zip', 'ascent-mapster-bench-6aad8ce.zip', 'ascent-mapster-bench-545bc90.zip', 'ascent-mapster-bench-b622635.zip',
                          'ascent-mapster-bench-aa382a8.zip')

@@ -36,7 +36,8 @@ if [ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ] &&
     manifest=$(sha256sum "$root/payload.sha256") || exit 3
     if [ "${manager%% *}" = df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507 ] &&
        { [ "${manifest%% *}" = 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41 ] ||
-         [ "${manifest%% *}" = e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347 ]; }; then
+         [ "${manifest%% *}" = e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347 ] ||
+         [ "${manifest%% *}" = 84c66b1f4619e5714a41d0c2f651b8eebd1cc3c69179e8ab58658c3626ba19e3 ]; }; then
         /bin/sh "$root/native-start.sh" start >/dev/null || exit 5
     fi
 fi
@@ -1296,11 +1297,13 @@ tar -xf - -C "$stage"
         pair = classic_pair()
         prior = classic_pair('1.2.10')
         connected = classic_pair('1.2.11')
+        predecessor = classic_pair('1.2.12')
         root = '/usrdata/ascent/native-widgets-v1'
         # The worker validates its supervisor, checksums and ownership before
-        # every operation. A foreign paired receipt forbids even an unload.
+        # every operation. A foreign paired receipt forbids even an unload. The
+        # immediate 1.2.12 predecessor receipt is recognised for in-place upgrade.
         guard = boot_guard + '\n' + pair.probe().rstrip() + ' >/dev/null\n' + (
-            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || test "$previous" = {connected.digest} || exit 71\n')
+            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || test "$previous" = {connected.digest} || test "$previous" = {predecessor.digest} || exit 71\n')
         worker = 'classic-picker-lifecycle.sh'
         with ZipFile(BytesIO(kit)) as archive:
             if action != 'load':
@@ -1413,6 +1416,10 @@ elif [ "$previous" = {prior.digest} ]; then
 elif [ "$previous" = {connected.digest} ]; then
     (
 {pair.commit(root, connected.digest)}
+    ) >/dev/null
+elif [ "$previous" = {predecessor.digest} ]; then
+    (
+{pair.commit(root, predecessor.digest)}
     ) >/dev/null
 fi
 """

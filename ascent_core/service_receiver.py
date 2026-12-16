@@ -4252,9 +4252,16 @@ echo NETRUNNER_STARTUP_SAVED
                     pair = shared.shared_pair()
                     proof = shared_step(guard + pair.probe())
                     prior = shared.shared_pair(prior=True)
-                    if proof.get('stdout') == f'release {prior.digest}\n':
-                        pair = prior
+                    predecessor = shared.shared_pair(version=shared.SHARED_PREDECESSOR)
+                    for candidate in (prior, predecessor):
+                        if proof.get('stdout') == f'release {candidate.digest}\n':
+                            pair = candidate
                     paired = proof.get('stdout') == f'release {pair.digest}\n'
+                    # The Industrial 1.2.6 baseline and the retained 1.2.7 shared
+                    # release both upgrade to the current shared release; neither is
+                    # the current paired state. The installed release is told apart
+                    # by its receipt, since both providers are byte-identical.
+                    upgradable = pair in (prior, predecessor)
                     if proof.get('rc') != 0 or not (paired or proof.get('stdout') == 'release absent\n'):
                         raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                     if prior_only and (not paired or pair != prior):
@@ -4264,14 +4271,14 @@ echo NETRUNNER_STARTUP_SAVED
                         if proof.get('rc') != 0 or proof.get('stdout') != 'RELEASE_VERIFIED\n':
                             raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                     if shared_release and action == 'update':
-                        if not paired or pair != prior or state != 'stock_loaded':
+                        if not paired or not upgradable or state != 'stock_loaded':
                             raise AccessDenied('MAPSTER_PAIR_MISMATCH')
-                        verify = shared_step(guard + prior.verify(shared.ROOT))
+                        verify = shared_step(guard + pair.verify(shared.ROOT))
                         if verify.get('rc') != 0 or verify.get('stdout') != 'RELEASE_VERIFIED\n':
                             raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                         update_startup()
                         current = shared.shared_pair()
-                        saved = shared_step(guard + current.commit(shared.ROOT, prior.digest))
+                        saved = shared_step(guard + current.commit(shared.ROOT, pair.digest))
                         if saved.get('rc') != 0 or saved.get('stdout') != 'RELEASE_COMMITTED\n':
                             raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                         fresh = shared_step(guard + current.verify(shared.ROOT))

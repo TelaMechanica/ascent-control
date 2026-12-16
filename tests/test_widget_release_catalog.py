@@ -455,7 +455,7 @@ def test_official_catalog_includes_all_current_canonical_widget_packages():
     ('mapster','update','mapster-max-1.2.4',True),
     ('mapster','install','mapster-max-1.2.5',True),
     ('mapster','install','mapster-max-1.2.6',True),
-    ('mapster','install','mapster-max-1.2.8',False),
+    ('mapster','install','mapster-max-1.2.9',False),
     ('netrunner','update','netrunner-max-2.10.2@2.10.12',True),
     ('netrunner','recover','netrunner-max-2.10.2@clear',True),
     ('netrunner','install','netrunner-max-2.10.2@clear',False),
