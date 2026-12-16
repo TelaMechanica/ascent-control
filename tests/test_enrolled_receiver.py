@@ -1221,7 +1221,7 @@ def test_picker_load_checks_absence_again_under_install_lock(monkeypatch, tmp_pa
 
     from hashlib import sha256
 
-    provider_name = picker_unload.PICKER_MAX_PROVIDERS[0]
+    provider_name = picker_unload.provider_names('1.2.9')[0]
     provider = b'new desktop provider fixture'
     (tmp_path / provider_name).write_bytes(provider)
     from dataclasses import replace
@@ -1860,7 +1860,7 @@ def test_classic_picker_load_provisions_the_independent_host_on_a_factory_receiv
     inventories = iter([
         {'state': 'Absent', 'load_available': True, 'factory_setup_required': True},
         {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True},
-        {'state': 'Loaded', 'version': '1.2.11', 'shared_layout_verified': True},
+        {'state': 'Loaded', 'version': '1.2.12', 'shared_layout_verified': True},
     ])
 
     def host_step(reviewed_target, boot_id, startup):

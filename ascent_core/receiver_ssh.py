@@ -35,7 +35,8 @@ if [ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ] &&
     manager=$(sha256sum "$root/native-start.sh") || exit 3
     manifest=$(sha256sum "$root/payload.sha256") || exit 3
     if [ "${manager%% *}" = df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507 ] &&
-       [ "${manifest%% *}" = 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41 ]; then
+       { [ "${manifest%% *}" = 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41 ] ||
+         [ "${manifest%% *}" = e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347 ]; }; then
         /bin/sh "$root/native-start.sh" start >/dev/null || exit 5
     fi
 fi
@@ -1282,26 +1283,33 @@ tar -xf - -C "$stage"
         from io import BytesIO
         from tarfile import TarFile, TarInfo
         from zipfile import ZipFile
-        from .picker_unload import CLASSIC_ARCHIVES, CLASSIC_PICKER_KIT, classic_pair
+        from .picker_unload import CLASSIC_ARCHIVES, CLASSIC_PICKER_KIT, LEGACY_ARCHIVES, classic_pair
 
         if (action not in ('status', 'load', 'unload') or not isinstance(boot_id, str)
                 or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
-                or hashlib.sha256(kit).hexdigest() != CLASSIC_ARCHIVES[CLASSIC_PICKER_KIT]):
+                or (hashlib.sha256(kit).hexdigest() != CLASSIC_ARCHIVES[CLASSIC_PICKER_KIT]
+                    and not (action == 'status' and hashlib.sha256(kit).hexdigest() ==
+                             LEGACY_ARCHIVES['ascent-picker-classic-lifecycle-1.2.10.zip']))):
             raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
         boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 70'
         pair = classic_pair()
         prior = classic_pair('1.2.10')
+        connected = classic_pair('1.2.11')
         root = '/usrdata/ascent/native-widgets-v1'
         # The worker validates its supervisor, checksums and ownership before
         # every operation. A foreign paired receipt forbids even an unload.
         guard = boot_guard + '\n' + pair.probe().rstrip() + ' >/dev/null\n' + (
-            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || exit 71\n')
+            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || test "$previous" = {connected.digest} || exit 71\n')
         worker = 'classic-picker-lifecycle.sh'
         with ZipFile(BytesIO(kit)) as archive:
             if action != 'load':
                 if action == 'status':
                     command = guard + f'''
 state=$(sh -s status) || exit $?
+manager=$(sha256sum {root}/native-start.sh) || exit 3
+if [ "${{manager%% *}}" = 252f2928fbc2e91a6a662b3e0380f92d31817458a801acb6b52e0a03ec7f60f5 ]; then
+    echo PICKER_LEGACY_BOOT
+fi
 if [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {pair.digest} ]; then
     (
 {pair.verify(root)}
@@ -1312,6 +1320,11 @@ elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {prior.digest} ]; 
 {prior.verify(root)}
     ) >/dev/null
     echo PICKER_CLASSIC_PRIOR
+elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {connected.digest} ]; then
+    (
+{connected.verify(root)}
+    ) >/dev/null
+    echo PICKER_CLASSIC_CONNECTED
 elif [ "$state" = PICKER_CLASSIC_ABSENT ] && [ "$previous" != absent ]; then
     echo PICKER_CLASSIC_PARTIAL
 else
@@ -1325,6 +1338,10 @@ if [ "$previous" = {prior.digest} ]; then
     (
 {prior.remove(root)}
     ) >/dev/null
+elif [ "$previous" = {connected.digest} ]; then
+    (
+{connected.remove(root)}
+    ) >/dev/null
 else
     (
 {pair.remove(root)}
@@ -1334,6 +1351,10 @@ fi
                 reply = self._run_reviewed_widget_command(
                     enrollment, command, 25 if action == 'unload' else 6, source_data=archive.read(worker))
                 if action == 'status' and reply.get('rc') == 3:
+                    from .mapster_shared import interrupted_command
+                    partial = self._run_reviewed_widget_command(enrollment, interrupted_command(boot_id), 6)
+                    if partial.get('rc') == 0 and partial.get('stdout') == 'STARTUP_INTERRUPTED\n':
+                        return partial
                     reply = self._run_reviewed_widget_command(
                         enrollment, boot_guard + '\n' + _CLASSIC_PICKER_STOCK_STATUS, 6)
                 return reply
@@ -1388,6 +1409,10 @@ elif [ "$previous" = {prior.digest} ]; then
     (
 {pair.commit(root, prior.digest)}
     ) >/dev/null
+elif [ "$previous" = {connected.digest} ]; then
+    (
+{pair.commit(root, connected.digest)}
+    ) >/dev/null
 fi
 """
                 with self._authenticated_args(
@@ -1404,7 +1429,7 @@ fi
         'payload.sha256', 'uart-launch.sh', 'ui-launch.sh',
     )
 
-    def _provision_classic_widget_host(self, enrollment, startup, boot_id):
+    def _provision_classic_widget_host(self, enrollment, startup, boot_id, *, transition=None):
         """Provision common startup files for the first-generation Ascent VRX.
 
         Publish the verified shared files in an empty layout. The worker
@@ -1414,13 +1439,17 @@ fi
         from io import BytesIO
         from tarfile import TarFile, TarInfo
         from zipfile import ZipFile
-        from .picker_unload import CLASSIC_ARCHIVES, CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER
+        from .picker_unload import CLASSIC_ARCHIVES, CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER, LEGACY_ARCHIVES
 
         kit_bytes, worker_bytes = startup
-        worker = 'stage-classic-startup.sh'
+        if transition not in (None, 'upgrade', 'rollback'):
+            raise AccessDenied('WIDGET_HOST_PAYLOAD_UNVERIFIED')
+        worker = 'change-classic-startup.sh' if transition else 'stage-classic-startup.sh'
         files = self._CLASSIC_WIDGET_HOST_FILES
+        expected = (LEGACY_ARCHIVES['classic-widget-startup-1.2.10.zip'] if transition == 'rollback'
+                    else CLASSIC_ARCHIVES[CLASSIC_STARTUP_KIT])
         if (not isinstance(boot_id, str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
-                or hashlib.sha256(kit_bytes).hexdigest() != CLASSIC_ARCHIVES[CLASSIC_STARTUP_KIT]
+                or hashlib.sha256(kit_bytes).hexdigest() != expected
                 or hashlib.sha256(worker_bytes).hexdigest() != CLASSIC_ARCHIVES[CLASSIC_STARTUP_WORKER]):
             raise AccessDenied('WIDGET_HOST_PAYLOAD_UNVERIFIED')
         boot_guard = f'test "$(cat /proc/sys/kernel/random/boot_id)" = {boot_id} || exit 70'
@@ -1442,7 +1471,7 @@ fi
                 command = f"""set -eu
 {boot_guard}
 umask 077
-mkdir -p /usrdata/ascent
+{'' if transition else 'mkdir -p /usrdata/ascent'}
 test "$(readlink -f /usrdata/ascent)" = /usrdata/ascent
 tmp=/tmp/ascent-widget-host-input
 input=/tmp/ascent-classic-startup-input
@@ -1455,6 +1484,15 @@ mkdir "$tmp"; created_tmp=1
 mkdir "$input"; created_input=1
 tar -xf - -C "$tmp"
 {copies}
+"""
+                if transition:
+                    command += f"""
+{boot_guard}
+sh "$tmp/{worker}" {transition}
+{boot_guard}
+"""
+                else:
+                    command += f"""
 # The pinned staging worker requests a no-target-directory rename.
 # Stock BusyBox lacks -T. Give the source its final basename inside a
 # private directory, then move to the known parent without overwriting.

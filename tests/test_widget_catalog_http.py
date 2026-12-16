@@ -498,7 +498,7 @@ def test_manager_mapster_action_binding(server, monkeypatch, tmp_path, action, v
                 expected_target=target, expected_boot_id=boot, expected_selection_epoch=7, confirm=True)
     endpoint = '/api/widgets/manager/action'
     for invalid in [dict(expected_selection_epoch=6), dict(expected_selection_epoch=True),
-                    dict(action='rollback', release_id='mapster-max-1.2.6'), dict(release_id='mapster-max-1.2.2'),
+                    dict(action='rollback', release_id='mapster-max-1.2.7'), dict(release_id='mapster-max-1.2.2'),
                     dict(expected_boot_id='22345678-1234-1234-1234-123456789abc'), dict(confirm=False)]:
         assert request(server, 'POST', endpoint, token=TOKEN, body=body | invalid)[0] == 409
     assert not calls
@@ -629,6 +629,7 @@ def test_picker_upgrade_rejects_reselection_and_missing_generation(server, monke
 
 @pytest.mark.parametrize('action,layout,final,success', [
     ('install', 'PICKER_CLASSIC_ABSENT', 'PICKER_CLASSIC_PAIRED', True),
+    ('install', 'PICKER_LEGACY_BOOT\nPICKER_CLASSIC_ABSENT', 'PICKER_CLASSIC_PAIRED', True),
     ('update', 'PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PAIRED', True),
     ('unload', 'PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_ABSENT', True),
     ('unload', 'PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL', False),
@@ -656,8 +657,15 @@ def test_classic_picker_manager_verifies_lifecycle(server, monkeypatch, tmp_path
             return {'rc': 0 if state else 3, 'stdout': state or ''}
         return {'rc': 0, 'stdout': {'load': 'PICKER_CLASSIC_LOAD_STAGED', 'unload': 'PICKER_CLASSIC_UNLOADED'}[operation]}
 
+    def provision(_enrollment, startup, observed_boot, *, transition):
+        assert startup == (b'host', b'worker') and observed_boot == boot
+        assert transition == 'upgrade'
+        calls.append(transition)
+        return dict(rc=0, stdout='CLASSIC_WIDGET_STARTUP_VERIFIED')
+
+    transport = SimpleNamespace(_classic_picker_step=run, _provision_classic_widget_host=provision)
     service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None, enrollments=None,
-                              transport=SimpleNamespace(_classic_picker_step=run), enabled=lambda: True)
+                              transport=transport, enabled=lambda: True)
     identity = service._widget_target_document(target)
     monkeypatch.setattr(service, 'widget_manager_session', lambda **_: (target.binding, {'boot_id': boot}))
     monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(SimpleNamespace(check=lambda: None)))
@@ -673,14 +681,17 @@ def test_classic_picker_manager_verifies_lifecycle(server, monkeypatch, tmp_path
     offered = operations['load' if action == 'install' else action]
     assert offered['available'] == bool(layout)
     if layout:
-        assert offered['offers'] == [{'release_id': picker_unload.CLASSIC_PICKER_RELEASE, 'receiver_payload_version': '1.2.11'}]
+        assert offered['offers'] == [{'release_id': picker_unload.CLASSIC_PICKER_RELEASE, 'receiver_payload_version': '1.2.12'}]
     calls.clear()
     code, response = request(server, 'POST', '/api/widgets/manager/action', token=TOKEN, body={
         'widget_id': 'picker', 'action': action, 'confirm': True, 'release_id': picker_unload.CLASSIC_PICKER_RELEASE,
         'expected_target': identity, 'expected_boot_id': boot, 'expected_selection_epoch': 1,
     })
     assert (code, response['ok']) == ((200, True) if success else (409, False))
-    assert calls == (['status', 'load' if action != 'unload' else 'unload', 'status'] if layout else ['status'])
+    steps = ['upgrade', 'load'] if action != 'unload' else ['unload']
+    if layout and layout.startswith('PICKER_LEGACY_BOOT'):
+        steps = ['load']
+    assert calls == (['status', *steps, 'status'] if layout else ['status'])
     calls.clear()
     for field, stale in (('expected_selection_epoch', 0), ('expected_boot_id', '87654321' + boot[8:])):
         code, result = request(server, 'POST', '/api/widgets/manager/action', token=TOKEN, body={

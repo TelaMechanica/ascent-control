@@ -28,7 +28,7 @@ OPTIONAL_VERSION = '0.2.2'
 OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = 'e46f32fa7a1d5a6f8254ed9dab0f8668e33e2c888a56c2ede71564fec3940a8c'
+STATION_CATALOG_SHA256 = '44f14df79790a11769cacce75744b6841d7b0d65ffd15425b2da455117cdf642'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -152,7 +152,8 @@ def manager_release_supported(widget, action, release_id):
     if widget == 'mapster' and isinstance(release_id, str):
         from .mapster_status import CLASSIC_RELEASES, INDUSTRIAL_PACKAGE, INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE
         if release_id in (INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE):
-            allowed = ('install', 'update') if release_id == INDUSTRIAL_START else ('install', 'unload')
+            allowed = {INDUSTRIAL_START: ('install', 'update'), INDUSTRIAL_RELEASE: ('install', 'unload'),
+                       SHARED_RELEASE: ('install', 'unload', 'update', 'recover')}[release_id]
             return action in allowed and any(
                 row['package']['name'] == INDUSTRIAL_PACKAGE for row in _catalog_rows(manager_catalog()))
         if release_id in CLASSIC_RELEASES:
@@ -206,7 +207,7 @@ def manager_release_supported(widget, action, release_id):
         elif widget == 'picker':
             from .picker_unload import CLASSIC_PICKER_RELEASE, CLASSIC_VERSION, releases, version_key
             if release_id == CLASSIC_PICKER_RELEASE and version == CLASSIC_VERSION:
-                return action in ('install', 'unload', 'update')
+                return action in ('install', 'unload', 'update', 'recover')
             if version not in releases():
                 continue
             if release_id == 'picker-max-' + version:
@@ -303,6 +304,10 @@ def _store(library, filename, data):
 
 
 UNIFIED_WIDGET_SPECS = {
+    'ascent-mapster-1.2.7.zip': (
+        'mapster', '1.2.7', reviewed_views.SHARED_MAPSTER,
+        'ascent-mapster-bench-a0f44c1.zip', 'ascent-mapster-max-1.2.3.zip',
+    ),
     'ascent-mapster-1.2.6.zip': (
         'mapster', '1.2.6', reviewed_views.INDUSTRIAL_MAPSTER,
         'ascent-mapster-bench-6aad8ce.zip', 'ascent-mapster-max-1.2.3.zip',
@@ -326,6 +331,10 @@ UNIFIED_WIDGET_SPECS = {
     'ascent-picker.zip': (
         'picker', '1.2.1', reviewed_views.CURRENT_PICKER,
         'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
+    'ascent-picker-1.2.12.zip': (
+        'picker', '1.2.12', reviewed_views.OBSERVER_PICKER,
+        'ascent-picker-bench-0a901ec.zip', 'ascent-picker-1.2.1-bundle.zip',
     ),
     'ascent-picker-1.2.11.zip': (
         'picker', '1.2.11', reviewed_views.CONNECTED_PICKER,
@@ -567,7 +576,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
             item['receiver_page'] = True
         if monitor in (reviewed_views.CURRENT_MAPSTER, *reviewed_views.MAPSTER_PROVIDERS,
                        reviewed_views.CURRENT_NETRUNNER, reviewed_views.SETUP_NETRUNNER,
-                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER, reviewed_views.VRX_PICKER, reviewed_views.CONNECTED_PICKER):
+                       reviewed_views.AP_DEFAULTS_NETRUNNER, reviewed_views.CAPABILITIES_NETRUNNER, reviewed_views.CLIENT_LINK_NETRUNNER, *reviewed_views.PROFILE_NETRUNNERS, reviewed_views.CURRENT_PICKER, reviewed_views.LIVE_PICKER, reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER, reviewed_views.VRX_PICKER, reviewed_views.CONNECTED_PICKER, reviewed_views.OBSERVER_PICKER):
             item['preferred'] = True
         if monitor is reviewed_views.SETUP_NETRUNNER:
             item['setup_workflow'] = True
@@ -577,7 +586,7 @@ def _package(folder, name, pins, budget, *, prepare_netrunner=None):
             item['runtime_capabilities'] = True
         if monitor is reviewed_views.AP_DEFAULTS_NETRUNNER:
             item['ap_defaults'] = True
-        if monitor in (reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER, reviewed_views.VRX_PICKER, reviewed_views.CONNECTED_PICKER):
+        if monitor in (reviewed_views.CAPABILITIES_PICKER, reviewed_views.PROFILE_PICKER, reviewed_views.SHARED_PICKER, reviewed_views.PORTABLE_PICKER, reviewed_views.VRX_PICKER, reviewed_views.CONNECTED_PICKER, reviewed_views.OBSERVER_PICKER):
             item['runtime_capabilities'] = True
         if monitor in reviewed_views.RUNTIME_PICKERS:
             from .picker_unload import provider_release, EXTRA_RELEASES
@@ -731,6 +740,9 @@ def receiver_lifecycle(report, packages):
             picker_offers.append({'action': 'hide' if visible else 'show', 'id': 'picker-max-' + picker_version, 'version': picker_version})
     if source == 'receiver' and family == 'classic':
         from .picker_unload import CLASSIC_PICKER_RELEASE, CLASSIC_VERSION
+        if picker.get('state') == 'Interrupted' and picker.get('startup_interrupted') is True:
+            picker_state = 'interrupted'
+            picker_offers.append(dict(action='recover', id=CLASSIC_PICKER_RELEASE, version=CLASSIC_VERSION))
         if picker_state == 'running' and picker.get('update_available') is True:
             picker_offers.append(dict(action='update', id=CLASSIC_PICKER_RELEASE, version=CLASSIC_VERSION))
         if picker_state in ('absent', 'runtime_unavailable') and picker.get('load_available') is True:
@@ -847,7 +859,12 @@ def receiver_lifecycle(report, packages):
                         'receiver_session': report.get('receiver_session'), 'widgets': widgets}
             from .mapster_status import INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE
             if mapster.get('lifecycle_release') == SHARED_RELEASE and mapster.get('stock') is True:
-                release, version = SHARED_RELEASE, '1.2.6'
+                release, version = SHARED_RELEASE, '1.2.7'
+                if installed == '1.2.6':
+                    version = installed
+                    if (mapster.get('update_available') is True and mapster.get('files_present') is True
+                            and mapster.get('runtime_verified') is True):
+                        offers.append(dict(action='update', id=release, version='1.2.7'))
             if mapster.get('lifecycle_release') == INDUSTRIAL_RELEASE and not mapster.get('stock'):
                 release, version = INDUSTRIAL_RELEASE, '1.2.6'
             if mapster.get('lifecycle_release') == INDUSTRIAL_START:
@@ -896,7 +913,7 @@ def receiver_lifecycle(report, packages):
                             key=version_key, reverse=True)
                     except (OSError, PackageInvalid):
                         importable = []
-                if installed in (*_EXTRA_PROVIDERS, PREVIOUS_VRX_VERSION, VRX_VERSION) and mapster_state == 'running':
+                if installed in (*_EXTRA_PROVIDERS, '1.2.6', PREVIOUS_VRX_VERSION, VRX_VERSION) and mapster_state == 'running':
                     retained = {item.get('version') for item in packages if item.get('id') == 'mapster'
                                 and item.get('kind') == 'unified' and item.get('source') == 'library'}
                     prior = [v for v in providers() if v != VERSION and v in retained
@@ -912,7 +929,13 @@ def receiver_lifecycle(report, packages):
                 mapster_state = 'running' if mapster.get('runtime_verified') is True else 'runtime_unavailable'
                 if mapster.get('unload_available', family == 'max') is True:
                     offers.append({'action': 'unload', 'id': release, 'version': version})
-        widget('mapster', mapster_state, installed, offers)
+        if (family == 'classic' and mapster.get('ok') is True and mapster.get('stock') is True
+                and mapster.get('startup_interrupted') is True):
+            from .mapster_status import SHARED_RELEASE
+            widget('mapster', 'interrupted', None,
+                   [dict(action='recover', id=SHARED_RELEASE, version='1.2.7')], ('recover',))
+        else:
+            widget('mapster', mapster_state, installed, offers)
         if importable:
             widgets['mapster']['importable_upgrades'] = importable
     return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],

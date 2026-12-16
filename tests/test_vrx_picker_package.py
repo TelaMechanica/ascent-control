@@ -95,7 +95,7 @@ def test_ascent_vrx_picker_verified_package(tmp_path, firmware, monkeypatch):
         with TarFile(fileobj=source) as archive, TarFile(fileobj=stream, mode='w') as tar:
             for info in archive:
                 data = archive.extractfile(info).read()
-                if info.name in ('stage-classic-startup.sh', 'classic-picker-lifecycle.sh'):
+                if info.name in ('stage-classic-startup.sh', 'change-classic-startup.sh', 'classic-picker-lifecycle.sh'):
                     data = translate(data.decode()).encode()
                 info.size = len(data)
                 tar.addfile(info, BytesIO(data))
@@ -124,6 +124,26 @@ def test_ascent_vrx_picker_verified_package(tmp_path, firmware, monkeypatch):
     config = parent / 'widget_state/picker.conf'
     neighbour.write_text('preserved')
     config.write_text('preserved')
+    from zipfile import ZipFile
+    with ZipFile(downloads / 'ascent-picker-1.2.11.zip') as previous:
+        old = previous.read('classic-widget-startup-1.2.10.zip')
+    # Exercise both exact interrupted prefixes through the real status and
+    # transfer code, never through an unverified write to the installed tree.
+    for prefix in (1, 2):
+        with ZipFile(BytesIO(old)) as earlier, ZipFile(BytesIO(startup[0])) as current:
+            for index, name in enumerate(('uart-launch.sh', 'manifest.json', 'payload.sha256')):
+                (root/name).write_bytes((current if index < prefix else earlier).read(name))
+        step('status', 'STARTUP_INTERRUPTED')
+        assert run(mapster_shared.interrupted_command(BOOT), None).stdout == b'STARTUP_INTERRUPTED\n'
+        receipt = ssh._provision_classic_widget_host(lease, startup, BOOT, transition='upgrade')
+        assert receipt == dict(rc=0, stdout='CLASSIC_WIDGET_STARTUP_VERIFIED\n')
+        assert run(mapster_shared.interrupted_command(BOOT), None).returncode != 0
+    for direction, candidate in [('rollback', old), ('upgrade', startup[0]), ('upgrade', startup[0])]:
+        receipt = ssh._provision_classic_widget_host(lease, (candidate, startup[1]), BOOT, transition=direction)
+        assert receipt == dict(rc=0, stdout='CLASSIC_WIDGET_STARTUP_VERIFIED\n')
+        with ZipFile(BytesIO(candidate)) as expected:
+            for key in expected.namelist():
+                assert (root/key).read_bytes() == expected.read(key)
     step('status', 'PICKER_CLASSIC_ABSENT')
     with pytest.raises(AccessDenied, match='WIDGET_HOST_SETUP_UNCONFIRMED'):
         step('load', 'unexpected')
@@ -173,7 +193,9 @@ def test_prior_picker_kit_observes_only_and_never_masks_broken_current_import(tm
     service = ReceiverService(selector=None, credentials=None, enrollments=None, transport=None, enabled=lambda: True)
     calls = []
     def status(target, boot, kit, action):
-        assert sha256(kit).hexdigest() == picker.CLASSIC_ARCHIVES[picker.CLASSIC_PICKER_KIT]
+        expected = (picker.CLASSIC_ARCHIVES[picker.CLASSIC_PICKER_KIT] if (lib / picker.CLASSIC_PACKAGE).exists()
+                    else picker.LEGACY_ARCHIVES['ascent-picker-classic-lifecycle-1.2.10.zip'])
+        assert sha256(kit).hexdigest() == expected
         calls.append(action)
         return 'PICKER_CLASSIC_STOCK_ABSENT'
 

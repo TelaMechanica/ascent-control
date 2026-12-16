@@ -13,11 +13,15 @@ from ascent_core import mapster_lifecycle, mapster_status, reviewed_views, track
 
 
 PACKAGE = 'ascent-mapster-1.2.3.zip'
-VRX_DESKTOP, PREVIOUS_VRX_DESKTOP, SETTINGS_DESKTOP, DESKTOP = mapster_lifecycle.MAPSTER_MAX_PROVIDERS
+SETTINGS_DESKTOP, DESKTOP = mapster_lifecycle.MAPSTER_MAX_PROVIDERS[-2:]
 RECEIVER = mapster_lifecycle.MAPSTER_MAX_RECEIVER_ARCHIVE
 
 
 def test_mapster_release_pins_agree():
+    for version, digest in mapster_lifecycle.providers().items():
+        spec = tracker_bench.UNIFIED_WIDGET_SPECS[f"ascent-mapster-{version}.zip"]
+        assert spec[3] in mapster_lifecycle.MAPSTER_MAX_PROVIDERS
+        assert spec[2].digest == digest
     newer = tracker_bench.UNIFIED_WIDGET_SPECS['ascent-mapster-1.2.4.zip']
     assert newer == ('mapster', '1.2.4', reviewed_views.REVIEWS[SETTINGS_DESKTOP], SETTINGS_DESKTOP, RECEIVER)
     assert newer[2].receiver_page and newer[2].digest == mapster_lifecycle._SETTINGS_PROVIDER

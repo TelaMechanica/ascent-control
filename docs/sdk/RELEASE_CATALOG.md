@@ -303,3 +303,18 @@ release procedure above. A restart rechecks the files before registration.
 Neither approval nor import changes the receiver. Existing restrictions on
 receiver bundle changes still apply. Local declarative widgets use their
 existing import path and do not require publisher review.
+
+### Shared Ascent VRX startup
+
+Picker 1.2.12 and Mapster 1.2.7 include the same version 1.2.11 startup
+archive. Compare the inner archive digest across both distributions. The
+widget version alone does not identify the installed input reader. Retain
+the exact older package and receiver receipt for an upgrade or rollback.
+
+The shared launcher selects a passive reader for known Ground builds.
+The reader starts with Ground, so saving a startup change cannot confirm
+channel reception during the same boot. Verify channel freshness, a visible
+map zoom change and Picker selection on hardware. Verify display startup
+separately. An interruption between the launcher, manifest and checksum
+updates requires a fresh observation before recovery. Do not remove shared
+files when unloading one widget.

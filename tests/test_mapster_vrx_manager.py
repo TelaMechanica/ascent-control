@@ -299,9 +299,9 @@ def test_shared_import_and_receipt_offer_only_current_pair(tmp_path, loaded):
     inventory = ms.classic_manager_status(service, TARGET, BOOT, tmp_path)
     row = tracker_bench.receiver_lifecycle(dict(receiver=TARGET, receiver_session=SESSION,
                                                  mapster_inventory=inventory), [])['widgets']['mapster']
-    assert row['receiver_payload_version'] == ('1.2.6' if loaded else None)
+    assert row['receiver_payload_version'] == ('1.2.7' if loaded else None)
     assert row['operations']['unload' if loaded else 'load']['offers'] == [
-        dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.6')]
+        dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.7')]
     assert not row['operations']['load' if loaded else 'unload']['available']
 
 
@@ -417,7 +417,7 @@ def test_empty_receiver_uses_current_mapster_and_creates_receipt(monkeypatch, tm
     row = tracker_bench.receiver_lifecycle(dict(receiver=TARGET, receiver_session=SESSION,
                                                  mapster_inventory=inventory), [])['widgets']['mapster']
     assert row['operations']['load']['offers'] == [
-        dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.6')]
+        dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.7')]
     args = dict(reviewed_target=binding, boot_id=BOOT, library=tmp_path, action='install',
                 stock=True, industrial_release=ms.SHARED_RELEASE)
     if previous != 'absent':
@@ -445,7 +445,7 @@ def test_idle_mapster_requires_live_engine_and_explained_idle(tmp_path, firmware
         overlay_attached=False, overlay_failed=True) | change
     result = ms.classic_manager_status(svc, (None, receiver), BOOT, tmp_path)
     assert result['runtime_verified'] is verified
-    assert result['installed_version'] == '1.2.6'
+    assert result['installed_version'] == '1.2.7'
     row = tracker_bench.receiver_lifecycle(
         dict(receiver=receiver, receiver_session=SESSION, mapster_inventory=result), [])['widgets']['mapster']
     assert row['receiver_state'] == ('running' if verified else 'runtime_unavailable')
@@ -454,3 +454,26 @@ def test_idle_mapster_requires_live_engine_and_explained_idle(tmp_path, firmware
         assert row['operations']['unload']['available']
     svc.mapster_classic_inventory.return_value['runtime_active'] = False
     assert not ms.classic_manager_status(svc, (None, receiver), BOOT, tmp_path)['runtime_verified']
+
+
+def test_interrupted_shared_startup_only_offers_recovery(monkeypatch, tmp_path):
+    from ascent_core.picker_unload import CLASSIC_PICKER_RELEASE
+    svc = Mock()
+    svc.widget_manager_session.return_value = SimpleNamespace(selection_epoch=4), SESSION
+    svc.netrunner_widget_status.return_value = dict(receiver=TARGET)
+    svc.picker_classic_inventory.return_value = dict(state='Interrupted', startup_interrupted=True)
+    svc.mapster_classic_inventory.return_value = dict(ok=True, state='startup_interrupted')
+    monkeypatch.setattr(app, '_receiver_service', lambda: svc)
+    monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
+    widgets = app.netrunner_widget_status()['lifecycle']['widgets']
+    for name, release in [('picker', CLASSIC_PICKER_RELEASE), ('mapster', ms.SHARED_RELEASE)]:
+        row = widgets[name]
+        assert row['receiver_state'] == 'interrupted'
+        active = {k: v for k, v in row['operations'].items() if v['available']}
+        assert list(active) == ['recover']
+        assert active['recover']['offers'][0]['release_id'] == release
+        request = dict(widget_id=name, release_id=release, action='recover', confirm=True,
+                       expected_selection_epoch=4, expected_boot_id=BOOT, expected_target=TARGET)
+        assert app.netrunner_widget_action(request)['ok']
+    svc.apply_picker_classic_action.assert_called_once()
+    assert svc.mapster_classic_inventory.call_args.kwargs['action'] == 'recover'

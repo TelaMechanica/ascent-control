@@ -120,6 +120,7 @@ def configure_netrunner_updates(directory):
 
 # The first-generation startup and lifecycle scripts must remain unchanged.
 PICKER_KIT_WORKERS = {
+    'receiver/change-classic-startup.sh': '43aa15b2810040549461c291a3e7df3239b14839a7ee3c3680ab4b11a82c9e19',
     'receiver/classic-picker-lifecycle.sh': '4e0c496aac3130faf821d692f67f878c09df1e43b555c1bec6e62016df62d23f',
     'receiver/stage-classic-startup.sh': '4026e175db2c9e3ddc16efdd655044ae839e569f2689258564f816ec3e5a0321',
 }

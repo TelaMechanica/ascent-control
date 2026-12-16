@@ -2292,6 +2292,8 @@ class ReceiverService:
                     raise
                 runtime = None
             return {**(runtime or {'state': 'Unknown'}), 'lifecycle_reason': reason}
+        if state == 'STARTUP_INTERRUPTED':
+            return {'state': 'Interrupted', 'startup_interrupted': True}
         if state == 'PICKER_CLASSIC_STOCK_ABSENT':
             try:
                 read_classic_picker_startup(library)
@@ -2303,11 +2305,16 @@ class ReceiverService:
             # (native-widgets-v1 + widget_state) from the reviewed startup package,
             # independently of Mapster or any other widget, then stages Picker.
             return {'state': 'Absent', 'load_available': True, 'factory_setup_required': True}
+        # Only the worker-verified Industrial supervisor owns a different boot path.
+        layout = {'shared_layout_verified': True}
+        if state.startswith('PICKER_LEGACY_BOOT\n'):
+            state = state.partition('\n')[2]
+            layout['legacy_supervisor'] = True
         if state == 'PICKER_CLASSIC_ABSENT':
-            return {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True}
-        if state not in ('PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL', 'PICKER_CLASSIC_PAIRED', 'PICKER_CLASSIC_PRIOR'):
+            return {'state': 'Absent', 'load_available': True, **layout}
+        if state not in ('PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL', 'PICKER_CLASSIC_PAIRED', 'PICKER_CLASSIC_PRIOR', 'PICKER_CLASSIC_CONNECTED'):
             raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
-        report = {'state': 'Runtime unavailable', 'shared_layout_verified': True, 'unload_available': True}
+        report = {'state': 'Runtime unavailable', **layout, 'unload_available': True}
         if state == 'PICKER_CLASSIC_PARTIAL':
             return {**report, 'load_available': True}
         try:
@@ -2320,6 +2327,8 @@ class ReceiverService:
             report.update(runtime)
             if state == 'PICKER_CLASSIC_PRIOR':
                 report.update(version='1.2.10', component_version='1.2.0', update_available=True)
+            elif state == 'PICKER_CLASSIC_CONNECTED':
+                report.update(version='1.2.11', component_version='1.2.0', update_available=True)
             elif state == 'PICKER_CLASSIC_PAIRED':
                 from .picker_unload import CLASSIC_VERSION
                 report.update(version=CLASSIC_VERSION, component_version='1.2.0')
@@ -2329,7 +2338,7 @@ class ReceiverService:
             report['load_available'] = True
         return report
 
-    def _classic_widget_host_step(self, reviewed_target, boot_id, startup):
+    def _classic_widget_host_step(self, reviewed_target, boot_id, startup, *, transition=None):
         self._require()
         target = self._selector.capture()
         if (target.binding, self._widget_target_document(target)) != reviewed_target:
@@ -2340,7 +2349,8 @@ class ReceiverService:
             raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
         with self.enrolled(target, key_type=None) as enrollment:
             enrollment.check()
-            reply = self._transport._provision_classic_widget_host(enrollment, startup, boot_id)
+            options = {'transition': transition} if transition else {}
+            reply = self._transport._provision_classic_widget_host(enrollment, startup, boot_id, **options)
             enrollment.check()
         if reply.get('rc') == 70:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
@@ -2351,7 +2361,7 @@ class ReceiverService:
     def apply_picker_classic_action(self, *, reviewed_target, library, boot_id, action):
         from .picker_unload import read_classic_picker_kit, read_classic_picker_startup
 
-        if action not in ('install', 'unload', 'update'):
+        if action not in ('install', 'unload', 'update', 'recover'):
             raise AccessDenied('WIDGET_REQUEST_INVALID')
         try:
             kit = read_classic_picker_kit(library)
@@ -2365,7 +2375,19 @@ class ReceiverService:
         # startup package and depends on no other widget. A host setup that does not
         # yield a loadable layout fails closed below (shared_layout_verified), so a
         # staging receipt is never mistaken for success.
-        if action == 'install' and inventory.get('factory_setup_required') is True:
+        def migrate():
+            startup = read_classic_picker_startup(library)
+            result = self._classic_widget_host_step(reviewed_target, boot_id, startup, transition='upgrade')
+            if result != 'CLASSIC_WIDGET_STARTUP_VERIFIED':
+                raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
+
+        if action == 'recover':
+            if inventory.get('startup_interrupted') is not True:
+                raise AccessDenied('PICKER_CLASSIC_LAYOUT_UNVERIFIED')
+            migrate()
+            return
+        factory = action == 'install' and inventory.get('factory_setup_required') is True
+        if factory:
             try:
                 startup = read_classic_picker_startup(library)
             except (FileNotFoundError, NotADirectoryError):
@@ -2376,6 +2398,8 @@ class ReceiverService:
         offer = {'install': 'load_available', 'update': 'update_available', 'unload': 'unload_available'}[action]
         if not inventory or inventory.get(offer) is not True or not inventory.get('shared_layout_verified'):
             raise AccessDenied('PICKER_CLASSIC_LAYOUT_UNVERIFIED')
+        if loading and not factory and not inventory.get('legacy_supervisor'):
+            migrate()
         result = self._classic_picker_step(reviewed_target, boot_id, kit, 'load' if loading else 'unload')
         if result != ('PICKER_CLASSIC_LOAD_STAGED' if loading else 'PICKER_CLASSIC_UNLOADED'):
             raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
@@ -4108,7 +4132,9 @@ echo NETRUNNER_STARTUP_SAVED
             raise AccessDenied('MAPSTER_PROFILE_UNSUPPORTED')
         shared_release = industrial_release == SHARED_RELEASE
         industrial_start = industrial_release == INDUSTRIAL_START
-        if action not in ('status', 'install', 'unload') and not (industrial_start and action == 'update'):
+        if action not in ('status', 'install', 'unload') and not (
+                ((industrial_start or shared_release) and action == 'update')
+                or (shared_release and action == 'recover')):
             raise AccessDenied('MAPSTER_ACTION_INVALID')
         if (industrial_release not in (None, INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE)
                 or industrial_release and (stock != shared_release or action == 'status')
@@ -4149,6 +4175,18 @@ echo NETRUNNER_STARTUP_SAVED
                     raise AccessDenied('WIDGET_BOOT_CHANGED')
                 return reply
 
+            def update_startup():
+                from .picker_unload import CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER
+                startup = archives[CLASSIC_STARTUP_KIT], archives[CLASSIC_STARTUP_WORKER]
+                check()
+                changed = self._transport._provision_classic_widget_host(
+                    enrollment, startup, boot_id, transition='upgrade')
+                check()
+                if changed.get('rc') == 70:
+                    raise AccessDenied('WIDGET_BOOT_CHANGED')
+                if changed.get('rc') != 0 or changed.get('stdout') != 'CLASSIC_WIDGET_STARTUP_VERIFIED\n':
+                    raise AccessDenied('MAPSTER_CLASSIC_STARTUP_UNCONFIRMED')
+
             def shared_action(*, provision=False):
                 if not stock:
                     raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
@@ -4168,6 +4206,8 @@ echo NETRUNNER_STARTUP_SAVED
                     if reply.get('rc') != 0 or reply.get('stdout') != 'CLASSIC_WIDGET_HOST_READY\n':
                         raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
                 if loading:
+                    if not provision and shared_release:
+                        update_startup()
                     attached = shared_step(shared.boot_command(boot_id))
                     if attached.get('rc') != 0 or attached.get('stdout') != 'SHARED_WIDGET_BOOT_ATTACHED\n':
                         raise AccessDenied('MAPSTER_CLASSIC_STARTUP_UNCONFIRMED')
@@ -4179,6 +4219,15 @@ echo NETRUNNER_STARTUP_SAVED
                             runtime_active=loading, reboot_required=False)
 
             snapshot = shared_step(shared.inventory_command(boot_id))
+            if snapshot.get('rc') == 5 and (action == 'status' or action == 'recover'):
+                partial = shared_step(shared.interrupted_command(boot_id))
+                if partial.get('rc') == 0 and partial.get('stdout') == 'STARTUP_INTERRUPTED\n':
+                    if action == 'recover':
+                        update_startup()
+                        return dict(ok=True, state='startup_restored', reboot_required=True)
+                    return dict(ok=True, state='startup_interrupted')
+            if action == 'recover':
+                raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
             if snapshot.get('rc') != 3:
                 if industrial_start:
                     raise AccessDenied('MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED')
@@ -4191,6 +4240,9 @@ echo NETRUNNER_STARTUP_SAVED
                 if package == INDUSTRIAL_PACKAGE or action != 'status':
                     pair = shared.shared_pair()
                     proof = shared_step(guard + pair.probe())
+                    prior = shared.shared_pair(prior=True)
+                    if proof.get('stdout') == f'release {prior.digest}\n':
+                        pair = prior
                     paired = proof.get('stdout') == f'release {pair.digest}\n'
                     if proof.get('rc') != 0 or not (paired or proof.get('stdout') == 'release absent\n'):
                         raise AccessDenied('MAPSTER_PAIR_MISMATCH')
@@ -4198,14 +4250,30 @@ echo NETRUNNER_STARTUP_SAVED
                         proof = shared_step(guard + pair.verify(shared.ROOT))
                         if proof.get('rc') != 0 or proof.get('stdout') != 'RELEASE_VERIFIED\n':
                             raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                    if shared_release and action == 'update':
+                        if not paired or pair != prior or state != 'stock_loaded':
+                            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                        verify = shared_step(guard + prior.verify(shared.ROOT))
+                        if verify.get('rc') != 0 or verify.get('stdout') != 'RELEASE_VERIFIED\n':
+                            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                        update_startup()
+                        current = shared.shared_pair()
+                        saved = shared_step(guard + current.commit(shared.ROOT, prior.digest))
+                        if saved.get('rc') != 0 or saved.get('stdout') != 'RELEASE_COMMITTED\n':
+                            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                        fresh = shared_step(guard + current.verify(shared.ROOT))
+                        if fresh.get('rc') != 0 or fresh.get('stdout') != 'RELEASE_VERIFIED\n':
+                            raise AccessDenied('MAPSTER_PAIR_MISMATCH')
+                        return dict(ok=True, state=state, installed_version=current.version,
+                                    runtime_active=True, reboot_required=True)
                     if action != 'status' and paired != (shared_release and action == 'unload'):
                         raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                 if action == 'status':
                     return dict(ok=True, state=state, stock_kit_verified=True,
                                 shared_release=package == INDUSTRIAL_PACKAGE and (paired or state == 'stock_unloaded'),
+                                shared_version=pair.version if package == INDUSTRIAL_PACKAGE and paired else None,
                                 runtime_active=state == 'stock_loaded')
                 if shared_release:
-                    pair = shared.shared_pair()
                     if action == 'unload':
                         verified = shared_step(guard + pair.verify(shared.ROOT))
                         if verified.get('rc') != 0 or verified.get('stdout') != 'RELEASE_VERIFIED\n':

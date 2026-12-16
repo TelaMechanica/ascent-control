@@ -17,7 +17,7 @@ def verified_engine_transfer(command, data):
                 and command == action_command(match[0], 'install'))
 
 
-_COMMON = r"""
+_CHECK = r"""
 umask 077
 root=/usrdata/ascent/native-widgets-v1
 state=/usrdata/ascent/widget_state
@@ -41,13 +41,17 @@ directory "$root" &&
 approved "$root/native-start.sh" df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507 || exit 3
 shared() {
     directory "$state" && regular "$root/.enabled" &&
-    approved "$root/manifest.json" dbe276b3a23d0ce169ec901c55b5301bbc02555a33e00cda05c6d23060264622 &&
-    approved "$root/payload.sha256" 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41 &&
+    { { approved "$root/manifest.json" dbe276b3a23d0ce169ec901c55b5301bbc02555a33e00cda05c6d23060264622 &&
+        approved "$root/payload.sha256" 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41; } ||
+      { approved "$root/manifest.json" 2529ab691edb4a4e2263ec517b26fafc6bfa67c0a858f859ac82f39a312a0c8c &&
+        approved "$root/payload.sha256" e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347; }; } &&
     (cd "$root" && while read -r expected name; do
         approved "$name" "$expected" || exit 1
         case "$name" in *.sh) [ -x "$name" ] || exit 1;; esac
     done <payload.sha256)
 }
+"""
+_COMMON = _CHECK + r"""
 shared || exit 5
 marks="$state/.mapster-op"
 available() {
@@ -192,6 +196,22 @@ observe
 """
 
 
+def interrupted_command(boot_id):
+    """Identify only the two interrupted prefixes of the shared startup change.
+
+    This read does not authorize a write. The transfer worker also checks all
+    unchanged files, directory ownership and the current boot under its lock.
+    """
+    return 'set -eu\n' + classic_boot_guard(boot_id) + _CHECK + r"""
+directory "$state" && regular "$root/.enabled" || exit 5
+approved "$root/uart-launch.sh" 7f11572a2ff9bf8b5d813a22c0ec9e14b6223e6a1d78c8428bc9a699f564940c || exit 5
+approved "$root/payload.sha256" 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41 || exit 5
+approved "$root/manifest.json" dbe276b3a23d0ce169ec901c55b5301bbc02555a33e00cda05c6d23060264622 ||
+    approved "$root/manifest.json" 2529ab691edb4a4e2263ec517b26fafc6bfa67c0a858f859ac82f39a312a0c8c || exit 5
+echo STARTUP_INTERRUPTED
+"""
+
+
 def inventory_command(boot_id):
     guard = classic_boot_guard(boot_id)
     return ('set -eu\n' + guard + _COMMON + _OBSERVE + 'available || exit 4\nobserve\n'
@@ -292,7 +312,7 @@ def boot_command(boot_id):
 
 # Both imported ZIPs are checked by the host. Never send arbitrary archives
 # through the widget channel or run the legacy supervisor after conversion.
-HOST_TRANSFER = '416a1abd05bd869f65237ad3d4066e0bd8d2819e46a518db5d2ad870c9bd4f94'
+HOST_TRANSFER = '77f2e035eac237d8412b68fc5ee8b3dd3c89e34d54b8e54872f66b3a755aca14'
 
 
 def upgrade_payload(library, archives):
@@ -314,10 +334,14 @@ def upgrade_payload(library, archives):
     return data
 
 
-def shared_pair():
+def shared_pair(*, prior=False):
     from .mapster_status import _CLASSIC_COMPONENTS, industrial_pair
     from dataclasses import replace
-    return replace(industrial_pair(), bundle_sha256=TRANSFER_SHA256, files=_CLASSIC_COMPONENTS)
+    from .reviewed_views import SHARED_MAPSTER
+    pair = replace(industrial_pair(), bundle_sha256=TRANSFER_SHA256, files=_CLASSIC_COMPONENTS)
+    if prior:
+        return pair
+    return replace(pair, version='1.2.7', provider_sha256=SHARED_MAPSTER.digest)
 
 
 def verified_upgrade(command, data):
@@ -404,8 +428,8 @@ for name in ascent_map_engine ascent_runtime_bridge gui_run.original.sh fpv_gnd_
     cp -p "$root/$name" "$candidate/$name"
 done
 check_hash "$candidate/native-start.sh" df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507
-check_hash "$candidate/payload.sha256" 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41
-check_hash "$candidate/manifest.json" dbe276b3a23d0ce169ec901c55b5301bbc02555a33e00cda05c6d23060264622
+check_hash "$candidate/payload.sha256" e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347
+check_hash "$candidate/manifest.json" 2529ab691edb4a4e2263ec517b26fafc6bfa67c0a858f859ac82f39a312a0c8c
 (cd "$candidate" && sha256sum -c payload.sha256 >/dev/null)
 mkdir -p "$state"
 : > "$work/picker.enabled"
@@ -461,4 +485,4 @@ def upgrade(boot_id, data, dispatch):
     reply = dispatch(command, data)
     if reply.get('rc') != 0 or reply.get('stdout') != 'SHARED_UPGRADE_VERIFIED\n':
         raise AccessDenied('MAPSTER_CLASSIC_MIGRATION_UNCONFIRMED')
-    return dict(ok=True, state='stock_loaded', installed_version='1.2.6', runtime_active=True)
+    return dict(ok=True, state='stock_loaded', installed_version='1.2.7', runtime_active=True)
