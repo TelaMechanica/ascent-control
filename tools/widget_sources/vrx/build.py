@@ -15,7 +15,7 @@ UI = 'abcdc5cda766206174c1a9a9d30bf2861f21a64a19ae4b6b7b03d54464848c0d'
 
 
 def build(reference, supervisor, output, *, startup_version='1.2.10'):
-    if startup_version not in ('1.2.10', '1.2.11'):
+    if startup_version not in ('1.2.10', '1.2.11', '1.2.12'):
         raise ValueError('Unknown shared startup version')
     files = {name: (reference / name).read_bytes() for name in SHARED}
     if any(sha256(files[name]).hexdigest() != pin for name, pin in SHARED.items()):
@@ -27,7 +27,18 @@ def build(reference, supervisor, output, *, startup_version='1.2.10'):
     if sha256(ui).hexdigest() != UI:
         raise ValueError('Unexpected UI launcher')
     files['ui-launch.sh'] = ui
-    if startup_version == '1.2.11':
+    if startup_version == '1.2.12':
+        # Separate private inputs. Do not repurpose the original reference
+        # files, as those reproduce 1.2.10 and 1.2.11 for recovery.
+        for name, pin in {
+            'libascent_native_qt_overlay.so': '38e8e407c6e865db2150a75196c47f4f480b23295ff6391cc775e6e52af2a851',
+            'ui-launch.sh': '892ca05206a1d6b421450f64510b31d3633ca84d6b2f1682d9e0f5a5b6fba540',
+        }.items():
+            data = (reference / 'display' / name).read_bytes()
+            if sha256(data).hexdigest() != pin:
+                raise ValueError('Unexpected display input')
+            files[name] = data
+    if startup_version in ('1.2.11', '1.2.12'):
         # The shared host already recognizes this Ground build. Its passive
         # observer must select the same build without admitting unknown ones.
         old = b'1abc70673b05110c79833d85e9e066193f4c10f962c18e26805f1fe88699ae19'
@@ -56,5 +67,5 @@ if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     for name in ('reference', 'supervisor', 'output'):
         parser.add_argument(name, type=Path)
-    parser.add_argument('--startup-version', choices=('1.2.10', '1.2.11'), default='1.2.10')
+    parser.add_argument('--startup-version', choices=('1.2.10', '1.2.11', '1.2.12'), default='1.2.10')
     print(json.dumps(build(**vars(parser.parse_args())), indent=2))
