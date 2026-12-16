@@ -16,7 +16,7 @@ Mapster, NetRunner, Picker and Tracker. It checks the pinned Tracker ZIP before
 opening it, checks the Home provider against its own pin, and verifies both
 nested manifests. Standalone desktop ZIPs are ineligible.
 
-To reconstruct the bundled sequence from the nine reviewed artifacts, run
+To reconstruct the historical sequence 5 from the nine reviewed artifacts, run
 
 ```sh
 python tools/check_widget_distribution.py --sequence 5 --catalog \
@@ -26,7 +26,7 @@ python tools/check_widget_distribution.py --sequence 5 --catalog \
   ascent-picker-1.2.9.zip ascent-picker-1.2.10.zip ascent-tracker-0.2.0.zip > catalog-5.json
 ```
 
-Compare parsed JSON with runtime/widget-release-catalog.json. The command
+Compare parsed JSON with the corresponding historical catalog. The command
 writes compact JSON. Reformatting changes the digest and invalidates any
 signature over the original bytes. Generation never activates a catalog.
 
@@ -121,10 +121,17 @@ the check succeeded. See [publisher trust](PUBLISHER_TRUST.md).
 
 ## Widget Manager acceptance
 
-The bundled sequence 5 retains earlier releases alongside Picker 1.2.10
-and Mapster 1.2.6. On a supported Max installation, Widget Manager can
-offer a compatible newer Mapster package from disk. The desktop imports
-the selected ZIP and asks for a fresh receiver observation. The update
+Bundled sequence 8 includes Picker 1.2.11, Mapster 1.2.6, NetRunner
+2.10.12 and Tracker 0.2.2, with earlier releases retained for recovery.
+At startup and on a Widget Manager scan the host selects the newest
+approved unified ZIP per widget across Downloads and the library. It
+automatically copies a newer Downloads package into the library after
+rechecking its full digest. Equal versions already in the library win.
+A conflicting library file stays untouched. Discovery grants no new trust
+and sends no receiver commands. A new import triggers a status refresh
+when Widget Manager is connected.
+
+Choose Upgrade to apply an available release to a receiver. The update
 requires the same receiver, selection, boot, running version and an exact
 offer for the imported release. If any check fails, the import stays local.
 
@@ -200,7 +207,7 @@ Tracker station updates use the separate checks below.
    the signed catalog against the bundled history and checks every selected
    ZIP before registering any new provider. A failed check leaves only the
    bundled releases available and writes a diagnostic to standard error.
-4. Import the matching ZIP in Widget Manager, or use the restore command
+4. Leave the matching ZIP in Downloads for automatic import, or use the restore command
    above while the desktop is closed. Retention alone changes no installation.
    Keep the previous complete import. Choose Upgrade for a verified running
    receiver. Verify both the sidebar version and the receiver readback.
@@ -219,7 +226,7 @@ Use the same signed catalog and private retention directory with a separate
 `reviewed-picker-v1.json` file. Use the same policy fields as Mapster and
 independently review the selected Picker package hashes. Keep all approved
 releases in the current catalog. All active policies must resolve to the same
-authenticated catalog snapshot. Restart and import the selected ZIP.
+authenticated catalog snapshot. Restart with the selected ZIP in Downloads.
 
 The Max adapter allows changes to the Picker runtime and overlay executables.
 The two shared libraries, startup script, host workers and command templates

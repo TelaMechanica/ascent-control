@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.11'
+APP_VERSION = '0.51.12'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -6991,6 +6991,7 @@ class Handler(SimpleHTTPRequestHandler):
             rejected = []
             packages = tracker_bench.discover(roots, pins, rejected=rejected)
             return {'ok': True, 'packages': packages, 'incompatible': rejected,
+                    'automatic_imports': tracker_bench.automatic_imports(packages, rejected),
                     'tracker': tracker_bench.view.status(),
                     'monitors': self.server.reviewed_widget_views.status(),
                     'declarative': self.server.declarative_widget_views.status(selection=SESSION.generation)}

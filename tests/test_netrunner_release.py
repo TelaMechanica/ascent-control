@@ -384,3 +384,32 @@ def test_changed_payload_journal_binds_both_receipts(bench, monkeypatch, interru
     assert bench.marker.read_text() == new.document
     assert untouched.stat().st_ino == inode
     assert (bench.root / 'boot.conf').read_text() == 'preserve-this-setting'
+
+
+@pytest.mark.parametrize('changed,source_present,offered', [
+    (True, False, False), (True, True, True), (False, False, True)])
+def test_rollback_requires_retained_source_for_payload_change(bench, monkeypatch, changed,
+                                                               source_present, offered):
+    service = bench.service
+    old = bench.old
+    if changed:
+        old = replace(old, files={**old.files, next(iter(old.files)): 'f' * 64})
+    pairs = {LATEST: bench.pair, PREVIOUS: old}
+    monkeypatch.setattr(tracker_bench, 'netrunner_pairs', lambda *_: (bench.component, pairs))
+    monkeypatch.setattr(service, '_netrunner_component_status', lambda **kw: dict(
+        receiver=service._widget_target_document(bench.lease.target), files_present=True,
+        installed_version=bench.pair.component_version, available_releases=[]))
+    monkeypatch.setattr(service, '_netrunner_status_receipt', lambda *_: bench.pair)
+
+    def imported(library, pins, candidates):
+        if source_present and LATEST in candidates:
+            return bench.pair
+        return candidates.get(PREVIOUS)
+
+    monkeypatch.setattr(tracker_bench, 'imported_netrunner_pair', imported)
+    report = bench.status()
+    actions = [row['action'] for row in report['available_releases']]
+    assert 'unload' in actions
+    assert ('rollback' in actions) is offered
+    if not offered:
+        assert report['package_error'] == 'NETRUNNER_RELEASE_UNVERIFIED'

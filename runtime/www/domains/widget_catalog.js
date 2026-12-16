@@ -49,6 +49,35 @@
     // Old packages report a build hash. A hash has no release precedence.
     return Number(!!right)-Number(!!left)||String(b.version).localeCompare(String(a.version),'en',numeric);
   }
+  // Only the host's reviewed catalog can nominate Downloads files. Import
+  // reopens and verifies each digest. Discovery never issues receiver actions.
+  let syncing=null;
+  function syncDownloads(request){
+    if(syncing)return syncing;
+    syncing=(async()=>{
+      const discover=()=>request('/api/widgets/packages/discover','GET');
+      const first=await discover();
+      if(!first?.ok||!Array.isArray(first.automatic_imports)||!first.automatic_imports.length)return first;
+      const imported=[],failed=[];
+      for(const {source,name,sha256} of first.automatic_imports){
+        if(source!=='downloads'||!name||!/^[a-f0-9]{64}$/.test(sha256))continue;
+        try{
+          const reply=await request('/api/widgets/packages/import','POST',{source,name,sha256});
+          if(reply?.ok!==true)throw Error();
+          imported.push({name,sha256});
+        }catch{failed.push(name);}
+      }
+      const result=await discover();
+      let confirmed=0;
+      for(const pkg of imported){
+        if(!result?.packages?.some(p=>p.source==='library'&&p.name===pkg.name&&p.sha256===pkg.sha256))
+          failed.push(pkg.name);
+        else confirmed++;
+      }
+      return {...result,autoImported:confirmed,autoFailed:failed};
+    })().finally(()=>{syncing=null;});
+    return syncing;
+  }
   function mount({root, document, request, advanced=false, onLoadedWidgets, onReceiverReport, selectedTarget=null, connected=false, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
@@ -520,6 +549,9 @@
             lifecycleActions('netrunner'),!showNetRunner);
         if(receiverPicker){
           const actions=lifecycleActions('picker');
+          const needed=picker.required_package_version;
+          const packageHint=picker.operations?.load?.reason==='classic_picker_package_missing'&&/^\d+\.\d+\.\d+$/.test(needed)
+            ?' · Download Picker '+needed+' and scan for widgets to manage this receiver.':'';
           if(pickerState==='running'||pickerState==='runtime_unavailable'){
             const status=pickerState==='running'?'Loaded':'Runtime unavailable';
             const reason=picker.operations?.unload?.reason;
@@ -527,14 +559,20 @@
               reason==='picker_uart_in_use'?' · The receiver is using Picker’s serial library. Shared ownership unverified. Unload unavailable.':
               reason==='picker_libraries_in_use'?' · The receiver is still using Picker files. Unload unavailable.':
               reason==='picker_package_required'?' · Import the matching Picker package before unloading':'';
-            observe('picker',pickerVersion??'—',status+hint,actions);
+            observe('picker',pickerVersion??'—',status+(packageHint||hint),actions);
           }else if(pickerState==='interrupted'){
             observe('picker','—','Removal interrupted',actions);
           }else if(pickerState==='absent'){
             const load=actions.find(entry=>entry.action==='install');
-            observe('picker','—','Unloaded',actions,!lastPickerUnload&&!load);
+            observe('picker','—','Unloaded'+packageHint,actions,!packageHint&&!lastPickerUnload&&!load);
           }else{
-            observe('picker','—','Unknown',[]);
+            const reason=picker.operations?.load?.reason;
+            const version=picker.required_package_version;
+            const required=/^\d+\.\d+\.\d+$/.test(version)?'Picker '+version:'Picker';
+            const hint=reason==='classic_picker_package_missing'?' · Download '+required+' and scan for widgets to check receiver status.':
+              reason==='classic_picker_startup_package_missing'?' · Download '+required+' and scan for widgets to restore startup files.':
+              reason==='classic_picker_startup_unverified'?' · Picker startup could not be verified.':'';
+            observe('picker','—','Unknown'+hint,[]);
           }
         }
         const tracker=widgets?.tracker;
@@ -704,13 +742,19 @@
             else void refreshReceiver();
           }
         }
-        const result=await request('/api/widgets/packages/discover','GET');
+        const result=action?await request('/api/widgets/packages/discover','GET'):await syncDownloads(request);
         if(closed)return;
         if(result?.ok!==true||!Array.isArray(result.packages))throw Error('Widget packages are unavailable.');
         const declarative=Array.isArray(result.declarative)?result.declarative:[];
         const monitors=Array.isArray(result.monitors)?result.monitors:[];
         onLoadedWidgets?.({tracker:result.tracker,declarative,monitors,packages:result.packages});
-        packageStatus.textContent=action==='import'?'Package imported. The VRX has not changed.':
+        if(result.autoImported){
+          if(receiverBusy)refreshAfterImport=true;
+          else void refreshReceiver();
+        }
+        packageStatus.textContent=result.autoFailed?.length?'Could not verify automatic import of '+result.autoFailed.join(', ')+'. Scan again.':
+          result.autoImported?'Verified packages imported automatically. The VRX has not changed.':
+          action==='import'?'Package imported. The VRX has not changed.':
           result.packages.length?'':'No supported widget ZIPs found.';
         displayPackages(result.packages,Array.isArray(result.incompatible)?result.incompatible:[]);
         return result;
@@ -818,5 +862,5 @@
     refreshReceiver();
     return {close(){closed=true;epoch++;finishWait?.();clearTimer();}};
   }
-  global.AscentWidgetCatalog=Object.freeze({mount,boundWidgets,compareVersions});
+  global.AscentWidgetCatalog=Object.freeze({mount,boundWidgets,compareVersions,syncDownloads});
 })(globalThis);

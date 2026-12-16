@@ -62,6 +62,31 @@ function mount(request, options={}){
  return {root,timers,page};
 }
 (async()=>{
+ {
+  const sync=ctx.AscentWidgetCatalog.syncDownloads;
+  const pkg=name=>({source:'downloads',name,sha256:'a'.repeat(64)});
+  const plan=['first.zip','second.zip','third.zip'].map(pkg);
+  const writes=[];let scans=0;
+  const request=async(path,method,body)=>{
+   if(method==='GET'){
+    assert.strictEqual(path,'/api/widgets/packages/discover');
+    return ++scans===1?{ok:true,automatic_imports:plan}:
+     {ok:true,packages:[{...plan[1],source:'library'}],automatic_imports:[]};
+   }
+   writes.push({path,method,...body});
+   if(body.name==='first.zip')throw Error('download changed');
+   return {ok:true};
+  };
+  const startup=sync(request);
+  assert.strictEqual(sync(request),startup);
+  const result=await startup;
+  assert.deepStrictEqual(writes,plan.map(p=>({path:'/api/widgets/packages/import',method:'POST',...p})));
+  assert.deepStrictEqual([...result.autoFailed],['first.zip','third.zip']);
+  assert.strictEqual(result.autoImported,1);
+  await sync(request);
+  assert.strictEqual(scans,3);
+  assert.strictEqual(writes.length,3);
+ }
  if(process.argv[2]==='--mapster-import'){
   const {pkg,before,done,ready,changed}=JSON.parse(fs.readFileSync(0,'utf8'));
   for(const next of [ready,changed,before]){
@@ -452,6 +477,37 @@ function mount(request, options={}){
   await flush();
   assert(manager.root.textContent.includes('Loaded · The receiver is still using Picker files. Unload unavailable.'));
   assert(!walk(manager.root).some(node=>node.textContent==='Unload'));
+  manager.page.close();
+ }
+
+ for(const [reason,expected] of [
+   ['classic_picker_package_missing','Unknown · Download Picker 1.2.11 and scan for widgets to check receiver status.'],
+   ['classic_picker_startup_package_missing','Unknown · Download Picker 1.2.11 and scan for widgets to restore startup files.'],
+   ['classic_picker_startup_unverified','Unknown · Picker startup could not be verified.'],
+   ['receiver_state_unverified','Unknown']
+ ]){
+  const classic={...receiver,device_name:'Ascent_VRX',firmware:'19.2.17'};
+  const manager=mount(async()=>({ok:true,receiver:classic,receiver_session,lifecycle:{
+   schema:'ascent.widget.lifecycle.v1',receiver:classic,receiver_session,widgets:{picker:{
+    page_source:'receiver',receiver_state:'unknown',required_package_version:'1.2.11',
+    operations:{load:{available:false,offers:[],reason}}
+   }}}}),{advanced:false,selectedTarget:classic});
+  await flush();
+  assert(walk(manager.root).some(node=>node.textContent===expected),expected);
+  assert(!walk(manager.root).some(node=>node.textContent==='Load'));
+  manager.page.close();
+ }
+
+ for(const [state,label] of [['absent','Unloaded'],['running','Loaded']]){
+  const classic={...receiver,device_name:'Ascent_VRX',firmware:'19.2.17'};
+  const manager=mount(async()=>({ok:true,receiver:classic,receiver_session,lifecycle:{
+   schema:'ascent.widget.lifecycle.v1',receiver:classic,receiver_session,widgets:{picker:{
+    page_source:'receiver',receiver_state:state,required_package_version:'1.2.11',
+    operations:{load:{available:false,offers:[],reason:'classic_picker_package_missing'}}
+   }}}}),{advanced:false,selectedTarget:classic});
+  await flush();
+  assert(manager.root.textContent.includes(label+' · Download Picker 1.2.11 and scan for widgets to manage this receiver.'));
+  assert(!walk(manager.root).some(node=>['Load','Unload'].includes(node.textContent)));
   manager.page.close();
  }
 

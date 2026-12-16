@@ -7342,7 +7342,9 @@ async function refresh(){
   // host-local, issues no device command and cannot block on it.
   state.capabilities=await readDeviceCapabilities();
   applyNavVisibility();
-  void fetchJson('/api/widgets/packages/discover',true,15000,'Widget discovery timed out.')
+  void globalThis.AscentWidgetCatalog.syncDownloads((path,method,body)=>
+    fetchJson(path,true,30000,'Widget discovery timed out.',method==='POST'?
+      {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}))
     .then(result=>{
       if(result?.ok!==true)return;
       const openWidget=state.view.startsWith('loaded-widget:');

@@ -734,6 +734,13 @@ def receiver_lifecycle(report, packages):
         if picker_state in ('running', 'runtime_unavailable') and picker.get('unload_available') is True:
             picker_offers.append(dict(action='unload', id=CLASSIC_PICKER_RELEASE, version=CLASSIC_VERSION))
     widget('picker', picker_state, picker_version, picker_offers, extra_actions=('show', 'hide', 'recover'))
+    if source == 'receiver' and family == 'classic' and not picker_offers:
+        reason = picker.get('lifecycle_reason')
+        if reason in ('classic_picker_package_missing', 'classic_picker_startup_package_missing'):
+            widgets['picker']['required_package_version'] = CLASSIC_VERSION
+            widgets['picker']['operations']['load']['reason'] = reason
+        elif reason == 'classic_picker_startup_unverified':
+            widgets['picker']['operations']['load']['reason'] = reason
     if family == PICKER_RELEASE.family and picker_state == 'running' and picker_version in (*known, legacy):
         upgrades = sorted((v for v in known if version_key(v) > version_key(picker_version)),
                           key=version_key, reverse=True)
@@ -906,6 +913,28 @@ def receiver_lifecycle(report, packages):
             widgets['mapster']['importable_upgrades'] = importable
     return {'schema': 'ascent.widget.lifecycle.v1', 'receiver': report['receiver'],
             'receiver_session': report.get('receiver_session'), 'widgets': widgets}
+
+
+def automatic_imports(packages, rejected):
+    """Select the newest verified Downloads release per widget. Never grant publisher trust."""
+    catalog = widget_release_catalog.validate_catalog(manager_catalog())
+    allowed = {(r['widget'], r['version'], r['package']['name'], r['package']['sha256'])
+               for r in catalog['releases']}
+    latest = {}
+    for row in packages:
+        if row.get('source') not in ('downloads', 'library') or row.get('kind') != 'unified':
+            continue
+        key = tuple(row.get(field) for field in ('id', 'version', 'name', 'sha256'))
+        if key not in allowed:
+            continue
+        widget, version, _, _ = key
+        rank = station_version_key(version), row['source'] == 'library'
+        if widget not in latest or rank > latest[widget][0]:
+            latest[widget] = (rank, row)
+    conflicts = {row['name'] for row in rejected if row.get('source') == 'library'}
+    return [{field: row[field] for field in ('source', 'name', 'sha256')}
+            for _, row in latest.values()
+            if row['source'] == 'downloads' and row['name'] not in conflicts]
 
 
 def discover(roots, pins, *, rejected=None):

@@ -1,5 +1,17 @@
 # Current status
 
+## AC and AC+ 0.51.12 candidate
+
+At startup and on Widget Manager scans, AC+ copies the newest verified
+catalog package for each widget from Downloads to the Widgets library.
+The original ZIP and previous versions stay in place. Conflicting library
+files require review. This does not approve new publishers or change the VRX.
+Use LOAD, UPGRADE or UNLOAD for receiver changes.
+
+Ascent VRX can report Picker status using an older verified copy with
+identical receiver files. NetRunner only offers payload changes when the
+source package needed for recovery is available.
+
 ## AC and AC+ 0.51.11 candidate
 
 Widget Manager shows the signed desktop and receiver component identities.

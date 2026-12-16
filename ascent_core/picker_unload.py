@@ -434,12 +434,20 @@ def classic_pair(version=CLASSIC_VERSION):
                          CLASSIC_ARCHIVES[CLASSIC_PICKER_KIT], CLASSIC_FILES)
 
 
-def _classic_assets(library):
+def _classic_assets(library, *, observation_only=False):
     from . import tracker_bench
     if CLASSIC_PACKAGE not in tracker_bench.UNIFIED_WIDGET_SPECS:
         raise FileNotFoundError(CLASSIC_PACKAGE)
     try:
         source = tracker_bench.support_source(library, CLASSIC_PACKAGE)
+        if observation_only:
+            # Older verified libraries may contain the identical observation kit.
+            # Never route a write through a predecessor or ignore a broken current import.
+            from pathlib import Path
+            try:
+                (Path(library) / source).lstat()
+            except FileNotFoundError:
+                source = 'ascent-picker-1.2.10.zip'
         assets = tracker_bench.verified_support_files(library, source)
     except ValueError as exc:
         raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED') from exc
@@ -450,6 +458,10 @@ def _classic_assets(library):
 
 def read_classic_picker_kit(library):
     return _classic_assets(library)[CLASSIC_PICKER_KIT]
+
+
+def read_prior_classic_status_kit(library):
+    return _classic_assets(library, observation_only=True)[CLASSIC_PICKER_KIT]
 
 
 def read_classic_picker_startup(library):

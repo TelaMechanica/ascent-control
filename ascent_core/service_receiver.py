@@ -2251,12 +2251,26 @@ class ReceiverService:
         return reply['stdout'].rstrip('\n')
 
     def picker_classic_inventory(self, *, reviewed_target, boot_id, library):
-        from .picker_unload import read_classic_picker_kit, read_classic_picker_startup
+        from .picker_unload import read_classic_picker_kit
 
         try:
             kit = read_classic_picker_kit(library)
         except (FileNotFoundError, NotADirectoryError):
-            kit = None
+            from .picker_unload import read_prior_classic_status_kit
+            try:
+                prior = read_prior_classic_status_kit(library)
+            except (FileNotFoundError, NotADirectoryError):
+                prior = None
+            report = self._classic_picker_observe(reviewed_target, boot_id, library, prior)
+            for field in ('load_available', 'update_available', 'unload_available'):
+                report.pop(field, None)
+            report['lifecycle_reason'] = 'classic_picker_package_missing'
+            return report
+        return self._classic_picker_observe(reviewed_target, boot_id, library, kit)
+
+    def _classic_picker_observe(self, reviewed_target, boot_id, library, kit):
+        from .picker_unload import read_classic_picker_startup
+
         state = self._classic_picker_step(reviewed_target, boot_id, kit, 'status') if kit else None
         if state is None:
             reason = 'classic_picker_package_missing'
@@ -4480,6 +4494,24 @@ fi
             report['importable_upgrades'] = [pair.version for pair in pairs.values()
                                              if pair.component_version == installed and
                                              (not current or self._netrunner_newer(pair, current))]
+        # A payload transition needs both imports for recovery. Apply checks
+        # again because the library can change between listing and selection.
+        source_present = True if wanted and wanted == current else None
+
+        def can_switch(candidate):
+            nonlocal source_present
+            if not current or candidate.files == current.files:
+                return True
+            if source_present is None:
+                source = {name: pair for name, pair in pairs.items() if pair == current}
+                try:
+                    source_present = imported_netrunner_pair(library, release_pins, source) == current
+                except (OSError, ValueError):
+                    source_present = False
+                if not source_present:
+                    report['package_error'] = 'NETRUNNER_RELEASE_UNVERIFIED'
+            return source_present
+
         offers = report['available_releases']
         if current:
             report.update(installed_version=current.version, component_version=installed)
@@ -4493,12 +4525,12 @@ fi
                 except (OSError, ValueError):
                     retained = None
                     report['package_error'] = 'NETRUNNER_RELEASE_UNVERIFIED'
-                if retained:
+                if retained and can_switch(retained):
                     offers.append(dict(id=release + '@' + retained.version, version=retained.version,
                                        action='rollback'))
         if wanted and (not current or self._netrunner_newer(wanted, current)):
             eligible = (not report['files_present'] or installed is not None)
-            if eligible:
+            if eligible and can_switch(wanted):
                 offers[:] = [entry for entry in offers if entry['action'] in ('unload', 'rollback')]
                 offers.append(dict(id=release + '@' + wanted.version, version=wanted.version,
                                    action='update' if installed else 'install'))

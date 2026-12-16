@@ -155,3 +155,39 @@ def test_ascent_vrx_picker_verified_package(tmp_path, firmware):
     (library / picker.CLASSIC_PICKER_KIT).write_bytes(b'changed')
     with pytest.raises(AccessDenied, match='PICKER_PAYLOAD_UNVERIFIED'):
         picker.read_classic_picker_kit(library)
+
+
+def test_prior_picker_kit_observes_only_and_never_masks_broken_current_import(tmp_path, monkeypatch):
+    from ascent_core.service_receiver import ReceiverService
+    downloads = Path(os.environ['ASCENT_PICKER_PACKAGE_DIR'])
+    prior = 'ascent-picker-1.2.10.zip'
+    if not (downloads / prior).is_file():
+        pytest.skip('Requires the prior verified Picker package')
+    lib = tmp_path / 'widgets'
+    assert tracker_bench.import_candidate({'downloads': downloads}, lib, 'downloads', prior, {})
+    service = ReceiverService(selector=None, credentials=None, enrollments=None, transport=None, enabled=lambda: True)
+    calls = []
+    def status(target, boot, kit, action):
+        assert sha256(kit).hexdigest() == picker.CLASSIC_ARCHIVES[picker.CLASSIC_PICKER_KIT]
+        calls.append(action)
+        return 'PICKER_CLASSIC_STOCK_ABSENT'
+
+    monkeypatch.setattr(service, '_classic_picker_step', status)
+    target = dict(device_id='unit', device_name='Ascent_VRX', firmware='19.2.17')
+    def inventory():
+        return service.picker_classic_inventory(reviewed_target=target, boot_id=BOOT, library=lib)
+    inv = inventory()
+    report = dict(receiver=target, receiver_session=dict(receiver_id='unit', boot_id=BOOT), picker_inventory=inv)
+    row = tracker_bench.receiver_lifecycle(report, [])['widgets']['picker']
+    assert row['receiver_state'] == 'absent'
+    assert row['required_package_version'] == picker.CLASSIC_VERSION
+    assert not any(op['offers'] for op in row['operations'].values())
+    with pytest.raises(AccessDenied, match='PICKER_REVIEWED_PACKAGE_REQUIRED'):
+        service.apply_picker_classic_action(reviewed_target=target, library=lib, boot_id=BOOT, action='install')
+    assert calls == ['status']
+    assert tracker_bench.import_candidate({'downloads': downloads}, lib, 'downloads', picker.CLASSIC_PACKAGE, {})
+    assert inventory()['load_available'] is True
+    (lib / picker.CLASSIC_PACKAGE).write_bytes(b'broken')
+    with pytest.raises(AccessDenied, match='PICKER_PAYLOAD_UNVERIFIED'):
+        inventory()
+    assert calls == ['status', 'status']

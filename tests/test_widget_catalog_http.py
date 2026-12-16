@@ -716,6 +716,20 @@ def test_classic_first_load_reports_missing_prerequisite(monkeypatch, tmp_path, 
     target = {'device_name': 'Ascent_VRX'}
     inventory = service.picker_classic_inventory(reviewed_target=target, boot_id='boot', library=tmp_path)
     assert inventory == {'state': 'Unknown', 'lifecycle_reason': reason}
+    report = dict(receiver=dict(target, device_id='fixture', firmware='19.2.17'),
+                  receiver_session=dict(receiver_id='fixture', boot_id='boot'),
+                  picker_inventory=inventory)
+    row = receiver_lifecycle(report, [])['widgets']['picker']
+    assert row['receiver_state'] == 'unknown'
+    assert row['operations']['load']['reason'] == reason
+    assert row.get('required_package_version') == (
+        picker_unload.CLASSIC_VERSION if not kit or not startup else None)
+    assert all(not op['offers'] and not op['available'] for op in row['operations'].values())
+    report['receiver_session']['receiver_id'] = 'another-unit'
+    stale = receiver_lifecycle(report, [])['widgets']['picker']
+    assert 'required_package_version' not in stale
+    assert stale['operations']['load']['reason'] == 'receiver_state_unverified'
+
 
 
 @pytest.mark.parametrize('variant,board', [('HF', '3.0'), ('WF', '10.0')])
@@ -789,3 +803,25 @@ def test_signed_update_requires_desktop_session(server, tmp_path, monkeypatch, a
     assert not calls
     assert request(server, 'POST', path, token=TOKEN, body=body)[0] == 200
     assert calls == [(tmp_path/'OfficialWidgetUpdates', Path.home()/'Downloads', body, action == 'approve-update')]
+
+
+def test_automatic_imports_only_newest_verified_download_without_conflicts():
+    from ascent_core import tracker_bench as bench
+
+    rows = [dict(id=row['widget'], version=row['version'], kind='unified', source='downloads',
+                 name=row['package']['name'], sha256=row['package']['sha256'])
+            for row in json.loads(bench.station_catalog())['releases']]
+    newest = {widget: max((r for r in rows if r['id'] == widget),
+                          key=lambda r: bench.station_version_key(r['version']))
+              for widget in ('picker', 'tracker', 'mapster', 'netrunner')}
+    plan = bench.automatic_imports(rows[::-1] + rows, [])
+    assert len(plan) == 4
+    assert {r['name'] for r in plan} == {r['name'] for r in newest.values()}
+    for row in newest.values():
+        assert {k: row[k] for k in ('name', 'source', 'sha256')} in plan
+        for change in (dict(kind='loose'), dict(source='application'), dict(sha256='0' * 64),
+                       dict(version='999.1.1'), dict(name='other.zip')):
+            assert not bench.automatic_imports([dict(row, **change)], [])
+        assert not bench.automatic_imports([row], [dict(row, source='library')])
+    library = [dict(row, source='library') for row in newest.values()]
+    assert not bench.automatic_imports(rows + library, [])
