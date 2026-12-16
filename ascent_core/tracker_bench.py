@@ -28,7 +28,7 @@ OPTIONAL_VERSION = '0.2.2'
 OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = 'c56d5cd2d47b605ef2a4086f6195c62efb8e77822fe5e12391b2af1f042672cc'
+STATION_CATALOG_SHA256 = 'e46f32fa7a1d5a6f8254ed9dab0f8668e33e2c888a56c2ede71564fec3940a8c'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -367,6 +367,10 @@ UNIFIED_WIDGET_SPECS = {
         'netrunner', '2.10.8', reviewed_views.AP_DEFAULTS_NETRUNNER,
         'ascent-netrunner-bench-f853ee4.zip', NETRUNNER_BUNDLE,
     ),
+    'ascent-netrunner-2.10.13.zip': (
+        'netrunner', '2.10.13', reviewed_views.USB_POLICY_NETRUNNER,
+        'ascent-netrunner-bench-7ea5857.zip', NETRUNNER_BUNDLE,
+    ),
     'ascent-netrunner-2.10.12.zip': (
         'netrunner', '2.10.12', reviewed_views.OBSERVED_AP_NETRUNNER,
         'ascent-netrunner-bench-81c0dcc.zip', NETRUNNER_BUNDLE,
@@ -480,7 +484,7 @@ def verified_support_files(library, package):
         raise PackageInvalid('Unsupported widget archive set')
     with open_folder(library) as folder:
         raw = folder.read(package, folder.stat(package), MAX_CONSOLIDATED_BYTES)
-        _, components = _unified_widget(raw, package, {})
+        _, components = _unified_widget(raw, package, {}, prepare_netrunner=lambda _: {})
         support = widget_release_catalog.support_archives(package, bundled=len(components) > 2)
         if not support:
             raise PackageInvalid('Unsupported widget archive set')
@@ -498,7 +502,7 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
     support = widget_release_catalog.support_archives(name)
     if name in _netrunner_updates or support:
         widget_release_catalog.verify_package(manager_catalog(), name, data)
-    signed_update = False
+    signed_update = name in _netrunner_updates
     if widget in ('mapster', 'picker') and _active_catalog is not None:
         from .mapster_lifecycle import _EXTRA_PROVIDERS
         from .picker_unload import EXTRA_RELEASES

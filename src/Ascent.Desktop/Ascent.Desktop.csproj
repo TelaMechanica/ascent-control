@@ -1133,6 +1133,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\ascent_core\netrunner_usb.py">
+      <Link>ascent_core\netrunner_usb.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\ascent_core\panel_status.py">
       <Link>ascent_core\panel_status.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

@@ -392,7 +392,7 @@ def _activate(store, approved, widget):
         # Max profile variant carries the deployed payload/* files.
         payload_spec = ('variants/max.zip', set(picker.PICKER_MAX_FILES))
     elif widget == 'netrunner':
-        template = views.OBSERVED_AP_NETRUNNER
+        template = views.USB_POLICY_NETRUNNER
         _, current, _, name = bench._netrunner_provider_release(template)
         _, component, digest = bench.RECEIVER_BUNDLES[name]
         receiver = dict(name=name, version=component, sha256=digest)
@@ -455,7 +455,7 @@ def _activate(store, approved, widget):
         extra_files, fixed_files = extras, protected
         with ZipFile(BytesIO(package)) as outer:
             data = outer.read(desktop)
-            if widget in ('picker', 'mapster') and len(outer.infolist()) > 3:
+            if widget in ('picker', 'mapster', 'netrunner') and len(outer.infolist()) > 3:
                 kits.add(name)
             if widget == 'picker' and name in kits:
                 # The two additional workers belong only to the reviewed kit.

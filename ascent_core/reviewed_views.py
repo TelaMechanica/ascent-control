@@ -614,7 +614,10 @@ PROFILE_NETRUNNER = replace(CLIENT_LINK_NETRUNNER,
 OBSERVED_AP_NETRUNNER = replace(PROFILE_NETRUNNER,
     revision='81c0dcce08af08032ed20957270cedd5b842b4f6',
     digest='2e901fab94713717b3e8c26e003949f9e9eef2eede8f3e017e6c2edae580a09c')
-PROFILE_NETRUNNERS = (OBSERVED_AP_NETRUNNER, PROFILE_NETRUNNER)
+USB_POLICY_NETRUNNER = replace(OBSERVED_AP_NETRUNNER,
+    revision='7ea5857b14c20449590cfa59db963ea8d823751b',
+    digest='3df5268f29b011db3a6657494d0884a801bd002b73a9d4f7cae5595c8e535227')
+PROFILE_NETRUNNERS = (USB_POLICY_NETRUNNER, OBSERVED_AP_NETRUNNER, PROFILE_NETRUNNER)
 RUNTIME_NETRUNNERS = (CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER,
                       CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, *PROFILE_NETRUNNERS)
 
@@ -841,6 +844,9 @@ def wifi_capabilities(network):
                                      'owned_access_point_required'),
         'wifi.ap.stop': operation(ap_stop_url, pending, 'owned_access_point_required'),
     }
+    policy = (network.get('classic_phone_handoff') or {}).get('automatic_wifi')
+    if policy is not None:
+        operations['wifi.usb.policy'] = operation(startup_save_url, policy.get('available') is True)
     return capability_document(session, operations, network.get('receiver_profile'),
                                network.get('receiver_hardware'))
 
@@ -999,7 +1005,22 @@ if startup_url and startup_install_url:
     NetrunnerHost.install_startup_policy = install_startup_policy
     widget_server.POST_ROUTES['startup/install-policy'] = 'install_startup_policy'
 
-if startup_save_url:
+if startup_save_url and not startup_url:
+    def usb_policy(self, body):
+        if type(body.get('enabled')) is not bool or not isinstance(body.get('expected_boot_id'), str):
+            return {'ok':False,'message':'Refresh Network to verify the receiver.'}
+        data = {'enabled':body['enabled'],'expected_boot_id':body['expected_boot_id']}
+        if data['enabled']:
+            if set(body) != set(data) | {'ssid','passphrase','channel','usb_timeout_seconds'}:
+                return {'ok':False,'message':'Check the Wi-Fi settings.'}
+            data.update(self.embedded_ap_parameters({k:body[k] for k in ('ssid','passphrase','channel')}),
+                        usb_timeout_seconds=body['usb_timeout_seconds'])
+        elif set(body) != set(data):
+            return {'ok':False,'message':'Invalid disable request.'}
+        return submit_settings(startup_save_url, data, 'Save unconfirmed. Refresh Network before retrying.', timeout=120)
+    NetrunnerHost.save_usb_policy = usb_policy
+    widget_server.POST_ROUTES['startup/usb-policy'] = 'save_usb_policy'
+elif startup_save_url:
     NetrunnerHost.save_startup_policy = lambda self, body: submit_settings(
         startup_save_url, self.startup_policy_parameters(body),
         'Could not confirm startup settings were saved. Read Startup Policy to check.')

@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.16'
+APP_VERSION = '0.51.17'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -7329,6 +7329,32 @@ class Handler(SimpleHTTPRequestHandler):
                     options = {'binding': binding, 'release_sha256': release_sha256,
                                'netrunner_network': lambda: read_receiver(lambda: service.netrunner_view_network(binding, pins))}
                     family = reported_receiver_family(binding[1]['device_name'])
+                    if family == 'classic':
+                        from ascent_core.netrunner_usb import package_for_view
+                        usb_package = package_for_view(review, release_sha256)
+                    if family == 'classic' and usb_package:
+                        from ascent_core.netrunner_usb import policy
+
+                        def network_with_policy():
+                            def read():
+                                result = service.netrunner_view_network(binding, pins)
+                                boot = result['receiver_session'].get('boot_id')
+                                try:
+                                    state = policy(service, binding, library, pins, boot, lambda: None, package=usb_package)
+                                except (ValueError, AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                                    state = dict(available=False, message='Could not verify Wi-Fi startup. Check the card and NetRunner version in Widget Manager.')
+                                result['classic_phone_handoff']['automatic_wifi'] = state
+                                return result
+                            return read_receiver(read)
+
+                        def save_usb(change, check_view):
+                            try:
+                                return read_receiver(lambda: policy(service, binding, library, pins,
+                                    change.get('expected_boot_id'), check_view, change, package=usb_package))
+                            except (ValueError, AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                                return dict(ok=False, message='Wi-Fi startup change unconfirmed. Refresh Network before retrying.')
+
+                        options.update(netrunner_network=network_with_policy, netrunner_startup_save=save_usb)
                     if family in ('pro', 'max'):
                         options.update(netrunner_rtsp=receiver_rtsp, netrunner_rtsp_update=update_rtsp,
                                        netrunner_startup=read_startup)

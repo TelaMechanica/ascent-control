@@ -265,6 +265,25 @@ def command(boot, action, pair, current):
         raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
     script = netrunner_boot_guard(boot) + _GUARD
     checks = ''.join(f'matches "$dir/{key}" {digest}\n' for key, digest in FILES.items())
+    # Retain private settings on unload, but never leave an enabled boot
+    # hook after removal or downgrade to a provider without this capability.
+    if (current and version(current) >= (2, 10, 13) and
+            (action == 'unload' or (action == 'rollback' and version(pair) < (2, 10, 13)))):
+        from .netrunner_usb import D, MARKER, START
+        script += f"""
+if ! absent {START}; then
+    regular {START}
+    if grep -Fq '{MARKER}' {START}; then
+        test "$(readlink -f {D})" = {D}
+        if absent {D}/disabled; then
+            (set -C; echo AC_USB_DISABLED > {D}/disabled)
+            sync
+        fi
+        regular {D}/disabled
+        grep -qx AC_USB_DISABLED {D}/disabled
+    fi
+fi
+"""
     if action == 'install' and current is None:
         script += f"""
 absent "$root"
