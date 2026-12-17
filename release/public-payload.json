@@ -506,7 +506,7 @@
     },
     {
       "bytes": 485873,
-      "sha256": "50660b3c77cb84682e1cf59166793a73851d1f9e6d1f84c352d9345881f876ee",
+      "sha256": "336f83c698b20739c44579a10fb6cb37fb68427305ee8504471d0881bb2e5ade",
       "source": "runtime/dev_harness.py",
       "target": "runtime/dev_harness.py"
     },
@@ -1153,8 +1153,8 @@
       "target": "ascent_core/service_enrollment.py"
     },
     {
-      "bytes": 283395,
-      "sha256": "f8e2afe53de11862ca1904dcf7f9c0fda53836660d91d168a92dfcf1221f172b",
+      "bytes": 283963,
+      "sha256": "1084ed321244814194f364eeb2b127a1d41e01fa00b681d6062396e0eee643ab",
       "source": "ascent_core/service_receiver.py",
       "target": "ascent_core/service_receiver.py"
     },
@@ -1529,7 +1529,7 @@
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "59e2cc9d47b762cbfbfccfc7d00950194388c13b004807d620506ae5bc5b21e0",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "f8e2afe53de11862ca1904dcf7f9c0fda53836660d91d168a92dfcf1221f172b",
+    "ascent_core/service_receiver.py": "1084ed321244814194f364eeb2b127a1d41e01fa00b681d6062396e0eee643ab",
     "ascent_core/service_records.py": "f820aa940a69f4d3167d941995180f569fa4c9242ce32bea7526973f85f47960",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
     "ascent_core/tracker_bench.py": "a9877de384a5cd592edd1661874d14410b2b9fcb66f9b9b396e6d01dc85567ab",
@@ -1683,7 +1683,7 @@
     "runtime/caddx_tile_image.py": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
     "runtime/caddx_vendor_write.py": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
     "runtime/caddx_widget_config.py": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
-    "runtime/dev_harness.py": "50660b3c77cb84682e1cf59166793a73851d1f9e6d1f84c352d9345881f876ee",
+    "runtime/dev_harness.py": "336f83c698b20739c44579a10fb6cb37fb68427305ee8504471d0881bb2e5ade",
     "runtime/device_capability.py": "fa9d47b46e2922ca5dfb0de1e65566c7bf691d7e7c332954a5c0216811af2911",
     "runtime/device_config_store.py": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
     "runtime/device_naming.py": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
@@ -1832,7 +1832,7 @@
     "tests/test_mapster_cot_recovery.py": "da6aee309de1f57deefbf3f74fadd1cd090a093b52e23db897588b81c6f8e53a",
     "tests/test_mapster_inventory.py": "2a678c2c3e1c1aba39d9fdda3cd0f0dd84248f5be43e4b6b2ed1f64018289483",
     "tests/test_mapster_launch.py": "1c0b9a2fb70777b80138f9153176213c313a699cc2ffa6ff6b138d1dbc6f2f62",
-    "tests/test_mapster_layout_recovery.py": "09bca36c2798a5482de6aa3d7fa7f37f7837313fbe268311bc8b35b672a603aa",
+    "tests/test_mapster_layout_recovery.py": "d17dd86ee58ce3e3ebed32b155cd2d34cd8bb3e9d776bdd81c752bf6eebc84b2",
     "tests/test_mapster_max_lifecycle.py": "4a5ea9447201f144fb3f3a03753a8743e1b3a78a4172823f9e692d570be100e1",
     "tests/test_mapster_rc_recovery.py": "700268c7d89d3e3361d7da3433de92ed456eea30e39f80e3e8ee22be6202655c",
     "tests/test_mapster_unified.py": "2409874fa07f915979567c46aff66706aed3669c5a0602a6b1afbf0e35f997be",
@@ -1855,7 +1855,7 @@
     "tests/test_packages.py": "125a4886498f5b832f32963b3444ce66b379e90e3d498995543ad87311de33f4",
     "tests/test_panel_status.py": "8cc7958bbe7e03257825eefee526d4148566fb39e3272dcd83bb58f2843cea1f",
     "tests/test_phase475_hid_encoding.py": "eed233b67a0f9da44121df096f332e0311a22d7a84a8a02919f4ab67fde45081",
-    "tests/test_picker_layout_recovery.py": "9cd1a084a638cef46fe439e49e3e8ea16d48f857474b722aa17559b4dbb74491",
+    "tests/test_picker_layout_recovery.py": "4d767c25ca892941f41299daeb29b1158a797255698809024ae85228b3d6b485",
     "tests/test_portable_ecdsa_routing.py": "90c667c47305dab85fa8c6fe3b2ed141adba1abd40b815c2f785b2a8105a3227",
     "tests/test_privacy_review.py": "86ed60ae9e07d4c5abfb28388077676749c2d378c9a01fcd2e6a9d06b858bc5f",
     "tests/test_public_desktop_boundary.py": "238bbcebbaa591594a9e7b283de69e19547854ae96d4165449b33d060485ebc4",
@@ -2457,5 +2457,5 @@
     "tools/widget_sources/netrunner.commit": "19ec1eae48f89112e06a5ed3556338ef332fa7cb55f71d5cd1059740e0d751d3",
     "tools/widget_sources/picker.commit": "a2bf9e9d541e007c3ca278fa9ad3e9d1eea33b773da614aa408d7082c70787c3"
   },
-  "version": "0.51.23"
+  "version": "0.51.24"
 }

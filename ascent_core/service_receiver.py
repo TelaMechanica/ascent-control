@@ -1350,6 +1350,15 @@ class ReceiverService:
                 'map': report.get('active_map_name') or None, 'zoom_min': report.get('min_zoom'),
                 'zoom_max': report.get('max_zoom'), 'map_file_missing': report.get('map_file_missing') is True}
 
+    @staticmethod
+    def _layout_family(target):
+        # capture_mapster_view has already matched the receiver and board.
+        profile = resolve_receiver_profile(target.device_name, target.firmware)
+        family = profile.get('family')
+        if family not in ('classic', 'max'):
+            raise AccessDenied('LAYOUT_PROFILE_UNSUPPORTED')
+        return family
+
     def apply_mapster_layout(self, *, reviewed_target, expected_boot_id, geometry, opacity):
         """Send a reviewed Mapster rectangle and opacity through the enrolled bridge.
 
@@ -1371,8 +1380,7 @@ class ReceiverService:
         target = self._selector.capture()
         if binding != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        if target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
-            raise AccessDenied('LAYOUT_PROFILE_UNSUPPORTED')
+        self._layout_family(target)
         with self.enrolled(target, key_type=None) as enrollment:
             reply, session = self._read_widget_session(enrollment, target, ':', 5)
             if reply.get('rc') != 0 or session.get('boot_id') != expected_boot_id:
@@ -1876,17 +1884,22 @@ class ReceiverService:
         target = self._selector.capture()
         if binding != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
-        if target.device_name.lower() not in ('ascent_vrx_max', 'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
-            raise AccessDenied('LAYOUT_PROFILE_UNSUPPORTED')
+        family = self._layout_family(target)
+        if family == 'classic':
+            # Use the boot-bound native owner proof, outside the second enrollment lease.
+            inventory = self.picker_classic_runtime(reviewed_target=binding, expected_boot_id=expected_boot_id)
+            if not inventory or inventory.get('state') != 'Loaded' or inventory.get('version') != '1.2.0':
+                raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
         with self.enrolled(target, key_type=None) as enrollment:
             def boot_check():
                 reply, session = self._read_widget_session(enrollment, target, ':', 5)
                 if reply.get('rc') != 0 or session.get('boot_id') != expected_boot_id:
                     raise AccessDenied('WIDGET_BOOT_CHANGED')
             boot_check()
-            inventory = self._picker_max_inventory(enrollment)
-            if not isinstance(inventory, dict) or inventory.get('state') != 'Loaded':
-                raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
+            if family == 'max':
+                inventory = self._picker_max_inventory(enrollment)
+                if not isinstance(inventory, dict) or inventory.get('state') != 'Loaded':
+                    raise AccessDenied('PICKER_RUNTIME_UNAVAILABLE')
             caps = _bridge_request(target, enrollment.check, {'cmd': 'get_capabilities'}, timeout=4)
             if caps.get('version') != '0.2.0' or caps.get('supports_custom_widgets') is not True:
                 raise AccessDenied('LAYOUT_RUNTIME_UNQUALIFIED')

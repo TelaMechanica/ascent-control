@@ -23,8 +23,19 @@ def fixture(monkeypatch):
     return service, reviewed
 
 
-def test_mapster_layout_acknowledges_separate_geometry_and_opacity(monkeypatch):
+@pytest.mark.parametrize('model,firmware', [
+    ('Ascent_VRX', 'Ascent_G_Gnd_19_2_14'),
+    ('Ascent_VRX', 'Ascent_G_Gnd_19_2_17'),
+    ('Ascent_VRX_max_WF', 'Ascent_VRX_Max_19_2_17'),
+    ('Ascent_VRX_max_HF', 'Ascent_VRX_Max_19_2_17'),
+])
+def test_mapster_layout_acknowledges_separate_geometry_and_opacity(monkeypatch, model, firmware):
     service, reviewed = fixture(monkeypatch)
+    selected = service._selector.capture()
+    selected.device_name, selected.firmware = model, firmware
+    if model == 'Ascent_VRX':
+        selected.hardware = 'FPV-Ascent-Gnd-485-V1.1-1.0'
+    reviewed = service.capture_mapster_view()[1]
     requests = []
     def bridge(target, check, request, *, timeout):
         requests.append(request)

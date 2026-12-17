@@ -31,8 +31,25 @@ def caps(targets=('map-main', 'picker')):
             'supports_widget_resize': True, 'widget_geometry_targets': list(targets)}
 
 
-def test_picker_apply_only_addresses_picker_and_does_not_write_map_or_opacity(monkeypatch):
+@pytest.mark.parametrize('model,firmware', [
+    ('Ascent_VRX', 'Ascent_G_Gnd_19_2_14'),
+    ('Ascent_VRX', 'Ascent_G_Gnd_19_2_17'),
+    ('Ascent_VRX_max_WF', 'Ascent_VRX_Max_19_2_17'),
+    ('Ascent_VRX_max_HF', 'Ascent_VRX_Max_19_2_17'),
+])
+def test_picker_apply_only_addresses_picker_and_does_not_write_map_or_opacity(monkeypatch, model, firmware):
     service, target = make_service(monkeypatch)
+    selected = service._selector.capture()
+    selected.device_name, selected.firmware = model, firmware
+    if model == 'Ascent_VRX':
+        selected.hardware = 'FPV-Ascent-Gnd-485-V1.1-1.0'
+        monkeypatch.setattr(service, '_picker_max_inventory', lambda *_: pytest.fail('wrong inventory'))
+        def native(*, reviewed_target, expected_boot_id):
+            assert reviewed_target == service.picker_view_binding()
+            assert expected_boot_id == BOOT
+            return {'state': 'Loaded', 'version': '1.2.0'}
+        monkeypatch.setattr(service, 'picker_classic_runtime', native)
+    target = service.capture_mapster_view()[1]
     seen=[]
     def bridge(receiver, check, body, *, timeout):
         seen.append(body)
@@ -103,3 +120,17 @@ def test_confirmed_endpoint_dispatches_only_selected_picker(monkeypatch):
     assert result['results'][0]['widget']=='picker'
     assert result['results'][0]['applied']==['move','resize']
     assert calls==[{'reviewed_target':target,'expected_boot_id':BOOT,'geometry':G}]
+
+
+@pytest.mark.parametrize('inventory', [None, {'state': 'Loaded'}, {'state': 'Absent'}])
+def test_native_layout_requires_current_owner_before_geometry(monkeypatch, inventory):
+    service, _ = make_service(monkeypatch)
+    selected = service._selector.capture()
+    selected.device_name = 'Ascent_VRX'
+    selected.hardware = 'FPV-Ascent-Gnd-485-V1.1-1.0'
+    selected.firmware = 'Ascent_G_Gnd_19_2_17'
+    monkeypatch.setattr(service, 'picker_classic_runtime', lambda **kw: inventory)
+    monkeypatch.setattr(mapster_status, '_bridge_request', lambda *a, **kw: pytest.fail('unexpected bridge call'))
+    with pytest.raises(AccessDenied, match='PICKER_RUNTIME_UNAVAILABLE'):
+        service.apply_picker_layout(reviewed_target=service.capture_mapster_view()[1],
+                                    expected_boot_id=BOOT, geometry=G)
