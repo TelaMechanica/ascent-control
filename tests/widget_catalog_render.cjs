@@ -703,7 +703,7 @@ function mount(request, options={}){
     receiver_state:'present',receiver_payload_version:'2.10.15',operations:{}}}}}),
    {advanced:false,selectedTarget:classic});
   await flush();
-  const row=walk(client.root).find(n=>n.textContent.startsWith('Loaded · Wi-Fi files verified'));
+  const row=walk(client.root).find(n=>writable?n.textContent==='Loaded':n.textContent.startsWith('Loaded · Wi-Fi files verified · microSD read-only'));
   assert(row); assert.equal(row.className==='good',writable);
   client.page.close();
  }

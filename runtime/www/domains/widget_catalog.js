@@ -557,8 +557,9 @@
           const files=storage.wifi_assets==='verified'?'Wi-Fi files verified':
             storage.wifi_assets==='absent'?'Wi-Fi files missing':'Wi-Fi files unverified';
           const state=installed?'Loaded · ':netrunner.receiver_state==='absent'?'Unloaded · ':'';
-          observe('netrunner',installed??'—',state+files+' · '+card+space+(cardHint?' · '+cardHint:''),lifecycleActions('netrunner'),false,
-            installed&&storage.sd_writable===true&&storage.wifi_assets==='verified'&&!cardHint&&!wifiProblem?'good':undefined);
+          const healthy=installed&&storage.sd_writable===true&&storage.wifi_assets==='verified'&&!cardHint&&!wifiProblem;
+          observe('netrunner',installed??'—',healthy?'Loaded':state+files+' · '+card+space+(cardHint?' · '+cardHint:''),
+            lifecycleActions('netrunner'),false,healthy?'good':undefined);
         }else if(!loaded&&wifiProblem){
           observe('netrunner','—',wifiProblem,[]);
         }else if(showNetRunner||netrunner?.receiver_state==='absent')

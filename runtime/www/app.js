@@ -6482,18 +6482,19 @@ function layoutProfilePanel(){
   body+=kv('Auto-detected',
     measured?`${observed.width}×${observed.height}`
     : d.detected?`${d.detected.name} — ${d.detected.label}`
-    : (state.runtime?.connected
-        ? 'CONNECTED, BUT THE UNIT DID NOT REPORT ITS DISPLAY SIZE — CHOOSE A PROFILE BELOW'
-        : 'NOT READ — NO WIDGET SERVICE CONNECTED'),false);
+    : (L.discovery?.receiver?.device_id && L.discoveryContext===pickerResultContext()
+        ? 'Display size unavailable. Choose a display profile.'
+        : 'Refresh widget status to check the receiver.'),false);
   const p=layoutProfile();
   if(p) body+=kv('Target',p.usable?`${p.width}×${p.height} (${p.source.toUpperCase()})`:'RESOLUTION NOT ESTABLISHED',false);
   if(p&&!p.usable) body+=notice(esc(p.note||''),'warn');
 
   if(L.adapt){
     const a=L.adapt;
+    const geometry=g=>g?esc(g.w+'×'+g.h+' px at ('+g.x+', '+g.y+')'):'—';
     const rows=(a.preview?.widgets||[]).map(x=>
-      `<tr><td>${esc(x.id)}</td><td><code>${esc(JSON.stringify(x.from))}</code></td>`
-      +`<td><code>${esc(JSON.stringify(x.to))}</code></td>`
+      `<tr><td>${esc(x.id)}</td><td><code>${geometry(x.from)}</code></td>`
+      +`<td><code>${geometry(x.to)}</code></td>`
       +`<td>${x.clipped?'<span class="bad">CLIPPED</span>':(x.warnings||[]).length?'<span class="warnc">'+esc((x.warnings||[]).join(' '))+'</span>':'<span class="good">OK</span>'}</td></tr>`).join('');
     const modeBtn=(id,label)=>`<button class="${a.mode===id?'action':'secondary'}" data-ladapt="${id}">${esc(label)}</button>`;
     body+=notice(`MOVING THIS LAYOUT TO ${esc(a.to_name||a.to)}. CHOOSE HOW — NOTHING IS RESCALED UNTIL YOU DO.`,'warn')
@@ -6503,7 +6504,7 @@ function layoutProfilePanel(){
     if(rows) body+=`<table><thead><tr><th>WIDGET</th><th>FROM</th><th>TO</th><th>RESULT</th></tr></thead><tbody>${rows}</tbody></table>`;
     if(a.preview?.note) body+=kv('Result',a.preview.note,false);
     body+=`<div class="toolbar" style="justify-content:flex-start">`
-      +`<button class="action" id="layoutAdaptCommit"${a.preview?'':' disabled'}>APPLY THIS ADAPTATION</button>`
+      +`<button class="action" id="layoutAdaptCommit"${a.preview?'':' disabled'}>SAVE PROFILE ON THIS COMPUTER</button>`
       +`<button class="secondary" id="layoutAdaptCancel">CANCEL</button></div>`;
   }
   return panel('DISPLAY PROFILE',body);
@@ -6513,29 +6514,7 @@ function layoutProfilePanel(){
 
 function layoutApplyPanel(){
   const L=layoutState(); const d=L.doc||{};
-  const w=(d.widgets||[])[0];
-  const plan=w?.apply_plan;
-  let body='';
-  /* THE CAPABILITY TABLE IS NOT IN THE INTERFACE AT ALL, and the bench put it
-     better than I did: "it's like a list of merit badges. Who cares for
-     users." It was six rows of LIVE STATE with a provenance paragraph each --
-     PROVEN ON VRX, hardware-proven on a date, seven of seven cases, shim
-     hashes. That is this project showing its work. An operator pressing APPLY
-     learns which actions this receiver refuses at the moment they press it,
-     from the receiver, which is both later and more true.
-     It is not deleted. It moves to the support bundle, which is where
-     provenance belongs: fetched on request, attached to a report, read by
-     somebody debugging. See support_bundle() -> widget_apply_plan. */
-  /* ONE SENTENCE, AND ONLY WHEN IT IS TRUE.
-     The old paragraph asserted flatly that the layout "is not sent to a VRX:
-     that needs a live link configuration transport and none is connected".
-     That was written when no adapter existed and was still printed after the
-     bridge shipped -- stating as fact something the application no longer
-     knows. It is said only when there is genuinely no link. */
-  if(!L.mapDoc?.connected){
-    body+=notice('Saving stores this layout on this computer. Read the selected '
-      +'receiver map status before applying Mapster placement.');
-  }
+  let body=L.adapt?notice('Save or cancel the display profile preview before applying to the receiver.','warn'):'';
   if(L.applied) body+=notice(esc(L.applied),'ok');
   if(L.result) body+=notice('APPLY RESULT — '+safeErr(L.result),'error');
   if(L.applyDetails?.length){
@@ -6557,11 +6536,11 @@ function layoutApplyPanel(){
      APPLY now saves and then sends, in that order, and says which it did.
      REVERT TO DEFAULT puts the layout back to the centred default. */
   body+=`<div class="toolbar" style="justify-content:flex-start">`
-    +`<button class="action" id="layoutApply"${L.busy||L.discoveryLoading||L.mapLoading?' disabled':''}>${L.busy?'APPLYING…':'APPLY'}</button>`
+    +`<button class="action" id="layoutApply"${L.adapt||L.busy||L.discoveryLoading||L.mapLoading?' disabled':''}>${L.busy?'APPLYING…':'APPLY TO VRX'}</button>`
     +`<button class="secondary" id="layoutSaveLocal"${L.busy?' disabled':''}>SAVE ON THIS COMPUTER</button>`
     +`<button class="secondary" id="layoutRevert"${L.busy?' disabled':''}>REVERT TO DEFAULT</button>`
     +`<span class="rf-hint">${dirty?'UNSAVED CHANGES':'NO UNSAVED CHANGES'}${d.updated_at?' — LAST SAVED '+esc(d.updated_at):''}</span></div>`;
-  return panel('APPLY',body);
+  return panel('LAYOUT ACTIONS',body);
 }
 
 /* ---- VRX runtime bridge ---------------------------------------------------
@@ -6981,14 +6960,14 @@ function bindLayoutEditor(){
     if(!isMap&&widgetId!=='picker'){
       L.error='Select a widget to apply its layout.'; render(); return;
     }
-    const snapshot=isMap ? {receiver:L.mapReceiver,boot_id:L.mapBootId,context:L.mapContext}
-                         : {receiver:L.discovery?.receiver,boot_id:L.discovery?.boot_id,context:L.discoveryContext};
-    const reviewedTarget=snapshot.receiver, reviewedBoot=snapshot.boot_id;
-    if(!reviewedTarget?.device_id||!reviewedBoot||snapshot.context!==pickerResultContext()){
-      L.error='Read the selected receiver widget status before applying.'; render(); return;
+    if(L.adapt)return;
+    const snapshot=L.discovery, context=L.discoveryContext;
+    const reviewedTarget=snapshot?.receiver, reviewedBoot=snapshot?.boot_id;
+    if(!reviewedTarget?.device_id||!reviewedBoot||context!==pickerResultContext()){
+      L.error='Refresh widget status for the selected receiver before applying.'; render(); return;
     }
-    if(!isMap&&!L.discovery?.widgets?.some(w=>w.id==='picker'&&w.receiver_state==='running')){
-      L.error='Picker is not confirmed running on this receiver.'; render(); return;
+    if(!snapshot.widgets?.some(w=>w.id===(isMap?'mapster':'picker')&&w.receiver_state==='running')){
+      L.error=(isMap?'Mapster':'Picker')+' is not confirmed running on this receiver.'; render(); return;
     }
     if(!window.confirm(`Apply ${isMap?'Mapster placement and opacity':'Picker placement'} to ${reviewedTarget.device_name} (serial ${reviewedTarget.serial_number})?`))return;
     L.busy=true; L.result=null; L.applied=null; L.applyDetails=null; render();
@@ -6997,6 +6976,9 @@ function bindLayoutEditor(){
                                      widgets:L.draft.widgets,migration_choice:L.migrationChoice});
     if(!saved){ L.busy=false; L.result=L.error; render(); return; }
     L.doc=saved.store; L.draft=null; layoutResetDraft();
+    if(context!==pickerResultContext()||L.discovery!==snapshot||L!==layoutState()){
+      L.busy=false; L.result='Saved locally. Receiver changed. Refresh widget status before applying.'; render(); return;
+    }
     const d=await layoutPost('apply',{confirm:true,expected_target:reviewedTarget,expected_boot_id:reviewedBoot,widget_id:widgetId});
     L.applyDetails=d?.results||null;
     L.busy=false;

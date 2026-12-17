@@ -29,6 +29,31 @@ async function main(){
   assert.strictEqual(vm.runInContext('calls[1].body.expected_target.device_id',ctx),'fixture');
   assert.strictEqual(vm.runInContext('calls[1].body.confirm',ctx),true);
   assert(vm.runInContext('state.layout.applied',ctx).includes('move, resize'));
-  console.log('independent Picker apply render checks passed');
+  const apply=()=>ctx.document.querySelector('#layoutApply').onclick();
+  vm.runInContext(`
+    calls.length=0;
+    state.layout.sel='map-main';
+    state.layout.draft.widgets=[layoutDefaultWidget('custom-1920x1080')];
+    state.layout.discovery.widgets=[{id:'mapster',receiver_state:'running'}];
+    state.layout.mapDoc=null;
+    state.layout.mapReceiver=null;
+  `,ctx);
+  await apply();
+  assert.strictEqual(vm.runInContext('calls[1].body.widget_id',ctx),'map-main');
+  assert(vm.runInContext('calls[1].body.expected_boot_id===state.layout.discovery.boot_id',ctx));
+  vm.runInContext("calls.length=0; state.layout.sel='map-main'; state.layout.discovery.widgets[0].receiver_state='absent'",ctx);
+  await apply();
+  assert.strictEqual(vm.runInContext('calls.length',ctx),0);
+  vm.runInContext("state.layout.discovery.widgets[0].receiver_state='running';state.layout.adapt={}",ctx);
+  await apply();
+  assert.strictEqual(vm.runInContext('calls.length',ctx),0);
+  vm.runInContext(`
+    state.layout.adapt=null;
+    const originalPost=layoutPost;
+    layoutPost=async(...args)=>{state.layout.discovery=null;return originalPost(...args)};
+  `,ctx);
+  await apply();
+  assert.strictEqual(vm.runInContext('calls.length',ctx),1,'stale receiver after save must prevent apply');
+  console.log('Picker and Mapster discovery-bound apply checks passed');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
