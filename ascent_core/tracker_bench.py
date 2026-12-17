@@ -28,7 +28,7 @@ OPTIONAL_VERSION = '0.2.2'
 OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = '09395adb5040896b947e2ddd5181efd8b1e784d63e36c605c5f49e8731939a35'
+STATION_CATALOG_SHA256 = '361e274cef73ab896a20333e3a9f090a62ddf29bd9469bf6729f5831bfc09339'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -339,6 +339,10 @@ UNIFIED_WIDGET_SPECS = {
     'ascent-picker.zip': (
         'picker', '1.2.1', reviewed_views.CURRENT_PICKER,
         'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
+    'ascent-picker-1.2.18.zip': (
+        'picker', '1.2.18', reviewed_views.APPLY_PROGRESS_PICKER,
+        'ascent-picker-bench-00540ac.zip', 'ascent-picker-1.2.1-bundle.zip',
     ),
     'ascent-picker-1.2.17.zip': (
         'picker', '1.2.17', reviewed_views.VISIBILITY_PICKER,
