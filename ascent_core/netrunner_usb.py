@@ -15,7 +15,8 @@ from zipfile import ZipFile
 from . import netrunner_card as card
 from .service_access import AccessDenied
 
-PACKAGE = 'ascent-netrunner-2.10.19.zip'
+PACKAGE = 'ascent-netrunner-2.10.20.zip'
+STREAM_PREDECESSOR = 'ascent-netrunner-2.10.19.zip'
 STARTUP_PREDECESSOR = 'ascent-netrunner-2.10.18.zip'
 SAVE_PREDECESSOR = 'ascent-netrunner-2.10.17.zip'
 AP_PREDECESSOR = 'ascent-netrunner-2.10.16.zip'
@@ -105,7 +106,7 @@ def stream_upload(boot, version, pin):
     from .receiver_ssh import netrunner_boot_guard
     stream_line(version)
     require(boot and re.fullmatch('[0-9a-f]{64}', pin))
-    return netrunner_boot_guard(boot) + card._GUARD + f"""
+    return netrunner_boot_guard(boot) + card.write_guard(permit_held=True) + f"""
 set -C
 test "$(readlink -f {S}/pkg-{version})" = {S}/pkg-{version}
 cd {S}/pkg-{version}
@@ -334,7 +335,7 @@ fi
 def adapter_command(boot, version):
     from .receiver_ssh import netrunner_boot_guard
     require(re.fullmatch('[a-f0-9]{12}',version))
-    return netrunner_boot_guard(boot) + card._GUARD + f"""
+    return netrunner_boot_guard(boot) + card.write_guard(permit_held=True) + f"""
 set -C
 test -d ascent && test ! -L ascent
 if absent {S}; then mkdir {S}; fi
@@ -351,7 +352,7 @@ echo ADAPTER_READY
 def client_upload(boot, version, name):
     from .receiver_ssh import netrunner_boot_guard
     require(name in CLIENT_TOOLS and re.fullmatch('[a-f0-9]{12}', version))
-    return netrunner_boot_guard(boot) + card._GUARD + f"""
+    return netrunner_boot_guard(boot) + card.write_guard(permit_held=True) + f"""
 set -C
 test "$(readlink -f {S}/pkg-{version})" = {S}/pkg-{version}
 cd {S}/pkg-{version}
@@ -387,7 +388,7 @@ def install_script(version, files, previous, before, pair, seconds, previous_str
     stream = 'stream.sh' in files
     require(stream == ('stream.gz' in files))
     internal, sd = D+'/pkg-'+version, S+'/pkg-'+version
-    script = card._GUARD + f"""
+    script = card.write_guard(permit_held=True) + f"""
 set -C
 matches {START} {before}
 check_dir "$root"
@@ -438,6 +439,7 @@ matches {START} {before}
 matches "$root/.ac-release" {pair.digest}
 sha256sum -c {internal}/ac-files >| /dev/null
 sync
+mounted && idle || exit 8
 matches {START} {before}
 mv {internal}/next {START}
 if ! absent {D}/disabled; then rm {D}/disabled; fi
@@ -453,7 +455,7 @@ def package_for_view(review, release_sha256):
     for row in bench._catalog_rows(bench.manager_catalog()):
         name = row['package']['name']
         if (row['widget'] == 'netrunner' and row['package']['sha256'] == release_sha256
-                and (name in (PACKAGE, STARTUP_PREDECESSOR, SAVE_PREDECESSOR, AP_PREDECESSOR, CLIENT_PREDECESSOR, PREVIOUS_PACKAGE) or name in bench._signed_kits)
+                and (name in (PACKAGE, STREAM_PREDECESSOR, STARTUP_PREDECESSOR, SAVE_PREDECESSOR, AP_PREDECESSOR, CLIENT_PREDECESSOR, PREVIOUS_PACKAGE) or name in bench._signed_kits)
                 and name in card.releases() and bench.UNIFIED_WIDGET_SPECS[name][2] == review):
             return name
     return None
@@ -486,9 +488,14 @@ def policy(service, binding, library, pins, boot, check_view, change=None, *, pa
 
         check()
         handoff = service._read_netrunner_classic_handoff(lease,boot=boot)
-        require(card.observation(handoff,pairs)==('installed',pair))
+        installed, current = card.observation(handoff,pairs)
+        require(installed == 'installed')
+        upgrade = (current != pair and package == PACKAGE and card.receipt_update(pair, current))
+        require(current == pair or (upgrade and change is None))
         before,ground,previous,state = observe(run)
-        supported = ground==GROUND17 and package==PACKAGE
+        supported = ground==GROUND17 and package in (PACKAGE, STREAM_PREDECESSOR)
+        radio = handoff.get('card_radio')
+        writable = handoff['sd'].get('writable') is True and radio in ('idle','usb_held')
         if change is None:
             if supported:
                 state['rtsp_supported']=True
@@ -497,9 +504,14 @@ def policy(service, binding, library, pins, boot, check_view, change=None, *, pa
                                    failed=state.pop('rtsp_failed',False),
                                    listening=stream_observation(run))
             from .widget_release_catalog import support_archives
-            return dict(state, client_supported=CLIENT_KIT in support_archives(package),
-                        available=state['enabled'] or (handoff['sd'].get('writable') is True
-                        and handoff.get('card_radio')=='idle'))
+            if upgrade:
+                state['message'] = (f'Update NetRunner from {current.version} to {pair.version} in Widget Manager, '
+                                    'then refresh Network to edit settings.')
+            elif not writable:
+                state['message'] = 'Check the microSD card and Wi-Fi state before saving.'
+            return dict(state, usb_held=radio=='usb_held', radio_idle=radio=='idle',
+                        client_supported=CLIENT_KIT in support_archives(package) and not upgrade and writable,
+                        available=not upgrade and writable)
         require(isinstance(change,dict) and change.get('expected_boot_id')==boot)
         if change.get('enabled') is False:
             require(previous and state['enabled'] and set(change)=={'enabled','expected_boot_id'})
@@ -520,7 +532,7 @@ echo POLICY_DISABLED
 """)=='POLICY_DISABLED\n')
             enabled=False
         else:
-            require(handoff['sd'].get('writable') is True and handoff.get('card_radio')=='idle')
+            require(writable)
             original = change
             change = dict(change)
             stream = change.pop('rtsp_enabled',False)
@@ -530,7 +542,7 @@ echo POLICY_DISABLED
                 require('rtsp_enabled' in original)
             client = change.get('mode') == 'CLIENT'
             if client:
-                require(package in (PACKAGE, STARTUP_PREDECESSOR, SAVE_PREDECESSOR, AP_PREDECESSOR, CLIENT_PREDECESSOR))
+                require(package in (PACKAGE, STREAM_PREDECESSOR, STARTUP_PREDECESSOR, SAVE_PREDECESSOR, AP_PREDECESSOR, CLIENT_PREDECESSOR))
             archive = bench.verified_support_files(library,package)[CLIENT_KIT if client else KIT]
             version,files = render(archive,change,handoff['sd']['filesystem'],ground)
             if stream:

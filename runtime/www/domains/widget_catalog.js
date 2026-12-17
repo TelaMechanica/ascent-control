@@ -209,6 +209,7 @@
         };
         if(filename)menu.appendChild(node('bdi',filename,'widget-package-filename'));
         for(const entry of entries){
+          if(entry.detail){menu.appendChild(node('p',entry.detail,'muted'));continue;}
           const button=node('button',entry.label,'secondary');button.type='button';
           button.onclick=()=>entry.run?entry.run():refreshPackages(entry.action,entry.body);menu.appendChild(button);
         }
@@ -263,7 +264,7 @@
         const fallback=desktopOnly.has(id)?'Desktop only':selectedTarget||connected?'Unknown':'Offline';
         const upgrade=pendingUpgrade(id,observed);
         const entries=upgrade?[upgrade,...observed.entries]:observed?.entries??[];
-        const status=entries.some(entry=>entry.action==='update')?(observed?.status??fallback)+' · Upgrade available':observed?.status??fallback;
+        const status=id!=='netrunner'&&entries.some(entry=>entry.action==='update')?(observed?.status??fallback)+' · Upgrade available':observed?.status??fallback;
         packageRow(Object.hasOwn(titles,id)?titles[id]:id,observed?.version??'—',
           status,entries,null,receiverRows,importedVersions.get(id)??'—',status===observed?.status?observed.tone:undefined);
       }
@@ -556,10 +557,14 @@
             ' · '+storage.sd_free_mib+' MiB free':'';
           const files=storage.wifi_assets==='verified'?'Wi-Fi files verified':
             storage.wifi_assets==='absent'?'Wi-Fi files missing':'Wi-Fi files unverified';
-          const state=installed?'Loaded · ':netrunner.receiver_state==='absent'?'Unloaded · ':'';
-          const healthy=installed&&storage.sd_writable===true&&storage.wifi_assets==='verified'&&!cardHint&&!wifiProblem;
-          observe('netrunner',installed??'—',healthy?'Loaded':state+files+' · '+card+space+(cardHint?' · '+cardHint:''),
-            lifecycleActions('netrunner'),false,healthy?'good':undefined);
+          const actions=lifecycleActions('netrunner');
+          const detail=[cardHint,wifiProblem,files,card+space].filter(Boolean).join(' · ');
+          if(installed){
+            observe('netrunner',installed,'Loaded',[...actions,{detail}]);
+          }else{
+            const state=netrunner.receiver_state==='absent'?'Unloaded':'Unknown';
+            observe('netrunner','—',state,[...actions,{detail}]);
+          }
         }else if(!loaded&&wifiProblem){
           observe('netrunner','—',wifiProblem,[]);
         }else if(showNetRunner||netrunner?.receiver_state==='absent')

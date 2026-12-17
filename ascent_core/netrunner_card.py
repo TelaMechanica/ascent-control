@@ -89,13 +89,26 @@ def payload(bundle):
 # Use the same observation for offers and the final transaction check.
 _RADIO = r"""
 card_radio() {
-    if [ -e /tmp/ascent-ap-mode ] || [ -L /tmp/ascent-ap-mode ]; then echo busy; return; fi
-    if ! test -r /proc/modules || ! command -v pidof >/dev/null; then echo unknown; return; fi
+    work=/tmp/ascent-ap-mode
+    if [ -L "$work" ]; then echo busy; return; fi
+    if ! test -r /proc/modules || ! command -v pidof >| /dev/null; then echo unknown; return; fi
     if grep -Eq '^(8188fu|rtl8188fu) ' /proc/modules; then echo busy; return
     elif [ "$?" != 1 ]; then echo unknown; return; fi
-    if pidof hostapd >/dev/null 2>&1; then echo busy
-    elif [ "$?" = 1 ]; then echo idle
-    else echo unknown; fi
+    for process in hostapd wpa_supplicant; do
+        if pidof "$process" >| /dev/null 2>&1; then echo busy; return
+        elif [ "$?" != 1 ]; then echo unknown; return; fi
+    done
+    if [ -e /sys/class/net/wlan0 ]; then echo busy; return; fi
+    if [ ! -e "$work" ]; then echo idle; return; fi
+    # The automatic manager allocates this directory before waiting for USB.
+    # No radio attempt may have begun on this boot.
+    if [ -d "$work" ] && [ "$(cat /sys/class/net/usb0/carrier 2>| /dev/null)" = 1 ] &&
+       pidof ascent_autowifi >| /dev/null 2>&1; then
+        for attempt in "$work"/.auto-attempt-* "$work"/ap-*; do
+            if [ -e "$attempt" ] || [ -L "$attempt" ]; then echo busy; return; fi
+        done
+        echo usb_held
+    else echo busy; fi
 }
 """
 
@@ -160,6 +173,11 @@ def observation(handoff, pairs):
     return 'unknown', None
 
 
+def receipt_update(pair, current):
+    return (current is not None and pair.files == current.files
+            and pair.bundle_sha256 == current.bundle_sha256 and version(pair) > version(current))
+
+
 def offers(report, handoff, library, pins):
     pairs = releases()
     state, current = observation(handoff, pairs)
@@ -173,7 +191,8 @@ def offers(report, handoff, library, pins):
     sd = handoff['sd']
     if sd.get('writable') is not True:
         return report
-    if handoff.get('card_radio') != 'idle':
+    held = state == 'installed' and handoff.get('card_radio') == 'usb_held'
+    if not held and handoff.get('card_radio') != 'idle':
         report['widget_storage']['netrunner_change'] = (
             'radio_busy' if handoff.get('card_radio') == 'busy' else 'check_radio')
         return report
@@ -186,13 +205,14 @@ def offers(report, handoff, library, pins):
         offer('recover', current)
         return report
     if current:
-        offer('unload', current)
+        if not held:
+            offer('unload', current)
     elif sd.get('free_kib', 0) < MIN_FREE_KIB:
         report['widget_storage']['netrunner_change'] = (
             'low_space' if 'free_kib' in sd else 'check_space')
         return report
     for name, pair in sorted(pairs.items(), key=lambda item: version(item[1]), reverse=True):
-        if pair == current:
+        if pair == current or (held and not receipt_update(pair, current)):
             continue
         try:
             imported(library, pins, name, pair)
@@ -227,7 +247,13 @@ mounted() {
 absent() { test ! -e "$1" && test ! -L "$1"; }
 regular() { test -f "$1" && test ! -L "$1"; }
 """ + _RADIO + r"""
-idle() { test "$(card_radio)" = idle; }
+idle() {
+    case "$(card_radio)" in
+        idle) return 0;;
+        usb_held) test "$permit_held" = yes;;
+        *) return 1;;
+    esac
+}
 mounted && idle || exit 8
 claim=/tmp/.ac-netrunner-card.$$
 mkdir "$claim"
@@ -258,12 +284,19 @@ matches() {
 """
 
 
+def write_guard(*, permit_held=False):
+    # Only identical-file receipt upgrades and staging a new next-boot policy
+    # are safe while the existing automatic manager is waiting on USB.
+    return ('permit_held=yes\n' if permit_held else 'permit_held=no\n') + _GUARD
+
+
 def command(boot, action, pair, current):
     from .receiver_ssh import netrunner_boot_guard
 
     if not boot:
         raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
-    script = netrunner_boot_guard(boot) + _GUARD
+    upgrade = action == 'update' and receipt_update(pair, current)
+    script = netrunner_boot_guard(boot) + write_guard(permit_held=upgrade)
     checks = ''.join(f'matches "$dir/{key}" {digest}\n' for key, digest in FILES.items())
     # Retain private settings on unload, but never leave an enabled boot
     # hook after removal or downgrade to a provider without this capability.
@@ -395,7 +428,9 @@ def apply(service, target, binding, library, pins, release_id, action, boot):
         expected = {'install': 'empty', 'recover': 'pending'}.get(action, 'installed')
         if state != expected or not (handoff.get('sd') or {}).get('writable'):
             raise AccessDenied('NETRUNNER_CARD_CHANGED')
-        if handoff.get('card_radio') != 'idle':
+        held_update = (handoff.get('card_radio') == 'usb_held' and action == 'update'
+                       and receipt_update(pair, current))
+        if handoff.get('card_radio') != 'idle' and not held_update:
             raise AccessDenied('NETRUNNER_CARD_BUSY')
         if action == 'install' and handoff['sd'].get('free_kib', 0) < MIN_FREE_KIB:
             raise AccessDenied('NETRUNNER_CARD_CHANGED')

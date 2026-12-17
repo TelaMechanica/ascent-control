@@ -651,6 +651,28 @@ function mount(request, options={}){
   const requests=[];
   const client=mount(async(path,method,body)=>{
    if(method==='POST'){requests.push(body);return {ok:true};}
+   const current=requests.length?'2.10.20':'2.10.18';
+   const update={available:true,offers:[{release_id:'netrunner-classic-2.10.1@2.10.20',receiver_payload_version:'2.10.20'}]};
+   return {...verified,receiver:classic,files_present:true,installed_version:current,selection_epoch:15,
+     widget_storage:{sd_mounted:true,sd_writable:true,sd_free_mib:28000,wifi_assets:'verified'},
+     lifecycle:{...bound,receiver:classic,widgets:{netrunner:{
+       receiver_state:'present',receiver_payload_version:current,operations:requests.length?{}:{update}}}}};
+  },{advanced:false,selectedTarget:classic});
+  await flush();
+  assert(walk(client.root).some(n=>n.textContent==='Loaded'&&n.className==='good'));
+  assert(!client.root.textContent.includes('Loaded ·'));
+  await button(client.root,'Upgrade 2.10.20').onclick(); await flush();
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].action,'update');
+  assert.equal(requests[0].release_id,'netrunner-classic-2.10.1@2.10.20');
+  assert(!button(client.root,'Upgrade 2.10.20'));
+  client.page.close();
+ }
+
+ {
+  const requests=[];
+  const client=mount(async(path,method,body)=>{
+   if(method==='POST'){requests.push(body);return {ok:true};}
    const cleared=requests.length>0;
    const recover={available:true,offers:[{release_id:'netrunner-classic-2.10.1@2.10.12',receiver_payload_version:'2.10.12'}]};
    return {...verified,receiver:classic,files_present:!cleared,selection_epoch:15,
@@ -703,8 +725,9 @@ function mount(request, options={}){
     receiver_state:'present',receiver_payload_version:'2.10.15',operations:{}}}}}),
    {advanced:false,selectedTarget:classic});
   await flush();
-  const row=walk(client.root).find(n=>writable?n.textContent==='Loaded':n.textContent.startsWith('Loaded · Wi-Fi files verified · microSD read-only'));
-  assert(row); assert.equal(row.className==='good',writable);
+  const row=walk(client.root).find(n=>n.textContent==='Loaded');
+  assert(row); assert.equal(row.className,'good');
+  assert(client.root.textContent.includes(writable?'microSD mounted':'microSD read-only'));
   client.page.close();
  }
  for(const [assets,free,label] of [['unverified',123,'unverified'],['verified',0,'verified'],['absent',null,'missing']]){

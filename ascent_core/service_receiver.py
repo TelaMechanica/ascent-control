@@ -2899,7 +2899,7 @@ fi
         stream, _, assets = stream.partition('__CLASSIC_WIFI_ASSETS__\n')
         assets, _, owner = assets.partition('__CARD_OWNER__\n')
         owner, _, radio = owner.partition('__CARD_RADIO__\n')
-        if radio in ('idle\n', 'busy\n', 'unknown\n'):
+        if radio in ('idle\n', 'busy\n', 'unknown\n', 'usb_held\n'):
             handoff['card_radio'] = radio.strip()
         if re.fullmatch(r'(?:empty|unknown|(?:pending|installed) [a-f0-9]{64})\n', owner):
             handoff['card_owner'] = owner.strip()

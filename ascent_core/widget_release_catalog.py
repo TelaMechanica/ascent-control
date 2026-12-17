@@ -199,7 +199,7 @@ def support_archives(filename, *, bundled=False):
     from .picker_unload import (CLASSIC_ARCHIVES as PICKER_STARTUP, CLASSIC_PICKER_KIT,
                                 CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER, LEGACY_ARCHIVES)
     if bundled:
-        for widget, current in (('picker', '1.2.18'), ('mapster', '1.2.9'), ('netrunner', '2.10.19')):
+        for widget, current in (('picker', '1.2.18'), ('mapster', '1.2.9'), ('netrunner', '2.10.20')):
             prefix = f'ascent-{widget}-'
             if filename.startswith(prefix) and filename.endswith('.zip'):
                 if _version(filename[len(prefix):-4]) > _version(current):
@@ -227,7 +227,7 @@ def support_archives(filename, *, bundled=False):
         return {**shared_startup('1.2.11'),
                 'classic-widget-startup-1.2.10.zip': LEGACY_ARCHIVES['classic-widget-startup-1.2.10.zip']}
 
-    if filename == 'ascent-netrunner-2.10.19.zip':
+    if filename in ('ascent-netrunner-2.10.19.zip','ascent-netrunner-2.10.20.zip'):
         return {**support_archives('ascent-netrunner-2.10.18.zip'),
                 'classic-stream-19.2.17.zip': '96187b065b9af4754935739ebca1b4aa4827322dd31478693e3d3d1d467d5bca'}
     if filename in ('ascent-netrunner-2.10.15.zip', 'ascent-netrunner-2.10.16.zip', 'ascent-netrunner-2.10.17.zip', 'ascent-netrunner-2.10.18.zip'):

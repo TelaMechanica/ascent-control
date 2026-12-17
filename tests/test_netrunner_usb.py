@@ -27,8 +27,8 @@ def test_support_kit_cannot_be_assumed():
     assert set(support_archives(usb.PACKAGE)) - set(old) == {usb.STREAM_KIT}
     assert support_archives('ascent-netrunner-2.10.16.zip') == old
     assert support_archives(usb.SAVE_PREDECESSOR) == old
-    assert not support_archives('ascent-netrunner-2.10.20.zip')
-    assert support_archives('ascent-netrunner-2.10.20.zip', bundled=True) == support_archives(usb.PACKAGE)
+    assert not support_archives('ascent-netrunner-2.10.21.zip')
+    assert support_archives('ascent-netrunner-2.10.21.zip', bundled=True) == support_archives(usb.PACKAGE)
 
 
 def test_stream_is_bound_to_exact_startup_and_profile():

@@ -46,11 +46,14 @@ def rig(tmp_path, monkeypatch):
     def run(enrollment, script, timeout, source_data=None):
         script = (script.replace('/tmp/', str(tmp_path) + '/').replace('/usrdata/record', str(mount)).replace('/proc/mounts', str(mounts))
                   .replace('/proc/sys/kernel/random/boot_id', str(boot))
-                  .replace('/proc/modules', str(modules)))
+                  .replace('/proc/modules', str(modules))
+                  .replace('/sys/class/net/', str(tmp_path)+'/net/'))
         assert '/usrdata/' not in script
         write = 'NETRUNNER_CARD_OK' in script
         rig.writes += int(write)
         radio = 'test "$1" = hostapd' if rig.hostapd else 'return 1'
+        if getattr(rig, 'manager', False):
+            radio = 'test "$1" = ascent_autowifi'
         script = ("sync(){ :; }; pidof(){ " + radio + "; }; df(){ echo '/dev/mmcblk2p1 50000 0 " + rig.free + " 0% "
                   + str(mount) + "'; };\n" + script)
         result = subprocess.run(['sh', '-c', script], input=b'truncated' if rig.corrupt and write
@@ -225,3 +228,31 @@ def test_load_threshold_is_specific_to_empty_card(rig, space, reason):
     rig.free = space
     assert rig.status()['operations']['unload']['available']
     assert 'netrunner_change' not in rig.storage
+
+
+def test_usb_manager_allows_only_compatible_update(rig):
+    rig.action('install','2.10.18')
+    root = rig.mount.parent
+    work = root/'ascent-ap-mode'
+    work.mkdir()
+    carrier = root/'net/usb0/carrier'
+    carrier.parent.mkdir(parents=True)
+    carrier.write_text('1\n')
+    rig.manager = True
+    ops = rig.status()['operations']
+    assert ops['update']['available']
+    assert not ops['unload']['available'] and not ops['rollback']['available']
+    original = {p.name:p.read_bytes() for p in rig.root.iterdir() if p.name!='.ac-release'}
+    for marker in [work/'.auto-attempt-fixture',work/'ap-fixture',root/'net/wlan0']:
+        marker.touch()
+        assert not rig.status()['operations']['update']['available']
+        with pytest.raises(AccessDenied):
+            rig.action('update','2.10.20')
+        marker.unlink()
+    carrier.write_text('0\n')
+    with pytest.raises(AccessDenied):
+        rig.action('update','2.10.20')
+    carrier.write_text('1\n')
+    rig.action('update','2.10.20')
+    assert rig.status()['receiver_payload_version']=='2.10.20'
+    assert original=={p.name:p.read_bytes() for p in rig.root.iterdir() if p.name!='.ac-release'}

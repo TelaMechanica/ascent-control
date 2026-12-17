@@ -355,6 +355,28 @@
     {
       "additional_permissions": [],
       "bundle": {
+        "name": "ascent-netrunner-2.10.2-bundle.zip",
+        "sha256": "41859e6c676adcf99c709143d0ff1770913a29d3bcead22cf3860366dbd6764e",
+        "version": "2.10.2"
+      },
+      "package": {
+        "name": "ascent-netrunner-2.10.20.zip",
+        "sha256": "ea2c578efdf00cd4293c74e8bbc2d39c4734583e9b500da87195d19466d9ff48"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-netrunner-bench-f85206e.zip",
+        "revision": "f85206e7b51e2d80b583787a9d117b3804ea9312",
+        "sha256": "b4f53d58df12ca369cf30792c6db54d8caafbf4546ed1bf91b4ee7825243f39f"
+      },
+      "repository": "TelaMechanica/ascent-netrunner",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "2.10.20",
+      "widget": "netrunner"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
         "name": "ascent-picker-1.2.1-bundle.zip",
         "sha256": "5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a",
         "version": "1.2.1"
@@ -619,5 +641,5 @@
   ],
   "repository": "TelaMechanica/ascent-control",
   "schema": "ascent.widget.release-catalog.v1",
-  "sequence": 19
+  "sequence": 20
 }
