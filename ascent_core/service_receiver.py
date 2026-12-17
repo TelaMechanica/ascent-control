@@ -2548,8 +2548,9 @@ class ReceiverService:
         # The first-generation 19.2.17 image changed the GUI. Validate the
         # executable for this receiver before asking its reviewed IPC client.
         gui = '4da6a97374139187246fd7b0869720ccafb5c8cf531951d72a5c1c03b5022b06'
-        if (target.device_name, target.hardware, target.firmware) == (
-                'Ascent_VRX', 'FPV-Ascent-Gnd-485-V1.1-1.0', '19.2.17'):
+        if (target.device_name == 'Ascent_VRX'
+                and target.hardware == 'FPV-Ascent-Gnd-485-V1.1-1.0'
+                and target.firmware in ('19.2.17', 'Ascent_G_Gnd_19_2_17')):
             gui = 'b05695c528c7e582eeb51324c63b01c6ff2767c377cc66bf78dad0353b92d935'
         command = (
             "if [ -x /usrdata/ascent/native-widgets-v1/ascent_picker_ipc_client ]; then "

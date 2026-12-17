@@ -1345,6 +1345,9 @@ def test_prepare_netrunner_wifi_requires_verified_usb_and_preserves_active_sessi
     ('Ascent_VRX_max_WF', '19.2.17', '4da6a973'),
     ('Ascent_VRX', '19.2.14', '4da6a973'),
     ('Ascent_VRX', '19.2.17', 'b05695c5'),
+    ('Ascent_VRX', 'Ascent_G_Gnd_19_2_17', 'b05695c5'),
+    ('Ascent_VRX', 'Ascent_G_Gnd_19_2_14', '4da6a973'),
+    ('Ascent_VRX_max_HF', 'Ascent_VRX_Max_19_2_17', '4da6a973'),
 ])
 def test_picker_select_dispatches_once_and_refuses_unpowered_or_changed_fleet(
         monkeypatch, model, firmware, expected_gui):
