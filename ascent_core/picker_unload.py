@@ -70,6 +70,7 @@ PICKER_RELEASE = PairedRelease(
 
 # Keep old views identifiable, but never give a legacy unload provider write access.
 _PICKER_MAX_PRESENTATIONS = {
+    'ascent-picker-bench-fada315.zip': '99d976beccc28a1c414037c889001bf3f5a142e361c19cacd8346b0042208ec7',
     'ascent-picker-bench-649f350.zip': '663d06682f9f1e35f398fa64f5ce01ccac9e6de5328857891f3302841fb917a5',
     'ascent-picker-bench-f42db90.zip': 'ff5ef33975f54f947d9c72bc23257958b2b5dfc031a40422058fdcb5d75f1ca7',
     'ascent-picker-bench-d1eb173.zip': '93aeeac28a9ef3ea97b1ed1286e3cdc77acb8724e10677c4b803d6fd078f868a',
@@ -97,6 +98,8 @@ EXTRA_RELEASES = {}
 def releases():
     return {PICKER_RELEASE.version: PICKER_RELEASE,
             CLASSIC_VERSION: replace(PICKER_RELEASE, version=CLASSIC_VERSION,
+                                     provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-fada315.zip']),
+            '1.2.15': replace(PICKER_RELEASE, version='1.2.15',
                                      provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-649f350.zip']),
             '1.2.14': replace(PICKER_RELEASE, version='1.2.14',
                                      provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-f42db90.zip']),
@@ -417,7 +420,7 @@ def lock_commands(owner, token):
 
 # First-generation revision 16. The running owner is a component, never a
 # paired desktop version until a receiver receipt and all three files match.
-CLASSIC_VERSION = '1.2.15'
+CLASSIC_VERSION = '1.2.17'
 CLASSIC_PACKAGE = f'ascent-picker-{CLASSIC_VERSION}.zip'
 CLASSIC_PICKER_RELEASE = f'picker-classic-{CLASSIC_VERSION}'
 LEGACY_ARCHIVES = {
@@ -448,6 +451,7 @@ CLASSIC_FILES = {
 #: The shared startup lifecycle each supported Picker widget version ships.
 _CLASSIC_LIFECYCLE = {
     CLASSIC_VERSION: CLASSIC_PICKER_KIT,
+    '1.2.15': CLASSIC_PICKER_KIT,
     '1.2.14': CLASSIC_PICKER_KIT,
     '1.2.13': CLASSIC_PICKER_KIT,
     '1.2.12': 'ascent-picker-classic-lifecycle-1.2.11.zip',
@@ -479,7 +483,7 @@ def _classic_assets(library, *, observation_only=False):
             try:
                 (Path(library) / source).lstat()
             except FileNotFoundError:
-                for prior in ('ascent-picker-1.2.14.zip', 'ascent-picker-1.2.13.zip', 'ascent-picker-1.2.12.zip', 'ascent-picker-1.2.11.zip', 'ascent-picker-1.2.10.zip'):
+                for prior in ('ascent-picker-1.2.15.zip', 'ascent-picker-1.2.14.zip', 'ascent-picker-1.2.13.zip', 'ascent-picker-1.2.12.zip', 'ascent-picker-1.2.11.zip', 'ascent-picker-1.2.10.zip'):
                     try:
                         (Path(library) / prior).lstat()
                     except FileNotFoundError:

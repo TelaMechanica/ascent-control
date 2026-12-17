@@ -28,7 +28,7 @@ OPTIONAL_VERSION = '0.2.2'
 OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = '9d5cdec2e831a0c084523481776aec83561ac467bf94031bb10138eea8fd1da8'
+STATION_CATALOG_SHA256 = '09395adb5040896b947e2ddd5181efd8b1e784d63e36c605c5f49e8731939a35'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -340,6 +340,10 @@ UNIFIED_WIDGET_SPECS = {
         'picker', '1.2.1', reviewed_views.CURRENT_PICKER,
         'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip',
     ),
+    'ascent-picker-1.2.17.zip': (
+        'picker', '1.2.17', reviewed_views.VISIBILITY_PICKER,
+        'ascent-picker-bench-fada315.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
     'ascent-picker-1.2.15.zip': (
         'picker', '1.2.15', reviewed_views.SPARSE_PICKER,
         'ascent-picker-bench-649f350.zip', 'ascent-picker-1.2.1-bundle.zip',
@@ -395,6 +399,10 @@ UNIFIED_WIDGET_SPECS = {
     'ascent-netrunner-2.10.8.zip': (
         'netrunner', '2.10.8', reviewed_views.AP_DEFAULTS_NETRUNNER,
         'ascent-netrunner-bench-f853ee4.zip', NETRUNNER_BUNDLE,
+    ),
+    'ascent-netrunner-2.10.18.zip': (
+        'netrunner', '2.10.18', reviewed_views.STARTUP_RESULT_NETRUNNER,
+        'ascent-netrunner-bench-73a3151.zip', NETRUNNER_BUNDLE,
     ),
     'ascent-netrunner-2.10.17.zip': (
         'netrunner', '2.10.17', reviewed_views.EMBEDDED_SAVE_NETRUNNER,
