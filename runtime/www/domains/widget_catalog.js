@@ -177,14 +177,14 @@
     const sources={library:'Widgets library', downloads:'Downloads',
       application:'AC / AC+ folder',application_widgets:'AC / AC+ Widgets folder'};
     const titles={tracker:'Tracker',picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
-    function packageRow(name, build, state, entries, filename, destination=packageRows, location){
+    function packageRow(name, build, state, entries, filename, destination=packageRows, location,tone){
       const row=node('tr');
       if(destination===packageRows&&filename)row.title=filename;
       row.appendChild(node('td',name));
       if(destination===receiverRows)row.appendChild(node('td',location));
       row.appendChild(node('td',build));
       if(destination===packageRows)row.appendChild(node('td',location));
-      const stateClass=destination===receiverRows?{Loaded:'good',Unloaded:'muted'}[state]:undefined;
+      const stateClass=destination===receiverRows?(tone??{Loaded:'good',Unloaded:'muted'}[state]):undefined;
       row.appendChild(node('td',state,stateClass));
       const actions=node('td',undefined,'widget-package-actions');row.appendChild(actions);
       if(destination===packageRows && entries.length===1 && entries[0].action==='import'){
@@ -245,8 +245,8 @@
       // Import alone grants no receiver authority. Require a new, exact host offer.
       await refreshReceiver(null,{id,version:pkg.version,original,report});
     }
-    function observe(id, version, status, entries, importedOnly=false){
-      observations.set(id,{version,status,entries,importedOnly});
+    function observe(id, version, status, entries, importedOnly=false, tone){
+      observations.set(id,{version,status,entries,importedOnly,tone});
     }
     function renderStatus(){
       receiverRows.replaceChildren();
@@ -265,7 +265,7 @@
         const entries=upgrade?[upgrade,...observed.entries]:observed?.entries??[];
         const status=entries.some(entry=>entry.action==='update')?(observed?.status??fallback)+' · Upgrade available':observed?.status??fallback;
         packageRow(Object.hasOwn(titles,id)?titles[id]:id,observed?.version??'—',
-          status,entries,null,receiverRows,importedVersions.get(id)??'—');
+          status,entries,null,receiverRows,importedVersions.get(id)??'—',status===observed?.status?observed.tone:undefined);
       }
     }
     function syncImports(items){
@@ -557,7 +557,8 @@
           const files=storage.wifi_assets==='verified'?'Wi-Fi files verified':
             storage.wifi_assets==='absent'?'Wi-Fi files missing':'Wi-Fi files unverified';
           const state=installed?'Loaded · ':netrunner.receiver_state==='absent'?'Unloaded · ':'';
-          observe('netrunner',installed??'—',state+files+' · '+card+space+(cardHint?' · '+cardHint:''),lifecycleActions('netrunner'));
+          observe('netrunner',installed??'—',state+files+' · '+card+space+(cardHint?' · '+cardHint:''),lifecycleActions('netrunner'),false,
+            installed&&storage.sd_writable===true&&storage.wifi_assets==='verified'&&!cardHint&&!wifiProblem?'good':undefined);
         }else if(!loaded&&wifiProblem){
           observe('netrunner','—',wifiProblem,[]);
         }else if(showNetRunner||netrunner?.receiver_state==='absent')

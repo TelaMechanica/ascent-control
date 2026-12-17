@@ -406,7 +406,7 @@ _CLASSIC_STOCK_WORKERS = {
 }
 
 
-INDUSTRIAL_PACKAGE = 'ascent-mapster-1.2.8.zip'
+INDUSTRIAL_PACKAGE = 'ascent-mapster-1.2.9.zip'
 _MIGRATE_PROGRAM = ReceiverProgram(
     '99e4fbc9de922469d21c77e4def467efb234e09d05c3320e54e53951d948a542',
     (*_CLASSIC_UNLOAD_PROGRAM.files, 'host/mapster_classic_migrate.py'),
@@ -436,7 +436,7 @@ CLASSIC_ARCHIVES = {
     CLASSIC_STOCK_PAYLOAD: _CLASSIC_STOCK_PAYLOAD_DIGEST,
     **{name: program.archive_digest for name, program in _CLASSIC_STOCK_WORKERS.items()},
 }
-SHARED_RELEASE = 'mapster-classic-shared-1.2.8'
+SHARED_RELEASE = 'mapster-classic-shared-1.2.9'
 INDUSTRIAL_START = 'mapster-classic-industrial-1.2.6'
 INDUSTRIAL_RELEASE = 'mapster-classic-1.2.6'
 INDUSTRIAL_ROOT = '/usrdata/ascent/native-widgets-v1'
@@ -642,10 +642,10 @@ def classic_manager_status(service, reviewed_target, boot_id, library):
     shared = inventory.get('shared_release') is True and stock
     version = '1.2.6' if paired else '1.2.5'
     if shared:
-        version = inventory.get('shared_version') or '1.2.8'
-        # The Industrial 1.2.6 baseline and the retained 1.2.7 shared release
-        # both upgrade to the current 1.2.8; 1.2.8 itself is already current.
-        details['update_available'] = (version in ('1.2.6', '1.2.7') and active
+        version = inventory.get('shared_version') or '1.2.9'
+        # The Industrial 1.2.6 baseline and the retained 1.2.7 and 1.2.8 shared release
+        # all upgrade to the current 1.2.9; 1.2.9 itself is already current.
+        details['update_available'] = (version in ('1.2.6', '1.2.7', '1.2.8') and active
                                        and inventory.get('startup_update_supported') is True)
     return dict(ok=True, stock=stock, files_present=loaded or staged,
                 lifecycle_release=INDUSTRIAL_RELEASE if paired else SHARED_RELEASE if shared else None,

@@ -15,7 +15,8 @@ from zipfile import ZipFile
 from . import netrunner_card as card
 from .service_access import AccessDenied
 
-PACKAGE = 'ascent-netrunner-2.10.15.zip'
+PACKAGE = 'ascent-netrunner-2.10.16.zip'
+CLIENT_PREDECESSOR = 'ascent-netrunner-2.10.15.zip'
 PREVIOUS_PACKAGE = 'ascent-netrunner-2.10.14.zip'
 CLIENT_KIT = 'classic-usb-client-v1.zip'
 CLIENT_TOOLS = {
@@ -308,7 +309,7 @@ def package_for_view(review, release_sha256):
     for row in bench._catalog_rows(bench.manager_catalog()):
         name = row['package']['name']
         if (row['widget'] == 'netrunner' and row['package']['sha256'] == release_sha256
-                and (name in (PACKAGE, PREVIOUS_PACKAGE) or name in bench._signed_kits)
+                and (name in (PACKAGE, CLIENT_PREDECESSOR, PREVIOUS_PACKAGE) or name in bench._signed_kits)
                 and name in card.releases() and bench.UNIFIED_WIDGET_SPECS[name][2] == review):
             return name
     return None
@@ -371,7 +372,7 @@ echo POLICY_DISABLED
             require(handoff['sd'].get('writable') is True and handoff.get('card_radio')=='idle')
             client = change.get('mode') == 'CLIENT'
             if client:
-                require(package == PACKAGE)
+                require(package in (PACKAGE, CLIENT_PREDECESSOR))
             archive = bench.verified_support_files(library,package)[CLIENT_KIT if client else KIT]
             version,files = render(archive,change,handoff['sd']['filesystem'],ground)
             script = install_script(version,files,previous,before,pair,change['usb_timeout_seconds'])

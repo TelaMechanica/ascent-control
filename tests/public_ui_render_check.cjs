@@ -164,10 +164,17 @@ ok(widgetsMenuMarkup.includes('data-view="widgetlayout"')&&!advancedMenu.include
    'Widget Layout is under Widgets');
 ui.state.activeConnection=null;
 ok(!ui.pageVisible('widgetlayout'),'Widget Layout is hidden with no receiver');
-ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX_max_WF'}};
-ok(ui.pageVisible('widgetlayout'),'Widget Layout appears with a connected MAX receiver');
-ui.state.activeConnection={connected:true,serial_identity:{device_name:'Ascent_VRX',firmware:'Ascent_G_Gnd_19_2_14'}};
-ok(!ui.pageVisible('widgetlayout'),'Widget Layout stays hidden for the Industrial Ground unit');
+const priorCaps=ui.state.capabilities;
+for(const [device_name,family,firmware] of [
+ ['Ascent_VRX','classic','Ascent_G_Gnd_19_2_14'],['Ascent_VRX','classic','Ascent_G_Gnd_19_2_17'],
+ ['Ascent_VRX_max_WF','max'],['Ascent_VRX_max_HF','max'],['Ascent_VRX_pro','pro']]){
+ ui.state.activeConnection={connected:true,serial_identity:{device_name,firmware}};
+ ui.state.capabilities={product:{raw:device_name},receiver_profile:{family}};
+ ok(ui.pageVisible('widgetlayout'),'Show Widget Layout for '+device_name);
+ ui.state.capabilities.product.raw='stale';
+ ok(!ui.pageVisible('widgetlayout'),'Ignore stale profile for '+device_name);
+}
+ui.state.capabilities=priorCaps;
 ui.state.activeConnection=null;
 const menu=ctx.document.querySelector('#widgetsMenu'),items=[];
 menu.querySelectorAll=()=>items.slice();

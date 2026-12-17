@@ -2323,7 +2323,7 @@ class ReceiverService:
             return {'state': 'Absent', 'load_available': True, **layout}
         if state not in ('PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL', 'PICKER_CLASSIC_PAIRED',
                          'PICKER_CLASSIC_PRIOR', 'PICKER_CLASSIC_CONNECTED', 'PICKER_CLASSIC_PREDECESSOR',
-                         'PICKER_CLASSIC_DISPLAY'):
+                         'PICKER_CLASSIC_DISPLAY', 'PICKER_CLASSIC_RACK'):
             raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
         report = {'state': 'Runtime unavailable', **layout, 'unload_available': True}
         if state == 'PICKER_CLASSIC_PARTIAL':
@@ -2344,6 +2344,8 @@ class ReceiverService:
                 report.update(version='1.2.12', component_version='1.2.0', update_available=True)
             elif state == 'PICKER_CLASSIC_DISPLAY':
                 report.update(version='1.2.13', component_version='1.2.0', update_available=True)
+            elif state == 'PICKER_CLASSIC_RACK':
+                report.update(version='1.2.14', component_version='1.2.0', update_available=True)
             elif state == 'PICKER_CLASSIC_PAIRED':
                 from .picker_unload import CLASSIC_VERSION
                 report.update(version=CLASSIC_VERSION, component_version='1.2.0')
@@ -4291,16 +4293,13 @@ echo NETRUNNER_STARTUP_SAVED
                     pair = shared.shared_pair()
                     proof = shared_step(guard + pair.probe())
                     prior = shared.shared_pair(prior=True)
-                    predecessor = shared.shared_pair(version=shared.SHARED_PREDECESSOR)
-                    for candidate in (prior, predecessor):
+                    predecessors = (prior, shared.shared_pair(version='1.2.7'),
+                                    shared.shared_pair(version=shared.SHARED_PREDECESSOR))
+                    for candidate in predecessors:
                         if proof.get('stdout') == f'release {candidate.digest}\n':
                             pair = candidate
                     paired = proof.get('stdout') == f'release {pair.digest}\n'
-                    # The Industrial 1.2.6 baseline and the retained 1.2.7 shared
-                    # release both upgrade to the current shared release; neither is
-                    # the current paired state. The installed release is told apart
-                    # by its receipt, since both providers are byte-identical.
-                    upgradable = pair in (prior, predecessor)
+                    upgradable = pair in predecessors
                     if proof.get('rc') != 0 or not (paired or proof.get('stdout') == 'release absent\n'):
                         raise AccessDenied('MAPSTER_PAIR_MISMATCH')
                     if prior_only and (not paired or pair != prior):

@@ -696,6 +696,17 @@ function mount(request, options={}){
   assert(!button(client.root,'Load')&&!button(client.root,'Unload')&&!button(client.root,'Resume'));
   client.page.close();
  }
+ for(const writable of [true,false]){
+  const client=mount(async()=>({...verified,receiver:classic,installed_version:'2.10.15',
+   widget_storage:{sd_mounted:true,sd_writable:writable,sd_free_mib:100,wifi_assets:'verified'},
+   lifecycle:{...bound,receiver:classic,widgets:{netrunner:{
+    receiver_state:'present',receiver_payload_version:'2.10.15',operations:{}}}}}),
+   {advanced:false,selectedTarget:classic});
+  await flush();
+  const row=walk(client.root).find(n=>n.textContent.startsWith('Loaded · Wi-Fi files verified'));
+  assert(row); assert.equal(row.className==='good',writable);
+  client.page.close();
+ }
  for(const [assets,free,label] of [['unverified',123,'unverified'],['verified',0,'verified'],['absent',null,'missing']]){
   const client=mount(async()=>({ok:true,receiver_session,receiver:classic,
    widget_storage:{sd_mounted:true,sd_writable:false,sd_free_mib:free,wifi_assets:assets},

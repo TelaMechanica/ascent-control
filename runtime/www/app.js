@@ -371,6 +371,7 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   });
   else if(state.app?.edition==='acplus'&&receiverTracker)
     loadedWidgetPages.set('loaded-widget:tracker',{id:'tracker',name:'Tracker'});
+  if(['classic','pro'].includes(selectedReceiverFamily()))loadedWidgetPages.delete('loaded-widget:tracker');
   const monitorNames={picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
   const receiverReport=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key?widgetReceiverReport:null;
   const widgets=receiverReport?.lifecycle.widgets;
@@ -932,6 +933,12 @@ function panelReceiverReason(){
 function hasPanelTemplate(mode){
   return state.app?.edition==='acplus'&&state.app.panel_templates?.includes(mode)===true;
 }
+function selectedReceiverFamily(){
+  const c=state.activeConnection, caps=state.capabilities;
+  const name=c?.serial_identity?.device_name;
+  if(!c?.connected||!name||caps?.product?.raw!==name)return null;
+  return caps.receiver_profile?.family??null;
+}
 function pageVisible(view){
   if(view==='frontpanel')return state.app?.nightwitch_enabled===true &&
     (!state.activeConnection?.connected || selectedMaxPanel()) &&
@@ -942,10 +949,7 @@ function pageVisible(view){
     const c=state.activeConnection;
     if(c?.connected!==true)return false;
     if(c.network_target)return c.network_target.kind==='vrx';
-    const name=String(c.serial_identity?.device_name||'').trim().toLowerCase().replace(/[\s_-]+/g,'_');
-    const firmware=String(c.serial_identity?.firmware||'').toLowerCase();
-    return !/^ascent_g_gnd(?:_|$)/.test(firmware)
-      && /^ascent_vrx(?:$|_?(?:m|max|pro|cine)(?:_|$))/.test(name);
+    return !!selectedReceiverFamily();
   }
   if(view.startsWith('loaded-widget:'))return loadedWidgetPages.has(view);
   if(state.activeConnection?.connected&&state.activeConnection?.network_target){
@@ -6126,8 +6130,7 @@ function closeWidgetCatalogPage(){
 function renderWidgetManager(){
   const target=selectedWidgetTarget();
   const connected=state.activeConnection?.connected===true;
-  const receiverFamily=connected&&state.capabilities?.product?.raw===ident()?.device_name
-    ?state.capabilities?.receiver_profile?.family:null;
+  const receiverFamily=selectedReceiverFamily();
   const targetKey=JSON.stringify([widgetReceiverKey(target),connected,receiverFamily]);
   if(widgetCatalogPage&&widgetCatalogTarget===targetKey)return;
   closeWidgetCatalogPage();

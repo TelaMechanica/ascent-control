@@ -28,7 +28,7 @@ OPTIONAL_VERSION = '0.2.2'
 OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = 'a0bcf8c094eb54f6db50a2d6181781e7044f23bea37fa76ce36bc9adda478de7'
+STATION_CATALOG_SHA256 = '180de2d8b762ae8906cd612095330e7a7546b1906cdd24499efdc760bc312413'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -304,6 +304,10 @@ def _store(library, filename, data):
 
 
 UNIFIED_WIDGET_SPECS = {
+    'ascent-mapster-1.2.9.zip': (
+        'mapster', '1.2.9', reviewed_views.STATUS_MAPSTER,
+        'ascent-mapster-bench-23af23f.zip', 'ascent-mapster-max-1.2.3.zip',
+    ),
     'ascent-mapster-1.2.8.zip': (
         'mapster', '1.2.8', reviewed_views.SHARED_MAPSTER,
         'ascent-mapster-bench-a0f44c1.zip', 'ascent-mapster-max-1.2.3.zip',
@@ -335,6 +339,10 @@ UNIFIED_WIDGET_SPECS = {
     'ascent-picker.zip': (
         'picker', '1.2.1', reviewed_views.CURRENT_PICKER,
         'ascent-picker-bench-94ba4e3.zip', 'ascent-picker-1.2.1-bundle.zip',
+    ),
+    'ascent-picker-1.2.15.zip': (
+        'picker', '1.2.15', reviewed_views.SPARSE_PICKER,
+        'ascent-picker-bench-649f350.zip', 'ascent-picker-1.2.1-bundle.zip',
     ),
     'ascent-picker-1.2.14.zip': (
         'picker', '1.2.14', reviewed_views.RACK_PICKER,
@@ -387,6 +395,10 @@ UNIFIED_WIDGET_SPECS = {
     'ascent-netrunner-2.10.8.zip': (
         'netrunner', '2.10.8', reviewed_views.AP_DEFAULTS_NETRUNNER,
         'ascent-netrunner-bench-f853ee4.zip', NETRUNNER_BUNDLE,
+    ),
+    'ascent-netrunner-2.10.16.zip': (
+        'netrunner', '2.10.16', reviewed_views.AP_DEFAULT_NETRUNNER,
+        'ascent-netrunner-bench-84570b8.zip', NETRUNNER_BUNDLE,
     ),
     'ascent-netrunner-2.10.15.zip': (
         'netrunner', '2.10.15', reviewed_views.VRX_CLIENT_NETRUNNER,
@@ -879,14 +891,14 @@ def receiver_lifecycle(report, packages):
                         'receiver_session': report.get('receiver_session'), 'widgets': widgets}
             from .mapster_status import INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE
             if mapster.get('lifecycle_release') == SHARED_RELEASE and mapster.get('stock') is True:
-                release, version = SHARED_RELEASE, '1.2.8'
-                # The Industrial 1.2.6 baseline and the retained 1.2.7 shared
-                # release are each reported by their own receipt and upgrade to 1.2.8.
-                if installed in ('1.2.6', '1.2.7'):
+                release, version = SHARED_RELEASE, '1.2.9'
+                # The Industrial 1.2.6 baseline and the retained 1.2.7 and 1.2.8 shared
+                # release are each reported by their own receipt and upgrade to 1.2.9.
+                if installed in ('1.2.6', '1.2.7', '1.2.8'):
                     version = installed
                     if (mapster.get('update_available') is True and mapster.get('files_present') is True
                             and mapster.get('runtime_verified') is True):
-                        offers.append(dict(action='update', id=release, version='1.2.8'))
+                        offers.append(dict(action='update', id=release, version='1.2.9'))
             if mapster.get('lifecycle_release') == INDUSTRIAL_RELEASE and not mapster.get('stock'):
                 release, version = INDUSTRIAL_RELEASE, '1.2.6'
             if mapster.get('lifecycle_release') == INDUSTRIAL_START:
@@ -955,7 +967,7 @@ def receiver_lifecycle(report, packages):
                 and mapster.get('startup_interrupted') is True):
             from .mapster_status import SHARED_RELEASE
             widget('mapster', 'interrupted', None,
-                   [dict(action='recover', id=SHARED_RELEASE, version='1.2.8')], ('recover',))
+                   [dict(action='recover', id=SHARED_RELEASE, version='1.2.9')], ('recover',))
         else:
             widget('mapster', mapster_state, installed, offers)
         if importable:

@@ -1299,12 +1299,13 @@ tar -xf - -C "$stage"
         connected = classic_pair('1.2.11')
         predecessor = classic_pair('1.2.12')
         display = classic_pair('1.2.13')
+        rack = classic_pair('1.2.14')
         root = '/usrdata/ascent/native-widgets-v1'
         # The worker validates its supervisor, checksums and ownership before
         # every operation. A foreign paired receipt forbids even an unload. The
-        # 1.2.12 and 1.2.13 predecessor receipts are recognised for in-place upgrade.
+        # 1.2.12 through 1.2.14 predecessor receipts are recognised for in-place upgrade.
         guard = boot_guard + '\n' + pair.probe().rstrip() + ' >/dev/null\n' + (
-            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || test "$previous" = {connected.digest} || test "$previous" = {predecessor.digest} || test "$previous" = {display.digest} || exit 71\n')
+            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || test "$previous" = {connected.digest} || test "$previous" = {predecessor.digest} || test "$previous" = {display.digest} || test "$previous" = {rack.digest} || exit 71\n')
         worker = 'classic-picker-lifecycle.sh'
         with ZipFile(BytesIO(kit)) as archive:
             if action != 'load':
@@ -1340,6 +1341,11 @@ elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {display.digest} ]
 {display.verify(root)}
     ) >/dev/null
     echo PICKER_CLASSIC_DISPLAY
+elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {rack.digest} ]; then
+    (
+{rack.verify(root)}
+    ) >/dev/null
+    echo PICKER_CLASSIC_RACK
 elif [ "$state" = PICKER_CLASSIC_ABSENT ] && [ "$previous" != absent ]; then
     echo PICKER_CLASSIC_PARTIAL
 else
@@ -1364,6 +1370,10 @@ elif [ "$previous" = {predecessor.digest} ]; then
 elif [ "$previous" = {display.digest} ]; then
     (
 {display.remove(root)}
+    ) >/dev/null
+elif [ "$previous" = {rack.digest} ]; then
+    (
+{rack.remove(root)}
     ) >/dev/null
 else
     (
@@ -1443,6 +1453,10 @@ elif [ "$previous" = {predecessor.digest} ]; then
 elif [ "$previous" = {display.digest} ]; then
     (
 {pair.commit(root, display.digest)}
+    ) >/dev/null
+elif [ "$previous" = {rack.digest} ]; then
+    (
+{pair.commit(root, rack.digest)}
     ) >/dev/null
 fi
 """
