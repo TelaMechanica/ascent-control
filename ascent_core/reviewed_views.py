@@ -684,6 +684,9 @@ def read_picker(url):
         return json.loads(response.read(16385))
 
 class PickerRuntimeView:
+    def __init__(self, visibility=None):
+        self.visibility = visibility
+
     def read_t2(self):
         try:
             return read_picker(fleet_url)
@@ -743,9 +746,10 @@ class PickerRuntimeView:
 
     def compare_and_swap(self, text, expected_digest):
         from types import SimpleNamespace
-        request = Request(config_apply_url, data=json.dumps({
-            'configuration': text, 'expected_digest': expected_digest,
-        }).encode(), headers={'X-Ascent-Widget-Read': runtime_token, 'Content-Type': 'application/json'})
+        change = {'configuration': text, 'expected_digest': expected_digest}
+        if self.visibility is not None:
+            change['visible'] = self.visibility
+        request = Request(config_apply_url, data=json.dumps(change).encode(), headers={'X-Ascent-Widget-Read': runtime_token, 'Content-Type': 'application/json'})
         try:
             with opener.open(request, timeout=45) as response:
                 result = json.loads(response.read(8193))
@@ -790,10 +794,12 @@ def picker_attach_capabilities(report):
 runtime_view = PickerRuntimeView()
 if config_apply_url:
     def apply_picker(body, _receiver):
-        if set(body) != {'expected_digest', 'target_powered'} or body['target_powered'] is not True:
+        if (set(body) - {'visible'} != {'expected_digest', 'target_powered'}
+                or body['target_powered'] is not True
+                or ('visible' in body and type(body['visible']) is not bool)):
             raise ValueError('Confirm the selected receiver before applying Picker configuration.')
         try:
-            return picker_app.config_apply(body, runtime_view)
+            return picker_app.config_apply(body, PickerRuntimeView(body.get('visible')))
         except OSError as error:
             return {'ok': False, 'reason': str(error)}
 
@@ -968,12 +974,17 @@ def read_settings(url, body, message):
         return {'ok': False, 'message': message}
 
 def submit_settings(url, body, message='Save was not confirmed. Read Settings before trying again.', *, timeout=65):
+    from urllib.error import HTTPError
     request = Request(url, data=json.dumps(body).encode(), headers={
         'X-Ascent-Widget-Read': network_token, 'Content-Type': 'application/json',
     })
     try:
         with network_opener.open(request, timeout=timeout) as response:
             return json.loads(response.read(4097))
+    except HTTPError as error:
+        if error.code == 423 and url == startup_save_url:
+            return {'ok': False, 'message': 'Save refused. Receiver busy. Refresh Network when the current operation finishes.'}
+        return {'ok': False, 'message': message}
     except (OSError, ValueError):
         return {'ok': False, 'message': message}
 
@@ -1120,6 +1131,7 @@ class _NetRunnerNetwork:
         closed = self.closed = Event()
         guard = Lock()
         writer = Lock()
+        startup_pending = Event()
 
         def check_view():
             if closed.is_set():
@@ -1240,14 +1252,22 @@ class _NetRunnerNetwork:
                         or len(tokens) != 1 or not compare_digest(tokens[0].encode('latin1'), token.encode('ascii'))):
                     self.send_error(403)
                     return
+                if read_request and startup_pending.is_set():
+                    self.send_error(409)
+                    return
                 # A startup save can follow an in-flight background read. Reserve
                 # the only writer before waiting, so duplicate saves never queue.
                 if write_request and not writer.acquire(blocking=False):
-                    self.send_error(409)
+                    self.send_error(423 if self.path == '/startup-save' else 409)
                     return
+                startup = write_request and self.path == '/startup-save'
+                if startup:
+                    startup_pending.set()
                 try:
                     self.dispatch_request(read_request, write_request, lengths, guard)
                 finally:
+                    if startup:
+                        startup_pending.clear()
                     if write_request:
                         writer.release()
 
@@ -1267,10 +1287,15 @@ class _NetRunnerNetwork:
                 else:
                     locked = guard.acquire(timeout=5) if picker_observation else guard.acquire(blocking=False)
                 if not locked:
-                    self.send_error(409)
+                    self.send_error(423 if self.path == '/startup-save' else 409)
                     return
                 try:
                     check_view()
+                    # Lock wake order is unspecified. A new poll that wins
+                    # the guard must yield before it starts receiver I/O.
+                    if read_request and startup_pending.is_set():
+                        self.send_error(409)
+                        return
                     if write_request:
                         self.connection.settimeout(5)
                         try:

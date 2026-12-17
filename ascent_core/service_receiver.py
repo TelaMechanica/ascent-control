@@ -2626,13 +2626,16 @@ class ReceiverService:
         guard = _picker_config_guard(target)
         classic = target.device_name == 'Ascent_VRX'
         if change is not None:
-            if not isinstance(change, dict) or set(change) != {'configuration', 'expected_digest'}:
+            if (not isinstance(change, dict) or set(change) - {'visible'} != {'configuration', 'expected_digest'}
+                    or ('visible' in change and type(change['visible']) is not bool)):
                 raise AccessDenied('PICKER_CONFIG_INVALID')
             text, expected = change['configuration'], change['expected_digest']
             if expected is not None and (
                     not isinstance(expected, str) or not re.fullmatch(r'[a-f0-9]{64}', expected)):
                 raise AccessDenied('PICKER_CONFIG_DIGEST_INVALID')
             configured = picker_configuration_candidates(text)
+            if 'visible' in change and text.splitlines()[8] != f"display_hidden {int(not change['visible'])}":
+                raise AccessDenied('PICKER_CONFIG_CONFLICT')
             selected = self.picker_view_fleet(reviewed_target=reviewed_target)
             if configured - set(selected['candidates']):
                 raise AccessDenied('PICKER_FLEET_CHANGED')
@@ -2658,11 +2661,11 @@ class ReceiverService:
                 current = self._read_picker_config(enrollment, guard=guard)
                 if hashlib.sha256(current.encode('ascii')).hexdigest() != expected:
                     raise AccessDenied('PICKER_CONFIG_CONFLICT')
-                # Receiver visibility is owned by the manager. A saved config
-                # Apply must never override an operator's prior Show or Hide.
+                # Rack-only edits preserve the receiver's last Show or Hide.
                 newline = '\r\n' if current.partition('\n')[0].endswith('\r') else '\n'
                 lines = text.splitlines()
-                lines[8] = current.splitlines()[8]
+                if 'visible' not in change:
+                    lines[8] = current.splitlines()[8]
                 text = newline.join(lines) + newline
             return self._write_picker_config(enrollment, text, expected, classic=classic)
 

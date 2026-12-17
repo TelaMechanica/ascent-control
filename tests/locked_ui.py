@@ -3,7 +3,7 @@
 from pathlib import Path
 import hashlib
 ROOT=Path(__file__).resolve().parents[1]/"runtime/www"
-LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': 'c963c92ec58d81c56d08533fb9433febdf30dbd51c0b3a30360540a207e19d3c', 'app.js': '2cfce2ea04dab1f16c829256e427da60da41284b91153945a5ac99c8986502d7', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65', 'domains/widget_catalog.js': '99d2da20286d0b0e9bf1ada0eb3a6b857f8b5010c6db643412d20dad2e525d2f'}
+LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': 'c963c92ec58d81c56d08533fb9433febdf30dbd51c0b3a30360540a207e19d3c', 'app.js': '7af66761b2b28180bb373380e6bd825028aa67282d46e979cb0565ae6be0150b', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65', 'domains/widget_catalog.js': '99d2da20286d0b0e9bf1ada0eb3a6b857f8b5010c6db643412d20dad2e525d2f'}
 # 2026-12-15: retry busy status reads only and distinguish session failures.
 # 2026-12-15: remove the clock row and explain widget status and panel ownership.
 # 2026-12-15: gate optional Tracker controls on the active receiver.
@@ -302,3 +302,6 @@ PREVIOUS_PINS.append(('domains/widget_catalog.js', '31a71769799bcb8f085ef5304bcc
 
 # 2026-12-17 Add specific Picker-classic upgrade reasons (step/load/layout) to the catalog error map.
 PREVIOUS_PINS.append(('domains/widget_catalog.js', '77f2527e607c3e08bd22e2537fd6cbfa50f048c4d30e5f53d5cb403258ff1e7e'))
+
+# 2026-12-17: confirm selected draft geometry and explain Picker visibility.
+PREVIOUS_PINS.append(('app.js','2cfce2ea04dab1f16c829256e427da60da41284b91153945a5ac99c8986502d7'))

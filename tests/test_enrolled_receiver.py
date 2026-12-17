@@ -2091,3 +2091,45 @@ def test_vrx_stream_recognition_is_independent_of_radio_or_asset_status(digest, 
     assert result.get('running_profile') == expected
     assert result['wifi_assets'] == 'absent'
     assert 'card_radio' not in result
+
+
+@pytest.mark.parametrize('device', ['Ascent_VRX', 'Ascent_VRX_max_WF', 'Ascent_VRX_max_HF'])
+@pytest.mark.parametrize('visible', [False, True])
+def test_picker_explicit_visibility_requires_matching_projection(monkeypatch, device, visible):
+    from contextlib import nullcontext
+    from hashlib import sha256
+    from ascent_core.service_receiver import picker_config_command
+
+    target = SimpleNamespace(binding=ReceiverBinding(1, 'fixture', 'attached'),
+                             device_name=device, serial_number='fixture',
+                             hardware='FPV-Ascent-Gnd-485-V1.1-1.0', firmware='fixture',
+                             host='fixture', source_ip=None)
+    prefix = ('ascent_picker_rt v1\nhold_ms 0\nrc_channel 1\nrc_enabled 0\n'
+              'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden ')
+    old = prefix + str(int(visible)) + '\n'
+    new = prefix + str(int(not visible)) + '\n'
+    digest = sha256(old.encode()).hexdigest()
+    sent = []
+
+    def run(enrollment, command, timeout):
+        sent.append(command)
+        return {'rc': 0, 'stdout': 'PICKER_CONFIG_OK\n'}
+
+    service = ReceiverService(selector=SimpleNamespace(capture=lambda: target), credentials=None,
+                              enrollments=None, transport=SimpleNamespace(_run_reviewed_widget_command=run),
+                              enabled=lambda: True)
+    monkeypatch.setattr(service, 'enrolled', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    monkeypatch.setattr(service, 'picker_view_fleet', lambda **_: {'candidates': []})
+    monkeypatch.setattr(service, '_read_picker_config', lambda *a, **kw: old)
+    binding = service.picker_view_binding()
+    change = dict(configuration=new, expected_digest=digest)
+    for length in range(9):
+        truncated = ''.join(new.splitlines(keepends=True)[:length])
+        with pytest.raises(AccessDenied, match='PICKER_CONFIG_INVALID'):
+            service.picker_view_config(reviewed_target=binding, change=dict(change, configuration=truncated, visible=visible))
+    for invalid in (not visible, 1, None):
+        with pytest.raises(AccessDenied):
+            service.picker_view_config(reviewed_target=binding, change=dict(change, visible=invalid))
+    for edit in (change, dict(change, visible=visible)):
+        assert service.picker_view_config(reviewed_target=binding, change=edit)['ok']
+    assert sent == [picker_config_command(text, digest, classic=device == 'Ascent_VRX') for text in (old, new)]

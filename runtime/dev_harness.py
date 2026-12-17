@@ -7204,12 +7204,15 @@ class Handler(SimpleHTTPRequestHandler):
                     except (AccessDenied, CredentialError):
                         raise ValueError('Selected receiver cannot open NetRunner') from None
 
+                    class ReceiverBusy(AccessDenied):
+                        """The operation has not started."""
+
                     def read_receiver(operation):
                         if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
-                            raise AccessDenied('DEVICE_BUSY')
+                            raise ReceiverBusy('DEVICE_BUSY')
                         try:
                             if DEVICE_OPERATION_STATE.get('active'):
-                                raise AccessDenied('DEVICE_BUSY')
+                                raise ReceiverBusy('DEVICE_BUSY')
                             return operation()
                         finally:
                             DEVICE_MUTATION_LOCK.release()
@@ -7374,6 +7377,8 @@ class Handler(SimpleHTTPRequestHandler):
                             try:
                                 return read_receiver(lambda: policy(service, binding, library, pins,
                                     change.get('expected_boot_id'), check_view, change, package=usb_package))
+                            except ReceiverBusy:
+                                return dict(ok=False, message='Save refused. Receiver busy. Refresh Network when the current operation finishes.')
                             except (ValueError, AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                                 return dict(ok=False, message='Wi-Fi startup change unconfirmed. Refresh Network before retrying.')
 

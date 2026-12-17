@@ -3,7 +3,8 @@ const vm=require('vm');
 const {boot}=require('./public_ui_render_check.cjs');
 
 async function main(){
-  const ctx=boot({window:{confirm:()=>true}});
+  const prompts=[];
+  const ctx=boot({window:{confirm:message=>{prompts.push(message);return true;}}});
   vm.runInContext(`
     render=()=>{}; globalThis.calls=[];
     state.layout={doc:{display_profile:'custom-1920x1080',custom_profiles:[],widgets:[],
@@ -24,6 +25,8 @@ async function main(){
     bindLayoutEditor();
   `,ctx);
   await ctx.document.querySelector('#layoutApply').onclick();
+  assert.match(prompts[0], /Picker placement at 10, 20 .*600×90.*1920×1080/);
+  assert.match(vm.runInContext('layoutApplyPanel()',ctx), /show or hide the bar/);
   assert.strictEqual(vm.runInContext('calls.length',ctx),2);
   assert.strictEqual(vm.runInContext('calls[1].body.widget_id',ctx),'picker');
   assert.strictEqual(vm.runInContext('calls[1].body.expected_target.device_id',ctx),'fixture');

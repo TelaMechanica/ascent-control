@@ -6515,6 +6515,9 @@ function layoutProfilePanel(){
 function layoutApplyPanel(){
   const L=layoutState(); const d=L.doc||{};
   let body=L.adapt?notice('Save or cancel the display profile preview before applying to the receiver.','warn'):'';
+  if(!L.adapt) body+=notice(L.sel==='picker'
+    ? 'Apply saves the draft here and sends Picker position and size. To show or hide the bar, use Advanced in Picker and apply its config.'
+    : 'Apply saves the draft here and sends the selected map’s position, size and opacity.');
   if(L.applied) body+=notice(esc(L.applied),'ok');
   if(L.result) body+=notice('APPLY RESULT — '+safeErr(L.result),'error');
   if(L.applyDetails?.length){
@@ -6964,12 +6967,16 @@ function bindLayoutEditor(){
     const snapshot=L.discovery, context=L.discoveryContext;
     const reviewedTarget=snapshot?.receiver, reviewedBoot=snapshot?.boot_id;
     if(!reviewedTarget?.device_id||!reviewedBoot||context!==pickerResultContext()){
-      L.error='Refresh widget status for the selected receiver before applying.'; render(); return;
+      L.error='Use Refresh Widget Status or Retry Widget Status under Receiver Widgets before applying.'; render(); return;
     }
     if(!snapshot.widgets?.some(w=>w.id===(isMap?'mapster':'picker')&&w.receiver_state==='running')){
       L.error=(isMap?'Mapster':'Picker')+' is not confirmed running on this receiver.'; render(); return;
     }
-    if(!window.confirm(`Apply ${isMap?'Mapster placement and opacity':'Picker placement'} to ${reviewedTarget.device_name} (serial ${reviewedTarget.serial_number})?`))return;
+    const geometry=L.draft.widgets.find(w=>w.id===widgetId)?.geometry_px;
+    if(!geometry){ L.error='Select a widget in the current draft.'; render(); return; }
+    const profile=layoutProfile();
+    const dimensions=profile?.usable?` on the ${profile.width}×${profile.height} draft`:'';
+    if(!window.confirm(`Apply ${isMap?'Mapster placement and opacity':'Picker placement'} at ${geometry.x}, ${geometry.y} (${geometry.w}×${geometry.h})${dimensions} to ${reviewedTarget.device_name} (serial ${reviewedTarget.serial_number})?`))return;
     L.busy=true; L.result=null; L.applied=null; L.applyDetails=null; render();
     const saved=await layoutPost('',{display_profile:L.draft.display_profile,
                                      custom_profiles:L.draft.customs,
@@ -6983,7 +6990,7 @@ function bindLayoutEditor(){
     L.applyDetails=d?.results||null;
     L.busy=false;
     // A refusal is the adapter's own words, never a message composed here.
-    if(!d){ L.result=L.error; }
+    if(!d){ L.result='Saved locally. Receiver placement unconfirmed. '+L.error; }
     else if(d.applied){
       const done=(d.results||[]).flatMap(x=>x.applied).join(', ');
       L.result=null;

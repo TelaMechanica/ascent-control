@@ -529,3 +529,120 @@ def test_unverified_session_or_model_cannot_supply_receiver_versions_or_actions(
         assert row['receiver_state'] == 'unknown'
         assert row['receiver_payload_version'] is None
         assert all(not op['available'] and not op['offers'] for op in row['operations'].values())
+
+
+@pytest.mark.parametrize('case', ['save', 'closed', 'changed', 'timeout', 'busy'])
+def test_startup_save_during_network_read(monkeypatch, case):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Lock
+    from urllib.error import HTTPError
+    from urllib.request import Request, build_opener, ProxyHandler
+    from ascent_core import reviewed_views as views
+
+    reading, waiting, release = Event(), Event(), Event()
+    resume_save = Event()
+    writes = []
+    target = ['original']
+
+    class Guard:
+        def __init__(self):
+            self.lock = Lock()
+
+        def acquire(self, *args, **kwargs):
+            if kwargs.get('timeout') == 20:
+                waiting.set()
+                if case == 'timeout':
+                    return False
+                if case == 'save':
+                    assert resume_save.wait(6)
+            return self.lock.acquire(*args, **kwargs)
+
+        def release(self):
+            self.lock.release()
+
+    def read():
+        reading.set()
+        assert release.wait(6)
+        return {'ok': True}
+
+    def save(body, check):
+        check()
+        if target[0] != 'original':
+            raise views.AccessDenied('RECEIVER_BINDING_CHANGED')
+        if case == 'busy':
+            raise views.AccessDenied('DEVICE_BUSY')
+        writes.append(body)
+        return {'ok': True}
+
+    monkeypatch.setattr(views, 'Lock', Guard)
+    bridge = views._NetRunnerNetwork(read, save_startup=save)
+
+    def request(write=False):
+        key = 'STARTUP_SAVE' if write else 'NETWORK'
+        req = Request(bridge.env[f'ASCENT_NETRUNNER_{key}_URL'], b'{}' if write else None,
+                      {'Content-Type': 'application/json',
+                       'X-Ascent-Widget-Read': bridge.env['ASCENT_NETRUNNER_NETWORK_TOKEN']})
+        try:
+            with build_opener(ProxyHandler({})).open(req, timeout=8) as response:
+                return response.status
+        except HTTPError as error:
+            return error.code
+
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            try:
+                status = pool.submit(request)
+                assert reading.wait(2)
+                pending = pool.submit(request, True)
+                assert waiting.wait(2)
+                if case == 'closed':
+                    bridge.closed.set()
+                elif case == 'changed':
+                    target[0] = 'other'
+                elif case == 'save':
+                    assert request(True) == 423
+                    # Force a poll into the gap after the first read releases
+                    # its lock, before the queued writer can acquire it.
+                    release.set()
+                    assert status.result() == 200
+                    assert request() == 409
+                assert not writes
+            finally:
+                release.set()
+                resume_save.set()
+            assert status.result() == (409 if case == 'closed' else 200)
+            assert pending.result() == (200 if case == 'save' else 423 if case == 'timeout' else 409)
+            assert writes == ([{}] if case == 'save' else [])
+    finally:
+        bridge.close()
+
+
+@pytest.mark.parametrize('visibility', [None, True, False])
+def test_reviewed_picker_forwards_only_explicit_visibility(monkeypatch, visibility):
+    import sys
+    from types import SimpleNamespace
+    from ascent_core import reviewed_views as views
+
+    received = []
+    digest = 'a' * 64
+    widget = SimpleNamespace(POST_ROUTES={}, GET_ROUTES={})
+
+    def apply(body, receiver):
+        return receiver.compare_and_swap('fixture', body['expected_digest'])
+
+    monkeypatch.setitem(sys.modules, 'picker_app', SimpleNamespace(config_apply=apply))
+    monkeypatch.setitem(sys.modules, 'caddx_picker_runtime', SimpleNamespace())
+    bridge = views._NetRunnerNetwork(lambda: {}, picker_config=lambda data: received.append(data) or {'ok': True})
+    try:
+        exec(views._PICKER_RUNTIME, {'os': SimpleNamespace(environ=bridge.env.copy()), 'widget_server': widget})
+        send = widget.POST_ROUTES['/api/picker/config/apply']
+        body = dict(expected_digest=digest, target_powered=True)
+        with pytest.raises(ValueError):
+            send(dict(body, visible=1), None)
+        expected = dict(configuration='fixture', expected_digest=digest)
+        if visibility is not None:
+            body['visible'] = expected['visible'] = visibility
+        assert send(body, None).ok
+        assert received == [expected]
+    finally:
+        bridge.close()
