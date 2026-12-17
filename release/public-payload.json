@@ -1836,7 +1836,7 @@
     "tests/test_mapster_max_lifecycle.py": "4a5ea9447201f144fb3f3a03753a8743e1b3a78a4172823f9e692d570be100e1",
     "tests/test_mapster_rc_recovery.py": "700268c7d89d3e3361d7da3433de92ed456eea30e39f80e3e8ee22be6202655c",
     "tests/test_mapster_unified.py": "69706c8542b5429e1c89778698ba15450fd2423083a4f590e3de5f174d9317be",
-    "tests/test_mapster_vrx_manager.py": "846bee93701179ea87d82211f85365e0c65b24987148b8a9b5ff643543b57707",
+    "tests/test_mapster_vrx_manager.py": "bf9042f4933020d1ee1d20689b455709f6aaa34c7e7f3ac0a35c9f2196d3a6ee",
     "tests/test_max_ethernet.py": "318879d56aada9022604a049b9d930d24ae39ba7a0802d82334b4e1c34203c36",
     "tests/test_max_rtc_handoff.py": "f231083e84ac29e15102df42a39367007283c54b142f65dcce53909974997ebd",
     "tests/test_max_wf_commission.py": "743ac99d0b4fc7cb7772ae000196c2e7e4b56314f916fb15fc3f4572f97f9295",

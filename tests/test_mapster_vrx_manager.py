@@ -271,7 +271,7 @@ def test_industrial_picker_pause_fence(tmp_path, change):
 def test_shared_upgrade_pins_program_payload_and_never_replays(monkeypatch):
     from hashlib import sha256
     import subprocess
-    data = b'z' * 225280
+    data = b'z' * 235520
     monkeypatch.setattr(mapster_shared, 'HOST_TRANSFER', sha256(data).hexdigest())
     command = mapster_shared.upgrade_command(BOOT)
     subprocess.run(['sh', '-n'], input=command, text=True, check=True)
@@ -459,6 +459,7 @@ def test_idle_mapster_requires_live_engine_and_explained_idle(tmp_path, firmware
 def test_interrupted_shared_startup_only_offers_recovery(monkeypatch, tmp_path):
     from ascent_core.picker_unload import CLASSIC_PICKER_RELEASE
     svc = Mock()
+    svc.apply_picker_classic_action.return_value = None
     svc.widget_manager_session.return_value = SimpleNamespace(selection_epoch=4), SESSION
     svc.netrunner_widget_status.return_value = dict(receiver=TARGET)
     svc.picker_classic_inventory.return_value = dict(state='Interrupted', startup_interrupted=True)
