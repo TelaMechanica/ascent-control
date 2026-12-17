@@ -425,9 +425,9 @@ def test_widget_release_offers_match_receiver_profile_and_session(name, firmware
         return receiver_lifecycle(report, [])['widgets'][widget]['operations'][action]['offers']
 
     if family == 'classic':
-        report['picker_inventory'].update(version='1.2.18' if loaded else None, unload_available=loaded)
+        report['picker_inventory'].update(version='1.2.19' if loaded else None, unload_available=loaded)
         assert offers('picker') == [
-            {'release_id': 'picker-classic-1.2.18', 'receiver_payload_version': '1.2.18'}]
+            {'release_id': 'picker-classic-1.2.19', 'receiver_payload_version': '1.2.19'}]
         report['picker_inventory'][action + '_available'] = False
         assert offers('picker') == []
         assert offers('mapster') == [

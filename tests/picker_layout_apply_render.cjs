@@ -33,6 +33,17 @@ async function main(){
   assert.strictEqual(vm.runInContext('calls[1].body.confirm',ctx),true);
   assert(vm.runInContext('state.layout.applied',ctx).includes('move, resize'));
   const apply=()=>ctx.document.querySelector('#layoutApply').onclick();
+  vm.runInContext("calls.length=0; layoutSelected().geometry_px={x:376,y:600,w:456,h:48}",ctx);
+  const confirm=ctx.window.confirm;
+  ctx.window.confirm=()=>false;
+  await apply();
+  assert.strictEqual(vm.runInContext("layoutSelected().geometry_px.h",ctx),48);
+  assert.strictEqual(vm.runInContext("calls.length",ctx),0);
+  ctx.window.confirm=confirm;
+  await apply();
+  assert.match(prompts.at(-1),/456×48.*\n.*376, 600 .*456×90/);
+  assert.strictEqual(vm.runInContext("calls[0].body.widgets[0].geometry_px.h",ctx),90);
+  assert.strictEqual(vm.runInContext("calls[1].body.widget_id",ctx),'picker');
   vm.runInContext(`
     calls.length=0;
     state.layout.sel='map-main';

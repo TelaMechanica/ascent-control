@@ -70,6 +70,7 @@ PICKER_RELEASE = PairedRelease(
 
 # Keep old views identifiable, but never give a legacy unload provider write access.
 _PICKER_MAX_PRESENTATIONS = {
+    'ascent-picker-bench-ac42867.zip': 'de5c188e64eb99752b063076e6bd215cbc533084c06f9e8e0a4b1993dd030e3e',
     'ascent-picker-bench-00540ac.zip': '351558ae99faa4424dcf92fb37df9c71ba8652a05c8c4004d6a3ccf53a7fcfa1',
     'ascent-picker-bench-fada315.zip': '99d976beccc28a1c414037c889001bf3f5a142e361c19cacd8346b0042208ec7',
     'ascent-picker-bench-649f350.zip': '663d06682f9f1e35f398fa64f5ce01ccac9e6de5328857891f3302841fb917a5',
@@ -99,6 +100,8 @@ EXTRA_RELEASES = {}
 def releases():
     return {PICKER_RELEASE.version: PICKER_RELEASE,
             CLASSIC_VERSION: replace(PICKER_RELEASE, version=CLASSIC_VERSION,
+                                     provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-ac42867.zip']),
+            '1.2.18': replace(PICKER_RELEASE, version='1.2.18',
                                      provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-00540ac.zip']),
             '1.2.17': replace(PICKER_RELEASE, version='1.2.17',
                                      provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-fada315.zip']),
@@ -423,7 +426,15 @@ def lock_commands(owner, token):
 
 # First-generation revision 16. The running owner is a component, never a
 # paired desktop version until a receiver receipt and all three files match.
-CLASSIC_VERSION = '1.2.18'
+CLASSIC_VERSION = '1.2.19'
+OSD_KIT = 'ascent-picker-classic-lifecycle-1.2.19.zip'
+OSD_HOST = 'picker-supervisor-1.2.19.zip'
+OSD_STAGE = 'picker-transition-1.2.19.zip'
+OSD_ARCHIVES = {
+    'ascent-picker-classic-lifecycle-1.2.19.zip': '8fcf1094e83eb7da594e2eaf2d932a859d35607b123db285c226a3da2056a8f6',
+    'picker-supervisor-1.2.19.zip': '091774a75e5c51c4f01e46df3a347dadfd693666feb94e33a127cd236a934c05',
+    'picker-transition-1.2.19.zip': 'd9bc154cf198cba4f80f70c569339302b00edad6f4bb074d2c9b0614cc6a282e',
+}
 CLASSIC_PACKAGE = f'ascent-picker-{CLASSIC_VERSION}.zip'
 CLASSIC_PICKER_RELEASE = f'picker-classic-{CLASSIC_VERSION}'
 LEGACY_ARCHIVES = {
@@ -444,16 +455,23 @@ CLASSIC_ARCHIVES = {
     CLASSIC_STARTUP_WORKER: 'e95a1b492333ae47cb4d1eeed8c40c4680c6c0153a9558bdf42b06e11ff889bd',
     CLASSIC_STARTUP_KIT: 'ebddfd79c092f60d6b3b823ef7db1ce69f9ad7ef8408fcfbe604c70b42d39786',
 }
-CLASSIC_FILES = {
+PRIOR_FILES = {
     'ascent_picker_rt': '52a7c762d95dc13da22810e6c2b2c745a9d4dc7df02de8d77f38de11541a1ced',
     'ascent_picker_overlay': 'cffb0d28d1ca98ef7f3aecccd9d13459551950deef8ffc2fafa157d881931830',
     'ascent_picker_ipc_client': '88972c8684f66cd860fc30bd0f271686e44e1e8b0597df8615cae6eea1c99302',
 }
 
 
+CLASSIC_FILES = {
+    **PRIOR_FILES,
+    'ascent_picker_rt': '3701136b25f2a0c0fe997d4c43f7e9416f8a958042c51696398bd806b016b50c',
+    'ascent_picker_overlay': '37865b2eb3b5b5c327d087d270889c25370dc4807a8af899cb2c9f2e57f5dfa5',
+}
+
 #: The shared startup lifecycle each supported Picker widget version ships.
 _CLASSIC_LIFECYCLE = {
-    CLASSIC_VERSION: CLASSIC_PICKER_KIT,
+    CLASSIC_VERSION: OSD_KIT,
+    '1.2.18': CLASSIC_PICKER_KIT,
     '1.2.17': CLASSIC_PICKER_KIT,
     '1.2.15': CLASSIC_PICKER_KIT,
     '1.2.14': CLASSIC_PICKER_KIT,
@@ -470,8 +488,8 @@ def classic_pair(version=CLASSIC_VERSION):
     if version not in _CLASSIC_LIFECYCLE or not spec or spec[:2] != ('picker', version):
         raise AccessDenied('PICKER_REVIEWED_PACKAGE_REQUIRED')
     name = _CLASSIC_LIFECYCLE[version]
-    lifecycle = CLASSIC_ARCHIVES[name] if name in CLASSIC_ARCHIVES else LEGACY_ARCHIVES[name]
-    return PairedRelease('picker', 'classic', version, '1.2.0', spec[2].digest, lifecycle, CLASSIC_FILES)
+    lifecycle = OSD_ARCHIVES[name] if name == OSD_KIT else CLASSIC_ARCHIVES[name] if name in CLASSIC_ARCHIVES else LEGACY_ARCHIVES[name]
+    return PairedRelease('picker', 'classic', version, '1.2.0', spec[2].digest, lifecycle, CLASSIC_FILES if version == CLASSIC_VERSION else PRIOR_FILES)
 
 
 def _classic_assets(library, *, observation_only=False):
@@ -487,7 +505,7 @@ def _classic_assets(library, *, observation_only=False):
             try:
                 (Path(library) / source).lstat()
             except FileNotFoundError:
-                for prior in ('ascent-picker-1.2.17.zip', 'ascent-picker-1.2.15.zip', 'ascent-picker-1.2.14.zip', 'ascent-picker-1.2.13.zip', 'ascent-picker-1.2.12.zip', 'ascent-picker-1.2.11.zip', 'ascent-picker-1.2.10.zip'):
+                for prior in ('ascent-picker-1.2.18.zip', 'ascent-picker-1.2.17.zip', 'ascent-picker-1.2.15.zip', 'ascent-picker-1.2.14.zip', 'ascent-picker-1.2.13.zip', 'ascent-picker-1.2.12.zip', 'ascent-picker-1.2.11.zip', 'ascent-picker-1.2.10.zip'):
                     try:
                         (Path(library) / prior).lstat()
                     except FileNotFoundError:
@@ -503,7 +521,7 @@ def _classic_assets(library, *, observation_only=False):
 
 
 def read_classic_picker_kit(library):
-    return _classic_assets(library)[CLASSIC_PICKER_KIT]
+    return _classic_assets(library)[OSD_KIT]
 
 
 def read_prior_classic_status_kit(library):
@@ -519,6 +537,7 @@ def read_classic_picker_startup(library):
 #: startup version. A partial transition keeps its pre-transition payload, so
 #: this routes an interrupted prefix to the worker that completes it.
 CLASSIC_STARTUP_PAYLOADS = {
+    '71baf3022c331b48b9c3cb79cd408b8c0f40d576ade8f97a03f435c3e40a6df8': '1.2.13',
     '7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41': '1.2.10',
     'e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347': '1.2.11',
     '84c66b1f4619e5714a41d0c2f651b8eebd1cc3c69179e8ab58658c3626ba19e3': '1.2.12',
@@ -533,6 +552,7 @@ def read_classic_picker_transitions(library):
     """
     assets = _classic_assets(library)
     return {
+        'osd': (assets[OSD_HOST], assets[OSD_STAGE]),
         'kit': {'1.2.10': assets['classic-widget-startup-1.2.10.zip'],
                 '1.2.11': assets['classic-widget-startup-1.2.11.zip'],
                 '1.2.12': assets[CLASSIC_STARTUP_KIT]},

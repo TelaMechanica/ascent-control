@@ -6516,7 +6516,7 @@ function layoutApplyPanel(){
   const L=layoutState(); const d=L.doc||{};
   let body=L.adapt?notice('Save or cancel the display profile preview before applying to the receiver.','warn'):'';
   if(!L.adapt) body+=notice(L.sel==='picker'
-    ? 'Apply saves the draft here and sends Picker position and size. To show or hide the bar, use Advanced in Picker and apply its config.'
+    ? 'Picker accepts 160–1920 px wide and 90–400 px high. Apply saves the draft here and sends Picker position and size. To show or hide the bar, use Advanced in Picker and apply its config.'
     : 'Apply saves the draft here and sends the selected map’s position, size and opacity.');
   if(L.applied) body+=notice(esc(L.applied),'ok');
   if(L.result) body+=notice('APPLY RESULT — '+safeErr(L.result),'error');
@@ -6972,11 +6972,23 @@ function bindLayoutEditor(){
     if(!snapshot.widgets?.some(w=>w.id===(isMap?'mapster':'picker')&&w.receiver_state==='running')){
       L.error=(isMap?'Mapster':'Picker')+' is not confirmed running on this receiver.'; render(); return;
     }
-    const geometry=L.draft.widgets.find(w=>w.id===widgetId)?.geometry_px;
-    if(!geometry){ L.error='Select a widget in the current draft.'; render(); return; }
+    const selected=L.draft.widgets.find(w=>w.id===widgetId);
+    const geometry={...selected?.geometry_px};
+    if(!selected?.geometry_px){ L.error='Select a widget in the current draft.'; render(); return; }
     const profile=layoutProfile();
     const dimensions=profile?.usable?` on the ${profile.width}×${profile.height} draft`:'';
-    if(!window.confirm(`Apply ${isMap?'Mapster placement and opacity':'Picker placement'} at ${geometry.x}, ${geometry.y} (${geometry.w}×${geometry.h})${dimensions} to ${reviewedTarget.device_name} (serial ${reviewedTarget.serial_number})?`))return;
+    let adjustment='';
+    if(!isMap && (geometry.w<160||geometry.h<90||geometry.w>1920||geometry.h>400)){
+      if(!profile?.usable||profile.width<160||profile.height<90){
+        L.error='Picker needs a display at least 160 × 90 pixels.'; render(); return;
+      }
+      adjustment=`Picker cannot use ${geometry.w}×${geometry.h}. The receiver accepts 160–1920 px wide and 90–400 px high. Cancel to keep your draft.\n`;
+      geometry.w=Math.max(160,Math.min(geometry.w,1920,profile.width));
+      geometry.h=Math.max(90,Math.min(geometry.h,400,profile.height));
+      layoutFitWidget({geometry_px:geometry});
+    }
+    if(!window.confirm(`${adjustment}Apply ${isMap?'Mapster placement and opacity':'Picker placement'} at ${geometry.x}, ${geometry.y} (${geometry.w}×${geometry.h})${dimensions} to ${reviewedTarget.device_name} (serial ${reviewedTarget.serial_number})?`))return;
+    if(adjustment)selected.geometry_px=geometry;
     L.busy=true; L.result=null; L.applied=null; L.applyDetails=null; render();
     const saved=await layoutPost('',{display_profile:L.draft.display_profile,
                                      custom_profiles:L.draft.customs,

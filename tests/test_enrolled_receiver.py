@@ -1893,6 +1893,11 @@ def test_classic_picker_configuration_uses_running_industrial_owner(tmp_path, st
     from ascent_core.service_receiver import picker_configuration_candidates
     text = text.replace('\n', stored_eol)
     assert picker_configuration_candidates(text) == set()
+    for mode in ('0 1','1 0','1 1'):
+        assert picker_configuration_candidates(text + 'osd_mode ' + mode + stored_eol) == set()
+    for mode in ('2 1','-1 0','1 1 0','1 0\nosd_mode 0 1'):
+        with pytest.raises(AccessDenied, match='PICKER_CONFIG_INVALID'):
+            picker_configuration_candidates(text + 'osd_mode ' + mode + stored_eol)
     with pytest.raises(AccessDenied, match='PICKER_CONFIG_INVALID'):
         picker_configuration_candidates(text.replace('rc_channel', 'rc\r_channel'))
     digest_command = _CONFIG_DIGEST_COMMAND.replace(_OWNED_CONFIG_ROOT, _CLASSIC_CONFIG_GUARD)
@@ -1945,10 +1950,14 @@ def test_classic_picker_load_provisions_the_independent_host_on_a_factory_receiv
         {'state': 'Absent', 'load_available': True, 'factory_setup_required': True},
         {'state': 'Absent', 'load_available': True, 'shared_layout_verified': True},
         {'state': 'Loaded', 'version': '1.2.13', 'shared_layout_verified': True},
-        {'state': 'Loaded', 'version': '1.2.18', 'shared_layout_verified': True},
+        {'state': 'Loaded', 'version': '1.2.19', 'shared_layout_verified': True},
     ])
 
-    def host_step(reviewed_target, boot_id, startup):
+    def host_step(reviewed_target, boot_id, startup, transition=None):
+        if transition:
+            assert transition == 'upgrade' and startup == (b'osd', b'stage')
+            calls.append(('supervisor',))
+            return 'CLASSIC_WIDGET_STARTUP_VERIFIED'
         calls.append(('provision', boot_id))
         return 'CLASSIC_WIDGET_HOST_READY'
 
@@ -1960,6 +1969,8 @@ def test_classic_picker_load_provisions_the_independent_host_on_a_factory_receiv
                               enrollments=None, transport=SimpleNamespace(), enabled=lambda: True)
     monkeypatch.setattr(service, 'enrolled', lambda *_, **__: nullcontext(lease))
     monkeypatch.setattr(service, 'picker_classic_inventory', lambda **__: next(inventories))
+    monkeypatch.setattr(service, '_classic_host_version', lambda *_: '1.2.12')
+    monkeypatch.setattr(picker_unload, 'read_classic_picker_transitions', lambda _: {'osd': (b'osd', b'stage')})
     monkeypatch.setattr(service, '_classic_widget_host_step', host_step)
     monkeypatch.setattr(service, '_classic_picker_step', picker_step)
     monkeypatch.setattr(picker_unload, 'read_classic_picker_kit', lambda _: b'kit')
@@ -1969,7 +1980,7 @@ def test_classic_picker_load_provisions_the_independent_host_on_a_factory_receiv
         reviewed_target=(target.binding, service._widget_target_document(target)), library='lib',
         boot_id='00000000-0000-0000-0000-000000000001', action='install')
     # Host provisioned exactly once, before the Picker load, on Load (not activation).
-    assert calls == [('provision', '00000000-0000-0000-0000-000000000001'), ('load',)]
+    assert calls == [('provision', '00000000-0000-0000-0000-000000000001'), ('supervisor',), ('load',)]
 
 
 def test_classic_picker_load_fails_closed_when_host_setup_does_not_become_loadable(monkeypatch):

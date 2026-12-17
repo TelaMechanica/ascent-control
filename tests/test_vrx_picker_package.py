@@ -139,7 +139,7 @@ def test_ascent_vrx_picker_verified_package(tmp_path, firmware, monkeypatch):
     # The shipped upgrade is the 1.2.11 -> 1.2.12 display transition. Its
     # predecessor kit (the exact 1.2.11 startup) is the rollback target and the
     # base the interrupted prefixes are built from.
-    with ZipFile(downloads / 'ascent-picker-1.2.12.zip') as previous:
+    with ZipFile(downloads / picker.CLASSIC_PACKAGE) as previous:
         old = previous.read('classic-widget-startup-1.2.11.zip')
     # Exercise each exact interrupted prefix through the real status and transfer
     # code, never through an unverified write to the installed tree. The transfer
@@ -159,6 +159,19 @@ def test_ascent_vrx_picker_verified_package(tmp_path, firmware, monkeypatch):
         receipt = ssh._provision_classic_widget_host(lease, (candidate, startup[1]), BOOT, transition=direction)
         assert receipt == dict(rc=0, stdout='CLASSIC_WIDGET_STARTUP_VERIFIED\n')
         with ZipFile(BytesIO(candidate)) as expected:
+            for key in expected.namelist():
+                assert (root/key).read_bytes() == expected.read(key)
+    osd = picker.read_classic_picker_transitions(library)['osd']
+    for prefix in (1, 2, 0):
+        with ZipFile(BytesIO(startup[0])) as earlier, ZipFile(BytesIO(osd[0])) as current:
+            for name in earlier.namelist():
+                replaced = ('native-start.sh', 'manifest.json')[:prefix]
+                (root/name).write_bytes((current if name in replaced else earlier).read(name))
+        if prefix:
+            step('status', 'STARTUP_INTERRUPTED')
+        receipt = ssh._provision_classic_widget_host(lease, osd, BOOT, transition='upgrade')
+        assert receipt == dict(rc=0, stdout='CLASSIC_WIDGET_STARTUP_VERIFIED\n')
+        with ZipFile(BytesIO(osd[0])) as expected:
             for key in expected.namelist():
                 assert (root/key).read_bytes() == expected.read(key)
     step('status', 'PICKER_CLASSIC_ABSENT')
@@ -189,9 +202,13 @@ def test_ascent_vrx_picker_verified_package(tmp_path, firmware, monkeypatch):
                              ('1.2.13', 'PICKER_CLASSIC_DISPLAY'),
                              ('1.2.14', 'PICKER_CLASSIC_RACK'),
                              ('1.2.15', 'PICKER_CLASSIC_SPARSE'),
-                             ('1.2.17', 'PICKER_CLASSIC_VISIBILITY')]:
+                             ('1.2.17', 'PICKER_CLASSIC_VISIBILITY'),
+                             ('1.2.18', 'PICKER_CLASSIC_PROGRESS')]:
         for action in ('load', 'unload'):
             step('load', 'PICKER_CLASSIC_LOAD_STAGED')
+            with ZipFile(library / picker.CLASSIC_PICKER_KIT) as prior:
+                for name in picker.PRIOR_FILES:
+                    (root/name).write_bytes(prior.read(name))
             (parent / '.picker-release-v1').write_text(picker.classic_pair(previous).document)
             step('status', marker)
             if action == 'load':
@@ -217,7 +234,7 @@ def test_prior_picker_kit_observes_only_and_never_masks_broken_current_import(tm
     service = ReceiverService(selector=None, credentials=None, enrollments=None, transport=None, enabled=lambda: True)
     calls = []
     def status(target, boot, kit, action):
-        expected = (picker.CLASSIC_ARCHIVES[picker.CLASSIC_PICKER_KIT] if (lib / picker.CLASSIC_PACKAGE).exists()
+        expected = (picker.OSD_ARCHIVES[picker.OSD_KIT] if (lib / picker.CLASSIC_PACKAGE).exists()
                     else picker.LEGACY_ARCHIVES['ascent-picker-classic-lifecycle-1.2.10.zip'])
         assert sha256(kit).hexdigest() == expected
         calls.append(action)

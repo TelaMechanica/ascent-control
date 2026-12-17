@@ -697,6 +697,7 @@ if [ -e "$client" ] || [ -L "$client" ]; then
     [ "${digest%% *}" = 88972c8684f66cd860fc30bd0f271686e44e1e8b0597df8615cae6eea1c99302 ] || exit 8
 fi
 """
+_PICKER_OSD_OWNER_SHA256 = '3701136b25f2a0c0fe997d4c43f7e9416f8a958042c51696398bd806b016b50c'
 _PICKER_CLASSIC_OWNER_SHA256 = '52a7c762d95dc13da22810e6c2b2c745a9d4dc7df02de8d77f38de11541a1ced'
 _PICKER_CLASSIC_OWNER_STATUS = r"""
 pids=$(pidof ascent_picker_rt 2>/dev/null) || exit 0
@@ -774,7 +775,7 @@ pids=$(pidof ascent_picker_rt) || exit 1
 set -- $pids
 [ "$#" -eq 1 ] && [ "$(readlink "/proc/$1/exe")" = "$engine" ] || exit 1
 sum=$(sha256sum "/proc/$1/exe") || exit 1
-[ "${sum%% *}" = """ + _PICKER_CLASSIC_OWNER_SHA256 + r""" ] || exit 1
+[ "${sum%% *}" = """ + _PICKER_CLASSIC_OWNER_SHA256 + r""" ] || [ "${sum%% *}" = """ + _PICKER_OSD_OWNER_SHA256 + r""" ] || exit 1
 """
 _CLASSIC_CONFIG_PATH = r"""
 for path in /usrdata/ascent /usrdata/ascent/widgets "$root"; do
@@ -826,7 +827,10 @@ def picker_configuration_candidates(text):
         'display_hidden 0', 'display_hidden 1',
     ):
         raise AccessDenied('PICKER_CONFIG_INVALID')
-    cells = iter(lines[9:])
+    first = 9
+    if len(lines)>9 and re.fullmatch(r'osd_mode [01] [01]', lines[9]):
+        first += 1
+    cells = iter(lines[first:])
     seen = set()
     for count, line in enumerate(cells, 1):
         if count > 8:
@@ -1876,7 +1880,7 @@ class ReceiverService:
                 or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected_boot_id)
                 or not isinstance(geometry, dict) or set(geometry) != {'x', 'y', 'w', 'h'}
                 or any(type(geometry[k]) is not int for k in geometry)
-                or not 160 <= geometry['w'] <= 1920 or not 90 <= geometry['h'] <= 1080):
+                or not 160 <= geometry['w'] <= 1920 or not 90 <= geometry['h'] <= 400):
             raise AccessDenied('LAYOUT_REQUEST_INVALID')
         binding = self.capture_mapster_view()
         if binding[1] != reviewed_target:
@@ -2337,7 +2341,7 @@ class ReceiverService:
         if state not in ('PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL', 'PICKER_CLASSIC_PAIRED',
                          'PICKER_CLASSIC_PRIOR', 'PICKER_CLASSIC_CONNECTED', 'PICKER_CLASSIC_PREDECESSOR',
                          'PICKER_CLASSIC_DISPLAY', 'PICKER_CLASSIC_RACK',
-                         'PICKER_CLASSIC_SPARSE', 'PICKER_CLASSIC_VISIBILITY'):
+                         'PICKER_CLASSIC_SPARSE', 'PICKER_CLASSIC_VISIBILITY', 'PICKER_CLASSIC_PROGRESS'):
             raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
         report = {'state': 'Runtime unavailable', **layout, 'unload_available': True}
         if state == 'PICKER_CLASSIC_PARTIAL':
@@ -2364,12 +2368,17 @@ class ReceiverService:
                 report.update(version='1.2.15', component_version='1.2.0', update_available=True)
             elif state == 'PICKER_CLASSIC_VISIBILITY':
                 report.update(version='1.2.17', component_version='1.2.0', update_available=True)
+            elif state == 'PICKER_CLASSIC_PROGRESS':
+                report.update(version='1.2.18', component_version='1.2.0', update_available=True)
             elif state == 'PICKER_CLASSIC_PAIRED':
                 from .picker_unload import CLASSIC_VERSION
                 report.update(version=CLASSIC_VERSION, component_version='1.2.0')
             else:
                 report['update_available'] = True
         elif runtime is None:
+            if state == 'PICKER_CLASSIC_PAIRED':
+                from .picker_unload import CLASSIC_VERSION
+                report.update(version=CLASSIC_VERSION, restart_required=True)
             report['load_available'] = True
         return report
 
@@ -2434,7 +2443,9 @@ class ReceiverService:
             version = self._classic_host_version(reviewed_target, boot_id)
             if version is None:
                 raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
-            for step in classic_startup_steps(version, 'upgrade', pieces):
+            steps = [] if version in ('1.2.12', '1.2.13') else classic_startup_steps(version, 'upgrade', pieces)
+            steps.append(pieces['osd'])
+            for step in steps:
                 result = self._classic_widget_host_step(reviewed_target, boot_id, step, transition='upgrade')
                 if result != 'CLASSIC_WIDGET_STARTUP_VERIFIED':
                     raise AccessDenied('WIDGET_HOST_SETUP_UNCONFIRMED')
@@ -2456,7 +2467,7 @@ class ReceiverService:
         offer = {'install': 'load_available', 'update': 'update_available', 'unload': 'unload_available'}[action]
         if not inventory or inventory.get(offer) is not True or not inventory.get('shared_layout_verified'):
             raise AccessDenied('PICKER_CLASSIC_LAYOUT_UNVERIFIED')
-        if loading and not factory and not inventory.get('legacy_supervisor'):
+        if loading and not inventory.get('legacy_supervisor'):
             migrate()
         result = self._classic_picker_step(reviewed_target, boot_id, kit, 'load' if loading else 'unload')
         if result != ('PICKER_CLASSIC_LOAD_STAGED' if loading else 'PICKER_CLASSIC_UNLOADED'):
@@ -2467,6 +2478,8 @@ class ReceiverService:
             if observed and observed.get('shared_layout_verified') is True:
                 if loading and (observed.get('state'), observed.get('version')) == ('Loaded', CLASSIC_VERSION):
                     return
+                if loading and observed.get('restart_required') and observed.get('version') == CLASSIC_VERSION:
+                    return {'reboot_required': True}
                 if not loading and observed.get('state') == 'Absent':
                     return
             if time.monotonic() >= deadline:
@@ -2495,7 +2508,7 @@ class ReceiverService:
                 or ('lifecycle' in fields and (fields['lifecycle'], fields.get('loaded')) != ('1', '1'))):
             return None
         report = {'state': 'Loaded'}
-        if result.get('owner_digest') == _PICKER_CLASSIC_OWNER_SHA256:
+        if result.get('owner_digest') in (_PICKER_CLASSIC_OWNER_SHA256, _PICKER_OSD_OWNER_SHA256):
             report['version'] = '1.2.0'
         return report
 
@@ -2647,7 +2660,7 @@ class ReceiverService:
             if classic and 'rc_enabled 1' in text.splitlines():
                 observed = self.picker_view_runtime(reviewed_target=reviewed_target, classic_owner=True)
                 fields = observed.get('runtime_text', '').split()
-                if (observed.get('owner_digest') != _PICKER_CLASSIC_OWNER_SHA256
+                if (observed.get('owner_digest') not in (_PICKER_CLASSIC_OWNER_SHA256, _PICKER_OSD_OWNER_SHA256)
                         or not fields or fields[0] != 'STATUS' or 'result=status' not in fields
                         or 'faulted=0' not in fields or 'busy=0' not in fields
                         or 'rc_fresh=1' not in fields or not {'rc_proto=1', 'rc_proto=2'}.intersection(fields)):

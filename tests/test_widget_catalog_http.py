@@ -658,7 +658,7 @@ def test_classic_picker_manager_verifies_lifecycle(server, monkeypatch, tmp_path
         return {'rc': 0, 'stdout': {'load': 'PICKER_CLASSIC_LOAD_STAGED', 'unload': 'PICKER_CLASSIC_UNLOADED'}[operation]}
 
     def provision(_enrollment, startup, observed_boot, *, transition):
-        assert startup == (b'host', b'worker') and observed_boot == boot
+        assert startup == (b'osd' if 'upgrade' in calls else b'host', b'worker') and observed_boot == boot
         assert transition == 'upgrade'
         calls.append(transition)
         return dict(rc=0, stdout='CLASSIC_WIDGET_STARTUP_VERIFIED')
@@ -673,9 +673,9 @@ def test_classic_picker_manager_verifies_lifecycle(server, monkeypatch, tmp_path
     monkeypatch.setattr(service, 'picker_classic_runtime', lambda **_: {'state': 'Loaded', 'version': '1.2.0'})
     monkeypatch.setattr(picker_unload, 'read_classic_picker_kit', lambda _library: b'reviewed')
     monkeypatch.setattr(picker_unload, 'read_classic_picker_startup', lambda _library: (b'host', b'worker'))
-    # From a 1.2.11 host the single upgrade step runs the 1.2.12 display worker.
+    # From a 1.2.11 host the display worker runs before the Picker supervisor upgrade.
     monkeypatch.setattr(picker_unload, 'read_classic_picker_transitions',
-                        lambda _library: {'kit': {'1.2.10': b'k10', '1.2.11': b'k11', '1.2.12': b'host'},
+                        lambda _library: {'osd': (b'osd', b'worker'), 'kit': {'1.2.10': b'k10', '1.2.11': b'k11', '1.2.12': b'host'},
                                           'stage': {'1.2.11': b's11', '1.2.12': b'worker'}})
     monkeypatch.setattr(app, '_receiver_service', lambda: service)
     monkeypatch.setattr(app.local_settings, 'widget_library_root', lambda: tmp_path)
@@ -693,7 +693,7 @@ def test_classic_picker_manager_verifies_lifecycle(server, monkeypatch, tmp_path
         'expected_target': identity, 'expected_boot_id': boot, 'expected_selection_epoch': 1,
     })
     assert (code, response['ok']) == ((200, True) if success else (409, False))
-    steps = ['upgrade', 'load'] if action != 'unload' else ['unload']
+    steps = ['upgrade', 'upgrade', 'load'] if action != 'unload' else ['unload']
     if layout and layout.startswith('PICKER_LEGACY_BOOT'):
         steps = ['load']
     assert calls == (['status', *steps, 'status'] if layout else ['status'])

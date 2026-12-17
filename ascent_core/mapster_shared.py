@@ -38,10 +38,13 @@ approved() {
 }
 # Only this identity is shared. Stock and Industrial use separate ownership.
 directory "$root" &&
-approved "$root/native-start.sh" df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507 || exit 3
+{ approved "$root/native-start.sh" df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507 ||
+  approved "$root/native-start.sh" 13c85c672112fbf1e1e2daa794c6cf1a35fb90b6d7ad9310f454ebcf6d65b74d; } || exit 3
 shared() {
     directory "$state" && regular "$root/.enabled" &&
-    { { approved "$root/manifest.json" dbe276b3a23d0ce169ec901c55b5301bbc02555a33e00cda05c6d23060264622 &&
+    { { approved "$root/manifest.json" a8b6292b8bff3644f0914fe24a176450e0815aed65444e7680f70efb467b7b72 &&
+        approved "$root/payload.sha256" 71baf3022c331b48b9c3cb79cd408b8c0f40d576ade8f97a03f435c3e40a6df8; } ||
+      { approved "$root/manifest.json" dbe276b3a23d0ce169ec901c55b5301bbc02555a33e00cda05c6d23060264622 &&
         approved "$root/payload.sha256" 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41; } ||
       { approved "$root/manifest.json" 2529ab691edb4a4e2263ec517b26fafc6bfa67c0a858f859ac82f39a312a0c8c &&
         approved "$root/payload.sha256" e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347; } ||
@@ -208,6 +211,11 @@ def interrupted_command(boot_id):
     """
     return 'set -eu\n' + classic_boot_guard(boot_id) + _CHECK + r"""
 directory "$state" && regular "$root/.enabled" || exit 5
+if approved "$root/native-start.sh" 13c85c672112fbf1e1e2daa794c6cf1a35fb90b6d7ad9310f454ebcf6d65b74d &&
+   approved "$root/payload.sha256" 84c66b1f4619e5714a41d0c2f651b8eebd1cc3c69179e8ab58658c3626ba19e3; then
+    echo STARTUP_INTERRUPTED
+    exit 0
+fi
 # Current display transition (shared 1.2.11 -> 1.2.12): the Qt overlay is written
 # first and payload.sha256 last, so the new overlay beside the prior payload is a
 # genuine interrupted prefix (overlay, ui-launch.sh and manifest.json in order)
@@ -327,7 +335,7 @@ def boot_command(boot_id):
 
 # Both imported ZIPs are checked by the host. Never send arbitrary archives
 # through the widget channel or run the legacy supervisor after conversion.
-HOST_TRANSFER = 'ba0e7c254bcafbe3a0dd29d6279dab8cc4438d8fcffbded7db0d5732146cbe9b'
+HOST_TRANSFER = 'd318a93849110b82266e6f22afa17733d492e703cb9e8ff0e9251dbc2e0f3c89'
 
 
 def upgrade_payload(library, archives):
@@ -339,9 +347,9 @@ def upgrade_payload(library, archives):
     if sha256(shared_engine_transfer(archives)).hexdigest() != TRANSFER_SHA256:
         raise AccessDenied('MAPSTER_REVIEWED_PACKAGE_REQUIRED')
     assets = picker._classic_assets(library)
-    with ZipFile(BytesIO(assets[picker.CLASSIC_STARTUP_KIT])) as host:
+    with ZipFile(BytesIO(assets[picker.OSD_HOST])) as host:
         files = {name: host.read(name) for name in sorted(host.namelist())}
-    with ZipFile(BytesIO(assets[picker.CLASSIC_PICKER_KIT])) as kit:
+    with ZipFile(BytesIO(assets[picker.OSD_KIT])) as kit:
         files.update({name: kit.read(name) for name in sorted(picker.CLASSIC_FILES)})
     data = _receiver_transfer(files)
     if sha256(data).hexdigest() != HOST_TRANSFER:
@@ -369,7 +377,7 @@ def shared_pair(*, prior=False, version=SHARED_VERSION):
 
 def verified_upgrade(command, data):
     match = _BOOT.search(command) if isinstance(command, str) else None
-    return bool(match and isinstance(data, bytes) and len(data) == 225280
+    return bool(match and isinstance(data, bytes) and len(data) == 235520
                 and sha256(data).hexdigest() == HOST_TRANSFER and command == upgrade_command(match[0]))
 
 
@@ -450,9 +458,9 @@ chmod 755 "$candidate"/*.sh "$candidate"/ascent_picker_*
 for name in ascent_map_engine ascent_runtime_bridge gui_run.original.sh fpv_gnd_run.original.sh; do
     cp -p "$root/$name" "$candidate/$name"
 done
-check_hash "$candidate/native-start.sh" df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507
-check_hash "$candidate/payload.sha256" 84c66b1f4619e5714a41d0c2f651b8eebd1cc3c69179e8ab58658c3626ba19e3
-check_hash "$candidate/manifest.json" 5e1f4e0f82b109be4743e01a831d953832694bb3fbc75e310e152270759246ba
+check_hash "$candidate/native-start.sh" 13c85c672112fbf1e1e2daa794c6cf1a35fb90b6d7ad9310f454ebcf6d65b74d
+check_hash "$candidate/payload.sha256" 71baf3022c331b48b9c3cb79cd408b8c0f40d576ade8f97a03f435c3e40a6df8
+check_hash "$candidate/manifest.json" a8b6292b8bff3644f0914fe24a176450e0815aed65444e7680f70efb467b7b72
 (cd "$candidate" && sha256sum -c payload.sha256 >/dev/null)
 mkdir -p "$state"
 : > "$work/picker.enabled"

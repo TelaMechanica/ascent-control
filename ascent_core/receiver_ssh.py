@@ -34,10 +34,11 @@ if [ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ] &&
    [ -f "$root/native-start.sh" ] && [ ! -L "$root/native-start.sh" ]; then
     manager=$(sha256sum "$root/native-start.sh") || exit 3
     manifest=$(sha256sum "$root/payload.sha256") || exit 3
-    if [ "${manager%% *}" = df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507 ] &&
+    if { [ "${manager%% *}" = 13c85c672112fbf1e1e2daa794c6cf1a35fb90b6d7ad9310f454ebcf6d65b74d ] && [ "${manifest%% *}" = 71baf3022c331b48b9c3cb79cd408b8c0f40d576ade8f97a03f435c3e40a6df8 ]; } ||
+       { [ "${manager%% *}" = df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507 ] &&
        { [ "${manifest%% *}" = 7e8a64af122a603e03a784a9c3865ef8c61fbd65145f8af304b47077b9aedc41 ] ||
          [ "${manifest%% *}" = e3cf653ec7b2e79124b072eee8d1c40e37580f9bc06038f3d04256b6d24e5347 ] ||
-         [ "${manifest%% *}" = 84c66b1f4619e5714a41d0c2f651b8eebd1cc3c69179e8ab58658c3626ba19e3 ]; }; then
+         [ "${manifest%% *}" = 84c66b1f4619e5714a41d0c2f651b8eebd1cc3c69179e8ab58658c3626ba19e3 ]; }; }; then
         /bin/sh "$root/native-start.sh" start >/dev/null || exit 5
     fi
 fi
@@ -1284,12 +1285,13 @@ tar -xf - -C "$stage"
         from io import BytesIO
         from tarfile import TarFile, TarInfo
         from zipfile import ZipFile
-        from .picker_unload import CLASSIC_ARCHIVES, CLASSIC_PICKER_KIT, LEGACY_ARCHIVES, classic_pair
+        from .picker_unload import CLASSIC_ARCHIVES, CLASSIC_PICKER_KIT, LEGACY_ARCHIVES, classic_pair, OSD_ARCHIVES, OSD_KIT
 
         if (action not in ('status', 'load', 'unload') or not isinstance(boot_id, str)
                 or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
-                or (hashlib.sha256(kit).hexdigest() != CLASSIC_ARCHIVES[CLASSIC_PICKER_KIT]
+                or (hashlib.sha256(kit).hexdigest() != OSD_ARCHIVES[OSD_KIT]
                     and not (action == 'status' and hashlib.sha256(kit).hexdigest() in (
+                             CLASSIC_ARCHIVES[CLASSIC_PICKER_KIT],
                              LEGACY_ARCHIVES['ascent-picker-classic-lifecycle-1.2.10.zip'],
                              LEGACY_ARCHIVES['ascent-picker-classic-lifecycle-1.2.11.zip'])))):
             raise AccessDenied('PICKER_PAYLOAD_UNVERIFIED')
@@ -1302,12 +1304,13 @@ tar -xf - -C "$stage"
         rack = classic_pair('1.2.14')
         sparse = classic_pair('1.2.15')
         visibility = classic_pair('1.2.17')
+        progress = classic_pair('1.2.18')
         root = '/usrdata/ascent/native-widgets-v1'
         # The worker validates its supervisor, checksums and ownership before
         # every operation. A foreign paired receipt forbids even an unload. The
         # reviewed predecessor receipts are recognised for in-place upgrade.
         guard = boot_guard + '\n' + pair.probe().rstrip() + ' >/dev/null\n' + (
-            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || test "$previous" = {connected.digest} || test "$previous" = {predecessor.digest} || test "$previous" = {display.digest} || test "$previous" = {rack.digest} || test "$previous" = {sparse.digest} || test "$previous" = {visibility.digest} || exit 71\n')
+            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || test "$previous" = {connected.digest} || test "$previous" = {predecessor.digest} || test "$previous" = {display.digest} || test "$previous" = {rack.digest} || test "$previous" = {sparse.digest} || test "$previous" = {visibility.digest} || test "$previous" = {progress.digest} || exit 71\n')
         worker = 'classic-picker-lifecycle.sh'
         with ZipFile(BytesIO(kit)) as archive:
             if action != 'load':
@@ -1358,6 +1361,11 @@ elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {visibility.digest
 {visibility.verify(root)}
     ) >/dev/null
     echo PICKER_CLASSIC_VISIBILITY
+elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {progress.digest} ]; then
+    (
+{progress.verify(root)}
+    ) >/dev/null
+    echo PICKER_CLASSIC_PROGRESS
 elif [ "$state" = PICKER_CLASSIC_ABSENT ] && [ "$previous" != absent ]; then
     echo PICKER_CLASSIC_PARTIAL
 else
@@ -1394,6 +1402,10 @@ elif [ "$previous" = {sparse.digest} ]; then
 elif [ "$previous" = {visibility.digest} ]; then
     (
 {visibility.remove(root)}
+    ) >/dev/null
+elif [ "$previous" = {progress.digest} ]; then
+    (
+{progress.remove(root)}
     ) >/dev/null
 else
     (
@@ -1486,6 +1498,10 @@ elif [ "$previous" = {visibility.digest} ]; then
     (
 {pair.commit(root, visibility.digest)}
     ) >/dev/null
+elif [ "$previous" = {progress.digest} ]; then
+    (
+{pair.commit(root, progress.digest)}
+    ) >/dev/null
 fi
 """
                 with self._authenticated_args(
@@ -1553,7 +1569,8 @@ fi
         kit11 = LEGACY_ARCHIVES['classic-widget-startup-1.2.11.zip']
         stage11 = LEGACY_ARCHIVES['classic-widget-stage-1.2.11.zip']
         kit10 = LEGACY_ARCHIVES['classic-widget-startup-1.2.10.zip']
-        admitted = {'upgrade': {(kit12, stage12), (kit11, stage11)},
+        from .picker_unload import OSD_ARCHIVES, OSD_HOST, OSD_STAGE
+        admitted = {'upgrade': {(OSD_ARCHIVES[OSD_HOST], OSD_ARCHIVES[OSD_STAGE]), (kit12, stage12), (kit11, stage11)},
                     'rollback': {(kit11, stage12), (kit10, stage11)},
                     None: {(kit12, stage12)}}[transition]
         pair = (hashlib.sha256(kit_bytes).hexdigest(), hashlib.sha256(worker_bytes).hexdigest())

@@ -503,6 +503,8 @@
             }else if(operation.action==='show'||operation.action==='hide'){
               if(pickerState!=='running'||pickerVersion!==operation.version||observed?.visible!==(operation.action==='show'))
                 actionProblem='The receiver did not verify Picker visibility.';
+            }else if(restartRequired&&observed?.restart_required&&observed.version===operation.version){
+              panelNotice='Picker files verified. Restart the receiver to load the new display, then refresh Widget Status.';
             }else if(pickerState==='running'&&pickerVersion===operation.version&&
                      observed?.state==='Loaded'&&observed.version===operation.version){
               lastPickerUnload=null;
@@ -649,7 +651,7 @@
           observe('mapster','—','Unloaded',actions,!actions.length);
         }
         renderStatus();
-        receiverNotice.textContent=[actionProblem,panelNotice].filter(Boolean).join(' ')||(restartRequired?'Restart the receiver to finish applying Mapster changes.':
+        receiverNotice.textContent=[actionProblem,panelNotice].filter(Boolean).join(' ')||(restartRequired?'Restart the receiver to finish applying widget changes.':
           mapsterNotice&&(!operation||operation.widget_id==='mapster')?mapsterNotice:
           pickerState==='unknown'?'Picker status could not be verified.':
           operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');

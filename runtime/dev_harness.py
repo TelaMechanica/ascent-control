@@ -1177,10 +1177,10 @@ def netrunner_widget_action(body):
         if body['widget_id'] == 'picker':
             from ascent_core.picker_unload import CLASSIC_PICKER_RELEASE
             if body.get('release_id') == CLASSIC_PICKER_RELEASE:
-                service.apply_picker_classic_action(
+                result = service.apply_picker_classic_action(
                     reviewed_target=(binding, body['expected_target']), library=local_settings.widget_library_root(),
                     boot_id=session['boot_id'], action=body['action'])
-                return {'ok': True, 'widget_id': 'picker', 'action': body['action']}
+                return {'ok': True, 'widget_id': 'picker', 'action': body['action'], **(result or {})}
             if body['action'] in ('show', 'hide'):
                 visibility = service.picker_max_visibility(
                     reviewed_target=body['expected_target'], visible=body['action'] == 'show')
@@ -6858,7 +6858,17 @@ def _widget_layout_apply_confirmed(body):
         receipt = (service.apply_mapster_layout(**common, opacity=widgets[0].display.opacity)
                    if widget_id == 'map-main' else service.apply_picker_layout(**common))
     except (AccessDenied, CredentialError) as error:
-        raise layoutstore.LayoutStoreError(str(error), 'The selected receiver could not accept this layout.') from error
+        messages = {
+            'RECEIVER_BINDING_CHANGED': 'Receiver changed. Refresh Widget Status before applying.',
+            'WIDGET_BOOT_CHANGED': 'Receiver restarted. Refresh Widget Status before applying.',
+            'PICKER_RUNTIME_UNAVAILABLE': 'Picker is not confirmed running. Check Widget Status.',
+            'PICKER_GEOMETRY_UNAVAILABLE': 'The receiver has no current Picker display for placement. Check Picker visibility and refresh Widget Status.',
+            'LAYOUT_RUNTIME_UNQUALIFIED': 'The running receiver bridge does not support this layout.',
+        }
+        if widget_id == 'picker':
+            messages['LAYOUT_REQUEST_INVALID'] = 'Check Picker width (160–1920 px) and height (90–400 px). Refresh Widget Status before applying.'
+        raise layoutstore.LayoutStoreError(str(error), messages.get(str(error),
+            'The selected receiver could not accept this layout.')) from error
     except (OSError, subprocess.TimeoutExpired) as error:
         raise layoutstore.LayoutStoreError('LAYOUT_TRANSPORT_FAILED',
             'The receiver did not confirm this request. Its current state is unknown.') from error
