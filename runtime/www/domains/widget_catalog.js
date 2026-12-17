@@ -646,6 +646,7 @@
         renderStatus();
         receiverNotice.textContent=[actionProblem,panelNotice].filter(Boolean).join(' ')||(restartRequired?'Restart the receiver to finish applying Mapster changes.':
           mapsterNotice&&(!operation||operation.widget_id==='mapster')?mapsterNotice:
+          pickerState==='unknown'?'Picker status could not be verified.':
           operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){
         if(!closed){

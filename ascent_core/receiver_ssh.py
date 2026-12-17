@@ -1300,12 +1300,14 @@ tar -xf - -C "$stage"
         predecessor = classic_pair('1.2.12')
         display = classic_pair('1.2.13')
         rack = classic_pair('1.2.14')
+        sparse = classic_pair('1.2.15')
+        visibility = classic_pair('1.2.17')
         root = '/usrdata/ascent/native-widgets-v1'
         # The worker validates its supervisor, checksums and ownership before
         # every operation. A foreign paired receipt forbids even an unload. The
-        # 1.2.12 through 1.2.14 predecessor receipts are recognised for in-place upgrade.
+        # reviewed predecessor receipts are recognised for in-place upgrade.
         guard = boot_guard + '\n' + pair.probe().rstrip() + ' >/dev/null\n' + (
-            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || test "$previous" = {connected.digest} || test "$previous" = {predecessor.digest} || test "$previous" = {display.digest} || test "$previous" = {rack.digest} || exit 71\n')
+            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || test "$previous" = {connected.digest} || test "$previous" = {predecessor.digest} || test "$previous" = {display.digest} || test "$previous" = {rack.digest} || test "$previous" = {sparse.digest} || test "$previous" = {visibility.digest} || exit 71\n')
         worker = 'classic-picker-lifecycle.sh'
         with ZipFile(BytesIO(kit)) as archive:
             if action != 'load':
@@ -1346,6 +1348,16 @@ elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {rack.digest} ]; t
 {rack.verify(root)}
     ) >/dev/null
     echo PICKER_CLASSIC_RACK
+elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {sparse.digest} ]; then
+    (
+{sparse.verify(root)}
+    ) >/dev/null
+    echo PICKER_CLASSIC_SPARSE
+elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {visibility.digest} ]; then
+    (
+{visibility.verify(root)}
+    ) >/dev/null
+    echo PICKER_CLASSIC_VISIBILITY
 elif [ "$state" = PICKER_CLASSIC_ABSENT ] && [ "$previous" != absent ]; then
     echo PICKER_CLASSIC_PARTIAL
 else
@@ -1374,6 +1386,14 @@ elif [ "$previous" = {display.digest} ]; then
 elif [ "$previous" = {rack.digest} ]; then
     (
 {rack.remove(root)}
+    ) >/dev/null
+elif [ "$previous" = {sparse.digest} ]; then
+    (
+{sparse.remove(root)}
+    ) >/dev/null
+elif [ "$previous" = {visibility.digest} ]; then
+    (
+{visibility.remove(root)}
     ) >/dev/null
 else
     (
@@ -1457,6 +1477,14 @@ elif [ "$previous" = {display.digest} ]; then
 elif [ "$previous" = {rack.digest} ]; then
     (
 {pair.commit(root, rack.digest)}
+    ) >/dev/null
+elif [ "$previous" = {sparse.digest} ]; then
+    (
+{pair.commit(root, sparse.digest)}
+    ) >/dev/null
+elif [ "$previous" = {visibility.digest} ]; then
+    (
+{pair.commit(root, visibility.digest)}
     ) >/dev/null
 fi
 """

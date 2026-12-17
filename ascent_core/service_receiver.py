@@ -2336,7 +2336,8 @@ class ReceiverService:
             return {'state': 'Absent', 'load_available': True, **layout}
         if state not in ('PICKER_CLASSIC_ENABLED', 'PICKER_CLASSIC_PARTIAL', 'PICKER_CLASSIC_PAIRED',
                          'PICKER_CLASSIC_PRIOR', 'PICKER_CLASSIC_CONNECTED', 'PICKER_CLASSIC_PREDECESSOR',
-                         'PICKER_CLASSIC_DISPLAY', 'PICKER_CLASSIC_RACK'):
+                         'PICKER_CLASSIC_DISPLAY', 'PICKER_CLASSIC_RACK',
+                         'PICKER_CLASSIC_SPARSE', 'PICKER_CLASSIC_VISIBILITY'):
             raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
         report = {'state': 'Runtime unavailable', **layout, 'unload_available': True}
         if state == 'PICKER_CLASSIC_PARTIAL':
@@ -2359,6 +2360,10 @@ class ReceiverService:
                 report.update(version='1.2.13', component_version='1.2.0', update_available=True)
             elif state == 'PICKER_CLASSIC_RACK':
                 report.update(version='1.2.14', component_version='1.2.0', update_available=True)
+            elif state == 'PICKER_CLASSIC_SPARSE':
+                report.update(version='1.2.15', component_version='1.2.0', update_available=True)
+            elif state == 'PICKER_CLASSIC_VISIBILITY':
+                report.update(version='1.2.17', component_version='1.2.0', update_available=True)
             elif state == 'PICKER_CLASSIC_PAIRED':
                 from .picker_unload import CLASSIC_VERSION
                 report.update(version=CLASSIC_VERSION, component_version='1.2.0')

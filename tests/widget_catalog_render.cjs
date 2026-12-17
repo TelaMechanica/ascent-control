@@ -815,14 +815,14 @@ function mount(request, options={}){
   assert(!button(view.root,'Unload')&&!button(view.root,'Load 1.2.5'));
   view.page.close();
  }
- for(const upgrade of [false,true]){
+ for(const unknownPicker of [false,true]) for(const upgrade of [false,true]){
   let action;
   const view=mount(async(path,method,body)=>{
    if(path.endsWith('/manager/action')){assert(!action);action=body;return {ok:true};}
    const offer={available:true,offers:[{release_id:'mapster-classic-industrial-1.2.6',receiver_payload_version:'1.2.6'}]};
    return {...verified,receiver:classic,selection_epoch:17,
     mapster_inventory:{files_present:true,runtime_verified:!!action},
-    lifecycle:{...bound,receiver:classic,widgets:{mapster:{legacy:upgrade&&!action,receiver_state:action||upgrade?'running':'runtime_unavailable',
+    lifecycle:{...bound,receiver:classic,widgets:{picker:unknownPicker?{page_source:'receiver',receiver_state:'unknown',operations:{}}:undefined,mapster:{legacy:upgrade&&!action,receiver_state:action||upgrade?'running':'runtime_unavailable',
      receiver_payload_version:action?'1.2.6':null,operations:action?{}:upgrade?{update:offer}:{load:offer}}}}};
   },{advanced:false,selectedTarget:classic});
   await flush();
@@ -831,7 +831,8 @@ function mount(request, options={}){
   assert.equal(action.action,upgrade?'update':'install');
   assert.equal(action.release_id,'mapster-classic-industrial-1.2.6');
   assert.equal(action.expected_boot_id,bootId);
-  assert(view.root.textContent.includes('Widget status verified.'));
+  assert.equal(view.root.textContent.includes('Widget status verified.'),!unknownPicker);
+  assert.equal(view.root.textContent.includes('Picker status could not be verified.'),unknownPicker);
   view.page.close();
  }
  for(const failed of [false,true]){
