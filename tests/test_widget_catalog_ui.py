@@ -31,7 +31,7 @@ def test_mapster_catalog_actions_roundtrip_through_browser_and_host(monkeypatch)
                          files_present=present, runtime_verified=present,
                          unload_available=present, load_available=not present)
         value = dict(ok=True, receiver=target, receiver_session=session, selection_epoch=1,
-                     mapster_inventory=inventory)
+                     mapster_inventory=inventory, picker_inventory={'state': 'Absent'})
         value['lifecycle'] = tracker_bench.receiver_lifecycle(value, [
             dict(id='mapster', kind='unified', version=SETTINGS_VERSION)])
         return value
@@ -72,7 +72,7 @@ def test_pending_mapster_import_requires_a_fresh_matching_host_offer():
         inventory = dict(ok=True, installed_version=installed, files_present=True,
                          runtime_verified=running, lifecycle_release='mapster-max-' + provider)
         value = dict(ok=True, receiver=target, receiver_session=session, selection_epoch=epoch,
-                     mapster_inventory=inventory)
+                     mapster_inventory=inventory, picker_inventory={'state': 'Absent'})
         value['lifecycle'] = tracker_bench.receiver_lifecycle(value, [
             dict(id='mapster', kind='unified', source='library', version=provider)])
         return value
