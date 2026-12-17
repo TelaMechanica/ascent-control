@@ -1345,8 +1345,8 @@
       "target": "ascent_core/tracker_inventory.py"
     },
     {
-      "bytes": 86961,
-      "sha256": "9327677ab8353e7f1a7d0e72dec4e063fdf7a21fa921b084873647b197bcc63e",
+      "bytes": 87712,
+      "sha256": "49b2ebb02ace8f5e074ff82d4f8e7b2143e25c1cb51cd316279a31819ce0091d",
       "source": "ascent_core/reviewed_views.py",
       "target": "ascent_core/reviewed_views.py"
     },
@@ -1519,7 +1519,7 @@
     "ascent_core/receiver_profiles.py": "f00daa8124b0735b83854a82020c3ad430466b1bb1122eb5c00203b3fdf9a7b8",
     "ascent_core/receiver_ssh.py": "70fdc1348e3cbb943fac12152be886d913bd7d2d2331a4e641e6e84d520e5b7a",
     "ascent_core/reviewed_receiver_program.py": "57f23467156e8d4de673400352aba1746b5d1cd06d443394bb0d7776e39f7e02",
-    "ascent_core/reviewed_views.py": "9327677ab8353e7f1a7d0e72dec4e063fdf7a21fa921b084873647b197bcc63e",
+    "ascent_core/reviewed_views.py": "49b2ebb02ace8f5e074ff82d4f8e7b2143e25c1cb51cd316279a31819ce0091d",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
     "ascent_core/service_channel.py": "39c3d72aefbafd5729048a24ff9120063d5de68b3c7dbd212bb8d1622fea1669",
     "ascent_core/service_credentials.py": "1ca9c876d5f0f9591bdca9bead99d6a2b9504eb0e0eea3e22c03926586643169",

@@ -1119,6 +1119,7 @@ class _NetRunnerNetwork:
         token = token_hex(32)
         closed = self.closed = Event()
         guard = Lock()
+        writer = Lock()
 
         def check_view():
             if closed.is_set():
@@ -1239,6 +1240,18 @@ class _NetRunnerNetwork:
                         or len(tokens) != 1 or not compare_digest(tokens[0].encode('latin1'), token.encode('ascii'))):
                     self.send_error(403)
                     return
+                # A startup save can follow an in-flight background read. Reserve
+                # the only writer before waiting, so duplicate saves never queue.
+                if write_request and not writer.acquire(blocking=False):
+                    self.send_error(409)
+                    return
+                try:
+                    self.dispatch_request(read_request, write_request, lengths, guard)
+                finally:
+                    if write_request:
+                        writer.release()
+
+            def dispatch_request(self, read_request, write_request, lengths, guard):
                 picker_observation = picker_fleet is not None and read_request and self.path in (
                     '/network', '/picker-fleet', '/picker-config', '/picker-aliases',
                 )
@@ -1246,7 +1259,9 @@ class _NetRunnerNetwork:
                 # reading a catalog. Response headers can reach the child
                 # before the previous handler has released this lock.
                 # Mapster status uses the common /network route after its binding read.
-                if read_request and (self.path.startswith('/mapster-')
+                if write_request and self.path == '/startup-save':
+                    locked = guard.acquire(timeout=20)
+                elif read_request and (self.path.startswith('/mapster-')
                                      or (mapster_binding is not None and self.path == '/network')):
                     locked = guard.acquire(timeout=0.5)
                 else:
