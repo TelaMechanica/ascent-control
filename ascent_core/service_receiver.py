@@ -2912,6 +2912,7 @@ fi
                      and {name: digest for digest, name in seen} == expected)
             handoff['wifi_assets'] = 'verified' if exact else 'unverified'
         profiles = {
+            'f0eacb71e4d954c939ecacd16a77bacad68658f11f93fcde4e7efbfccae3cf54': 'spectator60',
             'c4594e260576b684aeef65ade0fcd86e1a91858645293ad5c3ce8aef3817b044': 'spectator60',
             '1abc70673b05110c79833d85e9e066193f4c10f962c18e26805f1fe88699ae19': 'stock',
             '28d82894a1e11f3ae59b69b1ee6d53e975bce725e0283c25e55269c620a7b99d': 'stock',

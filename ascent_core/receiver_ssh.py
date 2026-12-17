@@ -1664,6 +1664,27 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
     #: the receiver command buffer (~8 KiB) truncates an oversized remote command.
     _WIDGET_COMMAND_LIMIT = 7000
 
+    def read_ground17_for_stream(self, enrollment, boot):
+        """Return only an exact stock Ascent VRX 19.2.17 application."""
+        from .netrunner_usb import GROUND17, SIZE17, GROUND_LAUNCH
+        if not boot:
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+        command = netrunner_boot_guard(boot) + (
+            'set -e; app=/usrdata/fpv/ar_ldy_gnd; test -f "$app"; test ! -L "$app"; '
+            f'test "$(sha256sum "$app" | cut -d " " -f1)" = {GROUND17}; '
+            'launch=/usrdata/fpv/fpv_gnd_run.sh; '
+            f'if [ "$(sha256sum "$launch" | cut -d " " -f1)" != {GROUND_LAUNCH} ]; then '
+            'launch=/usrdata/ascent/native-widgets-v1/fpv_gnd_run.original.sh; fi; '
+            'test -f "$launch"; test ! -L "$launch"; cat "$app" "$launch"')
+        with self._authenticated_args(enrollment.target, enrollment.host_public_key,
+                                      enrollment.credential, enrollment.check, channel_timeout=65) as (args, env):
+            code, data = self._capture([*args,command],env,timeout=60,limit=SIZE17+755)
+        enrollment.check()
+        if (code or len(data)!=SIZE17+755 or hashlib.sha256(data[:SIZE17]).hexdigest()!=GROUND17
+                or hashlib.sha256(data[SIZE17:]).hexdigest()!=GROUND_LAUNCH):
+            raise AccessDenied('STREAM_STOCK_UNCONFIRMED')
+        return data[:SIZE17], data[SIZE17:]
+
     def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
         """Execute one step already verified by the host-owned program registry.
 

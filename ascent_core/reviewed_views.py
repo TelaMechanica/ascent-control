@@ -641,7 +641,9 @@ EMBEDDED_SAVE_NETRUNNER = replace(AP_DEFAULT_NETRUNNER, revision='ae12a431a91ef4
     digest='04a93e2c14942cf6b0ccc73671d2439ada1d812bccf149863354448a4a2bd5bf')
 STARTUP_RESULT_NETRUNNER = replace(EMBEDDED_SAVE_NETRUNNER, revision='73a31512c9b22697231fb169050541ecd5fb0415',
     digest='c500ed44f16239da992d9ac7d384a9523c0b33b4e0068f28ad9f44f4a4adc283')
-PROFILE_NETRUNNERS = (STARTUP_RESULT_NETRUNNER, EMBEDDED_SAVE_NETRUNNER, AP_DEFAULT_NETRUNNER, VRX_CLIENT_NETRUNNER, VRX_WIFI_SETUP_NETRUNNER, USB_POLICY_NETRUNNER, OBSERVED_AP_NETRUNNER, PROFILE_NETRUNNER)
+STREAM_NETRUNNER = replace(STARTUP_RESULT_NETRUNNER, revision='5640d7dff4efae240d34c235da481563abc524d9',
+    digest='b9386cc41da1b8f8c1e95c2e00981f083b30988690bdfee8914160abcf638062')
+PROFILE_NETRUNNERS = (STREAM_NETRUNNER, STARTUP_RESULT_NETRUNNER, EMBEDDED_SAVE_NETRUNNER, AP_DEFAULT_NETRUNNER, VRX_CLIENT_NETRUNNER, VRX_WIFI_SETUP_NETRUNNER, USB_POLICY_NETRUNNER, OBSERVED_AP_NETRUNNER, PROFILE_NETRUNNER)
 RUNTIME_NETRUNNERS = (CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER,
                       CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, *PROFILE_NETRUNNERS)
 
@@ -1048,6 +1050,10 @@ if startup_save_url and not startup_url:
             return {'ok':False,'message':'Refresh Network to verify the receiver.'}
         data = {'enabled':body['enabled'],'expected_boot_id':body['expected_boot_id']}
         if data['enabled']:
+            if 'rtsp_enabled' in body:
+                if type(body['rtsp_enabled']) is not bool:
+                    return {'ok':False,'message':'Check the RTSP startup choice.'}
+                data['rtsp_enabled'] = body['rtsp_enabled']
             if body.get('mode') == 'CLIENT':
                 if set(body) != set(data) | {'ssid','passphrase','hidden','mode','usb_timeout_seconds'}:
                     return {'ok':False,'message':'Check the client settings.'}

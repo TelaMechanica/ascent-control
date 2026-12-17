@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.29'
+APP_VERSION = '0.51.30'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -7369,6 +7369,8 @@ class Handler(SimpleHTTPRequestHandler):
                                     state = policy(service, binding, library, pins, boot, lambda: None, package=usb_package)
                                 except (ValueError, AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                                     state = dict(available=False, message='Could not verify Wi-Fi startup. Check the card and NetRunner version in Widget Manager.')
+                                if 'rtsp' in state:
+                                    result['classic_phone_handoff']['rtsp'] = state.pop('rtsp')
                                 result['classic_phone_handoff']['automatic_wifi'] = state
                                 return result
                             return read_receiver(read)

@@ -284,6 +284,23 @@ if ! absent {START}; then
     fi
 fi
 """
+    if (current and version(current) >= (2, 10, 19) and
+            (action == 'unload' or (action == 'rollback' and version(pair) < (2, 10, 19)))):
+        from .netrunner_usb import D, STREAM_MARK, START
+        script += f"""
+if ! absent {START}; then
+    regular {START}
+    if grep -Fq '{STREAM_MARK}' {START}; then
+        test "$(readlink -f {D})" = {D}
+        if absent {D}/stream-off; then
+            (set -C; echo AC_STREAM_OFF > {D}/stream-off)
+            sync
+        fi
+        regular {D}/stream-off
+        grep -qx AC_STREAM_OFF {D}/stream-off
+    fi
+fi
+"""
     if action == 'install' and current is None:
         script += f"""
 absent "$root"

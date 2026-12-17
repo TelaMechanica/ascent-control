@@ -28,7 +28,7 @@ OPTIONAL_VERSION = '0.2.2'
 OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = '361e274cef73ab896a20333e3a9f090a62ddf29bd9469bf6729f5831bfc09339'
+STATION_CATALOG_SHA256 = '6d51929147128fa753c8240b4e657da479890c1db0a84848962e2b7ed40347c4'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -403,6 +403,10 @@ UNIFIED_WIDGET_SPECS = {
     'ascent-netrunner-2.10.8.zip': (
         'netrunner', '2.10.8', reviewed_views.AP_DEFAULTS_NETRUNNER,
         'ascent-netrunner-bench-f853ee4.zip', NETRUNNER_BUNDLE,
+    ),
+    'ascent-netrunner-2.10.19.zip': (
+        'netrunner', '2.10.19', reviewed_views.STREAM_NETRUNNER,
+        'ascent-netrunner-bench-5640d7d.zip', NETRUNNER_BUNDLE,
     ),
     'ascent-netrunner-2.10.18.zip': (
         'netrunner', '2.10.18', reviewed_views.STARTUP_RESULT_NETRUNNER,
