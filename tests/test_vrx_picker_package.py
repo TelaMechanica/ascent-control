@@ -183,16 +183,20 @@ def test_ascent_vrx_picker_verified_package(tmp_path, firmware, monkeypatch):
         assert neighbour.read_text() == config.read_text() == 'preserved'
         assert not (parent / '.picker-release-v1').exists()
 
-    for action in ('load', 'unload'):
-        step('load', 'PICKER_CLASSIC_LOAD_STAGED')
-        (parent / '.picker-release-v1').write_text(picker.classic_pair('1.2.10').document)
-        step('status', 'PICKER_CLASSIC_PRIOR')
-        if action == 'load':
+    for previous, marker in [('1.2.10', 'PICKER_CLASSIC_PRIOR'),
+                             ('1.2.11', 'PICKER_CLASSIC_CONNECTED'),
+                             ('1.2.12', 'PICKER_CLASSIC_PREDECESSOR'),
+                             ('1.2.13', 'PICKER_CLASSIC_DISPLAY')]:
+        for action in ('load', 'unload'):
             step('load', 'PICKER_CLASSIC_LOAD_STAGED')
-            step('status', 'PICKER_CLASSIC_PAIRED')
-        step('unload', 'PICKER_CLASSIC_UNLOADED')
-        step('status', 'PICKER_CLASSIC_ABSENT')
-        assert neighbour.read_text() == config.read_text() == 'preserved'
+            (parent / '.picker-release-v1').write_text(picker.classic_pair(previous).document)
+            step('status', marker)
+            if action == 'load':
+                step('load', 'PICKER_CLASSIC_LOAD_STAGED')
+                step('status', 'PICKER_CLASSIC_PAIRED')
+            step('unload', 'PICKER_CLASSIC_UNLOADED')
+            step('status', 'PICKER_CLASSIC_ABSENT')
+            assert neighbour.read_text() == config.read_text() == 'preserved'
 
     (library / picker.CLASSIC_PICKER_KIT).write_bytes(b'changed')
     with pytest.raises(AccessDenied, match='PICKER_PAYLOAD_UNVERIFIED'):

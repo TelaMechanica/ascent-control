@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.20'
+APP_VERSION = '0.51.21'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -2092,6 +2092,9 @@ def _mapster_receiver_reads(service, config_root=None, *, expected_release=None)
 
     release = None
 
+    from ascent_core.mapster_status import SHARED_RELEASE
+    shared_zoom = False
+
     def installed():
         # Opening the desktop view and reading live status must not require an
         # active map or a working display overlay. A missing map, an idle engine
@@ -2100,13 +2103,14 @@ def _mapster_receiver_reads(service, config_root=None, *, expected_release=None)
         # establish visible map rendering", and neither does its absence prove
         # the widget cannot open. This confirms only that the reviewed release is
         # present and owned on the still-selected receiver and the same boot.
-        nonlocal release
+        nonlocal release, shared_zoom
         inventory = _mapster_live_inventory(service, selected, boot)
         if inventory.get('ok') is not True:
             raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
         if release is not None and release != inventory.get('installed_version'):
             raise AccessDenied('MAPSTER_RUNTIME_UNAVAILABLE')
         release = inventory.get('installed_version')
+        shared_zoom = inventory.get('lifecycle_release') == SHARED_RELEASE
         if expected_release is not None and release != expected_release:
             raise AccessDenied('MAPSTER_RELEASE_CHANGED')
         observed = session()
@@ -2185,7 +2189,7 @@ def _mapster_receiver_reads(service, config_root=None, *, expected_release=None)
 
     locked(status)
     operations = dict(mapster_catalog=catalog, mapster_select=select, mapster_visibility=visibility)
-    if release in ('1.2.3', '1.2.4'):
+    if shared_zoom or release in ('1.2.3', '1.2.4'):
         operations.update(mapster_rc_read=rc_read, mapster_rc_apply=rc_apply)
     if config_root is not None:
         operations['mapster_deploy'] = deploy

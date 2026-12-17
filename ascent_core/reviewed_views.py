@@ -591,7 +591,9 @@ OBSERVER_PICKER = replace(CONNECTED_PICKER, revision='0a901ecadabb2f33712f7760e3
     digest='b9faa066e2b43b3ab7fd6479291b6c5d8b25a0c4d2bd41854749d270547dbfb3')
 DISPLAY_PICKER = replace(OBSERVER_PICKER, revision='d1eb173aca0f65616dca828706b7d3e6dea4d67c',
     digest='93aeeac28a9ef3ea97b1ed1286e3cdc77acb8724e10677c4b803d6fd078f868a')
-RUNTIME_PICKERS = (DISPLAY_PICKER, OBSERVER_PICKER, CONNECTED_PICKER, VRX_PICKER, PORTABLE_PICKER, SHARED_PICKER, CURRENT_PICKER, LIVE_PICKER, CAPABILITIES_PICKER, PROFILE_PICKER)
+RACK_PICKER = replace(DISPLAY_PICKER, revision='f42db905fdf9be4998c3153eef223a0a87394a02',
+    digest='ff5ef33975f54f947d9c72bc23257958b2b5dfc031a40422058fdcb5d75f1ca7')
+RUNTIME_PICKERS = (RACK_PICKER, DISPLAY_PICKER, OBSERVER_PICKER, CONNECTED_PICKER, VRX_PICKER, PORTABLE_PICKER, SHARED_PICKER, CURRENT_PICKER, LIVE_PICKER, CAPABILITIES_PICKER, PROFILE_PICKER)
 
 CURRENT_NETRUNNER = replace(
     _NETRUNNER, revision='d6cee1a96da706308dc2eb40963ccf5a70a44337',
@@ -1155,7 +1157,22 @@ class _NetRunnerNetwork:
             writes['/mapster-show'] = lambda body: mapster_visibility(body, check_view, visible=True)
             writes['/mapster-hide'] = lambda body: mapster_visibility(body, check_view, visible=False)
         if mapster_deploy is not None:
-            writes['/mapster-deploy'] = lambda body: mapster_deploy(body, check_view)
+            def deliver_map(body):
+                try:
+                    return mapster_deploy(body, check_view)
+                except AccessDenied as exc:
+                    # Only forward known public transfer codes. A generic HTTP
+                    # conflict here hides the actual failure from the widget.
+                    if str(exc) not in (
+                        'CONNECT_TIMED_OUT', 'MAP_SD_REQUIRED', 'MAP_SPACE_UNKNOWN',
+                        'MAP_SPACE_INSUFFICIENT', 'MAP_TRANSFER_UPDATE_REQUIRED',
+                        'MAP_CHANGED_OR_UNREADABLE', 'MAPSTER_DATASET_DIGEST_CHANGED',
+                        'MAPSTER_DATASET_REJECTED', 'RECEIVER_BINDING_CHANGED', 'DEVICE_BUSY',
+                    ):
+                        raise
+                    return {'ok': False, 'error': str(exc)}
+
+            writes['/mapster-deploy'] = deliver_map
         if mapster_rc_apply is not None:
             writes['/mapster-rc'] = lambda body: mapster_rc_apply(body, check_view)
         if mapster_clear_markers is not None:

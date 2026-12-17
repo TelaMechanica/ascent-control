@@ -1298,12 +1298,13 @@ tar -xf - -C "$stage"
         prior = classic_pair('1.2.10')
         connected = classic_pair('1.2.11')
         predecessor = classic_pair('1.2.12')
+        display = classic_pair('1.2.13')
         root = '/usrdata/ascent/native-widgets-v1'
         # The worker validates its supervisor, checksums and ownership before
         # every operation. A foreign paired receipt forbids even an unload. The
-        # immediate 1.2.12 predecessor receipt is recognised for in-place upgrade.
+        # 1.2.12 and 1.2.13 predecessor receipts are recognised for in-place upgrade.
         guard = boot_guard + '\n' + pair.probe().rstrip() + ' >/dev/null\n' + (
-            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || test "$previous" = {connected.digest} || test "$previous" = {predecessor.digest} || exit 71\n')
+            f'test "$previous" = absent || test "$previous" = {pair.digest} || test "$previous" = {prior.digest} || test "$previous" = {connected.digest} || test "$previous" = {predecessor.digest} || test "$previous" = {display.digest} || exit 71\n')
         worker = 'classic-picker-lifecycle.sh'
         with ZipFile(BytesIO(kit)) as archive:
             if action != 'load':
@@ -1334,6 +1335,11 @@ elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {predecessor.diges
 {predecessor.verify(root)}
     ) >/dev/null
     echo PICKER_CLASSIC_PREDECESSOR
+elif [ "$state" = PICKER_CLASSIC_ENABLED ] && [ "$previous" = {display.digest} ]; then
+    (
+{display.verify(root)}
+    ) >/dev/null
+    echo PICKER_CLASSIC_DISPLAY
 elif [ "$state" = PICKER_CLASSIC_ABSENT ] && [ "$previous" != absent ]; then
     echo PICKER_CLASSIC_PARTIAL
 else
@@ -1354,6 +1360,10 @@ elif [ "$previous" = {connected.digest} ]; then
 elif [ "$previous" = {predecessor.digest} ]; then
     (
 {predecessor.remove(root)}
+    ) >/dev/null
+elif [ "$previous" = {display.digest} ]; then
+    (
+{display.remove(root)}
     ) >/dev/null
 else
     (
@@ -1429,6 +1439,10 @@ elif [ "$previous" = {connected.digest} ]; then
 elif [ "$previous" = {predecessor.digest} ]; then
     (
 {pair.commit(root, predecessor.digest)}
+    ) >/dev/null
+elif [ "$previous" = {display.digest} ]; then
+    (
+{pair.commit(root, display.digest)}
     ) >/dev/null
 fi
 """

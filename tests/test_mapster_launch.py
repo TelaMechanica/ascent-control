@@ -298,6 +298,25 @@ def test_vrx_sidebar_uses_manager_evidence_when_waiting_for_first_map(tmp_path, 
     assert options['binding'] == (1, service.target, service.boot)
     assert options['mapster_operations']['mapster_catalog']() == {'maps': []}
     assert options['mapster_reads'][2]()['overlay_failed'] is True
+    if version == '1.2.8':
+        calls = []
+
+        def zoom(*, reviewed_target, check_view, configuration=None):
+            assert reviewed_target == service.capture_mapster_view()
+            check_view()
+            calls.append(configuration)
+            return {'owner': 'vrx_map_engine', 'config': None}
+
+        service.mapster_rc_control = zoom
+        ops = options['mapster_operations']
+        assert ops['mapster_rc_read'](lambda: None)['owner'] == 'vrx_map_engine'
+        config = {'revision': 0, 'values': [0] * 35}
+        ops['mapster_rc_apply'](config, lambda: None)
+        service.generation += 1
+        with pytest.raises(AccessDenied):
+            ops['mapster_rc_apply'](config, lambda: None)
+        service.generation -= 1
+        assert calls == [None, config]
     # First-map installation is permitted while the engine runs with no map yet.
     first_map = dict(filename='first.sqlite', digest='b' * 64, projection='EPSG:4326', tile_count=4, centre=None)
     assert options['mapster_operations']['mapster_deploy'](first_map, lambda: None)['installed'] is True

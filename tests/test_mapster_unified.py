@@ -116,3 +116,28 @@ def test_binding_and_catalog_reads_serialize_during_overlap(monkeypatch):
     finally:
         release.set()
         broker.close()
+
+
+def test_dataset_timeout_survives_broker_without_exposing_private_errors():
+    from urllib.error import HTTPError
+
+    def deploy(body, check):
+        check()
+        raise reviewed_views.AccessDenied(reason)
+
+    broker = reviewed_views._NetRunnerNetwork(lambda: {}, mapster_deploy=deploy)
+    try:
+        request = Request(broker.env['ASCENT_MAPSTER_DEPLOY_URL'], data=b'{}', headers={
+            'X-Ascent-Widget-Read': broker.env['ASCENT_NETRUNNER_NETWORK_TOKEN'],
+            'Content-Type': 'application/json'})
+        client = build_opener(ProxyHandler({}))
+        reason = 'CONNECT_TIMED_OUT'
+        with client.open(request, timeout=4) as response:
+            assert json.load(response) == {'ok': False, 'error': reason}
+        reason = 'sensitive diagnostic'
+        with pytest.raises(HTTPError) as failure:
+            client.open(request, timeout=4)
+        assert failure.value.code == 409
+        assert reason.encode() not in failure.value.read()
+    finally:
+        broker.close()
