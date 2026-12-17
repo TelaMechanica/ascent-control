@@ -1485,7 +1485,7 @@
     ".github/ISSUE_TEMPLATE/task.yml": "0f5481014431e47898bb2011c031fb7b71f5f135aeec1c095e42d7ead775e114",
     ".github/pull_request_template.md": "daf7d4ab194d78ebb4e6f617cfc91a88e02785a2bd2cb16448eaa742578b22cc",
     ".github/workflows/contracts.yml": "4fe41bc29bc09b631403e0d2dfc1098a1ed98dfb652bc302ae3d16a83716d086",
-    ".github/workflows/widget-distributions.yml": "beba36fe474c29aa5af8ae0a008f3a00cb7488dec06a0e835ae59677e05bbff0",
+    ".github/workflows/widget-distributions.yml": "c485582bae33f356a79a363c2071e44882f0ad89e02116b64201ca1f2d83964f",
     ".github/workflows/windows-msi.yml": "1e383647e46afc4708b783d89c3025fb22fe187e4b43237efc5053e7c31e126e",
     ".github/workflows/windows-publish.yml": "26a6be92040c43657c914789c8098220f2be1dbc458050e60e4696923eff04ad",
     ".gitignore": "646249430452f00fc0f9e4a084c888527b7ede53f1f171c97d0ed844c0f7f7fa",
