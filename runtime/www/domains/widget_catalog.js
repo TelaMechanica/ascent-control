@@ -380,6 +380,9 @@
                 MAPSTER_CLASSIC_ACTION_UNCONFIRMED:'Mapster runtime change was not confirmed.',
                 MAPSTER_PAIR_MISMATCH:'Mapster files and the receiver release record do not match.',
                 MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED:'The existing Mapster installation could not be identified.',
+                PICKER_CLASSIC_STEP_UNCONFIRMED:'The Picker change was not confirmed by the receiver. Refresh the receiver status before retrying.',
+                PICKER_LOAD_UNCONFIRMED:'Picker loaded but the receiver status could not be re-read. Refresh before retrying.',
+                PICKER_CLASSIC_LAYOUT_UNVERIFIED:'The shared Picker layout could not be verified. Refresh the receiver status before retrying.',
                 DEVICE_BUSY:'Another receiver operation is in progress.'
               };
               const code=typeof reply?.error==='string'&&/^(?:MAPSTER|PICKER|TRACKER|NETRUNNER|WIDGET|SERVICE|SSH|RECEIVER|DEVICE)_[A-Z_]{1,64}$/.test(reply.error)?reply.error:'';

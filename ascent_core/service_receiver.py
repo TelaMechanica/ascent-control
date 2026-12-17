@@ -2244,13 +2244,22 @@ class ReceiverService:
             raise AccessDenied('PICKER_PROFILE_UNSUPPORTED')
         with self.enrolled(target, key_type=None) as enrollment:
             enrollment.check()
-            reply = self._transport._classic_picker_step(enrollment, kit, action, boot_id)
+            try:
+                reply = self._transport._classic_picker_step(enrollment, kit, action, boot_id)
+            except AccessDenied as error:
+                # Sanitized: the step name and the receiver error code only. No
+                # serial, key, address, receipt bytes or command output.
+                import sys
+                print(f'[picker-step] action={action} transport_error={error}', file=sys.stderr, flush=True)
+                raise
             enrollment.check()
         if reply.get('rc') == 70:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
         if reply.get('rc') == 3 and action == 'status':
             return None
         if reply.get('rc') != 0:
+            import sys
+            print(f'[picker-step] action={action} rc={reply.get("rc")}', file=sys.stderr, flush=True)
             raise AccessDenied('PICKER_CLASSIC_STEP_UNCONFIRMED')
         return reply['stdout'].rstrip('\n')
 

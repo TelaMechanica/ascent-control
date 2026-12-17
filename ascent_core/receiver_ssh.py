@@ -1453,7 +1453,6 @@ fi
         its pre-transition payload), to the worker that completes it. Returns None
         when no verified shared payload is present.
         """
-        from io import BytesIO
         from .picker_unload import CLASSIC_STARTUP_PAYLOADS
         if not isinstance(boot_id, str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id):
             raise AccessDenied('WIDGET_HOST_PAYLOAD_UNVERIFIED')
@@ -1466,7 +1465,7 @@ fi
                 enrollment.target, enrollment.host_public_key, enrollment.credential,
                 enrollment.check, stdin=True, channel_timeout=20) as (args, env):
             enrollment.check()
-            reply = self._classic_picker_transfer(enrollment, args, env, command, BytesIO(b''))
+            reply = self._classic_picker_transfer(enrollment, args, env, command, subprocess.DEVNULL)
         if reply.get('rc') == 70:
             raise AccessDenied('WIDGET_BOOT_CHANGED')
         if reply.get('rc') != 0:
