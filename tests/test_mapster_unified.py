@@ -75,7 +75,8 @@ def test_tampering_either_component_rejects_entire_package(tmp_path, components,
     assert not tracker_bench.discover({'downloads': tmp_path}, {})
 
 
-def test_binding_and_catalog_reads_serialize_during_overlap(monkeypatch):
+@pytest.mark.parametrize('operation', ['CATALOG', 'STATUS'])
+def test_binding_and_mapster_reads_serialize_during_overlap(monkeypatch, operation):
     # Simulate a binding request that has not yet released the guard when
     # its client sends the next request. Keep writes fail-fast.
     entered, release, waiting = Event(), Event(), Event()
@@ -100,7 +101,8 @@ def test_binding_and_catalog_reads_serialize_during_overlap(monkeypatch):
         lambda: {}, mapster_binding=binding, mapster_catalog=lambda: {'maps': []})
     try:
         def read(name):
-            request = Request(broker.env['ASCENT_MAPSTER_' + name + '_URL'],
+            key = 'ASCENT_NETRUNNER_NETWORK_URL' if name == 'STATUS' else 'ASCENT_MAPSTER_' + name + '_URL'
+            request = Request(broker.env[key],
                               headers={'X-Ascent-Widget-Read': broker.env['ASCENT_NETRUNNER_NETWORK_TOKEN']})
             with build_opener(ProxyHandler({})).open(request, timeout=4) as response:
                 return json.load(response)
@@ -108,11 +110,11 @@ def test_binding_and_catalog_reads_serialize_during_overlap(monkeypatch):
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(read, 'BINDING')
             assert entered.wait(2)
-            second = pool.submit(read, 'CATALOG')
+            second = pool.submit(read, operation)
             assert waiting.wait(2)
             release.set()
             assert first.result() == {}
-            assert second.result() == {'maps': []}
+            assert second.result() == ({'maps': []} if operation == 'CATALOG' else {})
     finally:
         release.set()
         broker.close()

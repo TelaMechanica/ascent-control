@@ -1243,7 +1243,9 @@ class _NetRunnerNetwork:
                 # The Mapster child probes its binding just before and after
                 # reading a catalog. Response headers can reach the child
                 # before the previous handler has released this lock.
-                if read_request and self.path.startswith('/mapster-'):
+                # Mapster status uses the common /network route after its binding read.
+                if read_request and (self.path.startswith('/mapster-')
+                                     or (mapster_binding is not None and self.path == '/network')):
                     locked = guard.acquire(timeout=0.5)
                 else:
                     locked = guard.acquire(timeout=5) if picker_observation else guard.acquire(blocking=False)
