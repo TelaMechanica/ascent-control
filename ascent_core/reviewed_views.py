@@ -624,7 +624,10 @@ USB_POLICY_NETRUNNER = replace(OBSERVED_AP_NETRUNNER,
 VRX_WIFI_SETUP_NETRUNNER = replace(USB_POLICY_NETRUNNER,
     revision='ea5bb600b0f21268f296cdf4cc4b3c8892fec911',
     digest='0c415fefb5ac8f684386bb0d251fce755e3e10272f77629ce988aefeba8e0f8b')
-PROFILE_NETRUNNERS = (VRX_WIFI_SETUP_NETRUNNER, USB_POLICY_NETRUNNER, OBSERVED_AP_NETRUNNER, PROFILE_NETRUNNER)
+VRX_CLIENT_NETRUNNER = replace(VRX_WIFI_SETUP_NETRUNNER,
+    revision='f520ae9819612f2e27b44ae34beccfc854329791',
+    digest='60a8c15978056e1b23f0ac60f72b71a87874becbbcb526c8254b7147c7cfcaf7')
+PROFILE_NETRUNNERS = (VRX_CLIENT_NETRUNNER, VRX_WIFI_SETUP_NETRUNNER, USB_POLICY_NETRUNNER, OBSERVED_AP_NETRUNNER, PROFILE_NETRUNNER)
 RUNTIME_NETRUNNERS = (CURRENT_NETRUNNER, SETUP_NETRUNNER, AP_DEFAULTS_NETRUNNER,
                       CAPABILITIES_NETRUNNER, CLIENT_LINK_NETRUNNER, *PROFILE_NETRUNNERS)
 
@@ -854,6 +857,8 @@ def wifi_capabilities(network):
     policy = (network.get('classic_phone_handoff') or {}).get('automatic_wifi')
     if policy is not None:
         operations['wifi.usb.policy'] = operation(startup_save_url, policy.get('available') is True)
+        if policy.get('client_supported') is True:
+            operations['wifi.client.startup'] = operation(startup_save_url, policy.get('available') is True)
     return capability_document(session, operations, network.get('receiver_profile'),
                                network.get('receiver_hardware'))
 
@@ -1018,10 +1023,17 @@ if startup_save_url and not startup_url:
             return {'ok':False,'message':'Refresh Network to verify the receiver.'}
         data = {'enabled':body['enabled'],'expected_boot_id':body['expected_boot_id']}
         if data['enabled']:
-            if set(body) != set(data) | {'ssid','passphrase','channel','usb_timeout_seconds'}:
-                return {'ok':False,'message':'Check the Wi-Fi settings.'}
-            data.update(self.embedded_ap_parameters({k:body[k] for k in ('ssid','passphrase','channel')}),
-                        usb_timeout_seconds=body['usb_timeout_seconds'])
+            if body.get('mode') == 'CLIENT':
+                if set(body) != set(data) | {'ssid','passphrase','hidden','mode','usb_timeout_seconds'}:
+                    return {'ok':False,'message':'Check the client settings.'}
+                request = {k:body[k] for k in ('ssid','passphrase','hidden')}
+                data.update(self.client_join_parameters(dict(request,security='wpa2')),
+                            mode='CLIENT',usb_timeout_seconds=body['usb_timeout_seconds'])
+            else:
+                if set(body) != set(data) | {'ssid','passphrase','channel','usb_timeout_seconds'}:
+                    return {'ok':False,'message':'Check the Wi-Fi settings.'}
+                data.update(self.embedded_ap_parameters({k:body[k] for k in ('ssid','passphrase','channel')}),
+                            usb_timeout_seconds=body['usb_timeout_seconds'])
         elif set(body) != set(data):
             return {'ok':False,'message':'Invalid disable request.'}
         return submit_settings(startup_save_url, data, 'Save unconfirmed. Refresh Network before retrying.', timeout=120)

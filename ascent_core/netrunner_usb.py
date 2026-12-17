@@ -15,7 +15,13 @@ from zipfile import ZipFile
 from . import netrunner_card as card
 from .service_access import AccessDenied
 
-PACKAGE = 'ascent-netrunner-2.10.14.zip'
+PACKAGE = 'ascent-netrunner-2.10.15.zip'
+PREVIOUS_PACKAGE = 'ascent-netrunner-2.10.14.zip'
+CLIENT_KIT = 'classic-usb-client-v1.zip'
+CLIENT_TOOLS = {
+    'wpa_cli': '74fa9f074a98d0e7ac8beea88161ef5634e99246404778553a4486d8a96f7b71',
+    'wpa_supplicant': '9766ad9af2589da45b89e0373df44dca10c1d1391107957485580b55a1e5016a',
+}
 KIT = 'classic-usb-policy-v1.zip'
 ADAPTER = '1af95d6e189d93a46c31c79f5302713964e2560a723bb29c22b40d392d07d5c4'
 START = '/usrdata/run.sh'
@@ -48,10 +54,14 @@ def line(version):
 
 
 def settings(change):
-    require(set(change) == {'enabled','expected_boot_id','usb_timeout_seconds','ssid_hex','psk','channel'})
+    common = {'enabled','expected_boot_id','usb_timeout_seconds','ssid_hex','psk'}
+    if change.get('mode') == 'CLIENT':
+        require(set(change) == common | {'mode', 'hidden'} and type(change['hidden']) is bool)
+    else:
+        require(set(change) == common | {'channel'})
+        require(type(change['channel']) is int and change['channel'] == 6)
     timeout = change['usb_timeout_seconds']
     require(type(timeout) is int and 5 <= timeout <= 600 and change['enabled'] is True)
-    require(type(change['channel']) is int and change['channel'] == 6)
     require(isinstance(change['ssid_hex'], str) and re.fullmatch('(?:[0-9a-f]{2}){1,32}', change['ssid_hex']))
     require(isinstance(change['psk'], str) and re.fullmatch('[0-9a-f]{64}', change['psk']))
     return timeout
@@ -60,7 +70,8 @@ def settings(change):
 def render(archive, change, filesystem, ground):
     """Bind the reviewed guard to this package, kernel, card and private AP settings."""
     from .widget_release_catalog import support_archives
-    require(digest(archive) == support_archives(PACKAGE)[KIT])
+    client = change.get('mode') == 'CLIENT'
+    require(digest(archive) == support_archives(PACKAGE)[CLIENT_KIT if client else KIT])
     require(ground in PROFILES and filesystem in ('exfat', 'vfat'))
     timeout = settings(change)
     with ZipFile(BytesIO(archive)) as z:
@@ -71,21 +82,36 @@ def render(archive, change, filesystem, ground):
     nonce = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + secrets.token_hex(4)
     ram = '/tmp/ascent-ap-mode/scripts-' + nonce
     tx = '/tmp/ascent-ap-mode/ap-' + nonce + '/private'
-    files['private/hostapd.conf'] = (
-        'interface=wlan0\ndriver=nl80211\nssid2=' + change['ssid_hex'] +
-        '\nhw_mode=g\nchannel=6\nignore_broadcast_ssid=0\nauth_algs=1\nwpa=2\nwpa_psk=' +
-        change['psk'] + '\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nctrl_interface=' +
-        tx + '/ctrl\nieee80211n=1\nwmm_enabled=1\n').encode()
-    files['private/udhcpd.conf'] = (
-        'interface wlan0\nstart 192.168.0.20\nend 192.168.0.254\noption subnet 255.255.255.0\n'
-        'opt router 192.168.0.1\noption lease 864000\noption domain local\nlease_file ' +
-        tx + '/udhcpd.leases\npidfile ' + tx + '/udhcpd.pid\n').encode()
-    cfg.update(MODULE_SHA=card.FILES['8188fu.ko'], HOSTAPD_CONFIG_SHA=digest(files['private/hostapd.conf']),
-               DHCP_CONFIG_SHA=digest(files['private/udhcpd.conf']))
+    if client:
+        for tool, pin in CLIENT_TOOLS.items():
+            require(digest(files[tool]) == pin)
+        files['private/wpa.conf'] = (
+            'ctrl_interface=' + tx + '/ctrl\nupdate_config=0\nnetwork={\n'
+            'ssid=' + change['ssid_hex'] + '\nscan_ssid=' + str(int(change['hidden'])) +
+            '\nkey_mgmt=WPA-PSK\nproto=RSN\npairwise=CCMP\npsk=' + change['psk'] + '\n}\n').encode()
+        cfg.update(MODULE_SHA=card.FILES['8188fu.ko'], HOSTAPD=ram+'/wpa_supplicant',
+                   HOSTAPD_CLI=ram+'/wpa_cli', HOSTAPD_SHA=CLIENT_TOOLS['wpa_supplicant'],
+                   HOSTAPD_CLI_SHA=CLIENT_TOOLS['wpa_cli'], DHCP_BUSYBOX='/bin/busybox',
+                   DHCP_SHA='fa4bf4275c634c6a532b5840d93a9fe50ac127a04c23504a4d143abe3884c52e'
+                       if ground.startswith('1abc7067') else 'bf6d90dc809a11a5e1c34b9b72cb1e1928fcdaf87ecb6c92efaa18f9cd6322bf',
+                   HOSTAPD_CONFIG_SHA=digest(files['private/wpa.conf']),
+                   DHCP_CONFIG_SHA=digest(files['private/lease.sh']))
+    else:
+        files['private/hostapd.conf'] = (
+            'interface=wlan0\ndriver=nl80211\nssid2=' + change['ssid_hex'] +
+            '\nhw_mode=g\nchannel=6\nignore_broadcast_ssid=0\nauth_algs=1\nwpa=2\nwpa_psk=' +
+            change['psk'] + '\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nctrl_interface=' +
+            tx + '/ctrl\nieee80211n=1\nwmm_enabled=1\n').encode()
+        files['private/udhcpd.conf'] = (
+            'interface wlan0\nstart 192.168.0.20\nend 192.168.0.254\noption subnet 255.255.255.0\n'
+            'opt router 192.168.0.1\noption lease 864000\noption domain local\nlease_file ' +
+            tx + '/udhcpd.leases\npidfile ' + tx + '/udhcpd.pid\n').encode()
+        cfg.update(MODULE_SHA=card.FILES['8188fu.ko'], HOSTAPD_CONFIG_SHA=digest(files['private/hostapd.conf']),
+                   DHCP_CONFIG_SHA=digest(files['private/udhcpd.conf']))
     common = files['common.sh'].decode()
     for key, value in cfg.items():
         common = common.replace('@'+key+'@', shlex.quote(str(value)))
-    require('@' not in common and common.count('/usrdata/record/ascent/netrunner-vrx-v1/') == 4)
+    require('@' not in common and common.count('/usrdata/record/ascent/netrunner-vrx-v1/') == (1 if client else 4))
     files['common.sh'] = common.replace('/usrdata/record/ascent/netrunner-vrx-v1/', ram+'/assets/').encode()
     # As in Industrial, the SD card holds only public files. Credentials stay
     # on internal storage. Every source and RAM copy is verified before use.
@@ -109,6 +135,8 @@ def render(archive, change, filesystem, ground):
     for key,value in values.items():
         template = template.replace('@'+key+'@',value)
     require('@' not in template and 'UDC_CARRIER' in template)
+    if client:
+        template = template.replace('TIMEOUT=', 'WIFI_MODE=CLIENT\nTIMEOUT=', 1)
     files['boot.sh'] = template.encode()
     return version, files
 
@@ -162,10 +190,12 @@ if test -e {D}/disabled || test -L {D}/disabled; then
     grep -qx AC_USB_DISABLED {D}/disabled
     echo disabled
 else echo enabled; fi
+if grep -qx WIFI_MODE=CLIENT boot.sh; then echo CLIENT; fi
 """).splitlines()
-    require(len(result)==2 and re.fullmatch('[0-9]{1,3}',result[0]) and
+    client = result[2:] == ['CLIENT']
+    require(len(result)==2 + int(client) and re.fullmatch('[0-9]{1,3}',result[0]) and
             5<=int(result[0])<=600 and result[1] in ('disabled','enabled'))
-    return before,ground,version,dict(installed=True,enabled=result[1]=='enabled',usb_timeout_seconds=int(result[0]))
+    return before,ground,version,dict(installed=True,enabled=result[1]=='enabled',usb_timeout_seconds=int(result[0]), mode='CLIENT' if client else 'AP')
 
 
 def adapter_command(boot, version):
@@ -185,17 +215,38 @@ echo ADAPTER_READY
 """
 
 
+def client_upload(boot, version, name):
+    from .receiver_ssh import netrunner_boot_guard
+    require(name in CLIENT_TOOLS and re.fullmatch('[a-f0-9]{12}', version))
+    return netrunner_boot_guard(boot) + card._GUARD + f"""
+set -C
+test "$(readlink -f {S}/pkg-{version})" = {S}/pkg-{version}
+cd {S}/pkg-{version}
+matches ascent_autowifi {ADAPTER}
+cat > {name}
+matches {name} {CLIENT_TOOLS[name]}
+echo CLIENT_TOOL_READY
+"""
+
+
 def verified_upload(command,data):
-    if len(data)!=537096 or digest(data)!=ADAPTER:
+    if len(data) not in (537096, 796176, 1846504):
         return False
     boot = re.search('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',command)
     version = re.search('/pkg-([a-f0-9]{12})',command)
-    return bool(boot and version and command == adapter_command(boot[0],version[1]))
+    if not boot or not version:
+        return False
+    pin = digest(data)
+    if pin == ADAPTER:
+        return command == adapter_command(boot[0], version[1])
+    return any(pin == expected and command == client_upload(boot[0], version[1], name)
+               for name, expected in CLIENT_TOOLS.items())
 
 
 def install_script(version, files, previous, before, pair, seconds):
     """Stage immutable inputs. Replace the startup file only after full readback."""
     require(re.fullmatch('[0-9a-f]{64}',before))
+    secret = 'private/wpa.conf' if 'private/wpa.conf' in files else 'private/hostapd.conf'
     hook = line(version)
     internal, sd = D+'/pkg-'+version, S+'/pkg-'+version
     script = card._GUARD + f"""
@@ -211,12 +262,12 @@ if absent {D}; then mkdir {D}; fi
 test "$(readlink -f {D})" = {D}
 if ! absent {D}/disabled; then regular {D}/disabled; grep -qx AC_USB_DISABLED {D}/disabled; fi
 mkdir {internal} {internal}/private {sd}/assets
-cat > {internal}/private/hostapd.conf
+cat > {internal}/{secret}
 """
     checks = []
     for name, data in files.items():
         path = (internal if name.startswith('private/') or name=='boot.sh' else sd)+'/'+name
-        if name not in ('private/hostapd.conf','ascent_autowifi'):
+        if name not in (secret, 'ascent_autowifi') and name not in CLIENT_TOOLS:
             script += f"printf %s {shlex.quote(data.decode())} > {path}\n"
         checks.append(digest(data)+'  '+path)
     for name, sha in card.FILES.items():
@@ -257,7 +308,7 @@ def package_for_view(review, release_sha256):
     for row in bench._catalog_rows(bench.manager_catalog()):
         name = row['package']['name']
         if (row['widget'] == 'netrunner' and row['package']['sha256'] == release_sha256
-                and (name == PACKAGE or name in bench._signed_kits)
+                and (name in (PACKAGE, PREVIOUS_PACKAGE) or name in bench._signed_kits)
                 and name in card.releases() and bench.UNIFIED_WIDGET_SPECS[name][2] == review):
             return name
     return None
@@ -293,7 +344,9 @@ def policy(service, binding, library, pins, boot, check_view, change=None, *, pa
         require(card.observation(handoff,pairs)==('installed',pair))
         before,ground,previous,state = observe(run)
         if change is None:
-            return dict(state, available=state['enabled'] or (handoff['sd'].get('writable') is True
+            from .widget_release_catalog import support_archives
+            return dict(state, client_supported=CLIENT_KIT in support_archives(package),
+                        available=state['enabled'] or (handoff['sd'].get('writable') is True
                         and handoff.get('card_radio')=='idle'))
         require(isinstance(change,dict) and change.get('expected_boot_id')==boot)
         if change.get('enabled') is False:
@@ -316,14 +369,22 @@ echo POLICY_DISABLED
             enabled=False
         else:
             require(handoff['sd'].get('writable') is True and handoff.get('card_radio')=='idle')
-            archive = bench.verified_support_files(library,package)[KIT]
+            client = change.get('mode') == 'CLIENT'
+            if client:
+                require(package == PACKAGE)
+            archive = bench.verified_support_files(library,package)[CLIENT_KIT if client else KIT]
             version,files = render(archive,change,handoff['sd']['filesystem'],ground)
             script = install_script(version,files,previous,before,pair,change['usb_timeout_seconds'])
             require(run(adapter_command(boot,version),files['ascent_autowifi'],True)=='ADAPTER_READY\n')
-            require(run(script,files['private/hostapd.conf'])=='POLICY_SAVED\n')
+            if client:
+                for name in CLIENT_TOOLS:
+                    require(run(client_upload(boot,version,name),files[name],True)=='CLIENT_TOOL_READY\n')
+            secret = 'private/wpa.conf' if client else 'private/hostapd.conf'
+            require(run(script,files[secret])=='POLICY_SAVED\n')
             enabled=True
         _,_,current,result = observe(run)
         require(result['enabled'] is enabled and current==(version if enabled else previous))
         if enabled:
             require(result['usb_timeout_seconds']==change['usb_timeout_seconds'])
+            require(result['mode'] == change.get('mode','AP'))
         return dict(ok=True,**result)
