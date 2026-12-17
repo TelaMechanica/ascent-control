@@ -2378,7 +2378,7 @@ class ReceiverService:
         elif runtime is None:
             if state == 'PICKER_CLASSIC_PAIRED':
                 from .picker_unload import CLASSIC_VERSION
-                report.update(version=CLASSIC_VERSION, restart_required=True)
+                report.update(version=CLASSIC_VERSION)
             report['load_available'] = True
         return report
 
@@ -2478,8 +2478,6 @@ class ReceiverService:
             if observed and observed.get('shared_layout_verified') is True:
                 if loading and (observed.get('state'), observed.get('version')) == ('Loaded', CLASSIC_VERSION):
                     return
-                if loading and observed.get('restart_required') and observed.get('version') == CLASSIC_VERSION:
-                    return {'reboot_required': True}
                 if not loading and observed.get('state') == 'Absent':
                     return
             if time.monotonic() >= deadline:
@@ -2760,8 +2758,11 @@ class ReceiverService:
                 with self.enrolled(target, key_type=None) as enrollment:
                     handoff = self._read_netrunner_classic_handoff(enrollment)
                 state, pair = netrunner_card.observation(handoff, netrunner_card.releases())
-                if pair and (state != 'installed' or pair.provider_sha256 != provider_digest):
-                    raise AccessDenied('NETRUNNER_PROVIDER_MISMATCH')
+                if pair:
+                    preview = netrunner_card.upgrade_view(pair)
+                    if state != 'installed' or (pair.provider_sha256 != provider_digest and
+                            (not preview or preview.provider_sha256 != provider_digest)):
+                        raise AccessDenied('NETRUNNER_PROVIDER_MISMATCH')
                 if target.binding != self._selector.capture().binding:
                     raise AccessDenied('RECEIVER_BINDING_CHANGED')
         else:

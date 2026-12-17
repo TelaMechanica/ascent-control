@@ -255,6 +255,14 @@ const mixedNetRunner={monitors:[runningOld],packages:[pairedNew,pairedOld]};
 ui.syncLoadedWidgetMenu(mixedNetRunner);
 accept(pairedReport('2.10.11'));
 ok(activeNetRunner()?.url===runningOld.url,'Importing a newer package preserves the verified older receiver pairing');
+const previewReport=pairedReport('2.10.11');
+previewReport.lifecycle.widgets.netrunner.upgrade_view_version='2.10.12';
+accept(previewReport);
+ok(!activeNetRunner()?.url&&activeNetRunner()?.releaseDigest===pairedNew.release_sha256,
+   'Verified same-bundle preview replaces a stale monitor before receiver upgrade');
+ui.syncLoadedWidgetMenu({monitors:[runningOld],packages:[pairedOld]});
+ok(activeNetRunner()?.url===runningOld.url,'Missing preview ZIP retains matched receiver page');
+ui.syncLoadedWidgetMenu(mixedNetRunner);
 accept(pairedReport('2.10.12'));
 ok(!activeNetRunner()?.url&&activeNetRunner()?.packageName===pairedNew.name&&
    activeNetRunner()?.releaseDigest===pairedNew.release_sha256,'Upgrade reopens with the exact newly verified provider');

@@ -376,14 +376,18 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const receiverReport=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key?widgetReceiverReport:null;
   const widgets=receiverReport?.lifecycle.widgets;
   const netrunnerInstalled=widgets?.netrunner?.receiver_state==='present';
-  // A verified receiver receipt fixes the active release even if a newer
-  // package has been imported. Legacy component-only installations have no receipt.
+  // Keep the receipt authoritative. The host may also admit a read-only
+  // view of an identical card bundle using the newly imported desktop.
   const pairedNetRunner=netrunnerInstalled&&widgets.netrunner.receiver_component_version
     ?widgets.netrunner.receiver_payload_version:null;
-  const netrunnerPackages=(Array.isArray(packages)?packages:[]).filter(item=>
+  const upgradeView=pairedNetRunner&&widgets.netrunner.upgrade_view_version;
+  const netrunnerViews=(Array.isArray(packages)?packages:[]).filter(item=>
     item?.id==='netrunner'&&item.kind==='monitor'&&item.source==='library'&&typeof item.name==='string'&&
     (!item.release_required||/^[a-f0-9]{64}$/.test(item.release_sha256))&&
-    (!pairedNetRunner||item.release_version===pairedNetRunner));
+    (!pairedNetRunner||item.release_version===pairedNetRunner||
+      (upgradeView&&item.release_required&&item.release_version===upgradeView)));
+  const preview=upgradeView&&netrunnerViews.find(item=>item.release_version===upgradeView);
+  const netrunnerPackages=preview?[preview]:netrunnerViews;
   const netrunnerPackage=netrunnerPackages.find(item=>item.client_link_capabilities===true)||
     netrunnerPackages.find(item=>item.runtime_capabilities===true)||
     netrunnerPackages.find(item=>item.ap_defaults===true)||

@@ -178,6 +178,18 @@ def receipt_update(pair, current):
             and pair.bundle_sha256 == current.bundle_sha256 and version(pair) > version(current))
 
 
+def upgrade_view(current):
+    """Allow the current desktop to show a verified same-bundle upgrade.
+
+    Policy writes still require the exact installed pair in netrunner_usb.policy.
+    """
+    from .netrunner_usb import PACKAGE
+    candidate = releases().get(PACKAGE)
+    if candidate and receipt_update(candidate, current):
+        return candidate
+    return None
+
+
 def offers(report, handoff, library, pins):
     pairs = releases()
     state, current = observation(handoff, pairs)

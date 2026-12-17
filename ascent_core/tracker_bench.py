@@ -759,6 +759,13 @@ def receiver_lifecycle(report, packages):
             widgets['netrunner']['importable_upgrades'] = report['importable_upgrades']
         if netrunner_state == 'present' and report.get('component_version'):
             widgets['netrunner']['receiver_component_version'] = report['component_version']
+            if family == 'classic':
+                from . import netrunner_card
+                pairs = netrunner_card.releases()
+                current = pairs.get(f'ascent-netrunner-{installed}.zip')
+                preview = netrunner_card.upgrade_view(current)
+                if preview:
+                    widgets['netrunner']['upgrade_view_version'] = preview.version
 
     picker = report.get('picker_inventory') or {}
     source = picker_page_source(profile) if bound else None

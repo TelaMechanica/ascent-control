@@ -256,3 +256,17 @@ def test_usb_manager_allows_only_compatible_update(rig):
     rig.action('update','2.10.20')
     assert rig.status()['receiver_payload_version']=='2.10.20'
     assert original=={p.name:p.read_bytes() for p in rig.root.iterdir() if p.name!='.ac-release'}
+
+
+def test_identical_card_upgrade_can_read_policy_before_upgrade(rig):
+    rig.action('install', '2.10.18')
+    status = rig.status()
+    assert status['receiver_payload_version'] == '2.10.18'
+    assert status['upgrade_view_version'] == '2.10.20'
+    provider = card.releases()['ascent-netrunner-2.10.20.zip'].provider_sha256
+    assert rig.service.netrunner_view_binding({}, provider_digest=provider)
+    assert rig.status()['receiver_payload_version'] == '2.10.18'
+    rig.action('update', '2.10.20')
+    assert 'upgrade_view_version' not in rig.status()
+    with pytest.raises(AccessDenied, match='NETRUNNER_PROVIDER_MISMATCH'):
+        rig.service.netrunner_view_binding({}, provider_digest=card.releases()['ascent-netrunner-2.10.18.zip'].provider_sha256)

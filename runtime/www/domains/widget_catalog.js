@@ -382,7 +382,7 @@
                 MAPSTER_PAIR_MISMATCH:'Mapster files and the receiver release record do not match.',
                 MAPSTER_CLASSIC_OWNERSHIP_UNVERIFIED:'The existing Mapster installation could not be identified.',
                 PICKER_CLASSIC_STEP_UNCONFIRMED:'The Picker change was not confirmed by the receiver. Refresh the receiver status before retrying.',
-                PICKER_LOAD_UNCONFIRMED:'Picker loaded but the receiver status could not be re-read. Refresh before retrying.',
+                PICKER_LOAD_UNCONFIRMED:'Picker did not confirm startup. Refresh Widget Status and use Load if the runtime is still unavailable.',
                 PICKER_CLASSIC_LAYOUT_UNVERIFIED:'The shared Picker layout could not be verified. Refresh the receiver status before retrying.',
                 DEVICE_BUSY:'Another receiver operation is in progress.'
               };
@@ -503,8 +503,6 @@
             }else if(operation.action==='show'||operation.action==='hide'){
               if(pickerState!=='running'||pickerVersion!==operation.version||observed?.visible!==(operation.action==='show'))
                 actionProblem='The receiver did not verify Picker visibility.';
-            }else if(restartRequired&&observed?.restart_required&&observed.version===operation.version){
-              panelNotice='Picker files verified. Restart the receiver to load the new display, then refresh Widget Status.';
             }else if(pickerState==='running'&&pickerVersion===operation.version&&
                      observed?.state==='Loaded'&&observed.version===operation.version){
               lastPickerUnload=null;

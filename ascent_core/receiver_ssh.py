@@ -28,6 +28,80 @@ _NETRUNNER_CONTROL_DIR = '/tmp/ascent_wpa_ctrl'
 
 
 
+# The 1.2.12 shell keeps its original script open after an atomic upgrade.
+# It continues supervising Mapster but cannot launch the new Picker hashes.
+# Only a verified Load may cover that single boot. Nothing is installed by
+# this helper and the normal 1.2.13 supervisor takes over on the next boot.
+_PICKER_HANDOVER = r"""
+set -eu
+umask 077
+trap '' HUP
+root=/usrdata/ascent/native-widgets-v1
+marker=/usrdata/ascent/widget_state/picker.enabled
+lock=/tmp/ascent-native-supervisor
+claim=/tmp/ascent-picker-current-boot
+regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
+owner() {
+    [ "$(readlink -f "$lock")" = "$lock" ] && regular "$lock/pid" &&
+    [ "$(cat "$lock/pid")" = "$parent" ] &&
+    [ "$(tr '\000' ' ' < "/proc/$parent/cmdline")" = "/bin/sh $root/native-start.sh supervise " ] &&
+    regular "$root/.enabled" && regular "$marker"
+}
+regular "$lock/pid" || exit 0
+parent=$(cat "$lock/pid")
+case "$parent" in ''|*[!0-9]*|0|1) exit 1;; esac
+owner || exit 1
+legacy=no
+for fd in /proc/"$parent"/fd/*; do
+    case "$(readlink "$fd")" in
+        */native-start.sh" (deleted)")
+            sum=$(sha256sum "$fd") || exit 1
+            [ "${sum%% *}" = df26872db8fec9520523a45f4394be6fef504140c3499b9e27e8237f40ce3507 ] || exit 1
+            legacy=yes ;;
+    esac
+done
+[ "$legacy" = yes ] || exit 0
+mkdir "$claim" || exit 1
+rt=''
+overlay=''
+owned() {
+    [ -n "$1" ] && [ -r "/proc/$1/status" ] &&
+    awk -v p="$$" '/^PPid:/ {child=($2==p)} /^State:/ {live=($2!="Z")} END {exit !(child && live)}' "/proc/$1/status"
+}
+finish() {
+    trap - EXIT INT TERM
+    for pid in "$overlay" "$rt"; do
+        if owned "$pid"; then
+            kill -TERM "$pid" || :
+            sleep 1
+            if owned "$pid"; then kill -KILL "$pid" || :; fi
+        fi
+        if [ -n "$pid" ]; then wait "$pid" || :; fi
+    done
+    rmdir "$claim"
+}
+trap finish EXIT
+trap 'exit 1' INT TERM
+for path in /proc/[0-9]*/exe; do
+    case "$(readlink "$path")" in
+        "$root/ascent_picker_rt"*|"$root/ascent_picker_overlay"*) exit 1 ;;
+    esac
+done
+@VERIFY@
+owner || exit 1
+"$root/ascent_picker_rt" & rt=$!
+"$root/ascent_picker_overlay" & overlay=$!
+while owner && owned "$rt" && owned "$overlay"; do sleep 1; done
+"""
+
+
+def _picker_handover_command(pair, root, boot_guard):
+    from shlex import quote
+    checks = boot_guard + '\n' + pair.verify(root)
+    script = _PICKER_HANDOVER.replace('@VERIFY@', checks)
+    return '/bin/sh -c ' + quote(script) + ' </dev/null >/dev/null 2>&1 &\n'
+
+
 _CLASSIC_PICKER_RESUME = r"""
 root=/usrdata/ascent/native-widgets-v1
 if [ -f "$root/.enabled" ] && [ ! -L "$root/.enabled" ] &&
@@ -1503,7 +1577,7 @@ elif [ "$previous" = {progress.digest} ]; then
 {pair.commit(root, progress.digest)}
     ) >/dev/null
 fi
-"""
+{_picker_handover_command(pair, root, boot_guard)}"""
                 with self._authenticated_args(
                     enrollment.target, enrollment.host_public_key, enrollment.credential,
                     enrollment.check, stdin=True, channel_timeout=35,
