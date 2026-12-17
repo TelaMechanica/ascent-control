@@ -506,7 +506,7 @@
     },
     {
       "bytes": 487168,
-      "sha256": "cfee4adb04a2a1de86434f1bb32bfaa929f727754f398ac0143ee743081556d9",
+      "sha256": "8d3e06b1ba45c661de58b0edf9a14f17bcabcc3cb4298f108f4b9cd6c5f0dbaa",
       "source": "runtime/dev_harness.py",
       "target": "runtime/dev_harness.py"
     },
@@ -1683,7 +1683,7 @@
     "runtime/caddx_tile_image.py": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
     "runtime/caddx_vendor_write.py": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
     "runtime/caddx_widget_config.py": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
-    "runtime/dev_harness.py": "cfee4adb04a2a1de86434f1bb32bfaa929f727754f398ac0143ee743081556d9",
+    "runtime/dev_harness.py": "8d3e06b1ba45c661de58b0edf9a14f17bcabcc3cb4298f108f4b9cd6c5f0dbaa",
     "runtime/device_capability.py": "fa9d47b46e2922ca5dfb0de1e65566c7bf691d7e7c332954a5c0216811af2911",
     "runtime/device_config_store.py": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
     "runtime/device_naming.py": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
