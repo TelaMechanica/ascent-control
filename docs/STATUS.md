@@ -1,5 +1,9 @@
 # Current status
 
+## C01 and Ownship distribution
+
+On December 18, 2026 the release owner authorized public distribution of C01 and Ownship, including bundled AC+ installers. The original private testing restriction below is superseded. Publication review still covers the exact installer and embedded components. Record hardware qualification separately for each build and receiver profile.
+
 ## AC+ 0.51.38 Picker test
 
 Admit Picker 1.2.20 from 561a97e alongside 1.2.19. The Max receiver files are unchanged. Test applying a hidden rack with Nickname only saved and RC disabled. Physical switching and live identity require separate checks.
@@ -24,13 +28,13 @@ Physical C01 startup, controls and recovery require separate observations.
 
 ## AC+ 0.51.36 private Max panel test
 
-The optional C01 test input is limited to private AC+ builds with Ownship.
+The original 0.51.36 test used a private AC+ build with C01 and Ownship.
 The builder checks the fixed image and three helpers at publication and
 extraction. The test package supports explicit C01 review and settings
 readback on recognized factory versions. Physical recovery, installation,
 animation, five button actions and four display lines remain unverified.
 Mapster stored map selection still requires panel integration. Picker rack
-selection is exploratory. No firmware or private artwork is distributed here.
+selection is exploratory. The 0.51.36 test did not distribute firmware or artwork publicly.
 
 Max station recovery now sends backup and unload through the same verified
 input stream as restore. Long inline requests could disconnect before the
@@ -313,7 +317,7 @@ open.
 
 The host reads and saves the settings of a recognized, enrolled Ownship v1 installation independently of loaded widgets. A blank CoT callsign uses the VRX serial. A custom name changes the display name while the UID continues to include the serial. A stopped service remains stopped when saving. The startup check applies to a stopped, recognized Max provider. The existing daemon, legacy supervisor, startup owner, telemetry dependency and configuration must all match. Installation on a receiver without Ownship is outside this migration.
 
-For migration, place the verified private ascent-ownship-max-1.0.0.zip under services in the AC+ configuration directory. Save any edits first. Read Ownship, check startup and select independent startup to remove the Mapster boot dependency. The original startup hook is retained for rollback. The process stays stopped until a subsequent boot. If sharing is enabled it may then broadcast position without Mapster. Never assume that a stopped process means sharing is disabled.
+For migration, place the verified ascent-ownship-max-1.0.0.zip under services in the AC+ configuration directory. Save any edits first. Read Ownship, check startup and select independent startup to remove the Mapster boot dependency. The original startup hook is retained for rollback. The process stays stopped until a subsequent boot. If sharing is enabled it may then broadcast position without Mapster. Never assume that a stopped process means sharing is disabled.
 
 After an interruption, read and check startup again. Resume or restore only from a recognized state. Do not remove an unknown lock or rerun a write on an unconfirmed response. Filesystem fixtures exercise both directions. Receiver boot and telemetry still require hardware qualification.
 
