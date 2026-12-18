@@ -167,6 +167,8 @@ internal sealed class GstVideoController : IDisposable
                             var detail = VideoPlaybackOptions.LogDetail(Marshal.PtrToStringUTF8(debug));
                             if (type == GstInterop.MESSAGE_WARNING)
                                 detail = VideoPlaybackOptions.LogDetail(text + " " + detail);
+                            else if (detail.TrimEnd().EndsWith("Too many clients (503)", StringComparison.OrdinalIgnoreCase))
+                                text = "Receiver video is busy. Close the other viewer and try again.";
                             Publish(run, new(type == GstInterop.MESSAGE_ERROR ? "failed" : "warning",
                                 count, run.Caps, type == GstInterop.MESSAGE_ERROR ? text : null, detail));
                         }

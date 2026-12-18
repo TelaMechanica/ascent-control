@@ -212,6 +212,8 @@ def test_rejected_start_keeps_recoverable_settings(rig):
 
 
 def _fixture_request(command, data):
+    # The Max SSH server rejects the full inline unload before it can run.
+    assert len(command.encode("ascii")) < 512 and data
     if data:
         # Only adapt a validated script, keeping the binary archive intact.
         size = int(command.split('count=')[1].split()[0])
@@ -262,7 +264,7 @@ def test_host_transfer_rechecks_receiver_and_receipt(rig,monkeypatch):
         if 'TRACKER_REHEARSED' in script:
             action='rehearse'
         calls.append(action)
-        result=rig.execute(action,payload)
+        result=rig.execute(action,payload or None)
         assert len(result.stdout) < limit
         receipt = script.splitlines()[-1].removeprefix('echo ')
         suffix = (receipt + '\n').encode() if receipt.startswith('AC_TRACKER_DONE_') else b''

@@ -10,6 +10,16 @@ animation, five button actions and four display lines remain unverified.
 Mapster stored map selection still requires panel integration. Picker rack
 selection is exploratory. No firmware or private artwork is distributed here.
 
+Max station recovery now sends backup and unload through the same verified
+input stream as restore. Long inline requests could disconnect before the
+receiver ran them. Physical upgrades remain open. Advanced shows the sprite
+selector. New profiles default to Mild. Panel status can be refreshed without
+leaving the page. A receiver reporting too many RTSP clients now identifies
+the viewer conflict in the desktop window. Live Advanced allows selection
+of live.ch01, live.ch02 or live.ch03 for an identified Max on 19.2.17.
+The default is live.ch01. Manual URLs are preserved. Stream availability
+and simultaneous playback still need physical testing.
+
 ## AC+ 0.51.35 background staging
 
 Ascent VRX Ground 19.2.17 can stage a verified JPEG on a writable microSD

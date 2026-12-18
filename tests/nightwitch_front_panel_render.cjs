@@ -179,8 +179,14 @@ async function main() {
   assert.doesNotMatch(content.innerHTML,/>Wild</);
   await element('#checkSharedBuild').onclick();
   assert.match(element('#sharedBuildResult').textContent,/Mild verified locally.*read the installed options/);
+  assert.match(content.innerHTML,/id="panelSpriteRow" class="setting-row hidden"/);
+  assert.equal(element('#panelCostume').value,'C01');
+  assert.match(content.innerHTML,/Refresh panel status/);
+  assert.equal(element('#refreshPanelStatus').disabled,false);
+  element('#advanced').checked=true;
   state.app.panel_costumes.push('C02');
   render();
+  assert.match(content.innerHTML,/id="panelSpriteRow" class="setting-row">/);
   assert.match(content.innerHTML,/Nightwitch Sprite<.*>Mild<.*>Wild</);
   assert.doesNotMatch(content.innerHTML,/>C0[12]</);
   const costume=element('#panelCostume');

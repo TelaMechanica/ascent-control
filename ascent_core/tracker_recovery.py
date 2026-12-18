@@ -1018,8 +1018,9 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
                 token = 'AC_TRACKER_DONE_' + secrets.token_hex(16)
                 receipt = (token + '\n').encode('ascii')
                 command = f'set -e\n(\n{command}\n)\necho {token}\n'
-            if action in ('rehearse', 'restore', 'seed', 'rollback'):
-                command, data = _restore_stream(command, data)
+            # A Max can drop a long inline request before executing it. Frame
+            # backup and unload too, including the single-use unload receipt.
+            command, data = _restore_stream(command, b'' if data is None else data)
             check()
             # Dedicated binary transfer with an explicit size cap. Keep ordinary
             # command output and reviewed widget stdin limits unchanged.

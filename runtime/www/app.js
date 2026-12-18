@@ -1266,7 +1266,19 @@ let refreshInstalledPanel=()=>{};
 function bindInstalledPanel(inputs){
   const inspect=$('#inspectPanelOptions'),save=$('#savePanelOptions'),status=$('#installedPanelStatus');
   const summary=$('#installedPanelOptions'),stage=$('#stagePanelFields');
-  const install=$('#installPanelStatus');
+  const install=$('#installPanelStatus'),refresh=$('#refreshPanelStatus');
+  refresh.onclick=async()=>{
+    if(refresh.disabled)return;
+    refresh.disabled=true;
+    refresh.dataset.pending='true';
+    refresh.textContent='Reading panel status…';
+    try{await refreshWidgetReceiverReport();}
+    finally{
+      delete refresh.dataset.pending;
+      refresh.textContent='Refresh panel status';
+      if(state.view==='frontpanel')updateFrontPanelStartup();
+    }
+  };
   let files=null;
   const buttons=['up','down','left','right','center'];
   let receipt=null,identity=null,generation=0,pending=false;
@@ -1293,7 +1305,12 @@ function bindInstalledPanel(inputs){
       generation++;identity=current;receipt=null;files=null;
       summary.textContent='';status.textContent='';
     }
-    if(!current)status.textContent=panelReceiverReason()||'Connect a Max with the panel available or the compatible Tracker bridge running.';
+    refresh.disabled=!!panelReceiverReason()||pending||!!stage.dataset.pending||!!refresh.dataset.pending;
+    if(!current)status.textContent=panelReceiverReason()||
+      (report?.tracker_boot?.paused?'Tracker is paused. Resume Tracker to read its panel settings.':
+       report?.panel_updater?.state==='present'&&report.tracker_boot?.installed?'The stock display owns the panel. This Tracker installation is not providing panel settings.':
+       report?.panel_updater?.state==='tracker_legacy'?'This Tracker bridge cannot read panel settings.':
+       'Panel connection unverified. Refresh panel status to check the receiver. Local assignments remain available.');
     inspect.disabled=!current||pending||!!stage.dataset.pending;
     install.hidden=!receipt||!['absent','pending'].includes(files);
     install.disabled=install.hidden||inspect.disabled||inputs.some(el=>el.dataset.pending);
@@ -1423,12 +1440,12 @@ function sharedPanelPreview(){
     '">Line '+(i+1)+'</label><select id="panelLine'+i+'"></select><span id="panelValue'+i+'"></span></div>').join('');
   return (state.app.edition==='acplus'?panel('INSTALLED ON PANEL',
     '<div id="installedPanelOptions" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>'+
-    '<div class="toolbar"><button id="inspectPanelOptions" class="secondary" disabled>Read installed options</button>'+
+    '<div class="toolbar"><button id="refreshPanelStatus" class="secondary">Refresh panel status</button><button id="inspectPanelOptions" class="secondary" disabled>Read installed options</button>'+
     '<button id="savePanelOptions" class="action" disabled>Save buttons and lines to panel</button>'+
     '<button id="installPanelStatus" class="secondary" hidden disabled>Install independent display files</button></div>'+
     '<p id="installedPanelStatus" role="status"></p>'):'')+
-    panel('SHARED PANEL PREVIEW','<p class="muted">Choose a Nightwitch sprite, 5D controls and four display lines. Changes are saved on this computer.</p>'+
-    '<div class="setting-row"><label for="panelCostume">Nightwitch Sprite</label><select id="panelCostume"><option value="C01">Mild</option>'+(state.app.panel_costumes?.includes('C02')?'<option value="C02">Wild</option>':'')+'</select></div>'+
+    panel('SHARED PANEL PREVIEW','<p class="muted">Choose 5D controls and four display lines. Changes are saved on this computer until you save them to the panel.</p>'+
+    '<div id="panelSpriteRow" class="setting-row'+(advancedOn()?'':' hidden')+'"><label for="panelCostume">Nightwitch Sprite</label><select id="panelCostume"><option value="C01">Mild</option>'+(state.app.panel_costumes?.includes('C02')?'<option value="C02">Wild</option>':'')+'</select></div>'+
     '<div class="toolbar"><button class="secondary" id="checkSharedBuild">Check firmware build</button></div>'+
     '<div role="status" id="sharedBuildResult"></div>')+
     panel('5D ASSIGNMENTS','<p class="muted">Choose an action for each direction and the center press. A direction opens its field. Browse with the perpendicular directions and return with the opposite direction. For MSL, Up or Right increases the value, Down or Left decreases it. Press center to save. Center has its own home action. Fields opened with center use Up and Down to browse and Right to return. NETRUNNER IP lists Wi-Fi addresses. NETRUNNER WiFi opens on the SSID. Browse to view a stored hotspot password when available. Status-only providers show Unavailable. Tracker automatically forwards fresh data while the paired AAT acknowledges the link. Switching sprites preserves these assignments.</p>'+buttons)+
@@ -5443,7 +5460,20 @@ function liveVideoSelection(){
   const profile=ethernet&&(options.endpoint==='default'||options.endpoint==='rj45')
     ?{rtsp_url:'rtsp://'+ethernet.device_ip+'/live.ch01'}
     :options.endpoint==='default'?(profiles.usbc||profiles.rj45):profiles[options.endpoint];
-  return {...options,url:options.endpoint==='manual'?options.manualUrl.trim():(profile?.rtsp_url||'')};
+  const active=state.activeConnection, ident=active?.serial_identity;
+  const url=options.endpoint==='manual'?options.manualUrl.trim():(profile?.rtsp_url||'');
+  // Max Ground 19.2.17 routes three stream names. Admission is per request.
+  // Never rewrite a typed URL or infer firmware from a network address.
+  const selectable=advancedOn()&&active?.connected&&options.endpoint!=='manual'&&
+    /^Ascent_VRX_max(?:_WF|_HF)?$/i.test(ident?.device_name||'')&&
+    ident?.firmware==='Ascent_VRX_Max_19_2_17'&&url.endsWith('/live.ch01');
+  const key=selectable?JSON.stringify([active.candidate_id,ident.serial_number,active.network_target?.connection_token,url]):null;
+  if(key!==options.streamKey){
+    options.streamKey=key;
+    options.stream='live.ch01';
+  }
+  const stream=selectable&&['live.ch02','live.ch03'].includes(options.stream)?options.stream:'live.ch01';
+  return {...options,selectable,stream,url:selectable?url.slice(0,-9)+stream:url};
 }
 
 function liveVideoPanel(){
@@ -5488,6 +5518,7 @@ function liveVideoPanel(){
   if(host){
     const endpoints=[['default','Device default'],...Object.entries(prof).filter(([,p])=>p?.rtsp_url).map(([k])=>[k,k==='usbc'?'USB network':k==='rj45'?'Ethernet':k]),['manual','Manual network endpoint']];
     body+=`<div class="toolbar" style="flex-wrap:wrap"><label>Endpoint <select id="videoEndpoint" class="text-input">${endpoints.map(([k,label])=>`<option value="${esc(k)}"${playback.endpoint===k?' selected':''}>${esc(label)}</option>`).join('')}</select></label>`
+      +(playback.selectable?`<label>Stream name <select id="videoStream" class="text-input">${['live.ch01','live.ch02','live.ch03'].map(name=>`<option value="${name}"${playback.stream===name?' selected':''}>${name}</option>`).join('')}</select></label>`:'')
       +`<label>Media transport <select id="videoTransport" class="text-input">${[['auto','Automatic'],['tcp','TCP'],['udp','UDP']].map(([k,label])=>`<option value="${k}"${playback.transport===k?' selected':''}>${label}</option>`).join('')}</select></label>`
       +`<label>Buffer <select id="videoBuffer" class="text-input">${[20,100,200,500].map(ms=>`<option value="${ms}"${playback.latencyMs===ms?' selected':''}>${ms} ms</option>`).join('')}</select></label></div>`;
     if(playback.endpoint==='manual') body+=`<label>RTSP endpoint <input id="videoManualUrl" class="text-input" value="${esc(playback.manualUrl)}" placeholder="rtsp://receiver-address/live.ch01"></label><p class="muted">Manual endpoint identity is not verified. Windows routing selects the network interface. For Wi-Fi testing, compare TCP with a 200 ms buffer; these choices affect host playback only.</p>`;
@@ -5530,7 +5561,7 @@ function liveVideoPanel(){
      This is NOT a failure and is not coloured as one: an unlinked receiver
      with no aircraft powered is the normal state on a bench. */
   const link=l.doc?.ground?.link;
-  if(link&&link!=='LINKED'){
+  if(link&&link!=='LINKED'&&v?.playback?.State!=='failed'){
     /* WRITTEN WRONG ONCE AND CORRECTED BY THE BENCH THE SAME HOUR.
        The first version said the stream "will connect and stay black until a
        VTX is powered on". That is false: the receiver composites its own
@@ -5980,7 +6011,7 @@ function bindLive(){
   $('#crsfCentre')?.addEventListener('click',()=>act(async()=>{
     l.crsf=await post('/api/cgc/crsf',{apply:true}); return l.crsf; }));
   const prof=l.doc?.eligibility?.profiles||{};
-  for(const [id,key] of [['videoEndpoint','endpoint'],['videoTransport','transport'],['videoBuffer','latencyMs']]){
+  for(const [id,key] of [['videoEndpoint','endpoint'],['videoStream','stream'],['videoTransport','transport'],['videoBuffer','latencyMs']]){
     $('#'+id)?.addEventListener('change',e=>{liveVideoSelection();l.videoOptions[key]=key==='latencyMs'?Number(e.target.value):e.target.value;render();});
   }
   $('#videoManualUrl')?.addEventListener('input',e=>{liveVideoSelection();l.videoOptions.manualUrl=e.target.value;const button=$('#videoStart');if(button)button.disabled=!e.target.value.trim();});
