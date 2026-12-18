@@ -67,7 +67,7 @@ async function verifyRfReadOrdering(){
     const ui=ctx.__ui;
     ui.state.app={service_mode_available:true};
     ui.state.capabilities={role:'receiver',connection_state:'connected_recognized',pages:{rf:{visible:true}}};
-    const receiver={connected:true,candidate_id:'a',serial_identity:{device_name:'Ascent VRX',serial_number:'fixture'}};
+    const receiver={connected:true,candidate_id:'a',serial_identity:{device_name:'Ascent_VRX_max_WF',serial_number:'fixture'}};
     ctx.setActiveConnection(receiver);
     ui.setNav('rf');
     const manager=move==='busy'?ctx.widgetStatusRead('/api/widgets/manager/status',true):ctx.refreshWidgetReceiverReport();
@@ -89,7 +89,7 @@ async function verifyTableRead(){
     let finish;
     const wait=new Promise(resolve=>{finish=resolve;});
     const calls=[];
-    const receiver={connected:true,candidate_id:'a',serial_identity:{device_name:'Ascent VRX',serial_number:'fixture'}};
+    const receiver={connected:true,candidate_id:'a',serial_identity:{device_name:'Ascent_VRX_max_WF',serial_number:'fixture'}};
     const ctx=boot({fetch:async(path,options={})=>{
       if(path==='/api/app')return new Promise(()=>{});
       calls.push([path,options.method||'GET']);

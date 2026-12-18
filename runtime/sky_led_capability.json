@@ -1,0 +1,15 @@
+{
+  "schema": "ascent.sky_led_capability.v1",
+  "id": "firmware.sky_led_policy",
+  "active": true,
+  "donor_sha256": "f166927ff1e0090666236f6003bdd306961304e7dec606d347a63d3894fbd7d0",
+  "policies": [
+    "normal",
+    "blackout_60s"
+  ],
+  "hardware_qualified": false,
+  "scripts": {
+    "led_blackout.py": "dc38974ec9935dd7f2d1dd62c60ed1d90a811f299970c1579dc96c5838db6f6e",
+    "led_blackout_verify.py": "f6bdaf324b29ea482fb3949fdf51d60ec03a2cd89afd58a8aa4c7a0d2ab34aa6"
+  }
+}

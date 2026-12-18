@@ -693,6 +693,18 @@ def plan_variant_build(donor: str | Path, target: str) -> dict:
     # A camera being researched is selectable for planning, but never classified
     # as an existing firmware product or admitted to the Z8/Z40 transplant path.
     import firmware_builder
+    if target == 'sky':
+        report = analyse(donor)
+        exact = report.get('sha256') == firmware_builder.SKY_DONOR_SHA256
+        blockers = [] if exact else [{'id':'DONOR_HASH_MISMATCH',
+            'what':'Standard Sky LED options require the exact stock 19.2.14 image.'}]
+        return {'target':'sky', 'target_label':'Standard Sky 19.2.14', 'donor':str(donor),
+                'donor_product':report['verdict']['product'],
+                'donor_version':report['app_version'].get('APP_VERSION',''),
+                'buildable':not blockers, 'outcome':'BUILDABLE' if not blockers else 'BLOCKED',
+                'blockers':blockers,'payload_files':None,'payload_adds':'the selected status LED policy',
+                'authentic_payloads_held':[],'observations':[],'notes':[], 'cautions':[],
+                'packer':{},'hardware_qualified':False,'verdict':report['verdict']}
     if target == 'hdpro':
         report = analyse(donor)
         import hashlib

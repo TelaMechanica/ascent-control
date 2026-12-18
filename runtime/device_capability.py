@@ -467,6 +467,9 @@ def page_visibility(raw_device_name: str | None, connection_state: str) -> dict:
         if page in NO_DEVICE_IO_YET:
             pages[page] = {"visible": False, "reason": NO_DEVICE_IO_YET[page],
                            "withheld_pending_device_io": True}
+        elif page == "rf" and info["normalized"] in {"ascent_vrx", "ascent_g_gnd", "ascent_gnd485"}:
+            # Navigation only. A timeout does not prove firmware rejection.
+            pages[page] = {"visible": False, "reason": "RF table adjustment is unverified on Ascent VRX."}
         elif page in ("hub", "rc"):
             applicable_role = info["role"] in (ROLE_AIR, ROLE_CAMERA_HUB)
             qualified = (firmware_profile_gate(page, raw_device_name, raw_device_name)

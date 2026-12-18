@@ -1,5 +1,14 @@
 # Current status
 
+## AC+ Ownship development for Ascent VRX
+
+Ground 19.2.17 uses the existing passive telemetry mirror and an independent
+startup entry on writable storage. In Application Settings, read Ownship
+before installing. Installation leaves position sharing off. The service
+starts on the next boot. A missing or unverified mirror prevents installation.
+Existing Max startup and migration remain separate. Physical installation,
+startup and aircraft position sharing on Ascent VRX await qualification.
+
 ## AC and AC+ 0.51.16 candidate
 
 On Ascent VRX, Widget Manager distinguishes an idle Mapster engine waiting

@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.33'
+APP_VERSION = '0.51.34'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -2283,7 +2283,9 @@ def cgc_eligibility() -> dict:
             "oracle": "CGC v0.3.5 CaddxGroundConfiguration.dll d42ff30c"}
 
 def cgc_live_state() -> dict:
-    """Read all three wireless queries and decode them. Read-only."""
+    """One manual read. Ground link and CGC replies are independent."""
+    device = SESSION.device
+    binding = _active_network_binding()
     doc = {"ok": True, "captured_at": utc_now(), "eligibility": cgc_eligibility(),
            "queries": {},
            "beyond_stock_note": (
@@ -2293,12 +2295,26 @@ def cgc_live_state() -> dict:
     for name, cmd in (("channel_hop", cgc.Wireless.GET_CHANNEL_HOP),
                       ("status", cgc.Wireless.GET_STATUS),
                       ("power_index", cgc.Wireless.GET_BB_PWR)):
+        if SESSION.device is not device or _active_network_binding() != binding:
+            return {'ok': False, 'error': 'RECEIVER_CHANGED'}
         try:
             doc["queries"][name] = {"ok": True, "command": int(cmd),
                                     **_cgc_exchange(cgc.build_get(cmd), expect_reply=True)}
         except Exception as e:
             doc["queries"][name] = {"ok": False, "command": int(cmd),
                                     "error": sanitize_error(f"{type(e).__name__}: {e}")}
+    # Do not expose a diagnostic peer as an aircraft identity.
+    def same_receiver():
+        return SESSION.device is device and _active_network_binding() == binding
+    if device is not None and binding and same_receiver():
+        try:
+            status = bb_status(*binding)
+        except (OSError, ValueError, RuntimeError, EOFError):
+            status = {}
+        if status.get('link') in ('LINKED', 'SEARCHING', 'UNLINKED'):
+            doc['ground'] = {'link': status['link'], 'captured_at': status.get('captured_at')}
+    if not same_receiver():
+        return {'ok': False, 'error': 'RECEIVER_CHANGED'}
     # A single verdict over the whole read, so the first bench session answers
     # "did the decoders work" without anyone reading three tables.
     verdicts, suspects = [], []
@@ -5809,12 +5825,29 @@ def firmware_builder_document(_body: dict | None = None) -> dict:
                                  "blocker": dict(v)}
                                 for k, v in firmware_builder.CAMERA_PORTS.items()],
            "state": dict(_BUILDER_STATE)}
+    doc['sky_led_policy'] = firmware_builder.sky_led_capability()
+    if APP_EDITION != EDITION_ACPLUS:
+        doc['sky_led_policy']['available'] = False
+    if not doc['sky_led_policy']['available']:
+        doc['targets'] = [row for row in doc['targets'] if row['id'] != 'sky']
     try:
         doc["preflight"] = firmware_builder.preflight()
     except Exception as e:                       # noqa: BLE001 - reported, not raised
         doc["preflight"] = {"can_build": False, "blockers": [
             {"name": "preflight", "detail": sanitize_error(str(e)), "fix": None}]}
     return doc
+
+def _validated_firmware_options(target, body):
+    options = firmware_builder.validate_build_options(target, body.get('options'))
+    if target == 'sky':
+        if APP_EDITION != EDITION_ACPLUS:
+            raise firmware_builder.BuilderError('CAPABILITY_UNAVAILABLE', 'Sky LED policy builds are available in AC+ only.')
+        capability = firmware_builder.sky_led_capability()
+        if not capability['available']:
+            raise firmware_builder.BuilderError('CAPABILITY_UNAVAILABLE', capability['reason'])
+        experimental.require('firmware_variant_build')
+    return options
+
 
 def firmware_builder_build(body: dict | None = None) -> dict:
     """Run the real builder and hand back ITS report, unaltered.
@@ -5832,12 +5865,17 @@ def firmware_builder_build(body: dict | None = None) -> dict:
     """
     body = body or {}
     target = str(body.get("target") or "").strip()
+    try:
+        options = _validated_firmware_options(target, body)
+    except firmware_builder.BuilderError as exc:
+        return {'ok':False, 'error':exc.code, 'message':exc.message, 'image':None}
+    body = {**body, 'options':options}
     pre = firmware_builder.preflight(target=target)
     if not pre.get("can_build"):
         return {"ok": False, "error": pre.get("error") or "BUILD_UNAVAILABLE",
                 "message": (pre.get("camera_port") or {}).get("what") or "This machine cannot build an image yet.",
                 "preflight": pre}
-    if target in firmware_builder.PIPELINE or target == "hdpro":
+    if target in firmware_builder.PIPELINE or target in ("hdpro", "sky"):
         return _start_variant_job(target, body, pre)
 
     out_dir = body.get("out_dir") or os.path.join(
@@ -5927,6 +5965,7 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
     the result. The result's `image` is present ONLY when gate 2's own report
     says PASS (firmware_builder.run_variant_build); a stage-1 ELF is `app`.
     """
+    options = _validated_firmware_options(target, body)
     donor = body.get("donor") or (body.get("inputs") or {}).get("donor")
     sources = dict(body.get("sources") or {})
     for k, v in (body.get("inputs") or {}).items():
@@ -5967,7 +6006,7 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
                 "state": dict(_BUILDER_STATE)}
     _BUILDER_STATE.update({"running": True, "target": target, "stage": None,
                            "stages": [], "started": time.time(), "result": None,
-                           "out_name": out_name, "work_dir": work_dir})
+                           "out_name": out_name, "work_dir": work_dir, "options": options})
 
     def on_stage(name, status, detail):
         _BUILDER_STATE["stage"] = name
@@ -5984,7 +6023,7 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
                 target, donor=str(donor), sources=sources, work_dir=work_dir,
                 out_name=out_name, builder_dir=pre["builder_dir"], mkfs=pre["mkfs_path"],
                 translate=firmware_builder.make_translator(backend=pre), on_stage=on_stage,
-                python_path=pre.get("python_path") or "python3", backend=pre)
+                python_path=pre.get("python_path") or "python3", backend=pre, options=options)
             res["mkfs_version"] = pre.get("mkfs_version")
             res["mkfs_version_note"] = pre.get("mkfs_version_note")
         except firmware_builder.BuilderError as e:
@@ -6129,8 +6168,20 @@ def firmware_variant_plan(body: dict) -> dict:
     if not isinstance(path, str) or not path.strip():
         raise caddx_firmware_variant.FirmwareVariantError(
             "PATH_REQUIRED", "a donor firmware image path is required")
+    target = str(body.get('target') or '').strip()
+    try:
+        options = firmware_builder.validate_build_options(target, body.get('options'))
+    except firmware_builder.BuilderError as exc:
+        return {'ok':False, 'error':exc.code, 'message':exc.message}
+    if target == 'sky' and APP_EDITION != EDITION_ACPLUS:
+        return {'ok':False, 'error':'CAPABILITY_UNAVAILABLE', 'message':'Sky LED policy builds are available in AC+ only.'}
+    if target == 'sky':
+        capability = firmware_builder.sky_led_capability()
+        if not capability['available']:
+            return {'ok':False, 'error':'CAPABILITY_UNAVAILABLE', 'message':capability['reason']}
     plan = caddx_firmware_variant.plan_variant_build(path.strip(),
                                                      str(body.get("target") or ""))
+    plan["options"] = options
     plan["stage1"] = _variant_stage1_slots(path.strip(), plan, body.get("folder"))
     return plan
 
@@ -6142,6 +6193,8 @@ def _variant_stage1_slots(donor: str, plan: dict, folder=None) -> dict:
     can ask, never pick.
     """
     target = plan.get("target")
+    if target == 'sky':
+        return {'mode':'stock_sky','complete':True,'needed':[],'found':{},'missing':[], 'ambiguous':{},'candidates':{}}
     if target == 'hdpro':
         return {'mode': 'bundled_support', 'complete': True, 'needed': [], 'found': {}, 'missing': [], 'ambiguous': {}, 'candidates': {}}
     if target not in firmware_builder.STAGE1_INPUTS:
@@ -6208,9 +6261,13 @@ def firmware_variant_build(body: dict) -> dict:
     # The page's target names are the builder's target names. Refused unless
     # they are one of the three pipelines, so a new page option cannot
     # silently select a builder that was never meant to be reachable from here.
-    if target not in firmware_builder.PIPELINE and target != "hdpro":
+    if target not in firmware_builder.PIPELINE and target not in ("hdpro", "sky"):
         return {"ok": False, "error": "TARGET_UNKNOWN",
                 "message": f"{target!r} is not a product this builds"}
+    try:
+        options = _validated_firmware_options(target, body)
+    except firmware_builder.BuilderError as exc:
+        return {'ok':False, 'error':exc.code, 'message':exc.message, 'image':None}
     sources = dict(body.get("sources") or {})
     return firmware_builder_build({
         "target": target,
@@ -6218,6 +6275,7 @@ def firmware_variant_build(body: dict) -> dict:
         "sources": sources,
         "out_dir": body.get("out_dir"),
         "out_name": body.get("out_name"),
+        "options": options,
     })
 
 def firmware_variant(body: dict) -> dict:

@@ -54,7 +54,52 @@ MKFS_KNOWN_GOOD = "2.2.0"
 #: to get it; a hand-built copy is honoured but is not what we tell people to do.
 MKFS_SEARCH = ("/usr/sbin/mkfs.ubifs", "/sbin/mkfs.ubifs", "/usr/bin/mkfs.ubifs")
 
+SKY_DONOR_SHA256 = 'f166927ff1e0090666236f6003bdd306961304e7dec606d347a63d3894fbd7d0'
+LED_POLICIES = ('normal', 'blackout_60s')
+
+
+def sky_led_capability(*, builder_dir=None, manifest_path=None):
+    """Installed private provider activation and pinned bytes, independent of UI/edition labels."""
+    from pathlib import Path
+    manifest = Path(manifest_path) if manifest_path else Path(__file__).with_name('sky_led_capability.json')
+    directory = Path(builder_dir or default_builder_dir()).parent / 'sky_led'
+    unavailable = {'available':False, 'policies':list(LED_POLICIES), 'target':'sky', 'hardware_qualified':False}
+    try:
+        document = json.loads(manifest.read_text(encoding='utf-8'))
+        if (document.get('schema') != 'ascent.sky_led_capability.v1'
+                or document.get('id') != 'firmware.sky_led_policy'
+                or document.get('active') is not True
+                or document.get('donor_sha256') != SKY_DONOR_SHA256
+                or document.get('policies') != list(LED_POLICIES)):
+            return {**unavailable,'reason':'Sky LED build capability is inactive or invalid.'}
+        files = document.get('scripts')
+        if not isinstance(files,dict) or set(files) != {'led_blackout.py','led_blackout_verify.py'}:
+            return {**unavailable,'reason':'Sky LED build provider inventory is incomplete.'}
+        for name,digest in files.items():
+            path = directory/name
+            if path.is_symlink() or _sha256(path) != digest:
+                return {**unavailable,'reason':'Sky LED build provider bytes differ from their reviewed pins.'}
+        return {**unavailable,'available':True}
+    except (OSError,ValueError,TypeError,AttributeError):
+        return {**unavailable,'reason':'Sky LED build capability is not installed.'}
+
+
+def validate_build_options(target, options=None):
+    if options is None:
+        options = {}
+    if not isinstance(options, dict) or set(options) - {'led_policy'}:
+        raise BuilderError('BUILD_OPTIONS_INVALID', 'Unknown firmware build options.')
+    policy = options.get('led_policy', 'normal')
+    if not isinstance(policy, str) or policy not in LED_POLICIES:
+        raise BuilderError('LED_POLICY_INVALID', 'Choose Normal or Blackout after 60 seconds.')
+    if target != 'sky' and policy != 'normal':
+        raise BuilderError('LED_POLICY_UNSUPPORTED', 'LED blackout currently requires standard Sky 19.2.14.')
+    return {'led_policy': policy}
+
+
 TARGETS = {
+    'sky': {'label': 'Standard Sky 19.2.14', 'script': 'led_blackout.py',
+            'inputs': ('donor',), 'describe': 'Build stock Sky with the selected status LED policy.'},
     "gate1": {
         "label": "Rebuild the donor and prove it is unchanged",
         "script": "mode_a_build.py",
@@ -670,7 +715,7 @@ def build_argv(target: str, *, builder_dir: str, mkfs: str, inputs: dict,
     if not spec:
         raise BuilderError("TARGET_UNKNOWN",
                            f"{target!r} is not one of: " + ", ".join(sorted(TARGETS)))
-    if target in PIPELINE:
+    if target in PIPELINE or target == "sky":
         raise BuilderError("TWO_STAGE_TARGET",
                            f"{target} is built in stages (gate 1, stage 1, staging, "
                            f"gate 2); use run_variant_build",
@@ -880,6 +925,10 @@ def output_name(target: str, version: str | None, sub: str | int | None = None) 
 
     `version` is the donor's APP_VERSION read from its bytes, not its filename.
     """
+    if target == 'sky':
+        if version != '19.2.14':
+            raise BuilderError('DONOR_VERSION_UNSUPPORTED', 'Standard Sky requires exact stock 19.2.14.')
+        return 'Ascent_G_Sky_19_2_14.img'
     if target == 'hdpro':
         if version != '19.2.14':
             raise BuilderError('DONOR_VERSION_UNSUPPORTED', 'HD Pro requires normal 19.2.14.')
@@ -899,6 +948,10 @@ def output_name(target: str, version: str | None, sub: str | int | None = None) 
 
 
 def check_output_name(name: str, target: str) -> str:
+    if target == 'sky':
+        if name != 'Ascent_G_Sky_19_2_14.img':
+            raise BuilderError('OUTPUT_NAME_REFUSED', 'Keep the standard Sky updater filename; use a separate build folder.')
+        return name
     if target == 'hdpro':
         if name != 'Ascent_G_Sky_19_2_14_HDPro_1.img':
             raise BuilderError('OUTPUT_NAME_REFUSED', 'Use Ascent_G_Sky_19_2_14_HDPro_1.img for this exact donor profile.')
@@ -977,7 +1030,7 @@ def run_variant_build(target: str, *, donor: str, sources: dict, work_dir: str,
                       out_name: str, builder_dir: str, mkfs: str,
                       runner=_hidden_run, translate=None, wrap=None,
                       on_stage=None, copy=shutil.copyfile,
-                      timeout: int = 3600, python_path: str = "python3", backend=None) -> dict:
+                      timeout: int = 3600, python_path: str = "python3", backend=None, options=None) -> dict:
     """gate 1 -> stage 1 -> verify -> staging -> gate 2, as one job.
 
     All arguments are HOST paths except `mkfs`, which preflight found inside
@@ -992,6 +1045,15 @@ def run_variant_build(target: str, *, donor: str, sources: dict, work_dir: str,
     reported with the builder's own output, unaltered.
     """
     _require_camera_payload(target)
+    options = validate_build_options(target, options)
+    if target == 'sky':
+        capability = sky_led_capability(builder_dir=builder_dir)
+        if not capability['available']:
+            raise BuilderError('CAPABILITY_UNAVAILABLE', capability['reason'])
+        return run_sky_build(donor=donor, sources=sources, work_dir=work_dir, out_name=out_name,
+                             builder_dir=builder_dir, mkfs=mkfs, runner=runner, translate=translate,
+                             wrap=wrap, on_stage=on_stage, timeout=timeout, python_path=python_path,
+                             backend=backend, options=options)
     if target == 'hdpro':
         assets = inspect_hdpro_assets()
         out_name = check_output_name(out_name, target)
@@ -1236,3 +1298,43 @@ def summarise_report(report_text: str) -> dict:
         # `is True`, not bool(): a non-bool truthy PASS is not a clean pass.
         out["pass"] = rep["PASS"] is True
     return out
+
+
+def run_sky_build(*, donor, sources, work_dir, out_name, builder_dir, mkfs, runner,
+                  translate, wrap, on_stage, timeout, python_path, backend, options):
+    """A standard Sky build shares the existing job, interpreter and image gates."""
+    if sources:
+        raise BuilderError('INPUT_UNEXPECTED', 'Standard Sky uses only the stock donor image.')
+    if _sha256(donor) != SKY_DONOR_SHA256:
+        raise BuilderError('DONOR_HASH_MISMATCH', 'Select the exact stock Sky 19.2.14 donor.')
+    out_name = check_output_name(out_name, 'sky')
+    os.makedirs(work_dir, exist_ok=True)
+    output = os.path.join(work_dir, out_name)
+    report_path = output + '.report.json'
+    request_path = os.path.join(work_dir, 'build-options.json')
+    with open(request_path, 'x', encoding='utf-8') as stream:
+        json.dump({'schema': 'ascent.sky_build_options.v1', 'target': 'sky',
+                   'donor_sha256': SKY_DONOR_SHA256, 'options': options}, stream, indent=2)
+    tr = translate or str
+    argv = [python_path, '-I', _dev_join(tr(os.path.join(os.path.dirname(builder_dir), 'sky_led')), 'led_blackout.py'), tr(donor),
+            '--work', tr(os.path.join(work_dir, 'sky-work')), '--out', tr(output),
+            '--report', tr(report_path), '--mkfs', mkfs, '--verifier',
+            _dev_join(tr(builder_dir), 'ascent_g_sky_image_tool.py'), '--led-policy', options['led_policy']]
+    emit = on_stage or (lambda *_a: None)
+    emit('gate2', 'running', 'Sky LED policy and independent image checks')
+    rc, stdout, stderr = _run_step(runner, argv, wrap or (lambda a: wrap_for_host(a, backend=backend)), timeout)
+    summary = summarise_report(_read(report_path))
+    report = summary.get('report') or {}
+    result = {'ok': False, 'target': 'sky', 'image': None, 'hardware_qualified': False,
+              'options': options, 'options_path': request_path,
+              'stages': [{'stage': 'gate2', 'exit_code': rc, 'stdout': stdout[-4000:], 'stderr': stderr[-4000:]}]}
+    if (rc == 0 and summary['pass'] is True and report.get('gate') == 'sky_led_policy_v1'
+            and report.get('options') == options and report.get('donor_sha256') == SKY_DONOR_SHA256):
+        identity = _verified_image_identity(output, report)
+        result.update(ok=True, gate2_report=report, image={'kind':'image', 'path':output,
+                      'name':out_name, **identity, 'gate2_report_path':report_path})
+    else:
+        result.update(error='STAGE_FAILED', failed_stage='gate2', message='Sky LED/image checks failed; no image is offered.')
+    result['stages'][0]['ok'] = result['ok']
+    emit('gate2', 'pass' if result['ok'] else 'fail', 'Sky LED policy and independent image checks')
+    return result

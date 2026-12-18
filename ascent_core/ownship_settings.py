@@ -1,4 +1,4 @@
-"""AC+ receiver settings for a Max Ownship v1 installation.
+"""AC+ receiver settings for Ownship v1 installations.
 
 The host owns configuration. Only the selected enrolled receiver can supply
 identity, telemetry direction and the current configuration revision.
@@ -25,7 +25,7 @@ test -f ascent_ownship && test ! -L ascent_ownship || exit 2
 test "$(sha256sum ascent_ownship | cut -d' ' -f1)" = {PROVIDER} || exit 2
 test -f config && test ! -L config && test "$(wc -c <config)" -le 512 || exit 2
 """
-READ = f"""(
+_READ = f"""(
 if ! test -e {DIRECTORY}/ascent_ownship; then echo absent; exit 0; fi
 {_CHECK}
 state=stopped
@@ -34,9 +34,11 @@ for pid in $(pidof ascent_ownship 2>/dev/null); do
   state=running
 done
 echo "$state"
-base64 <config | tr -d '\\n'
+@READ_CONFIG@
 echo
 )"""
+READ = _READ.replace('@READ_CONFIG@', r"base64 <config | tr -d '\n'")
+VRX_READ = _READ.replace('@READ_CONFIG@', """hexdump -v -e '/1 "%02x"' config""")
 
 
 def _encode(serial, callsign, enabled, timeout, ring):
@@ -49,14 +51,14 @@ def _encode(serial, callsign, enabled, timeout, ring):
             f'stale_seconds={timeout}\nring={ring}\n').encode('ascii')
 
 
-def _parse(text, serial):
+def _parse(text, serial, *, vrx=False):
     if text == 'absent\n':
         return {'state': 'absent'}, None
     try:
         state, payload, end = text.split('\n')
-        if end or state not in ('running', 'stopped') or len(payload) > 684:
+        if end or state not in ('running', 'stopped') or len(payload) > (1024 if vrx else 684):
             raise ValueError
-        raw = base64.b64decode(payload, validate=True)
+        raw = bytes.fromhex(payload) if vrx else base64.b64decode(payload, validate=True)
         values = dict(line.split('=', 1) for line in raw.decode('ascii').splitlines())
         timeout = int(values['stale_seconds'])
         enabled = values['enabled'] == '1'
@@ -69,11 +71,15 @@ def _parse(text, serial):
                 revision=hashlib.sha256(raw).hexdigest()), ring
 
 
-def _write(raw, revision, boot):
-    # Only internally computed digests, observed boot IDs and base64 enter the script.
+def _write(raw, revision, boot, *, vrx=False):
     if not re.fullmatch('[a-f0-9]{64}', revision) or not re.fullmatch('[a-f0-9-]{36}', boot):
         raise AccessDenied('OWNSHIP_SESSION_INVALID')
     digest = hashlib.sha256(raw).hexdigest()
+    if vrx:
+        from .ownship_vrx import encoded
+        transfer = encoded(raw)
+    else:
+        transfer = f"printf %s '{base64.b64encode(raw).decode()}' | base64 -d"
     return f"""(
 set -eu
 umask 077
@@ -84,7 +90,7 @@ exec 8<"$dir"
 flock -nx 8
 mkdir .config-lock
 trap 'rm -f "$tmp"; rmdir .config-lock' EXIT
-(set -C; printf %s '{base64.b64encode(raw).decode()}' | base64 -d >"$tmp")
+(set -C; {transfer} >"$tmp")
 test "$(sha256sum "$tmp" | cut -d' ' -f1)" = {digest}
 test ! -L config && test -f config || exit 2
 test "$(sha256sum config | cut -d' ' -f1)" = {revision}
@@ -122,10 +128,23 @@ def settings(service, body, check, *, config_root=None):
                 raise AccessDenied('WIDGET_BOOT_CHANGED')
             return reply['stdout'], session['boot_id']
 
-        output, boot = run(READ)
-        result, ring = _parse(output, target.serial_number)
-        from . import ownship_startup as owner
+        from . import ownship_startup as owner, ownship_vrx
         from .receiver_profiles import widget_dependency_plan
+
+        profile = widget_dependency_plan(target.device_name, target.hardware, target.firmware)
+        family = (profile or {}).get('definition_id')
+        vrx = family == 'vrx.classic' and target.firmware == 'Ascent_G_Gnd_19_2_17'
+        read = VRX_READ if family == 'vrx.classic' else READ
+        output, boot = run(read)
+        result, ring = _parse(output, target.serial_number, vrx=family == 'vrx.classic')
+        if family == 'vrx.classic' and not vrx and (editing or startup):
+            raise AccessDenied('OWNSHIP_STARTUP_UNAVAILABLE')
+
+        def inventory(revision):
+            text, observed = run(ownship_vrx.inspect_script(revision))
+            if observed != boot:
+                raise AccessDenied('WIDGET_BOOT_CHANGED')
+            return ownship_vrx.inventory(text, revision)
 
         def package():
             # A bundled installation is self-contained. Never substitute
@@ -145,14 +164,25 @@ def settings(service, body, check, *, config_root=None):
             raise ValueError('OWNSHIP_PACKAGE_REQUIRED')
 
         if startup or result['state'] == 'absent':
-            profile = widget_dependency_plan(target.device_name, target.hardware, target.firmware)
-            supported = (profile or {}).get('definition_id') in ('vrx.max.hf', 'vrx.max.wf')
+            supported = vrx or family in ('vrx.max.hf', 'vrx.max.wf')
+            if not supported and result['state'] == 'absent':
+                result['install_issue'] = 'profile'
             if result['state'] == 'absent' and not editing and not startup and supported:
                 try:
                     package()
                     result['install_available'] = True
                 except ValueError:
                     result['install_available'] = False
+                    result['install_issue'] = 'package'
+                if vrx and result['install_available']:
+                    try:
+                        inventory(None)
+                    except ValueError:
+                        result.update(install_available=False, install_issue='startup')
+                    except AccessDenied as error:
+                        if str(error) != 'OWNSHIP_UNVERIFIED':
+                            raise
+                        result.update(install_available=False, install_issue='telemetry')
         if startup:
             mode = body['startup']
             fresh = mode == 'install' and result['state'] == 'absent'
@@ -162,7 +192,27 @@ def settings(service, body, check, *, config_root=None):
             if result.get('revision') != body['revision']:
                 raise AccessDenied('OWNSHIP_CONFIG_CHANGED')
             try:
-                if fresh or mode == 'finish':
+                if vrx:
+                    before, state = inventory(result.get('revision'))
+                    if mode == 'inspect' and body['expected_startup'] is None:
+                        result['startup'] = state
+                    elif (state == 'pending' and
+                          ((fresh and body['expected_startup'] is None) or
+                           (mode == 'finish' and body['expected_startup'] == 'pending'))):
+                        config = (_encode(target.serial_number, '', False, 30, 'tx') if fresh else
+                                  _encode(target.serial_number, result['callsign'], result['enabled'],
+                                          result['stale_seconds'], ring))
+                        command = ownship_vrx.install(package(), config, boot, before, finish=not fresh)
+                        if run(command) != ('OWNSHIP_INSTALLED\n', boot):
+                            raise ValueError
+                        result, _ = _parse(run(read)[0], target.serial_number, vrx=True)
+                        if (result.get('revision') != hashlib.sha256(config).hexdigest() or
+                                inventory(result['revision'])[1] != 'standalone'):
+                            raise ValueError
+                        result['startup'] = 'standalone'
+                    else:
+                        raise AccessDenied('OWNSHIP_STARTUP_UNAVAILABLE')
+                elif fresh or mode == 'finish':
                     if fresh:
                         if body['expected_startup'] is not None:
                             raise ValueError
@@ -176,7 +226,7 @@ def settings(service, body, check, *, config_root=None):
                     command = owner.install_command(package(), config, boot, finish=not fresh)
                     if run(command) != ('OWNSHIP_INSTALLED\n', boot):
                         raise ValueError
-                    result, _ = _parse(run(READ)[0], target.serial_number)
+                    result, _ = _parse(run(read)[0], target.serial_number, vrx=vrx)
                     if result.get('revision') != hashlib.sha256(config).hexdigest():
                         raise ValueError
                     _, index = owner.observe(run, result['revision'], boot)
@@ -210,9 +260,9 @@ def settings(service, body, check, *, config_root=None):
                               patch['stale_seconds'], ring)
             except ValueError:
                 raise AccessDenied('OWNSHIP_REQUEST_INVALID') from None
-            if run(_write(raw, result['revision'], boot))[0] != 'saved\n':
+            if run(_write(raw, result['revision'], boot, vrx=vrx))[0] != 'saved\n':
                 raise AccessDenied('OWNSHIP_UNVERIFIED')
-            result, _ = _parse(run(READ)[0], target.serial_number)
+            result, _ = _parse(run(read)[0], target.serial_number, vrx=vrx)
             if result.get('revision') != hashlib.sha256(raw).hexdigest():
                 raise AccessDenied('OWNSHIP_UNVERIFIED')
         return dict(ok=True, selection_epoch=epoch, boot_id=boot, **result)

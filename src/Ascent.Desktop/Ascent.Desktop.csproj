@@ -460,6 +460,21 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\firmware\sky_led\led_blackout.py">
+      <Link>runtime\device_tools\sky_led\led_blackout.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\firmware\sky_led\led_blackout_verify.py">
+      <Link>runtime\device_tools\sky_led\led_blackout_verify.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\runtime\sky_led_capability.json">
+      <Link>runtime\sky_led_capability.json</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\runtime\firmware_builder.py">
       <Link>runtime\firmware_builder.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

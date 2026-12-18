@@ -944,6 +944,11 @@ function selectedReceiverFamily(){
   return caps.receiver_profile?.family??null;
 }
 function pageVisible(view){
+  // The serial identity arrives before the capability document on a receiver change.
+  if(view==='rf' && state.activeConnection?.connected){
+    const name=String(ident()?.device_name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
+    if(selectedReceiverFamily()==='classic' || ['ascent_vrx','ascent_g_gnd','ascent_gnd485'].includes(name))return false;
+  }
   if(view==='frontpanel')return state.app?.nightwitch_enabled===true &&
     (!state.activeConnection?.connected || selectedMaxPanel()) &&
     (state.app.edition==='ac'||state.app.panel_setup_available===true);
@@ -1763,6 +1768,11 @@ function renderFrontPanel(){
       status.textContent=error.message;
     }finally{delete input.dataset.joystickSaving;fields.forEach(field=>field.disabled=false);updateFrontPanelStartup();}
   }));
+}
+
+function groundLinkValue(link){
+  const styles={LINKED:'good',SEARCHING:'warnc',UNLINKED:'bad'};
+  return Object.hasOwn(styles,link) ? val(link,styles[link]) : val('OFFLINE','muted');
 }
 
 function renderRf(){
@@ -2856,7 +2866,7 @@ function renderDevice(){
     +(pd&&pd.source==='derived'?kv('Name basis','RENDERED FROM THE RAW IDENTITY — NOT A KNOWN VENDOR PRODUCT NAME',false):'')
     +deviceNicknameRow(aliasBb,alias)
     +kv('Firmware',shortFirmware(i?.firmware)||'—',false)
-    +kv('Link',s?.link||'OFFLINE',false)
+    +kv('Link',groundLinkValue(s?.link),false)
     +kv('Serial',i?.serial_number||'—')
     +kv('Hardware',i?.hardware||'—')
     +`</div></div>`;
@@ -3310,6 +3320,8 @@ function fwVariantPanel(){
                                                   features:null, busy:false, error:null});
   const targets = [['z8','Z8'],['z40','Z40'],['hub','Hub'],
                    ['hdpro','HD Pro (legacy Walksnail; separate from HD Pro II)']];
+  const locked = v.busy || fwVariantRunning(v) || v.starting;
+  if (v.skyLedAvailable) targets.unshift(['sky','Standard Sky 19.2.14']);
   const feature = (v.features||[]).find(f=>f.feature==='firmware_variant_build');
 
   let b = notice('No Caddx release testing. Read risks below.', 'warn');
@@ -3318,32 +3330,41 @@ function fwVariantPanel(){
   // hand was the only way to choose a donor, which is a poor way to pick a file
   // you already have on disk -- and the identical control exists four panels up.
   b += `<div class="kv"><span>Donor image</span><span>`
-     + `<input class="text-input" id="fwVarPath" style="min-width:300px" `
+     + `<input class="text-input" id="fwVarPath"${locked?' disabled':''} style="min-width:300px" `
      + `placeholder="path to an Ascent_G_Sky .img" value="${esc(v.donor||'')}">`
-     + ` <button class="secondary" id="fwVarBrowse"${v.busy?' disabled':''}>BROWSE…</button>`
+     + ` <button class="secondary" id="fwVarBrowse"${locked?' disabled':''}>BROWSE…</button>`
      + `</span></div>`;
   // A dropdown, not a segmented control: `.segmented` is a two-column grid, so
   // three products wrapped into a 2 + 1 block that read as a group of buttons
   // rather than one choice.
   b += `<div class="kv"><span>Product to build</span><span>`
-     + `<select id="fwVarTarget">`
+     + `<select id="fwVarTarget"${locked?' disabled':''}>`
      + targets.map(([id,label])=>
          `<option value="${id}"${v.target===id?' selected':''}>${label}</option>`).join('')
      + `</select></span></div>`;
 
+  if (v.target === 'sky' && v.skyLedAvailable){
+    b += '<div class="kv"><span>Status LEDs</span><span><select id="fwVarLedPolicy"'
+       + (locked ? ' disabled' : '') + '>'
+       + ['normal','blackout_60s'].map(policy => '<option value="' + policy + '"'
+           + ((v.ledPolicy || 'normal') === policy ? ' selected' : '') + '>'
+           + (policy === 'normal' ? 'Normal' : 'Blackout after 60 seconds') + '</option>').join('')
+       + '</select></span></div>';
+    b += notice('Blackout switches the status LEDs off 60 seconds after boot. Normal keeps the stock LED behavior.');
+  }
   if (v.target === 'hdpro' && !v.plan){
     b += notice('HD Pro build held.', 'warn');
   }
 
   b += `<div class="toolbar" style="justify-content:flex-start;flex-wrap:wrap">`
-     + `<button class="secondary" id="fwVarPlan"${v.busy?' disabled':''}>`
+     + `<button class="secondary" id="fwVarPlan"${locked?' disabled':''}>`
      + `${v.busy?'CHECKING THE IMAGE…':'CHECK IF IT CAN BE BUILT'}</button></div>`;
 
   if (v.error) b += notice(humanError(v.error), 'error');
 
   if (!v.plan && !v.error && !v.busy){
     // FIRST RUN. Not a fault, and must not read like one.
-    b += notice('Point this at an Ascent_G_Sky image and pick a product to see whether it can be turned into one. Checking sends nothing to a device and writes nothing.');
+    b += notice('Choose an Ascent_G_Sky image and product. Checking sends nothing to a device and writes nothing.');
   }
 
   if (v.plan){
@@ -3396,7 +3417,7 @@ function fwVariantPanel(){
 
     // The packer's capability, MEASURED on this donor just now rather than quoted
     // from a sentence that can go stale. The round trip is re-run per report.
-    if (advancedOn() && !p.camera_port){
+    if (advancedOn() && !p.camera_port && p.target!=='sky'){
       b += kv('Image packer — rebuild container',
               pk.can_rebuild_container ? 'YES' : 'NO')
          + kv('Image packer — regenerate filesystem',
@@ -3472,6 +3493,7 @@ const FW_VAR_SLOT_LABEL = {
 function fwVariantSlots(v){
   const s1 = (v.plan || {}).stage1;
   if (!s1) return '';
+  if (s1.mode === 'stock_sky') return '';
   if (s1.mode === 'bundled_support' && s1.complete === true) {
     return kv('Camera support', 'Included and verified')
          + `<p class="muted">Select the donor image. The camera applications and support files are included.</p>`;
@@ -3510,6 +3532,7 @@ function fwVariantSlots(v){
 function fwVariantSources(v){
   const s1 = (v.plan || {}).stage1;
   if (s1 && s1.mode === 'bundled_support') return s1.complete === true ? {} : null;
+  if (s1 && s1.mode === 'stock_sky' && s1.complete) return {};
   if (!s1 || !(s1.needed || []).length) return null;
   const out = {};
   for (const n of s1.needed) {
@@ -3526,8 +3549,11 @@ function fwVariantSources(v){
 function fwVariantRunning(v){ return !!(v.job && v.job.running); }
 
 function fwVariantBuildGate(v, feature){
+  if (v.target === 'sky' && !v.skyLedAvailable) return {ok:false, why:'Available in AC+ only.'};
   if (!feature || feature.state === 'BLOCKED') return {ok:false, why:'Unavailable.'};
-  if (!v.plan) return {ok:false, why:'Check the image first.'};
+  if (v.busy || !v.plan) return {ok:false, why:'Check the image first.'};
+  if (v.target === 'sky' && (v.plan.target !== 'sky' || v.plan.options?.led_policy !== (v.ledPolicy||'normal')))
+    return {ok:false, why:'Check the selected LED setting again.'};
   if (!v.plan.buildable) return {ok:false, why:'This image cannot be built into that product yet.'};
   if (!feature.acknowledged) return {ok:false, why:'Accept the risk above to enable this.'};
   if (!fwVariantSources(v)) return {ok:false, why:(v.plan.stage1 || {}).mode === 'support_unavailable'
@@ -3557,6 +3583,7 @@ function fwVariantJob(v){
   const r = j.result;
   if (r && !j.running) {
     if (r.ok && r.image) {
+      if (r.options) b += kv('Status LEDs', r.options.led_policy === 'blackout_60s' ? 'Blackout after 60 seconds' : 'Normal');
       b += kv('Build result', 'BUILD CHECKS PASSED — hardware qualification is separate')
          + kv('Image', r.image.name || r.image.path)
          + kv('Saved to', r.image.path)
@@ -3589,13 +3616,21 @@ async function fwVariantPoll(){
   }, 2000);
 }
 
+async function variantRequest(url,body){
+  try { return await rfPost(url,body); }
+  catch(error){ return {ok:false,data:{message:humanError(error)}}; }
+}
+
 async function fwVariantBuild(){
   const v = state.fwVariant;
+  const feature=(v.features||[]).find(f=>f.feature==='firmware_variant_build');
+  if (!fwVariantBuildGate(v,feature).ok) return;
   const sources = fwVariantSources(v);
   if (!sources) return;
   v.starting = true; v.error = null; render();
-  const {ok, data} = await rfPost('/api/firmware/variant/build',
-                                  {path: v.donor || '', target: v.target, sources});
+  const {ok, data} = await variantRequest('/api/firmware/variant/build',
+                                  {path: v.donor || '', target: v.target, sources,
+                                   options:{led_policy:v.target === 'sky' ? (v.ledPolicy || 'normal') : 'normal'}});
   v.starting = false;
   if (!ok || !data.ok) { v.error = data; render(); return; }
   v.job = data.state || {running:true, target:v.target, stages:[]};
@@ -3611,12 +3646,14 @@ async function fwVariantLoad(){
 
 async function fwVariantPlan(){
   const v = state.fwVariant;
-  v.busy = true; v.error = null; render();
-  const {ok, data} = await rfPost('/api/firmware/variant/plan',
+  if (v.busy || v.starting || fwVariantRunning(v)) return;
+  v.busy = true; v.error = null; v.plan = null; render();
+  const {ok, data} = await variantRequest('/api/firmware/variant/plan',
                                   {path: v.donor || '', target: v.target,
-                                   folder: v.folder || undefined});
+                                   folder: v.folder || undefined,
+                                   options:{led_policy:v.target === 'sky' ? (v.ledPolicy || 'normal') : 'normal'}});
   v.busy = false;
-  if (ok) { v.plan = data; }
+  if (ok && data && data.ok!==false) { v.plan = data; }
   else { v.plan = null; v.error = data; }
   render();
 }
@@ -3624,9 +3661,15 @@ async function fwVariantPlan(){
 function bindFwVariant(){
   const v = state.fwVariant; if (!v) return;
   const path = $('#fwVarPath');
-  if (path) path.addEventListener('input', e => { v.donor = e.target.value; });
+  if (path) path.addEventListener('input', e => {
+    v.donor = e.target.value; v.plan=null; v.sources={};
+    const build=$('#fwVarBuild'); if(build)build.disabled=true;
+  });
   $('#fwVarTarget')?.addEventListener('change', e => {
-    v.target = e.target.value; v.plan = null; v.sources = {}; render();
+    v.target = e.target.value; v.plan = null; v.sources = {}; v.ledPolicy = 'normal'; render();
+  });
+  $('#fwVarLedPolicy')?.addEventListener('change', e => {
+    v.ledPolicy = e.target.value; v.plan = null; render();
   });
   $('#fwVarBrowse')?.addEventListener('click', async () => {
     // The native dialog returns a PATH. A WebView <input type=file> hands the page
@@ -3750,7 +3793,10 @@ async function reloadFirmwarePage(){
   // A build outlives the page. Pick up one already running, without holding
   // the page on the builder document.
   fetchJson('/api/firmware/builder',true).then(d=>{
-    const st=d&&d.state; if(!st||!state.fwVariant) return;
+    const st=d&&d.state; if(!state.fwVariant) return;
+    state.fwVariant.skyLedAvailable = !!(d && d.sky_led_policy && d.sky_led_policy.available);
+    if(state.view === 'firmware') render();
+    if(!st) return;
     if(st.running||st.result){ state.fwVariant.job=st; if(st.running) fwVariantPoll();
                                if(state.view==='firmware') render(); }
   }).catch(()=>{});
@@ -4101,6 +4147,13 @@ function setActiveConnection(connection){
   manualServiceState();
   if(changed){
     state.fccControl=null;
+    state.status=null;
+    if(state.live){
+      state.live.doc=null;
+      state.live.readRequest=null;
+      state.live.error=null;
+      state.live.ackNonStock=false;
+    }
     state.rfBands=null;
     state.rfStale=true;
     state.rfRead=null;
@@ -4611,8 +4664,15 @@ function bindOwnshipSettings(){
     if(report?.state==='absent')html+='<p>Ownship is not installed on this receiver.</p>';
     if(report?.state==='absent'&&report.install_available===true)
       html+='<p>Starts on the next receiver boot with position sharing off.</p><button id="ownshipInstall">INSTALL OWNSHIP</button>';
-    if(report?.state==='absent'&&report.install_available===false)
-      html+='<p>The Max Ownship service is missing or damaged. Repair AC+ with the installer that includes Ownship.</p>';
+    if(report?.state==='absent'&&report.install_issue){
+      const issues={
+        package:'The bundled Ownship service is missing or damaged. Repair the AC+ installation.',
+        profile:'Ownship installation is unavailable for this receiver and firmware.',
+        telemetry:'Could not verify the receiver startup files and telemetry mirror. Check the receiver and read again.',
+        startup:'The receiver startup script is unfamiliar or already contains an Ownship entry. Installation is unavailable.'
+      };
+      html+='<p>'+esc(issues[report.install_issue]||'Ownship installation is unavailable.')+'</p>';
+    }
     if(report&&['running','stopped'].includes(report.state)){
       html+=kv('Receiver service',report.state==='running'?'Running':'Stopped',false);
       if(report.state==='stopped')html+='<p>Saving settings does not start a stopped service.</p>';
@@ -4665,11 +4725,30 @@ function bindOwnshipSettings(){
     try{
       const {ok,data}=await rfPost('/api/settings/ownship',{receiver,...edit});
       if(!current())return;
-      if(!ok||!data.ok)throw Error();
+      if(!ok||!data?.ok){
+        const reasons={
+          DEVICE_BUSY:'The receiver is busy. Wait for the current operation to finish and read again.',
+          RECEIVER_BINDING_CHANGED:'The receiver selection changed. Select the receiver and read again.',
+          WIDGET_BOOT_CHANGED:'The receiver restarted. Read Ownship again.',
+          DESKTOP_HOST_SESSION_REQUIRED:'The desktop session could not be verified. Reopen AC+.',
+          OWNSHIP_CONFIG_INVALID:'The receiver configuration is invalid or belongs to another receiver.',
+          OWNSHIP_CONFIG_CHANGED:'Ownship settings changed. Read again before editing.',
+          OWNSHIP_UNVERIFIED:'Could not verify the receiver service files or boot session.',
+          OWNSHIP_STARTUP_UNAVAILABLE:'This startup operation is unavailable for the selected receiver.',
+          OWNSHIP_STARTUP_UNVERIFIED:'Read Ownship again and check startup before retrying.',
+          OWNSHIP_REQUEST_INVALID:'The Ownship request was invalid. Read again and check your entries.'
+        };
+        const code=data?.error;
+        const reason=Object.hasOwn(reasons,code)?reasons[code]:
+          (typeof code==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(code)?'Receiver check failed ('+code+').':'');
+        const prefix=startup?'Startup unconfirmed. ':edit?'Save unconfirmed. ':'';
+        draw(null,prefix+(reason||'The desktop could not verify the Ownship response. Read again.'));
+        return;
+      }
       draw(data,startup==='inspect'?'':startup?'Startup verified. The receiver has not restarted.':edit?'Saved and verified on the receiver.':'');
     }catch{
-      if(current())draw(null,startup?'Startup unconfirmed. Read and check startup again before taking action. Verify the Max service package and that the service is stopped.':edit?'Save unconfirmed. Read the receiver again before editing.':
-        'Could not verify Ownship. Check Service Mode and the receiver connection, then read again.');
+      if(current())draw(null,startup?'Startup unconfirmed. Read and check startup again before taking action.':edit?'Save unconfirmed. Read the receiver again before editing.':
+        'No Ownship response received. Check the desktop connection and read again.');
     }
   }
   draw(null,'');
@@ -5054,8 +5133,14 @@ function startLivePoll(mode){
 
 async function reloadLive(){
   const l=liveState();
-  try{ l.doc=await fetchJson('/api/cgc/live',true); l.error=null; }
-  catch(e){ l.error=e; }
+  const request=Symbol(), identity=vendorRfIdentity();
+  l.readRequest=request;
+  try{
+    const doc=await fetchJson('/api/cgc/live',true);
+    if(l.readRequest!==request)return;
+    l.doc=identity===vendorRfIdentity()?doc:null;
+    l.error=l.doc?null:'Receiver changed. Refresh Live.';
+  }catch(e){ if(l.readRequest!==request)return; l.doc=null; l.error=e; }
   // The OSD channel is a background reader with its own lifecycle, so its state is
   // polled separately and survives a live re-read.
   try{ l.osd=await fetchJson('/api/cgc/osd',true); }catch{}
@@ -5078,7 +5163,12 @@ function setMode(mode){
 function liveHeaderPanel(){
   const l=liveState(); const e=l.doc?.eligibility;
   const endpoint=e?.endpoint;
-  let body=kv('Available',e?.eligible?'YES':'NO',false);
+  const doc=l.doc, test=doc?.self_test;
+  const replies=test?.replies?.length||0;
+  let body=kv('Receiver network',e?.eligible?'BOUND':'UNAVAILABLE',false)
+    +kv('Radio link',doc?.ground ? groundLinkValue(doc.ground.link) : val('UNAVAILABLE','muted'),false)
+    +kv('Control channel',!e?.eligible?'UNAVAILABLE':!test?'NOT READ':
+        replies===0?val('NO REPLY','warnc'):replies===test.queries_sent?val('RESPONDING','good'):val('PARTIAL REPLY','warnc'),false);
   if(advancedOn()) body+=kv('Transport','UDP 9001 — CGC FE/EF control plane',false)
     +kv('Endpoint',endpoint?.host&&endpoint.ctrl_port!=null?`${endpoint.host}:${endpoint.ctrl_port}`:'—')
     +kv('Bound source',e?.binding?`${e.binding.source_ip} (ifIndex ${e.binding.ifindex})`:'NOT BOUND');
@@ -5108,10 +5198,7 @@ function liveSelfTestPanel(){
      with ADVANCED on. */
 
   if(st.verdict==='no_reply'||!st.replies.length){
-    return panel('LIVE READ',
-      kv('Result',val('nothing answered','warnc'),false)
-      +kv('Asked for',(st.no_reply||[]).join(', ')||'—',false)
-      +notice('The receiver did not reply on the control channel. Check that the unit is powered, that USB networking is up, and that this is the unit you meant -- several Ascent units answer on the same address.','warn'));
+    return notice('No UDP control replies. Channel, hop, power and signal measurements are unavailable. Video and the Ground radio link use separate connections.','warn');
   }
 
   /* THE WHOLE SELF-TEST IS ADVANCED, not just its footnotes.
@@ -5195,7 +5282,7 @@ function liveReadPanel(){
       +kv('Device-settable indexes',(pw.settable_indexes||[]).join(', ')||'—');
   }
   if(advancedOn()) body+=noticeDetail('Decoded values here are OURS, not stock. CGC v0.3.5 contains ParseFrequencyResponse, ParseWirelessStatus and ParsePowerIndexResponse and calls none of them — its receive handler validates the envelope and logs the hex. The raw payload column is what the stock tool shows you.');
-  return panel('LIVE READINGS',body);
+  return body ? panel('LIVE READINGS',body) : '';
 }
 
 function liveKeysPanel(){
@@ -5214,9 +5301,7 @@ function liveKeysPanel(){
        operator needs is the consequence: PAIRING really does disturb a live
        link (measured on a 19.2.14 VRX, 2026-10-04) and the other three have
        never been sent to anything. */
-    body+=notice('These four have ZERO call sites in the stock tool, so sending one is beyond parity. PAIRING is measured to disturb a working link. The other three have never been tried on hardware.'
-      +'measured to disturb a working link. The other three have never been '
-      +'tried on hardware.','warn');
+    body+=notice('Pairing can interrupt the video link. The other three keys have not been tested on hardware.','warn');
   }
   return panel('REMOTE KEYS',body);
 }
@@ -5440,7 +5525,7 @@ function liveVideoPanel(){
      state is already read for the header; it was simply never consulted here.
      This is NOT a failure and is not coloured as one: an unlinked receiver
      with no aircraft powered is the normal state on a bench. */
-  const link=state.status?.link;
+  const link=l.doc?.ground?.link;
   if(link&&link!=='LINKED'){
     /* WRITTEN WRONG ONCE AND CORRECTED BY THE BENCH THE SAME HOUR.
        The first version said the stream "will connect and stay black until a
@@ -5764,8 +5849,11 @@ function renderLive(){
   out+=liveSelfTestPanel();
   out+=liveResultPanel();
   out+=liveReadPanel();
-  if(ok){ out+=liveOsdPanel(); out+=liveKeysPanel();
-          out+=liveChannelPanel(); out+=livePowerPanel(); out+=liveModePanel();
+  if(ok){ out+=liveOsdPanel();
+          const controls=liveKeysPanel()+liveChannelPanel()+livePowerPanel()+liveModePanel();
+          out+=l.doc.self_test?.verdict==='no_reply'
+            ?'<details><summary>REMOTE CONTROLS · NO REPLY</summary>'+notice('Commands can still affect the receiver. The displayed choices are defaults, not readbacks.','warn')+controls+'</details>'
+            :controls;
           out+='<div id="liveHidControls">'+liveSticksPanel()+'</div>'; out+=liveCrsfPanel(); }
   else out+=notice('Controls are hidden because live control is not available for the selected device. Nothing here would reach the right unit.','warn');
   $('#content').innerHTML=out;

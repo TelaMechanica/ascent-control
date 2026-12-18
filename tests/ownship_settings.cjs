@@ -75,6 +75,20 @@ const reply={ok:true,data:{ok:true,state:'running',enabled:false,callsign:'',sta
   requests[8].resolve({ok:true,data:{...stopped,startup:'standalone',enabled:false}});
   await install;
   assert(!els['#ownshipRollback']&&!els['#ownshipUpgrade']);
+  for(const [data,expected] of [
+    [{error:'DEVICE_BUSY'},/receiver is busy/],
+    [{error:'OWNSHIP_CONFIG_INVALID'},/configuration is invalid/],
+    [{error:'<unsafe>'},/could not verify the Ownship response/],
+    [{ok:true,state:'absent',install_issue:'telemetry'},/telemetry mirror/],
+    [{ok:true,state:'absent',install_issue:'profile'},/receiver and firmware/]
+  ]){
+    const read=els['#ownshipRead'].onclick();
+    requests.at(-1).resolve({ok:!!data.ok,data});
+    await read;
+    assert.match(root.html,expected);
+    assert.doesNotMatch(root.html,/unsafe|Check Service Mode/);
+    assert(!els['#ownshipInstall']&&!els['#ownshipForm']);
+  }
   selected=null;
   context.bindOwnshipSettings();
   assert(!els['#ownshipRead']);
