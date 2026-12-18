@@ -172,9 +172,10 @@ def test_panel_options_verifies_exact_build_revision_and_readback(monkeypatch, t
                                                 binding=binding, boot_id=BOOT), **changes))
 
     change = dict(expected=initial['revision'], selectors=values)
+    assert host._valid_panel_selectors(values[:-1] + [9])  # Picker short name
     for invalid in (dict(binding=None), dict(boot_id='old'), dict(expected='x', selectors=values),
                     dict(expected=initial['revision']), dict(selectors=values),
-                    dict(change, selectors=[True]+values[1:]), dict(change, selectors=values[:-1]+[9])):
+                    dict(change, selectors=[True]+values[1:]), dict(change, selectors=values[:-1]+[10])):
         with pytest.raises(AccessDenied):
             request(**invalid)
     enabled = False
@@ -196,7 +197,7 @@ def test_panel_options_verifies_exact_build_revision_and_readback(monkeypatch, t
     monkeypatch.setattr(host, '_APPROVED_PANEL_OPTIONS', frozenset([('C01','1.18.4',initial['digest'])]))
     assert request() == dict(initial, writable=True)
     for bad in (dict(revision='c'*64), dict(generation=0xffffffff), dict(extra='unexpected'),
-                dict(buttons=[True]*5), dict(fields=[9]*4), dict(generation=False)):
+                dict(buttons=[True]*5), dict(fields=[10]*4), dict(generation=False)):
         replies.append(dict(initial, **bad))
         with pytest.raises(AccessDenied):
             request(**change)

@@ -265,8 +265,12 @@ async function main() {
   assert.match(optionStatus.textContent,/Independent display files verified/);
   context.window.confirm=oldConfirm;
   displayFiles=undefined;
-  accept({...direct,tracker_boot:{installed:true,startup:false}});
-  assert.equal(inspect.disabled,true);
+  accept({...direct,tracker_boot:{installed:true,startup:false,paused:true}});
+  assert.equal(inspect.disabled,false);
+  await inspect.onclick();
+  assert.equal(optionCalls.at(-1).action,'inspect');
+  accept({...direct,panel_updater:{state:'independent'}});
+  assert.equal(inspect.disabled,false);
   assert.equal(summary.textContent,'');
   accept(live);
   assert.equal(save.disabled,true);
