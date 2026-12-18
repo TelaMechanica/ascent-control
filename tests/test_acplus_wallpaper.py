@@ -2,6 +2,7 @@ import base64
 from contextlib import contextmanager
 import hashlib
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -37,12 +38,12 @@ class SyntheticReceiver:
         yield SimpleNamespace(check=lambda: None, credential='local', host_public_key='pinned')
 
     @contextmanager
-    def _authenticated_args(self, target, host_public_key, credential, check, *, stdin):
+    def _authenticated_args(self, target, host_public_key, credential, check, *, stdin, **options):
         assert target is self.target and (host_public_key, credential, stdin) == ('pinned', 'local', True)
         check()
         yield ['synthetic'], {}
 
-    def _capture(self, args, env, *, source):
+    def _capture(self, args, env, *, source, timeout):
         self.transfers.append((args[-1], source.read()))
         return self.reply
 
@@ -76,3 +77,60 @@ def test_wallpaper_requires_exact_jpeg_dimensions_and_reports_missing_or_uncerta
         receiver.reply = reply
         with pytest.raises(AccessDenied, match=name):
             wallpaper.stage(receiver, expected_target=expected, preparation_id=token)
+
+
+def _ground():
+    receiver = SyntheticReceiver()
+    receiver.target = SimpleNamespace(device_name='Ascent_VRX', firmware='Ascent_G_Gnd_19_2_17',
+                                      hardware='FPV-Ascent-Gnd-485-V1.1-1.0', serial_number='fixture',
+                                      binding=SimpleNamespace(selection_epoch=1))
+    return receiver
+
+
+def test_ground_identity_and_reselection():
+    receiver = _ground()
+    token = wallpaper.remember({'ok': True, 'jpeg_base64': base64.b64encode(_jpeg()).decode()})['preparation_id']
+    expected = wallpaper.review(receiver)['receiver']
+    receiver.target.binding.selection_epoch += 1
+    with pytest.raises(AccessDenied, match='RECEIVER_BINDING_CHANGED'):
+        wallpaper.stage(receiver, expected_target=expected, preparation_id=token)
+    for key, value in [('hardware', 'unknown'), ('firmware', 'Ascent_G_Gnd_19_2_14'), ('serial_number', '')]:
+        receiver = _ground()
+        setattr(receiver.target, key, value)
+        with pytest.raises(AccessDenied, match='WALLPAPER_RECEIVER_UNSUPPORTED'):
+            wallpaper.review(receiver)
+        assert not receiver.transfers
+
+
+def test_ground_command_checks_mount_and_preserves_pending_file_on_failure(tmp_path):
+    receiver = _ground()
+    data = _jpeg()
+    token = wallpaper.remember({'ok': True, 'jpeg_base64': base64.b64encode(data).decode()})['preparation_id']
+    wallpaper.stage(receiver, expected_target=wallpaper.review(receiver)['receiver'], preparation_id=token)
+    command, sent = receiver.transfers[0]
+    assert sent == data and 'reboot' not in command
+    card = tmp_path / 'card'
+    card.mkdir()
+    dest = card / 'fpv_new_bg_1920x1080.jpg'
+    dest.write_bytes(b'pending')
+    mounts = tmp_path / 'mounts'
+    command = command.replace('/usrdata/record', str(card)).replace('/proc/mounts', str(mounts))
+    command = command.replace('\nsync\n', '\n:\n')
+
+    def run(payload):
+        result = subprocess.run(['sh', '-c', command], input=payload, capture_output=True)
+        assert not list(card.glob('.ascent-background.*'))
+        return result
+
+    good = f'/dev/mmcblk2p1 {card} exfat rw,relatime 0 0\n'
+    for bad in ['', good * 2, good.replace('rw', 'ro'), good.replace('mmcblk2p1', 'other')]:
+        mounts.write_text(bad)
+        assert run(data).stdout.strip() == b'WALLPAPER_NO_CARD'
+    mounts.write_text(good)
+    assert run(data[:-1]).returncode
+    assert dest.read_bytes() == b'pending'
+    assert run(data).stdout.strip() == b'WALLPAPER_STAGED'
+    assert dest.read_bytes() == data
+    dest.unlink()
+    dest.symlink_to(mounts)
+    assert run(data).returncode and mounts.read_text() == good

@@ -1,5 +1,11 @@
 # Current status
 
+## AC+ 0.51.35 background staging
+
+Ascent VRX Ground 19.2.17 can stage a verified JPEG on a writable microSD
+card in Service Mode. The stock receiver applies it at the next boot.
+Physical display verification is pending.
+
 ## AC+ Ownship development for Ascent VRX
 
 Ground 19.2.17 uses the existing passive telemetry mirror and an independent

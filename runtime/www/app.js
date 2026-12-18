@@ -19,6 +19,10 @@ const hx = v => typeof v === 'number' ? `0x${v.toString(16).toUpperCase().padSta
 const safeErr = v => { const x=String(v??'').replace(/[A-Z]:\\[^:\r\n]+/gi,'<local-path>').replace(/\\\\[^:\r\n]+/g,'<network-path>'); if(/failed to fetch/i.test(x)) return 'LOCAL RUNTIME REQUEST FAILED'; return x.slice(0,240); };
 
 const ERROR_SENTENCES = {
+  WALLPAPER_RECEIVER_UNSUPPORTED:'This receiver or firmware does not support background upload in AC+. You can still save the JPEG.',
+  WALLPAPER_SD_CARD_REQUIRED:'Insert a writable microSD card in the receiver and try again.',
+  WALLPAPER_STAGE_UNCONFIRMED:'AC+ could not verify the background on the receiver. Check the card and connection before rebooting.',
+  WALLPAPER_PREPARATION_EXPIRED:'Choose the image again before sending it.',
   WIDGET_STOP_UNCONFIRMED: 'Service Mode is off. Some desktop widget views could not confirm shutdown.',
   SERVICE_MODE_DISABLED: 'Service Mode is off for this desktop session.',
   CLIENT_KEY_ALGORITHM_INCOMPATIBLE: 'The selected credential type is incompatible with this receiver. Check the supported credential type under Advanced.',
@@ -4107,7 +4111,7 @@ async function stageBackgroundImage(){
     const review=await fetchJson('/api/acplus/background/review',true,15000);
     if(!review?.ok||!review.receiver)throw new Error(humanError(review));
     const target=review.receiver;
-    if(!window.confirm('Send this background to '+target.device_name+' (serial '+target.serial_number+')? The receiver applies it after reboot.'))return;
+    if(!window.confirm('Send this background to '+target.device_name+' (serial '+target.serial_number+')? This replaces any pending background on the microSD card. Reboot the receiver to apply it.'))return;
     const response=await rfPost('/api/acplus/background/stage',{
       preparation_id:image.preparation_id,expected_target:target
     });

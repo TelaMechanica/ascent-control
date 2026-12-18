@@ -7,6 +7,7 @@ from threading import Lock
 from time import monotonic
 from tempfile import TemporaryFile
 
+from ascent_core.receiver_profiles import widget_dependency_plan
 from ascent_core.service_access import AccessDenied
 from ascent_core.service_firmware import PLATFORM_MAX, platform_of
 import wallpaper_image
@@ -19,18 +20,52 @@ _CACHE_LOCK = Lock()
 _PREPARED = None
 
 
-def _selected_max(service):
+def _selected_receiver(service):
     target = service._selector.capture()
-    if not target.serial_number or platform_of(target.device_name, target.firmware) != PLATFORM_MAX:
+    if not target.serial_number:
         raise AccessDenied('WALLPAPER_RECEIVER_UNSUPPORTED')
-    return target
+    if platform_of(target.device_name, target.firmware) == PLATFORM_MAX:
+        return target, service._widget_target_document(target)
+    if target.device_name == 'Ascent_VRX' and target.firmware == 'Ascent_G_Gnd_19_2_17':
+        plan = widget_dependency_plan(target.device_name, getattr(target, 'hardware', None), target.firmware)
+        if plan and plan['definition_id'] == 'vrx.classic':
+            return target, {**service._widget_target_document(target),
+                            'selection_epoch': target.binding.selection_epoch}
+    raise AccessDenied('WALLPAPER_RECEIVER_UNSUPPORTED')
+
+
+def _ground_command(digest):
+    # Stay on the verified card even if it is unmounted during transfer.
+    return f"""set -eu
+umask 077
+card={_SD_MOUNT}
+dest=fpv_new_bg_1920x1080.jpg
+no_card() {{ echo WALLPAPER_NO_CARD; exit 0; }}
+check_card() {{
+    awk '$2=="/usrdata/record" {{n++; if ($1=="/dev/mmcblk2p1" && ($3=="vfat" || $3=="exfat") && $4~/^rw(,|$)/) ok=1}} END {{exit !(n==1 && ok)}}' /proc/mounts &&
+    test . -ef "$card" || no_card
+}}
+test "$(readlink -f "$card")" = "$card" && cd "$card" || no_card
+check_card
+tmp=$(mktemp .ascent-background.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+cat > "$tmp"
+test "$(sha256sum "$tmp" | cut -d " " -f1)" = {digest}
+check_card
+test ! -L "$dest"
+test ! -e "$dest" || test -f "$dest"
+mv -f "$tmp" "$dest"
+sync
+check_card
+test "$(sha256sum "$dest" | cut -d " " -f1)" = {digest}
+echo WALLPAPER_STAGED"""
 
 
 def review(service):
-    target = _selected_max(service)
+    target, document = _selected_receiver(service)
     with service.enrolled(target, key_type=None) as enrollment:
         enrollment.check()
-    return {'ok': True, 'receiver': service._widget_target_document(target)}
+    return {'ok': True, 'receiver': document}
 
 
 def _jpeg(encoded):
@@ -72,12 +107,13 @@ def prepared(token):
 def stage(service, *, expected_target, preparation_id):
     """Stage and verify the vendor-format JPEG. Applying it occurs at reboot."""
     jpeg = prepared(preparation_id)
-    target = _selected_max(service)
-    if service._widget_target_document(target) != expected_target:
+    target, document = _selected_receiver(service)
+    if document != expected_target:
         raise AccessDenied('RECEIVER_BINDING_CHANGED')
 
     digest = hashlib.sha256(jpeg).hexdigest()
-    command = (
+    ground = target.firmware == 'Ascent_G_Gnd_19_2_17'
+    command = _ground_command(digest) if ground else (
         'set -e; umask 077; '
         f'test "$(readlink -f {_SD_MOUNT})" = {_SD_MOUNT}; '
         f'if ! grep -q " {_SD_MOUNT} " /proc/mounts; then echo WALLPAPER_NO_CARD; exit 0; fi; '
@@ -90,13 +126,14 @@ def stage(service, *, expected_target, preparation_id):
         'echo WALLPAPER_STAGED'
     )
     transport = service._transport
+    options = {'channel_timeout': 35, 'connect_timeout': 5} if ground else {}
     with service.enrolled(target, key_type=None) as enrollment:
         with transport._authenticated_args(target, enrollment.host_public_key,
-                                           enrollment.credential, enrollment.check, stdin=True) as (args, env):
+                                           enrollment.credential, enrollment.check, stdin=True, **options) as (args, env):
             with TemporaryFile() as source:
                 source.write(jpeg)
                 source.seek(0)
-                code, output = transport._capture([*args, command], env, source=source)
+                code, output = transport._capture([*args, command], env, source=source, timeout=30)
         enrollment.check()
     if code == 0 and output.strip() == b'WALLPAPER_NO_CARD':
         raise AccessDenied('WALLPAPER_SD_CARD_REQUIRED')
