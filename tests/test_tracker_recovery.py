@@ -1156,3 +1156,37 @@ def test_standalone_unload_checks_stock_return_without_replaying(rig, enabled, o
         expected += b'PANEL_UNCONFIRMED\n'
     assert result.stdout == expected
     assert not rig.root.exists() and (rig.held/'position.conf').read_bytes() == b'never transfer'
+
+
+def test_fields_ubifs_stages_before_touching_preserved_station(rig, monkeypatch):
+    from ascent_core import tracker_payload as stage
+    monkeypatch.setattr(stage, '_LINKS', tr._LINKS)
+    old = tr.StationInventory(tr._TREE, tr._DIRECTORIES, tr._CURRENT, len(rig.manifest))
+    candidate, data = _candidate(rig, _backup(rig))
+    monkeypatch.setattr(tr, '_FIELDS_TREE', candidate.tree)
+    monkeypatch.setattr(tr, '_WF_020_TREE', old.tree)
+    mounts = rig.tmp_path / 'mounts'
+
+    def attempt(raw, available, reserve=5000, filesystem='ubifs'):
+        mounts.write_text(f'ubi / {filesystem} rw 0 0\n')
+        script = rig.adapt(raw).replace('/proc/mounts', str(mounts))
+        script = script.replace('available=$(free_kib "$base")', f'available={available}')
+        script = script.replace('$(free_kib "$base")', str(reserve))
+        script = script.replace('reclaimed=$(cd "$root" && du -sk $files', 'reclaimed=$(echo 32000')
+        return subprocess.run(['sh', '-c', script], input=data, capture_output=True)
+
+    check = tr._command(BOOT, 'rehearse', data, inventory=old, incoming=candidate)
+    assert attempt(check, 5550).returncode == 81
+    assert attempt(check, 5950).returncode == 0
+    assert not (rig.tmp_path / 'log').exists()
+    assert rig.execute('unload').returncode == 0
+    before = set(rig.held.iterdir())
+    restore = tr._command(BOOT, 'restore', data, inventory=candidate)
+    assert attempt(restore, 22672, filesystem='ext4').returncode == 81
+    assert attempt(restore, 21503).returncode == 81
+    assert attempt(restore, 22672, reserve=4095).returncode == 81
+    assert set(rig.held.iterdir()) == before
+    assert not list(rig.base.glob('.restore-tracker.*'))
+    assert attempt(restore, 22672).returncode == 0
+    assert (rig.root / 'host/new.py').read_bytes() == b'new file'
+    assert (rig.root / 'position.conf').read_bytes() == b'never transfer'
