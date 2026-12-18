@@ -300,3 +300,16 @@ def test_vrx_install(tmp_path, monkeypatch, package, scenario):
     patch['changes']['enabled'] = False
     assert not call(**patch)['enabled']
     assert start.read_text().count(vrx.HOOK) == 1
+
+
+def test_desktop_publishes_ownship_modules():
+    from pathlib import Path
+    from xml.etree import ElementTree
+    root = Path(__file__).resolve().parents[1]
+    project = root / 'src/Ascent.Desktop/Ascent.Desktop.csproj'
+    content = {e.findtext('Link'): e for e in ElementTree.parse(project).iter('Content')}
+    for module in ('ownship_settings', 'ownship_startup', 'ownship_vrx'):
+        link = f'ascent_core\\{module}.py'
+        item = content[link]
+        assert item.attrib['Include'] == '..\\..\\' + link
+        assert item.findtext('CopyToPublishDirectory') == 'PreserveNewest'
