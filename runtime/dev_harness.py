@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.40'
+APP_VERSION = '0.51.41'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -977,6 +977,57 @@ def _netrunner_ap_start_refusal(error):
     return {'ok': False, 'message': messages.get(str(error), 'Access point start was not confirmed. Refresh Network before retrying.')}
 
 
+def _pending_c01_inspection(marker, service, target, boot):
+    """Only a completed transfer or a separate current-image observation can clear this hold."""
+    from ascent_core.service_access import AccessDenied
+    if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 1024:
+        raise AccessDenied('PANEL_CHECK_RECEIPT')
+    raw = marker.read_bytes()
+    record = json.loads(raw)
+    if (not isinstance(record, dict)
+            or set(record) != {'mode', 'transaction', 'sha256', 'patch', 'boot_id'}
+            or not all(isinstance(v, str) for v in record.values())
+            or record['mode'] != 'C01' or record['patch'] not in ('4', '5')
+            or not re.fullmatch('[0-9a-f]{32}', record['transaction'])
+            or not re.fullmatch('[0-9a-f]{64}', record['sha256'])
+            or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', record['boot_id'])):
+        raise AccessDenied('PANEL_CHECK_RECEIPT')
+    if record['boot_id'] == boot:
+        state = service.panel_transfer_status(reviewed_target=target,
+                                              transaction=record['transaction'], patch=record['patch'])
+        if state != 'verified':
+            raise AccessDenied('PANEL_CHECK_RECEIPT')
+        return raw, record, None
+    # The previous boot's transaction directory was volatile. Match the
+    # original file hash and the ESP application digest independently.
+    if not panel_helpers_present():
+        raise AccessDenied('PANEL_CHECK_RECEIPT')
+    import front_panel_firmware as firmware
+    image = firmware.shared_transfer_image('C01', record['sha256'])
+    if len(image) <= 32 or hashlib.sha256(image).hexdigest() != record['sha256']:
+        raise AccessDenied('PANEL_CHECK_RECEIPT')
+    return raw, record, image[-32:].hex()
+
+
+def _finish_c01_inspection(marker, unit, pending, receipt):
+    from ascent_core.service_access import AccessDenied
+    raw, record, expected = pending
+    if expected is None:
+        destination = marker.with_name('panel-last-' + unit + '.json')
+        resolution = 'transfer_verified'
+    else:
+        if (receipt.get('costume') != 'C01' or receipt.get('factory') != '1.18.' + record['patch']
+                or receipt.get('digest') != expected):
+            raise AccessDenied('PANEL_CHECK_RECEIPT')
+        # Keep the original record separate from a verified transfer.
+        destination = marker.with_name('panel-observed-' + unit + '-' + record['transaction'] + '.json')
+        resolution = 'running_image_verified'
+    if marker.is_symlink() or not marker.is_file() or marker.read_bytes() != raw:
+        raise AccessDenied('PANEL_CHECK_RECEIPT')
+    os.replace(marker, destination)
+    return resolution
+
+
 def panel_display_files(service, target, binding, boot, receipt, *, expected=None):
     """Optional C01 file package. Missing inputs must leave option reads and saves usable."""
     from ascent_core import panel_status
@@ -1043,6 +1094,15 @@ def netrunner_widget_status(*, include_panel=True):
         if family == 'max' and picker and picker.get('state') == 'Loaded' and picker.get('version') in (*releases(), PICKER_RELEASE.component_version):
             try:
                 picker.update(service.picker_max_visibility(reviewed_target=target))
+            except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
+                pass
+        if family == 'max' and target.get('device_name', '').lower() in (
+                'ascent_vrx_max_hf', 'ascent_vrx_max_wf'):
+            try:
+                storage = service.receiver_storage(
+                    reviewed_target=(binding, target), boot_id=initial_session['boot_id'])
+                if isinstance(storage, dict):
+                    report['receiver_storage'] = storage
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 pass
         report = {**report, 'picker_inventory': picker}
@@ -8221,11 +8281,13 @@ class Handler(SimpleHTTPRequestHandler):
             if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
                 self.json_response({'ok': False, 'error': 'DEVICE_BUSY'}, 409)
                 return
+            pending = None
             try:
                 body = self._read_json_body()
                 keys = {'receiver', 'boot_id', 'selection_epoch'}
                 save = options and body.get('action') == 'save'
-                provision = options and body.get('action') == 'provision'
+                starting = options and body.get('action') == 'start-service'
+                provision = options and body.get('action') in ('provision', 'start-service')
                 if options:
                     keys.add('action')
                     if save:
@@ -8257,9 +8319,18 @@ class Handler(SimpleHTTPRequestHandler):
                         or session['boot_id'] != body['boot_id'] or session['receiver_id'] != target['device_id']):
                     raise AccessDenied('RECEIVER_BINDING_CHANGED')
                 unit = hashlib.sha256(target['device_id'].encode()).hexdigest()
-                if DEVICE_OPERATION_STATE.get('active') or (local_settings.config_root() /
-                        ('panel-pending-' + unit + '.json')).exists():
+                if DEVICE_OPERATION_STATE.get('active'):
                     raise AccessDenied('DEVICE_BUSY')
+                marker = local_settings.config_root() / ('panel-pending-' + unit + '.json')
+                if marker.exists() or marker.is_symlink():
+                    try:
+                        if not options or body['action'] != 'inspect':
+                            raise AccessDenied('PANEL_CHECK_RECEIPT')
+                        pending = _pending_c01_inspection(marker, service, target, session['boot_id'])
+                    except (AccessDenied, CredentialError, ImportError, KeyError, OSError,
+                            ValueError, TypeError, subprocess.TimeoutExpired):
+                        self.json_response({'ok': False, 'error': 'PANEL_CHECK_RECEIPT'}, 409)
+                        return
                 startup = service.tracker_boot_inventory(reviewed_target=target) or {}
                 owner = service.panel_updater_inventory(reviewed_target=target) or {}
                 if options and body['action'] in ('remember-ap','forget-ap'):
@@ -8302,10 +8373,18 @@ class Handler(SimpleHTTPRequestHandler):
                     if provision:
                         if receipt['revision'] != body['revision']:
                             raise AccessDenied('PANEL_STATUS_UNVERIFIED')
-                        files = panel_display_files(service, target, binding, session['boot_id'],
-                                                    receipt, expected=body['revision'])
-                        if files != 'present' or service.panel_options(**operation) != receipt:
-                            raise AccessDenied('PANEL_STATUS_UNVERIFIED')
+                        if starting:
+                            if not (direct or independent):
+                                raise AccessDenied('PANEL_STATUS_UNVERIFIED')
+                            from ascent_core import panel_status
+                            files = panel_status.start(service, target, binding, session['boot_id'],
+                                                      receipt, ROOT / 'panel-templates' / panel_status.NAME)
+                            independent = True
+                        else:
+                            files = panel_display_files(service, target, binding, session['boot_id'],
+                                                        receipt, expected=body['revision'])
+                            if files != 'present' or service.panel_options(**operation) != receipt:
+                                raise AccessDenied('PANEL_STATUS_UNVERIFIED')
                     elif not save:
                         try:
                             files = panel_display_files(service, target, binding, session['boot_id'], receipt)
@@ -8319,6 +8398,8 @@ class Handler(SimpleHTTPRequestHandler):
                         fields=[local_settings.PANEL_FIELDS[v] for v in receipt['fields']]))
                     if files:
                         result['display_files'] = files
+                    if starting:
+                        result['service_active'] = independent
                 else:
                     service.stage_panel_fields(**operation, fields=fields)
                     result = dict(ok=True, persistent=True, fields=fields)
@@ -8328,13 +8409,15 @@ class Handler(SimpleHTTPRequestHandler):
                         or ((save or not options) and fields != local_settings.panel_fields())
                         or (save and buttons != local_settings.shared_panel_profile()['bindings'])):
                     raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+                if pending is not None:
+                    result['pending_resolution'] = _finish_c01_inspection(marker, unit, pending, receipt)
                 self.json_response(result)
             except (KeyError, ValueError, TypeError):
                 code = 'PANEL_OPTIONS_INVALID' if options else 'PANEL_FIELDS_INVALID'
                 self.json_response({'ok': False, 'error': code}, 400)
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 code = 'PANEL_OPTIONS_UNVERIFIED' if options else 'PANEL_FIELDS_UNVERIFIED'
-                self.json_response({'ok': False, 'error': code}, 409)
+                self.json_response({'ok': False, 'error': 'PANEL_CHECK_RECEIPT' if pending else code}, 409)
             finally:
                 DEVICE_MUTATION_LOCK.release()
             return

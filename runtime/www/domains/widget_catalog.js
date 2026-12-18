@@ -78,6 +78,18 @@
     })().finally(()=>{syncing=null;});
     return syncing;
   }
+  function storageRows(storage){
+    if(!storage)return [];
+    const size=k=>!Number.isSafeInteger(k)||k<0?'Unavailable':
+      k>=1048576?(k/1048576).toFixed(1)+' GiB':k>=1024?(k/1024).toFixed(1)+' MiB':k+' KiB';
+    const free=value=>value&&Number.isSafeInteger(value.available_kib)&&value.total_kib>0?
+      size(value.available_kib)+' available of '+size(value.total_kib):'Unavailable';
+    const usage=storage.widgets_kib||{};
+    return [['Internal storage',free(storage.internal)],['microSD',storage.sd?.mounted===false?'Not mounted':free(storage.sd)],
+      ['RAM',free(storage.ram)],...Object.entries({picker:'Picker',tracker:'Tracker',tracker_preserved:'Tracker saved data',
+        mapster:'Mapster and shared files',netrunner:'NetRunner',panel:'Panel service'})
+        .map(([k,label])=>[label,size(usage[k])])];
+  }
   function mount({root, document, request, advanced=false, onLoadedWidgets, onReceiverReport, selectedTarget=null, connected=false, receiverFamily=null, schedule=global.setTimeout, cancel=global.clearTimeout}) {
     let closed=false, pending=false, epoch=0, timer=null, observation=null, error='', actionResult='';
     const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(cls)value.className=cls;return value;};
@@ -249,7 +261,16 @@
     function observe(id, version, status, entries, importedOnly=false, tone){
       observations.set(id,{version,status,entries,importedOnly,tone});
     }
+    const storageBox=node('details');
     function renderStatus(){
+      const sizes=storageRows(verifiedReport?.receiver_storage);
+      storageBox.hidden=!sizes.length;
+      storageBox.replaceChildren();
+      if(sizes.length){
+        storageBox.appendChild(node('summary','Widget storage · '+sizes[0][1]+' internally'));
+        for(const [name,value] of sizes)storageBox.appendChild(node('p',name+' · '+value,'muted'));
+        storageBox.appendChild(node('p','Internal file sizes may exceed compressed disk usage.','muted'));
+      }
       receiverRows.replaceChildren();
       const showTracker=!['classic','pro'].includes(receiverFamily);
       const ids=new Set([...importedVersions.keys(),...observations.keys()]);
@@ -299,6 +320,7 @@
       receiverTable.appendChild(packageHeader(true));
       receiverTable.appendChild(receiverRows);
       receiverBody.appendChild(receiverTable);
+      receiverBody.appendChild(storageBox);
       receiverPanel.appendChild(receiverBody);
       root.appendChild(receiverPanel);
     }
@@ -904,5 +926,5 @@
     refreshReceiver();
     return {close(){closed=true;epoch++;finishWait?.();clearTimer();}};
   }
-  global.AscentWidgetCatalog=Object.freeze({mount,boundWidgets,compareVersions,syncDownloads});
+  global.AscentWidgetCatalog=Object.freeze({mount,storageRows,boundWidgets,compareVersions,syncDownloads});
 })(globalThis);

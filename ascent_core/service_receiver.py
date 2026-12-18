@@ -29,6 +29,78 @@ from .service_records import host_key_fingerprint
 from .service_key_policy import CLIENT_KEY_TYPES, compatible_key_types, require_compatible_key_type
 
 
+# Internal widget footprints are du totals. UBIFS can compress these files,
+# so only df is authoritative for available capacity. Never walk recordings.
+_MAX_STORAGE_READ = r"""(
+export LC_ALL=C
+space() {
+    df -Pk "$2" 2>/dev/null | awk -v tag="$1" -v dev="$3" '
+        NR>1 && NF==6 && (dev=="" || ($1==dev && $6=="/usrdata/record")) {
+            print tag,$2,$3,$4
+        }'
+}
+space internal /usrdata ""
+card=$(awk '$2=="/usrdata/record" {device=$1;n++}
+    END {if (!n) print "absent"; else if (n==1 && device ~ /^\/dev\/mmcblk[0-9]+(p[0-9]+)?$/) print device}' /proc/mounts)
+case "$card" in
+    absent) echo "sd absent";;
+    /dev/mmcblk*) space sd /usrdata/record "$card";;
+esac
+awk '$1=="MemTotal:" && $3=="kB" {t=$2} $1=="MemAvailable:" && $3=="kB" {a=$2}
+    END {if (t!="" && a!="") print "ram",t,a}' /proc/meminfo
+footprint() {
+    if [ -L "$2" ]; then return; fi
+    if [ ! -e "$2" ]; then echo "$1 0"; return; fi
+    [ -d "$2" ] && [ "$(readlink -f "$2")" = "$2" ] || return
+    size=$(du -skx "$2" 2>/dev/null) || return
+    printf '%s %s\n' "$1" "${size%%[[:space:]]*}"
+}
+footprint tracker /usrdata/ascent/widgets/tracker
+footprint tracker_preserved /usrdata/ascent/widgets/.tracker-preserved
+footprint picker /usrdata/ascent/widgets/picker
+footprint mapster /opt/ascent
+footprint netrunner /usrdata/ascent/netrunner
+footprint panel /usrdata/ascent/panel-service-v1
+echo STORAGE_END
+)"""
+
+
+def _max_storage_report(reply):
+    """Keep only bounded numeric fields from a complete, same-boot observation."""
+    widget_keys = ('tracker', 'tracker_preserved', 'picker', 'mapster', 'netrunner', 'panel')
+    raw = reply.get('stdout')
+    if reply.get('rc') != 0 or not isinstance(raw, str) or len(raw) > 1024 or not raw.endswith('STORAGE_END\n'):
+        return None
+    rows = {}
+    for line in raw.splitlines()[:-1]:
+        parts = line.split()
+        if not parts or parts[0] in rows or parts[0] not in ('internal', 'sd', 'ram', *widget_keys):
+            return None
+        rows[parts[0]] = parts[1:]
+
+    def values(key, n):
+        fields = rows.get(key, ())
+        if len(fields) == n and all(re.fullmatch('[0-9]{1,12}', v) for v in fields):
+            return tuple(map(int, fields))
+        return (None,) * n
+
+    def disk(key):
+        total, used, available = values(key, 3)
+        if not total or used > total or available > total or used + available > total + 1:
+            return None
+        return dict(total_kib=total, used_kib=used, available_kib=available)
+
+    sd = disk('sd')
+    if sd:
+        sd['mounted'] = True
+    elif rows.get('sd') == ['absent']:
+        sd = {'mounted': False}
+    total, available = values('ram', 2)
+    ram = dict(total_kib=total, available_kib=available) if total and available <= total else None
+    return dict(internal=disk('internal'), sd=sd, ram=ram,
+                widgets_kib={k: values(k, 1)[0] for k in widget_keys})
+
+
 # Fixed receiver paths from Tracker's MAX installer. Inspect startup intent
 # independently of whether the Tracker bridge has produced its first report.
 _TRACKER_PAIRING_READ = """set -eu
@@ -4267,6 +4339,27 @@ echo NETRUNNER_STARTUP_SAVED
         return {'device_id': target.binding.receiver_identity, 'device_name': target.device_name,
                 'serial_number': target.serial_number, 'hardware': target.hardware,
                 'firmware': target.firmware, 'host': target.host, 'source_ip': target.source_ip}
+
+    def receiver_storage(self, *, reviewed_target, boot_id):
+        """Observe Max WF and HF capacity using the manager's exact receiver session."""
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        profile = resolve_receiver_profile(target.device_name, target.firmware)
+        if not target.serial_number or profile.get('definition_id') not in ('vrx.max.wf', 'vrx.max.hf'):
+            return None
+        if not boot_id:
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply, session = self._read_widget_session(enrollment, target, _MAX_STORAGE_READ, 5)
+            enrollment.check()
+        if session.get('boot_id') != boot_id:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if target.binding != self._selector.capture().binding:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return _max_storage_report(reply)
 
     def tracker_inventory(self, *, reviewed_target, boot_id):
         """Bind a release observation to the selected generation and receiver boot."""

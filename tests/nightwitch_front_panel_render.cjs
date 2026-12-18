@@ -74,6 +74,7 @@ async function main() {
     }
     return new Promise(() => {});
   }});
+  context.setTimeout=(fn,ms)=>setTimeout(fn,ms===3000?0:ms);
   const {state, setNav, render} = context.__ui;
   const element = selector => context.document.querySelector(selector);
   const nav = ['device', 'rf', 'frontpanel', 'settings'].map(view => {
@@ -205,7 +206,7 @@ async function main() {
   assert.deepEqual(optionCalls[0],{receiver,boot_id:session.boot_id,selection_epoch:4,action:'inspect'});
   assert.equal(save.disabled,true);
   assert.match(optionStatus.textContent,/Read only/);
-  assert.ok(summary.textContent.includes(installed.digest));
+  assert.equal(summary.textContent.includes(installed.digest),vm.runInContext("!!advancedOn()",context));
   assert.match(summary.textContent,/C01.*1.18.5.*Generation 7/);
   assert.match(summary.textContent,/UP · Receiver mode.*DOWN.*LEFT.*RIGHT.*CENTER · NETRUNNER IP/);
   assert.match(summary.textContent,/1 · Tracker · MSL.*2 · Blank.*3 · POWER.*4 · FREQ/);
@@ -215,10 +216,7 @@ async function main() {
   canWrite=true;
   await inspect.onclick();
   assert.equal(save.disabled,false);
-  context.window.confirm=()=>false;
-  await save.onclick();
-  assert.equal(optionCalls.length,2);
-  context.window.confirm=message=>{assert.match(message,/Installed[\s\S]*This computer/);return true;};
+  context.window.confirm=()=>assert.fail("Ordinary panel saves must not open a dialog");
   await save.onclick();
   assert.deepEqual(optionCalls[2],{receiver,boot_id:session.boot_id,selection_epoch:4,action:'save',
     revision:installed.revision,confirmed:true,fields:state.app.panel_fields,
@@ -342,10 +340,7 @@ async function main() {
   }
   const stage=element('#stagePanelFields');
   assert.equal(stage.disabled,false);
-  context.window.confirm=()=>false;
-  await stage.onclick();
-  assert.equal(stages.length,0);
-  context.window.confirm=()=>true;
+  context.window.confirm=()=>assert.fail("Ordinary panel saves must not open a dialog");
   await stage.onclick();
   assert.deepEqual(stages,[{receiver,boot_id:session.boot_id,selection_epoch:4,
     fields:['tracker.sources','tracker.link','tracker.forwarding','receiver.mcs'],confirmed:true}]);

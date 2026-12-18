@@ -741,7 +741,7 @@ def test_panel_options_inspect_and_confirm_preserve_independent_draft(tmp_path, 
         assert send(**dict(save, revision=''))[0] == 400
         assert send(**dict(save, fields=['none']*4))[0] == 409
         assert send(**dict(save, bindings={}))[0] == 409
-        for state in ('present', 'tracker_legacy', 'busy'):
+        for state in ('staged', 'tracker_legacy', 'busy'):
             owner['state'] = state
             assert send()[0] == 409
         owner['state'] = 'tracker'
@@ -749,11 +749,17 @@ def test_panel_options_inspect_and_confirm_preserve_independent_draft(tmp_path, 
         assert send()[0] == 409
         startup['paused'] = False
         assert not calls
-        startup['installed'] = False
-        owner['state'] = 'present'
+        # A verified independent owner can serve a station that starts
+        # automatically. A paused bridge can use a direct inspection.
+        owner['state'] = 'independent'
         startup['startup'] = True
-        assert send(**save)[0] == 409 and not calls
-        startup['startup'] = False
+        assert send(**save)[0] == 200
+        assert len(calls) == 1 and calls.pop()['independent'] is True
+        startup.update(startup=False, paused=True)
+        owner['state'] = 'present'
+        assert send()[0] == 200
+        assert len(calls) == 1 and calls.pop()['direct'] is True
+        startup.update(installed=False, paused=False)
         status, result = send()
         assert status == 200 and result['options']['writable']
         assert len(calls) == 1 and calls.pop()['direct'] is True

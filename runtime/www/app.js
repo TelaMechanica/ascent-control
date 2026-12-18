@@ -325,6 +325,7 @@ function acceptWidgetReceiverReport(report){
     globalThis.AscentWidgetCatalog?.boundWidgets?.(report)?report:null;
   syncLoadedWidgetMenu();
   if(wasOpen)render();
+  if(state.view==='device')updateDeviceStorage();
   if(state.view==='frontpanel')updateFrontPanelStartup();
   if(state.view==='settings'){
     updateRecoveryStatus();
@@ -1280,6 +1281,7 @@ function bindInstalledPanel(inputs){
       if(state.view==='frontpanel')updateFrontPanelStartup();
     }
   };
+  const startService=$('#startPanelService');
   let files=null;
   const buttons=['up','down','left','right','center'];
   let receipt=null,identity=null,generation=0,pending=false;
@@ -1307,7 +1309,6 @@ function bindInstalledPanel(inputs){
     if(!key(report)||report.panel_updater.state!=='independent'){out.textContent='Refresh the connected independent panel first.';return;}
     const phrase=action==='remember-ap'?input.value:'';
     if(action==='remember-ap'&&!/^[ -~]{8,63}$/.test(phrase)){out.textContent='Enter 8 to 63 printable characters.';return;}
-    if(!window.confirm(action==='remember-ap'?'Save the password for display on this receiver?':'Forget the saved display copy without changing Wi-Fi?'))return;
     const id=key(report), rev=generation;
     input.value='';pending=true;
     $('#ownAPSave').disabled=$('#ownAPClear').disabled=true;
@@ -1339,37 +1340,45 @@ function bindInstalledPanel(inputs){
     inspect.disabled=!current||pending||!!stage.dataset.pending;
     install.hidden=!receipt||!['absent','pending'].includes(files);
     install.disabled=install.hidden||inspect.disabled||inputs.some(el=>el.dataset.pending);
+    if(startService){
+      startService.hidden=!receipt||files!=='present'||report?.panel_updater?.state!=='present';
+      startService.disabled=startService.hidden||inspect.disabled||inputs.some(el=>el.dataset.pending);
+    }
     save.disabled=inspect.disabled||!receipt?.writable||inputs.some(el=>el.dataset.pending);
   };
-  async function exchange(writing,provision=false){
+  async function exchange(writing,provision=false,starting=false){
     const report=widgetReceiverReport;
     if(!identity||key(report)!==identity||pending||stage.dataset.pending||
        (writing?save.disabled||!receipt?.writable:inspect.disabled))return;
-    if(provision&&install.disabled)return;
-    const body={action:provision?'provision':writing?'save':'inspect',receiver:report.receiver,
+    if(provision&&(starting?startService.disabled:install.disabled))return;
+    const body={action:starting?'start-service':provision?'provision':writing?'save':'inspect',receiver:report.receiver,
       boot_id:report.receiver_session.boot_id,selection_epoch:report.panel_selection_epoch};
     if(provision){
-      if(!window.confirm('Install independent display files on this Max? Allow 24 MiB free during installation. The service starts on the next receiver boot. Panel firmware stays unchanged.'))return;
+      if(!window.confirm(starting?'Start the verified panel service now? The receiver stays on and the panel firmware stays unchanged.':'Install independent display files on this Max? Allow 24 MiB free during installation. The service starts on the next receiver boot. Panel firmware stays unchanged.'))return;
       Object.assign(body,{confirmed:true,revision:receipt.revision});
     }
     if(writing){
       Object.assign(body,{confirmed:true,revision:receipt.revision,
         bindings:{...state.app.shared_panel_profile.bindings},fields:[...state.app.panel_fields]});
-      if(!window.confirm('Replace the five buttons and four lines on the connected '+receipt.costume+' panel?'+
-          '\n\nInstalled\n'+describe(receipt)+'\n\nThis computer\n'+describe(body)+
-          '\n\nFirmware, costume and recovery settings stay unchanged.'))return;
     }
     const request=generation;
     const current=()=>request===generation&&key(widgetReceiverReport)===identity&&
       state.view==='frontpanel'&&$('#inspectPanelOptions')===inspect;
     widgetReceiverGeneration++;
     pending=true;stage.dataset.pending=inspect.dataset.pending='true';
-    install.disabled=inspect.disabled=save.disabled=stage.disabled=true;
+    refresh.disabled=install.disabled=inspect.disabled=save.disabled=stage.disabled=true;
     inputs.forEach(el=>el.disabled=true);
-    status.textContent=provision?'Installing and verifying display files…':writing?'Saving and verifying panel options…':'Reading installed panel options…';
+    if(startService)startService.disabled=true;
+    status.textContent=starting?'Starting panel service and verifying settings…':provision?'Installing and verifying display files…':writing?'Saving and verifying panel options…':'Reading installed panel options…';
     try{
       const {ok,data}=await rfPost('/api/front-panel/options',body);
       if(!current())return;
+      if(data?.error==='PANEL_CHECK_RECEIPT'){
+        receipt=null;summary.textContent='';
+        status.textContent='Transfer unresolved. Check transfer status before saving. If the receiver restarted, read installed options again.';
+        return;
+      }
+      if(starting&&data?.service_active!==true)throw new Error();
       const value=data?.options;
       if(!ok||data.ok!==true||!value||!/^C0[12]$/.test(value.costume)||!/^1\.18\.[45]$/.test(value.factory)||
           !/^[0-9a-f]{64}$/.test(value.revision)||!/^[0-9a-f]{64}$/.test(value.digest)||
@@ -1380,19 +1389,24 @@ function bindInstalledPanel(inputs){
           (writing&&(value.revision===receipt.revision||value.generation!==receipt.generation+1||
             value.digest!==receipt.digest||value.costume!==receipt.costume||value.factory!==receipt.factory||
             buttons.some(k=>value.bindings[k]!==body.bindings[k])||value.fields.some((v,i)=>v!==body.fields[i]))))throw new Error();
-      files=value.costume==='C01'?data.display_files:null;
+      if(!writing)files=value.costume==='C01'?data.display_files:null;
       receipt=value;
       summary.textContent=value.costume+' · Factory '+value.factory+' · Generation '+value.generation+
-        '\nRunning application SHA-256 '+value.digest+'\n'+describe(value);
+        '\n'+describe(value)+(advancedOn()?'\nRunning application SHA-256 '+value.digest:'');
       status.textContent=(writing?'Saved and verified. ':'Read from the panel. ')+
         (value.writable?'Local preferences remain separate.':'Read only. This build or generation is unavailable for saves.');
-      if(files==='present')status.textContent+=' Independent display files verified. The service starts at boot.';
+      if(files==='present')status.textContent+=(starting||report.panel_updater?.state==='independent')?
+        ' Panel service running.':' Independent display files verified. Choose Start panel service to enable live data and 5D pages.';
+      if(starting){
+        report.panel_updater={state:'independent'};
+        identity=key(report);
+      }
       if(files==='pending')status.textContent+=' Display file installation is incomplete.';
       if(files==='unknown')status.textContent+=' Independent display files could not be verified.';
     }catch{
       if(!current())return;
       receipt=null;summary.textContent='';
-      status.textContent=provision?'Installation unverified. Read installed options before retrying.':writing?'Save unverified. Read installed options before retrying.':
+      status.textContent=starting?'Start unconfirmed. Refresh panel status and read installed options.':provision?'Installation unverified. Read installed options before retrying.':writing?'Save unverified. Read installed options before retrying.':
         'Options unavailable. Factory firmware has no C01 settings. For a factory panel, start with Check factory version under Receiver Startup.';
     }finally{
       pending=false;delete stage.dataset.pending;delete inspect.dataset.pending;
@@ -1402,6 +1416,7 @@ function bindInstalledPanel(inputs){
   }
   inspect.onclick=()=>exchange(false);
   install.onclick=()=>exchange(false,true);
+  if(startService)startService.onclick=()=>exchange(false,true,true);
   save.onclick=()=>exchange(true);
 }
 
@@ -1516,10 +1531,10 @@ function sharedPanelPreview(){
     '<div id="installedPanelOptions" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>'+
     '<div class="toolbar"><button id="refreshPanelStatus" class="secondary">Refresh panel status</button><button id="inspectPanelOptions" class="secondary" disabled>Read installed options</button>'+
     '<button id="savePanelOptions" class="action" disabled>Save buttons and lines to panel</button>'+
-    '<button id="installPanelStatus" class="secondary" hidden disabled>Install independent display files</button></div>'+
-    '<details><summary>Receiver hotspot password</summary><p>Enter the current password of the active receiver hotspot. Saving keeps a readable copy on the receiver for the panel reveal button. Anyone holding the receiver can display it. Client networks are excluded.</p>'+
-    '<input id="ownAPKey" type="password" autocomplete="new-password" aria-label="Receiver hotspot password" maxlength="63">'+
-    '<button type="button" class="secondary" id="ownAPSave">Remember on receiver</button><button type="button" class="secondary" id="ownAPClear">Forget saved copy</button><p role="status" id="ownAPResult"></p></details>'+
+    '<button id="installPanelStatus" class="secondary" hidden disabled>Install independent display files</button><button type="button" id="startPanelService" class="secondary" hidden disabled>Start panel service</button></div>'+
+    '<details><summary>Receiver hotspot password</summary><p>NetRunner stores a derived key. Enter the active hotspot password once to let anyone holding the receiver reveal it on the panel. Forget removes only the readable copy.</p>'+
+    '<div class="toolbar"><input id="ownAPKey" type="password" autocomplete="new-password" aria-label="Receiver hotspot password" maxlength="63">'+
+    '<button type="button" class="secondary" id="ownAPSave">Remember on receiver</button><button type="button" class="secondary" id="ownAPClear">Forget saved copy</button></div><p role="status" id="ownAPResult"></p></details>'+
     '<p id="installedPanelStatus" role="status"></p>'):'')+
     panel('SHARED PANEL PREVIEW','<p class="muted">Choose 5D controls and four display lines. Changes are saved on this computer until you save them to the panel.</p>'+
     '<div id="panelSpriteRow" class="setting-row'+(advancedOn()?'':' hidden')+'"><label for="panelCostume">Nightwitch Sprite</label><select id="panelCostume"><option value="C01">Mild</option>'+(state.app.panel_costumes?.includes('C02')?'<option value="C02">Wild</option>':'')+'</select></div>'+
@@ -1582,7 +1597,6 @@ function bindPanelPreview(setShared){
     const identity=stage.dataset.identity;
     if(!report||widgetReceiverKey(report.receiver)!==widgetReceiverKey(selectedWidgetTarget()))return;
     const fields=[...state.app.panel_fields];
-    if(!window.confirm('Save these four display lines on the selected receiver across restarts?'))return;
     stage.disabled=true;
     stage.dataset.pending='true';
     inputs.forEach(el=>el.disabled=true);
@@ -1771,7 +1785,14 @@ function renderFrontPanel(){
     receipt.dataset.pending='true';
     progress.textContent=push?'Uploading firmware. Keep power connected…':'Checking transfer…';
     try{
-      const {ok,data}=await rfPost('/api/front-panel/'+(push?'push':'status'),body);
+      let {ok,data}=await rfPost('/api/front-panel/'+(push?'push':'status'),body);
+      for(let n=0;push&&ok&&data?.state==='pending'&&n<30;n++){
+        progress.textContent='Transfer pending. Checking automatically. Keep power connected.';
+        await new Promise(resolve=>setTimeout(resolve,3000));
+        if(state.view!=='frontpanel'||$('#panelReceipt')!==receipt||
+           key!==widgetReceiverKey(selectedWidgetTarget())||body.boot_id!==widgetReceiverReport?.receiver_session?.boot_id)return;
+        ({ok,data}=await rfPost('/api/front-panel/status',{receiver:body.receiver,boot_id:body.boot_id}));
+      }
       if(key!==widgetReceiverKey(selectedWidgetTarget())||body.boot_id!==widgetReceiverReport?.receiver_session?.boot_id)return;
       if(!ok||!data?.ok){
         const errors={PANEL_BUILD_UNVERIFIED:'Build changed. Rebuild and check the factory version.',
@@ -1792,7 +1813,7 @@ function renderFrontPanel(){
         verified:names[data.mode]+' answered after transfer. Receiver connection restored. SHA-256 '+data.sha256};
       if(!messages[data.state])throw new Error();
       progress.textContent=messages[data.state];
-      if(data.state==='verified'&&data.mode==='C01')progress.textContent+=' Read installed options, then save buttons and lines to the panel. Install independent display files if offered. Restart the receiver to start the display service.';
+      if(data.state==='verified'&&data.mode==='C01')progress.textContent+=' Read installed options, then save buttons and lines to the panel. Install independent display files if offered. Choose Start panel service if offered.';
       if(data.state==='verified'&&data.mode==='tracker'&&widgetReceiverReport?.tracker_boot?.paused===true)
         progress.textContent+=' Open Tracker and choose “Resume Tracker at boot and now” to restart the receiver service.';
     }catch(error){
@@ -2864,6 +2885,18 @@ function bindMaxEthernet(){
   };
 }
 
+function updateDeviceStorage(){
+  const box=$('#deviceStorageRows');
+  if(!box)return;
+  const report=widgetReceiverReport, key=widgetReceiverKey(selectedWidgetTarget());
+  const rows=key&&key===widgetReceiverKey(report?.receiver)?
+    globalThis.AscentWidgetCatalog?.storageRows?.(report.receiver_storage):null;
+  box.innerHTML=rows?.length?rows.slice(0,3).map(row=>kv(...row)).join('')+
+    '<details><summary>Widget storage on internal flash</summary>'+rows.slice(3).map(row=>kv(...row)).join('')+
+    '<p class="muted">File sizes may exceed compressed disk usage. Recordings on microSD are excluded.</p></details>':
+    '<p class="muted">No confirmed storage reading. Refresh while connected over USB.</p>';
+}
+
 function renderDevice(){
   const i=ident(); const s=state.status; const d=state.devices||{}; const c=state.activeConnection?.candidate||{};
   const pd=productDoc(); const t=state.activeConnection?.transport||{};
@@ -3131,7 +3164,19 @@ function renderDevice(){
      disagree with itself. It was already behind ADVANCED and was still the
      third thing on one screen saying one thing. The fact stays where the
      operator acts. */
+  if(selectedWidgetTarget()&&selectedMaxPanel())out+=panel('RECEIVER STORAGE',
+    '<div id="deviceStorageRows" role="status"></div><button class="secondary" id="refreshStorage">Refresh storage</button>');
   $('#content').innerHTML=out;
+  const storageButton=$('#refreshStorage');
+  if(storageButton){
+    updateDeviceStorage();
+    storageButton.onclick=async()=>{
+      storageButton.disabled=true;
+      storageButton.textContent='Reading storage…';
+      try{await refreshWidgetReceiverReport();}
+      finally{storageButton.disabled=false;storageButton.textContent='Refresh storage';}
+    };
+  }
   bindDeviceNickname(aliasBb);
   bindDeviceRfAndServiceMode();
   if(deviceOwnsServiceMode()){ bindLocalServicePanel(); if(state.app?.local_credential_preparation)loadServiceEnrollment(); }
