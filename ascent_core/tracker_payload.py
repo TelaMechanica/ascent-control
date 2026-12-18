@@ -96,6 +96,13 @@ _PANEL_STARTUP = {
 }
 
 
+_FIELD_PROVIDER_STARTUP = {
+    'S99ztracker': '34482966b8c564da7eee066f9acf709757c12cc07d4a0e8905c4ff5514b0501f',
+    'uart-session': '938a2016c6259e5cd7406b866d8d6d19146a4e689423c41246249dbf38600637',
+    'tracker-ingress': '10f823de700515d1d2ff683a5367b414c1efe887b345f96a9017fd450c4a8c8c',
+}
+
+
 def _inventory(files, links, current):
     """Match the receiver's LC_ALL=C find/sort/sha256sum output."""
     _require({name.split('/')[0] for name in files} == set(_ROOTS.split()))
@@ -108,8 +115,9 @@ def _inventory(files, links, current):
     folders = ''.join(name + '\n' for name in sorted(dirs))
     return StationInventory(sha256(manifest.encode()).hexdigest(),
                             sha256(folders.encode()).hexdigest(), current, len(files),
-                            optional_panel=all(sha256(files[path][0]).hexdigest() == pin
-                                               for path, pin in _PANEL_STARTUP.items()))
+                            optional_panel=any(
+                                all(sha256(files[path][0]).hexdigest() == pin for path, pin in pins.items())
+                                for pins in (_PANEL_STARTUP, _FIELD_PROVIDER_STARTUP)))
 
 
 def prepare(catalog, filename, data, *, profile, previous=None):

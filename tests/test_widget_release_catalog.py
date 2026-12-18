@@ -456,7 +456,8 @@ def test_official_catalog_includes_all_current_canonical_widget_packages():
     ('mapster','install','mapster-max-1.2.5',True),
     ('mapster','install','mapster-max-1.2.6',True),
     ('mapster','install','mapster-max-1.2.9',True),
-    ('mapster','install','mapster-max-1.2.10',False),
+    ('mapster','install','mapster-max-1.2.10',True),
+    ('mapster','install','mapster-max-1.2.11',False),
     ('netrunner','update','netrunner-max-2.10.2@2.10.12',True),
     ('netrunner','recover','netrunner-max-2.10.2@clear',True),
     ('netrunner','install','netrunner-max-2.10.2@clear',False),
@@ -728,7 +729,7 @@ def test_signed_mapster_snapshot_requires_approval_and_complete_import(signed_st
             monkeypatch.setattr(module, key, getattr(module, key))
     base = bench.station_catalog()
     raw = json.loads(base)
-    version = '1.2.10'
+    version = '1.2.11'
     revision = 'd' * 40
     row = next(r for r in raw['releases'] if r['widget'] == 'mapster' and r['version'] == '1.2.4')
     name = f'ascent-mapster-{version}.zip'
@@ -770,7 +771,7 @@ def test_signed_mapster_snapshot_requires_approval_and_complete_import(signed_st
         dict(fingerprint=signed_store.fingerprint, packages=approvals)))
     updates.configure_mapster_updates(tmp_path)
     assert bench.manager_release_supported('mapster', 'update', release)
-    assert not bench.manager_release_supported('mapster', 'update', 'mapster-max-1.2.11')
+    assert not bench.manager_release_supported('mapster', 'update', 'mapster-max-1.2.12')
     library = tmp_path / 'library'
     bench.import_retained(store, library, name, digest(package), {})
     assert mapster_status.mapster_pair(library) == (provider, receiver)
@@ -905,7 +906,7 @@ def test_later_picker_can_retain_only_a_complete_unchanged_support_kit(monkeypat
         check({**original, 'additional.zip': b'unknown'})
 
 
-@pytest.mark.parametrize('widget,old,new', [('mapster', '1.2.9', '1.2.10'), ('picker', '1.2.20', '1.2.21')])
+@pytest.mark.parametrize('widget,old,new', [('mapster', '1.2.10', '1.2.11'), ('picker', '1.2.20', '1.2.21')])
 def test_signed_kit_cannot_cross_widgets_or_replace_previous_generation(widget, old, new):
     previous = catalog.support_archives(f'ascent-{widget}-{old}.zip')
     name = f'ascent-{widget}-{new}.zip'

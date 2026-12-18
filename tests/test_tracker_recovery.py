@@ -807,7 +807,7 @@ def test_wf_17_accepts_all_packaged_releases_for_rollback(tmp_path):
     receiver = dict(device_name='Ascent_VRX_max_WF', firmware='Ascent_VRX_Max_19_2_17',
                     hardware='Ascent-VRX-Max-V2.2-10.0', serial_number='fixture-only')
     assert station.legacy_supported(receiver)
-    for version in ('0.2.0', '0.2.1', '0.2.2'):
+    for version in ('0.2.0', '0.2.1', '0.2.2', '0.2.3'):
         assert station.package_supported(version, station.receiver_profile(receiver), receiver['firmware'])
         assert bench.manager_release_supported('tracker', 'install', 'tracker-max-wf-' + version)
         assert station._imported(tmp_path, version) is None

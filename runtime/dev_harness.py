@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.38'
+APP_VERSION = '0.51.39'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -8232,6 +8232,8 @@ class Handler(SimpleHTTPRequestHandler):
                         keys.update(('confirmed', 'revision', 'bindings', 'fields'))
                     elif provision:
                         keys.update(('confirmed', 'revision'))
+                    elif body.get('action') in ('remember-ap','forget-ap'):
+                        keys.update(('confirmed','phrase'))
                     elif body.get('action') != 'inspect':
                         raise ValueError()
                 else:
@@ -8260,10 +8262,19 @@ class Handler(SimpleHTTPRequestHandler):
                     raise AccessDenied('DEVICE_BUSY')
                 startup = service.tracker_boot_inventory(reviewed_target=target) or {}
                 owner = service.panel_updater_inventory(reviewed_target=target) or {}
-                direct = (options and startup.get('installed') is False
-                          and startup.get('startup') is False and not startup.get('paused')
-                          and owner.get('state') == 'present')
-                if not direct and (startup.get('installed') is not True or startup.get('paused')
+                if options and body['action'] in ('remember-ap','forget-ap'):
+                    if body['confirmed'] is not True or owner.get('state')!='independent':
+                        raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+                    service.panel_ap_secret(reviewed_target=target,binding=binding,boot_id=session['boot_id'],
+                                            action=body['action'],phrase=body['phrase'])
+                    current, after = service.widget_manager_session(reviewed_target=target)
+                    if current!=binding or after!=session:
+                        raise AccessDenied('RECEIVER_BINDING_CHANGED')
+                    self.json_response(dict(ok=True, action=body['action']))
+                    return
+                direct = options and owner.get('state') == 'present'
+                independent = options and owner.get('state') == 'independent'
+                if not direct and not independent and (startup.get('installed') is not True or startup.get('paused')
                                    or owner.get('state') != 'tracker'):
                     raise AccessDenied('TRACKER_UNAVAILABLE')
                 if not local_settings.nightwitch_enabled():
@@ -8282,6 +8293,8 @@ class Handler(SimpleHTTPRequestHandler):
                         operation.update(expected=body['revision'], selectors=[
                             codes[buttons[b]] for b in local_settings.PANEL_BUTTONS] + [
                             local_settings.PANEL_FIELDS.index(f) for f in fields])
+                    if independent:
+                        operation['independent'] = True
                     if direct:
                         operation['direct'] = True
                     receipt = service.panel_options(**operation)

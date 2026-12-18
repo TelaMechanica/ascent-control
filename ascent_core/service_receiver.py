@@ -43,8 +43,8 @@ _PANEL_RECOVERY_READ = _TRACKER_PAIRING_READ.replace('panel_station.read_pairing
 
 # Only the private release build may pin exact (costume, factory, running
 # application SHA-256) tuples. Template hashes and local previews are ineligible.
-_C01_TEMPLATE = "ca92e7872a9c166355a9f8accea755502462b3cd850694054849ee99c716ed4b"
-_C01_APP = "e6fc17a9d8a6d6ab98f037c1298d684c484312072e32e80ec58ffe05d7a4394e"
+_C01_TEMPLATE = "0c40a8b304e60ba0ec65789881a54dff95d6138576eb0f6940767ccc1ff6042a"
+_C01_APP = "8a9e11912adb9e2803f1e4bcb17f6adc6ea5363e0ea06cac8779da92f74abc73"
 
 
 def _c01_test_package(root):
@@ -54,7 +54,7 @@ def _c01_test_package(root):
                 or (root / 'ascent_c01_test.txt').read_bytes() != _C01_TEMPLATE.encode('ascii')):
             return False
         image = root / 'runtime/panel-templates/C01.bin'
-        return (image.stat().st_size == 1125552 and not image.is_symlink()
+        return (image.stat().st_size == 1132976 and not image.is_symlink()
                 and hashlib.sha256(image.read_bytes()).hexdigest() == _C01_TEMPLATE)
     except OSError:
         return False
@@ -67,8 +67,8 @@ _PANEL_STATION_SHA256 = '7431bfefb02b3fb7a1614bca6aa4fbbea148f1e82263a24cfd3a178
 
 def _valid_panel_selectors(values):
     return (type(values) is list and len(values) == 9 and all(type(i) is int for i in values)
-            and all(i in (0, 2, 3, 4, 6, 10, 11) for i in values[:5])
-            and all(0 <= i <= 8 for i in values[5:]))
+            and all(i in (0, 2, 3, 4, 6, 10, 11, 12, 13) for i in values[:5])
+            and all(0 <= i <= 9 for i in values[5:]))
 
 
 def _panel_receipt(reply):
@@ -103,8 +103,13 @@ test -c "$uart" && test ! -L "$lock" && test ! -e "$lock" || exit 2
 for tool in pidof awk od tr stty dd mktemp ls grep; do command -v "$tool" >/dev/null || exit 2; done
 clear_path() {
   test "$(cat /proc/sys/kernel/random/boot_id)" = '@BOOT@' || exit 2
-  test ! -e /etc/init.d/S99ztracker && test ! -L /etc/init.d/S99ztracker || exit 2
-  test -z "$(pidof esp_upgrade tracker-ingress || true)" || exit 2
+  test -z "$(pidof esp_upgrade || true)" || exit 2
+  if test -e /etc/init.d/S99ztracker || test -L /etc/init.d/S99ztracker || pidof tracker-ingress >/dev/null; then
+    test "$(sha256sum /usrdata/ascent/widgets/tracker/uart-session | cut -d' ' -f1)" = 938a2016c6259e5cd7406b866d8d6d19146a4e689423c41246249dbf38600637 || exit 2
+    ingress=$(pidof tracker-ingress) || exit 2
+    case "$ingress" in ''|*[!0-9]*) exit 2;; esac
+    tr '\000' '\n' <"/proc/$ingress/cmdline" | grep -qx -- --no-panel || exit 2
+  fi
   test -d "$stage" && test -r "$stage" && test -x "$stage" || exit 2
   for staged_file in "$stage"/esp_fw_*_*_*.bin; do
     if [ -e "$staged_file" ] || [ -L "$staged_file" ]; then exit 2; fi
@@ -238,7 +243,7 @@ read_reply() {
       test -d "$parent" && test -x "$parent" && test ! -L "$parent" || exit 2
     fi
   done
-  for absent in /usrdata/ascent/widgets/tracker /etc/init.d/S99ztracker-settings; do
+  for absent in /tmp/ascent-tracker/panel-reply.sock; do
     test ! -e "$absent" && test ! -L "$absent" || exit 2
   done
   test -f "$lock" && test ! -L "$lock" || exit 2
@@ -426,6 +431,15 @@ mv report result
 _PANEL_UPDATER_INVENTORY = r"""set -eu
 stage=/ar8030soc/fw
 wrapper=/ar8030soc/esp_upgrade.sh
+if test -S /tmp/ascent-panel/panel-reply.sock && test -f /tmp/esp/lock && ! test -L /tmp/esp/lock &&
+   grep -Eq '^panel-service-v1:[1-9][0-9]*:[1-9][0-9]*$' /tmp/esp/lock && ! pidof esp_upgrade >/dev/null; then
+    pid=$(cut -d: -f2 /tmp/esp/lock)
+    test "$(readlink /proc/$pid/exe)" = /tmp/ascent-panel-v1/python/bin/python3.11 || exit 2
+    test "$(sha256sum /tmp/ascent-panel-v1/host/panel_main.py | cut -d' ' -f1)" = 275b6832dfe03e8a9318cdf567d44d092e5a1bc96b72e09356dfe0aa25dfeca3 || exit 2
+    ls -l /proc/$pid/fd | grep -F ' -> /dev/ttyS0' >/dev/null || exit 2
+    echo independent
+    exit 0
+fi
 if [ -e /tmp/esp/lock ] || [ -L /tmp/esp/lock ] || pidof esp_upgrade >/dev/null 2>&1; then
     if [ ! -L /tmp/esp/lock ] && [ -f /tmp/esp/lock ] &&
        [ -S /tmp/ascent-tracker/panel-reply.sock ] && ! pidof esp_upgrade >/dev/null 2>&1 &&
@@ -1524,7 +1538,68 @@ class ReceiverService:
         with self.enrolled(target, key_type=key_type) as enrollment:
             return self._transport.read_network_inventory(enrollment)
 
-    def panel_options(self, *, reviewed_target, binding, boot_id, expected=None, selectors=None, direct=False):
+    def panel_ap_secret(self, *, reviewed_target, binding, boot_id, action, phrase):
+        self._require()
+        target = self._selector.capture()
+        if (target.binding != binding or reviewed_target != self._widget_target_document(target)
+                or not target.serial_number or target.device_name.lower() not in
+                ('ascent_vrx_max_hf','ascent_vrx_max_wf') or target.firmware!='Ascent_VRX_Max_19_2_17'
+                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
+                or not isinstance(phrase,str) or not ((action=='remember-ap' and re.fullmatch('[ -~]{8,63}',phrase))
+                or (action=='forget-ap' and phrase==''))):
+            raise AccessDenied('PANEL_OPTIONS_INVALID')
+        command = """set -eu
+test "$(cat /proc/sys/kernel/random/boot_id)" = "@BOOT@"
+cd /tmp/ascent-panel-v1
+test "$(pwd -P)" = /tmp/ascent-panel-v1
+test ! -e host/__pycache__
+sha256sum -c - >/dev/null <<'PINS'
+a46d2313a6c66c7cf13d0535ddbb22fc34fbc026eba7a5e208099b81d6be064d  host/approved
+6499cb7bab92c3c31c430fd2128d6e269d0a6a538406a60b803047d315210aa0  host/caddx_picker_runtime.py
+33f61cf92e8ed9eea7e23b622e61476036707b1e03dc9874787915948fcc7852  host/own_ap.py
+5a410178d11a2e79d14a2820dd447e47927a040e057d2e66cfe71b890758dcdc  host/panel_actions.py
+275b6832dfe03e8a9318cdf567d44d092e5a1bc96b72e09356dfe0aa25dfeca3  host/panel_main.py
+554a0fb648006d729631f067986e1ccc4b11ecf768edaaab81821ddf96bf54a6  host/panel_mapster.py
+1d0edba3615d6981ad48dace83c655190adcf8167ce066c3bd0f703075d95615  host/panel_mode.py
+f7c3214a949fbb009e494ad629f0de0b9df43f80a50807ac572d12285f640518  host/panel_observations.py
+160bb31cd221998014be80426c48bcee3cc1a08ed7f70feeb3bd66212d120222  host/panel_quality.py
+df0cf012e1bb42754f1929615fce41f2eb6e0858b9ce39d0614dca789061707f  host/panel_service.py
+5ed1d455ec45860679327ad8c12244092bd8e7ac98cee686b5c165e6012c4bb0  host/panel_startup.py
+beee775c0b1aa9454b8c3157863ada9ac3315a469c2e55a0f0ef086dc4428ce7  host/panel_station.py
+304aa87a76ebb13fd22d253ac157f14980ff2cdb23e6274f3b045571405e07dc  python/bin/python3.11
+4da3eb8010076d0c9ca494ca3d7a179d1697093ceb7fdc05ca701bb2a4359fff  python/lib/libexpat.so.1
+ffb1ab496e6eced03ab679075f9f2c415c7728a145cc7f63d614497102d73822  python/lib/libz.so.1
+3db6d7c099f9aef410e52240fc419eae5125bf8f3a75a1f00327b42ff245f735  python/lib/python3.11/lib-dynload/termios.cpython-311-aarch64-linux-gnu.so
+e9f59f093cd7758729e8b1c8764bb831472c0d46c6975b9528c4772f4ed79500  python/lib/python311.zip
+PINS
+export LD_LIBRARY_PATH="$PWD/python/lib"
+exec "$PWD/python/bin/python3.11" -IBS -c '
+import sys,os
+sys.path.insert(0,os.path.abspath("host"))
+import panel_observations as p
+try:
+    data=sys.stdin.buffer.read(65)
+    if data==b"C":
+        p.own_password("clear")
+        if os.path.lexists("/usrdata/ascent/panel-settings/own-ap.secret"):sys.exit(2)
+    elif data[:1]==b"S" and 9<=len(data)<=64:
+        p.own_password("save",data[1:])
+        if p.own_password("show")!=data[1:]:sys.exit(2)
+    else:sys.exit(2)
+except Exception:
+    sys.exit(2)
+print("AP_CONFIRMED")
+'""".replace('@BOOT@',boot_id)
+        data = b'C' if action=='forget-ap' else b'S'+phrase.encode('ascii')
+        with self.enrolled(target,key_type=None) as enrollment:
+            enrollment.check()
+            reply=self._transport._run_reviewed_widget_command(enrollment,command,16,source_data=data)
+            enrollment.check()
+            if (self._selector.capture().binding!=binding or reply.get('rc')!=0
+                    or reply.get('stdout','').strip()!='AP_CONFIRMED'):
+                raise AccessDenied('PANEL_OPTIONS_UNVERIFIED')
+
+    def panel_options(self, *, reviewed_target, binding, boot_id, expected=None, selectors=None, direct=False, independent=False):
         """Read through the UART owner. A save requires the exact inspected revision."""
         self._require()
         target = self._selector.capture()
@@ -1547,18 +1622,27 @@ class ReceiverService:
                        or not _valid_panel_selectors(selectors)):
             raise AccessDenied('PANEL_OPTIONS_INVALID')
 
+        station_pin = 'beee775c0b1aa9454b8c3157863ada9ac3315a469c2e55a0f0ef086dc4428ce7' if independent else _PANEL_STATION_SHA256
+        prefix = """set -eu
+root=/tmp/ascent-panel-v1
+cd "$root/host"
+export PYTHONHOME="$root/python" LD_LIBRARY_PATH="$root/python/lib"
+test -S /tmp/ascent-panel/panel-reply.sock
+test "$(sha256sum "$root/python/bin/python3.11" | cut -d' ' -f1)" = 304aa87a76ebb13fd22d253ac157f14980ff2cdb23e6274f3b045571405e07dc
+""" if independent else _TRACKER_PAIRING_READ.split('exec "', 1)[0]
+
         def exchange(args=''):
             # Execute only the exact source bytes verified here. Ignore station
             # bytecode caches and do not import siblings from the receiver.
             program = (
                 'import hashlib, json, sys\n'
                 'source = open("panel_station.py", "rb").read(262145)\n'
-                f'if hashlib.sha256(source).hexdigest() != "{_PANEL_STATION_SHA256}": sys.exit(2)\n'
+                f'if hashlib.sha256(source).hexdigest() != "{station_pin}": sys.exit(2)\n'
                 'station = {"__name__": "panel_station"}\n'
                 'exec(compile(source, "panel_station.py", "exec"), station)\n'
                 f'print(json.dumps(station["panel_options"]({args})))')
             command = ('test "$(cat /proc/sys/kernel/random/boot_id)" = "' + boot_id + '" || exit 2\n'
-                       + _TRACKER_PAIRING_READ.split('exec "', 1)[0]
+                       + prefix
                        + 'exec "$root/python/bin/python3.11" -PBsS -c ' + shlex.quote(program))
             self._require()
             enrollment.check()
@@ -1590,7 +1674,7 @@ class ReceiverService:
                 ('ascent_vrx_max_hf', 'ascent_vrx_max_wf')):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         allowed = ("none", "tracker.link", "tracker.sources", "tracker.forwarding",
-                "receiver.mode", "receiver.mcs", "tracker.msl", "receiver.frequency", "receiver.power")
+                "receiver.mode", "receiver.mcs", "tracker.msl", "receiver.frequency", "receiver.power", "picker.name")
         if (not isinstance(fields, list) or len(fields) != 4 or any(f not in allowed for f in fields)
                 or not isinstance(boot_id, str)
                 or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)):
@@ -1852,7 +1936,7 @@ fi""", 8)
         if reply.get('rc') != 0:
             return None
         value = str(reply.get('stdout')).rstrip('\r\n')
-        if value in ('busy', 'staged', 'tracker', 'tracker_legacy'):
+        if value in ('independent', 'busy', 'staged', 'tracker', 'tracker_legacy'):
             return {'state': value}
         if re.fullmatch(r'present [0-9a-f]{64}', value):
             return {'state': 'present', 'wrapper_sha256': value.split()[1]}
@@ -4362,7 +4446,7 @@ echo NETRUNNER_STARTUP_SAVED
                     pair = shared.shared_pair()
                     proof = shared_step(guard + pair.probe())
                     prior = shared.shared_pair(prior=True)
-                    predecessors = (prior, shared.shared_pair(version='1.2.7'),
+                    predecessors = (prior, shared.shared_pair(version='1.2.7'), shared.shared_pair(version='1.2.8'),
                                     shared.shared_pair(version=shared.SHARED_PREDECESSOR))
                     for candidate in predecessors:
                         if proof.get('stdout') == f'release {candidate.digest}\n':

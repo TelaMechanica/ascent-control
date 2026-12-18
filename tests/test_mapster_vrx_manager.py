@@ -299,9 +299,9 @@ def test_shared_import_and_receipt_offer_only_current_pair(tmp_path, loaded):
     inventory = ms.classic_manager_status(service, TARGET, BOOT, tmp_path)
     row = tracker_bench.receiver_lifecycle(dict(receiver=TARGET, receiver_session=SESSION,
                                                  mapster_inventory=inventory), [])['widgets']['mapster']
-    assert row['receiver_payload_version'] == ('1.2.9' if loaded else None)
+    assert row['receiver_payload_version'] == ('1.2.10' if loaded else None)
     assert row['operations']['unload' if loaded else 'load']['offers'] == [
-        dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.9')]
+        dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.10')]
     assert not row['operations']['load' if loaded else 'unload']['available']
 
 
@@ -417,7 +417,7 @@ def test_empty_receiver_uses_current_mapster_and_creates_receipt(monkeypatch, tm
     row = tracker_bench.receiver_lifecycle(dict(receiver=TARGET, receiver_session=SESSION,
                                                  mapster_inventory=inventory), [])['widgets']['mapster']
     assert row['operations']['load']['offers'] == [
-        dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.9')]
+        dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.10')]
     args = dict(reviewed_target=binding, boot_id=BOOT, library=tmp_path, action='install',
                 stock=True, industrial_release=ms.SHARED_RELEASE)
     if previous != 'absent':
@@ -445,7 +445,7 @@ def test_idle_mapster_requires_live_engine_and_explained_idle(tmp_path, firmware
         overlay_attached=False, overlay_failed=True) | change
     result = ms.classic_manager_status(svc, (None, receiver), BOOT, tmp_path)
     assert result['runtime_verified'] is verified
-    assert result['installed_version'] == '1.2.9'
+    assert result['installed_version'] == '1.2.10'
     row = tracker_bench.receiver_lifecycle(
         dict(receiver=receiver, receiver_session=SESSION, mapster_inventory=result), [])['widgets']['mapster']
     assert row['receiver_state'] == ('running' if verified else 'runtime_unavailable')
@@ -481,10 +481,10 @@ def test_interrupted_shared_startup_only_offers_recovery(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize('migration_available', [False, True])
-@pytest.mark.parametrize('prior_version', ['1.2.6', '1.2.7', '1.2.8'])
+@pytest.mark.parametrize('prior_version', ['1.2.6', '1.2.7', '1.2.8', '1.2.9'])
 def test_shared_prior_receipt_needs_new_support_before_upgrade(tmp_path, migration_available, prior_version):
     # The retained Industrial 1.2.6 and the prior shared 1.2.7 are each reported
-    # by their own receipt and both offer an upgrade to the current 1.2.9.
+    # by their own receipt and both offer an upgrade to the current 1.2.10.
     service = Mock()
     service.mapster_classic_inventory.return_value = dict(
         ok=True, shared_release=True, shared_version=prior_version, stock_kit_verified=True,
@@ -498,4 +498,4 @@ def test_shared_prior_receipt_needs_new_support_before_upgrade(tmp_path, migrati
     assert row['operations']['update']['available'] is migration_available
     if migration_available:
         assert row['operations']['update']['offers'] == [
-            dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.9')]
+            dict(release_id=ms.SHARED_RELEASE, receiver_payload_version='1.2.10')]

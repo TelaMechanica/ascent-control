@@ -1245,6 +1245,7 @@ function panelTrackerLoaded(report){
 
 function panelFieldValues(report){
   const values={none:'Blank','receiver.mode':'—','receiver.frequency':'—','receiver.power':'—','receiver.mcs':'—'};
+  if(report?.lifecycle?.widgets?.picker?.receiver_state==='running')values['picker.name']='—';
   const peer=report?.tracker_pairing;
   if(!panelTrackerLoaded(report)||
      report.panel_updater?.state!=='tracker'||!peer)return values;
@@ -1258,7 +1259,7 @@ function panelFieldValues(report){
   return values;
 }
 
-const panelLineNames={none:'Blank','receiver.mode':'MODE','receiver.frequency':'FREQ','receiver.power':'POWER',
+const panelLineNames={none:'Blank','picker.name':'Picker · Selected short name','receiver.mode':'MODE','receiver.frequency':'FREQ','receiver.power':'POWER',
     'receiver.mcs':'MCS','tracker.msl':'Tracker · MSL','tracker.link':'Tracker · AAT link','tracker.sources':'Tracker · Sources',
     'tracker.forwarding':'Tracker · Forwarding'};
 
@@ -1284,10 +1285,11 @@ function bindInstalledPanel(inputs){
   let receipt=null,identity=null,generation=0,pending=false;
   function key(report){
     const owner=report?.panel_updater?.state;
-    const direct=owner==='present'&&report.tracker_boot?.installed===false&&report.tracker_boot?.startup===false;
+    const direct=owner==='present';
     const bridge=owner==='tracker'&&report.tracker_boot?.installed===true;
+    const independent=owner==='independent';
     if(panelReceiverReason()||!report?.ok||state.activeConnection?.network_target||
-       (!direct&&!bridge)||report.tracker_boot?.paused||
+       (!independent&&!direct&&(!bridge||report.tracker_boot?.paused))||
        !Number.isInteger(report.panel_selection_epoch)||!report.receiver_session?.boot_id||
        report.receiver_session.receiver_id!==report.receiver?.device_id||
        widgetReceiverKey(report.receiver)!==widgetReceiverKey(selectedWidgetTarget()))return '';
@@ -1298,6 +1300,29 @@ function bindInstalledPanel(inputs){
     const actions=state.app.shared_panel_profile.actions;
     return buttons.map(k=>k.toUpperCase()+' · '+actions[options.bindings[k]]).join('   /   ')+
       '\n'+options.fields.map((k,i)=>(i+1)+' · '+panelLineNames[k]).join('   /   ');
+  }
+  async function ownAP(action){
+    const report=widgetReceiverReport, out=$('#ownAPResult'), input=$('#ownAPKey');
+    if(pending)return;
+    if(!key(report)||report.panel_updater.state!=='independent'){out.textContent='Refresh the connected independent panel first.';return;}
+    const phrase=action==='remember-ap'?input.value:'';
+    if(action==='remember-ap'&&!/^[ -~]{8,63}$/.test(phrase)){out.textContent='Enter 8 to 63 printable characters.';return;}
+    if(!window.confirm(action==='remember-ap'?'Save the password for display on this receiver?':'Forget the saved display copy without changing Wi-Fi?'))return;
+    const id=key(report), rev=generation;
+    input.value='';pending=true;
+    $('#ownAPSave').disabled=$('#ownAPClear').disabled=true;
+    out.textContent='Checking receiver…';
+    try{
+      const {ok,data}=await rfPost('/api/front-panel/options',{action,confirmed:true,phrase,receiver:report.receiver,
+        boot_id:report.receiver_session.boot_id,selection_epoch:report.panel_selection_epoch});
+      if(rev!==generation||key(widgetReceiverReport)!==id||!ok||data?.ok!==true||data.action!==action)throw Error();
+      out.textContent=action==='remember-ap'?'Saved and verified.':'Saved copy removed.';
+    }catch{out.textContent='Not confirmed. Check the active receiver hotspot and connection.';}
+    finally{pending=false;if($('#ownAPResult')===out){$('#ownAPSave').disabled=$('#ownAPClear').disabled=false;refreshInstalledPanel(widgetReceiverReport);}}
+  }
+  if($('#ownAPSave')){
+    $('#ownAPSave').onclick=()=>ownAP('remember-ap');
+    $('#ownAPClear').onclick=()=>ownAP('forget-ap');
   }
   refreshInstalledPanel=report=>{
     const current=key(report);
@@ -1324,7 +1349,7 @@ function bindInstalledPanel(inputs){
     const body={action:provision?'provision':writing?'save':'inspect',receiver:report.receiver,
       boot_id:report.receiver_session.boot_id,selection_epoch:report.panel_selection_epoch};
     if(provision){
-      if(!window.confirm('Install independent display files on this Max? Allow 24 MiB free during installation. The files use 10 MiB afterward. Startup and firmware stay unchanged.'))return;
+      if(!window.confirm('Install independent display files on this Max? Allow 24 MiB free during installation. The service starts on the next receiver boot. Panel firmware stays unchanged.'))return;
       Object.assign(body,{confirmed:true,revision:receipt.revision});
     }
     if(writing){
@@ -1361,7 +1386,7 @@ function bindInstalledPanel(inputs){
         '\nRunning application SHA-256 '+value.digest+'\n'+describe(value);
       status.textContent=(writing?'Saved and verified. ':'Read from the panel. ')+
         (value.writable?'Local preferences remain separate.':'Read only. This build or generation is unavailable for saves.');
-      if(files==='present')status.textContent+=' Independent display files verified. Startup is separate.';
+      if(files==='present')status.textContent+=' Independent display files verified. The service starts at boot.';
       if(files==='pending')status.textContent+=' Display file installation is incomplete.';
       if(files==='unknown')status.textContent+=' Independent display files could not be verified.';
     }catch{
@@ -1399,19 +1424,20 @@ function updatePanelFields(report){
   for(const [button,saved] of Object.entries(profile?.bindings||{})){
     const select=$('#panelButton-'+button);
     if(!select||select.dataset.pending)continue;
-    const groups={MAX:[],'Wi-Fi':[]};
+    const groups={MAX:[],'Wi-Fi':[],Widgets:[]};
     let unassigned='';
     for(const [key,label] of Object.entries(profile.actions)){
       const tracker=key.startsWith('tracker.');
       const netrunner=key==='wifi'||key==='netrunner.ip';
       // Assignment depends on installed providers. Telemetry still requires live readback.
-      const available=tracker?panelTrackerLoaded(report):
+      const widget=key==='mapster.map'?'mapster':key==='picker.select'?'picker':null;
+      const available=widget?report?.lifecycle?.widgets?.[widget]?.receiver_state==='running':tracker?panelTrackerLoaded(report):
         netrunner?report?.lifecycle?.widgets?.netrunner?.receiver_state==='present':true;
       if(!available&&(tracker||!localOnly)&&key!==saved)continue;
       const option='<option value="'+esc(key)+'"'+(available||(!tracker&&localOnly)?'':' disabled')+'>'+esc(label)+
         (available?'':localOnly?' (offline)':' (unavailable)')+'</option>';
       if(key==='none')unassigned=option;
-      else groups[tracker||netrunner?'Wi-Fi':'MAX'].push(option);
+      else groups[widget?'Widgets':tracker||netrunner?'Wi-Fi':'MAX'].push(option);
     }
     select.innerHTML=unassigned+Object.entries(groups).filter(([,options])=>options.length)
       .map(([name,options])=>'<optgroup label="'+name+'">'+options.join('')+'</optgroup>').join('');
@@ -1429,28 +1455,85 @@ function updatePanelFields(report){
     input.value=saved;
     $('#panelValue'+line).textContent=saved==='none'?'':values[saved]??'Unavailable';
   });
+  updatePanelExample();
+}
+
+// Static C01 reference from Rest.h at 0fbe9d5, clip 1 frame 0.
+// Match MenuFont.h (rows 1..7), menus::idleLines and wordmark::signalBars.
+const panelExamples={none:'','picker.name':'MARS 2','receiver.mode':'NORMAL','receiver.frequency':'5805 MHZ',
+  'receiver.power':'1.58 W','receiver.mcs':'MCS 5','tracker.msl':'MSL 120',
+  'tracker.link':'AAT OK','tracker.sources':'SRC 2','tracker.forwarding':'STREAM 1'};
+const panelInk={".":[0,0,0,0,0,6,6],"W":[17,17,17,21,21,27,17],"0":[4,10,17,17,17,10,4],"1":[4,6,5,4,4,4,31],"2":[14,17,16,12,2,1,31],"5":[31,1,13,19,16,17,14],"8":[14,17,17,14,17,17,14],"A":[4,10,17,17,31,17,17],"B":[15,18,18,14,18,18,15],"C":[14,17,1,1,1,17,14],"D":[15,18,18,18,18,18,15],"E":[31,1,1,15,1,1,31],"H":[17,17,17,31,17,17,17],"K":[17,9,5,3,5,9,17],"L":[1,1,1,1,1,1,31],"M":[17,17,27,21,17,17,17],"N":[17,17,19,21,25,17,17],"O":[14,17,17,17,17,17,14],"R":[15,17,17,15,5,9,17],"S":[14,17,1,14,16,17,14],"T":[31,4,4,4,4,4,4],"Z":[31,16,8,4,2,1,31]};
+function panelExampleLine(field,line){
+  if(field==='receiver.mcs')return '<g transform="translate(0 '+(8*line-32)+')"><path fill="#6cd392" d="M147 37h2v2h-2zM150 36h2v3h-2zM153 35h2v4h-2z"/><path fill="#777c80" d="M156 34h2v5h-2z"/></g>';
+  const text=panelExamples[field]||'';
+  let path='';
+  for(let i=0;i<text.length;i++){
+    const rows=panelInk[text[i]];
+    if(!rows)continue;
+    for(let y=0;y<7;y++)for(let x=0;x<6;x++)
+      if(rows[y]&(1<<x))path+='M'+(159-6*(text.length-i)+x)+' '+(1+8*line+y)+'h1v1h-1z';
+  }
+  return '<path fill="'+(field==='receiver.mode'?'#6cd392':'#ece3db')+'" d="'+path+'"/>';
+}
+function updatePanelExample(){
+  const ink=$('#panelExampleInk');
+  if(!ink||!Array.isArray(state.app.panel_fields))return;
+  const fields=state.app.panel_fields.map((key,i)=>$('#panelLine'+i)?.value||key);
+  ink.innerHTML=fields.map(panelExampleLine).join('');
+  $('#panelExampleTitle').textContent='C01 example. '+fields.map((key,i)=>
+    'Line '+(i+1)+' '+(panelExamples[key]||'blank')).join(', ')+'. Three signal bars.';
+}
+function panelExample(){
+  return '<figure class="panel-example"><div class="panel-glass">'+
+    '<img src="/assets/c01-rest.png" width="160" height="80" alt="">'+
+    '<svg viewBox="0 0 160 80" role="img" aria-labelledby="panelExampleTitle" shape-rendering="crispEdges">'+
+    '<title id="panelExampleTitle"></title><g id="panelExampleInk"></g>'+
+    '</svg></div>'+
+    '<figcaption>C01 · Mild &nbsp; / &nbsp; 160 × 80 &nbsp; / &nbsp; Example values</figcaption></figure>';
+}
+function panelStick(){
+  return '<svg class="panel-stick" aria-hidden="true" viewBox="0 0 164 124">'+
+    '<defs><pattern id="stickGrip" width="9" height="9" patternUnits="userSpaceOnUse" x="1">'+
+    '<path fill="#525558" d="M0 4.5 4.5 0 9 4.5 4.5 9Z"/><path fill="#25282a" d="M0 4.5h9L4.5 9Z"/>'+
+    '<circle cx="4.5" cy="4" r="1.6" fill="#87898a"/></pattern></defs>'+
+    '<path fill="#131516" stroke="#606366" d="M27 46h110v32H27z"/>'+
+    '<circle cx="82" cy="62" r="46" fill="#090a0b" stroke="#64676a" stroke-width="2"/>'+
+    '<circle cx="82" cy="62" r="38" stroke="#36393b" stroke-width="4"/>'+
+    '<circle cx="82" cy="62" r="34" fill="url(#stickGrip)" stroke="#636668"/>'+
+    '<g fill="none" stroke="var(--orange)" stroke-width="2"><path d="M75 10l7-6 7 6M75 114l7 6 7-6M17 55l-6 7 6 7M147 55l6 7-6 7"/></g></svg>';
 }
 
 function sharedPanelPreview(){
   if(!state.app.panel_costume)return '';
-  const buttons=Object.keys(state.app.shared_panel_profile?.bindings||{}).map(key=>
-    '<div class="setting-row"><label for="panelButton-'+esc(key)+'">'+esc(key[0].toUpperCase()+key.slice(1))+
-    '</label><select id="panelButton-'+esc(key)+'"></select></div>').join('');
-  const rows=state.app.panel_fields.map((_,i)=>'<div class="setting-row"><label for="panelLine'+i+
+  const bindings=state.app.shared_panel_profile?.bindings||{};
+  const buttons=['up','left','center','right','down'].filter(key=>key in bindings).map(key=>
+    '<div class="panel-key key-'+key+'"><label for="panelButton-'+key+'">'+(key==='center'?'Center press':key)+
+    '</label><select id="panelButton-'+key+'"></select></div>').join('');
+  const rows=state.app.panel_fields.map((_,i)=>'<div class="panel-line"><label for="panelLine'+i+
     '">Line '+(i+1)+'</label><select id="panelLine'+i+'"></select><span id="panelValue'+i+'"></span></div>').join('');
   return (state.app.edition==='acplus'?panel('INSTALLED ON PANEL',
     '<div id="installedPanelOptions" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>'+
     '<div class="toolbar"><button id="refreshPanelStatus" class="secondary">Refresh panel status</button><button id="inspectPanelOptions" class="secondary" disabled>Read installed options</button>'+
     '<button id="savePanelOptions" class="action" disabled>Save buttons and lines to panel</button>'+
     '<button id="installPanelStatus" class="secondary" hidden disabled>Install independent display files</button></div>'+
+    '<details><summary>Receiver hotspot password</summary><p>Enter the current password of the active receiver hotspot. Saving keeps a readable copy on the receiver for the panel reveal button. Anyone holding the receiver can display it. Client networks are excluded.</p>'+
+    '<input id="ownAPKey" type="password" autocomplete="new-password" aria-label="Receiver hotspot password" maxlength="63">'+
+    '<button type="button" class="secondary" id="ownAPSave">Remember on receiver</button><button type="button" class="secondary" id="ownAPClear">Forget saved copy</button><p role="status" id="ownAPResult"></p></details>'+
     '<p id="installedPanelStatus" role="status"></p>'):'')+
     panel('SHARED PANEL PREVIEW','<p class="muted">Choose 5D controls and four display lines. Changes are saved on this computer until you save them to the panel.</p>'+
     '<div id="panelSpriteRow" class="setting-row'+(advancedOn()?'':' hidden')+'"><label for="panelCostume">Nightwitch Sprite</label><select id="panelCostume"><option value="C01">Mild</option>'+(state.app.panel_costumes?.includes('C02')?'<option value="C02">Wild</option>':'')+'</select></div>'+
     '<div class="toolbar"><button class="secondary" id="checkSharedBuild">Check firmware build</button></div>'+
     '<div role="status" id="sharedBuildResult"></div>')+
-    panel('5D ASSIGNMENTS','<p class="muted">Choose an action for each direction and the center press. A direction opens its field. Browse with the perpendicular directions and return with the opposite direction. For MSL, Up or Right increases the value, Down or Left decreases it. Press center to save. Center has its own home action. Fields opened with center use Up and Down to browse and Right to return. NETRUNNER IP lists Wi-Fi addresses. NETRUNNER WiFi opens on the SSID. Browse to view a stored hotspot password when available. Status-only providers show Unavailable. Tracker automatically forwards fresh data while the paired AAT acknowledges the link. Switching sprites preserves these assignments.</p>'+buttons)+
-    panel('DISPLAY LINES',rows+'<div class="toolbar"><button id="stagePanelFields" class="secondary" disabled>Save lines on receiver</button></div>'+
-    '<p class="muted">Requires a compatible Tracker bridge. The receiver keeps the layout across restarts. This leaves firmware and costume unchanged.</p>'+
+    panel('5D ASSIGNMENTS','<div class="panel-editor"><div class="panel-stick-layout">'+panelStick()+buttons+'</div></div>'+
+    '<details class="panel-help"><summary>Using the 5D control</summary>'+
+    '<p>Press a direction to open its page. Browse with the two directions across that axis. Press the opposite direction to return. For a page opened with Center, browse with Up and Down and return with Right.</p>'+
+    '<p>For MSL, Up or Right increases the value. Down or Left decreases it. Press Center to save. NETRUNNER IP lists Wi-Fi addresses. NETRUNNER WiFi shows the SSID and, when available, the receiver’s own hotspot password.</p>'+
+    '<p>Status-only providers show Unavailable. Tracker automatically forwards fresh data while the paired AAT acknowledges the link. Switching sprites preserves these assignments.</p></details>')+
+    panel('DISPLAY LINES','<div class="panel-editor"><div class="panel-display-layout">'+panelExample()+
+    '<div class="panel-lines"><div class="panel-line panel-columns"><span>Row</span><span>Field</span><span>Receiver</span></div>'+rows+'</div></div></div>'+
+    '<div class="toolbar"><button id="stagePanelFields" class="secondary" disabled>Save lines on receiver</button></div>'+
+    '<p class="muted">Picker shows the verified rack selection. Live linked identity may be unavailable. MCS shows receiver signal bars. Power shows the local setting in watts.</p>'+
     '<div id="panelPreviewStatus" role="status"></div>');
 }
 
@@ -1510,7 +1593,7 @@ function bindPanelPreview(setShared){
       if(!ok||data?.persistent!==true||JSON.stringify(data.fields)!==JSON.stringify(fields))throw new Error();
       if(identity===stage.dataset.identity)status.textContent='Receiver saved the layout. Panel display remains unverified.';
     }catch{
-      if(identity===stage.dataset.identity)status.textContent='Layout unverified. Refresh the receiver and check Tracker bridge support.';
+      if(identity===stage.dataset.identity)status.textContent='Layout unverified. Refresh the receiver and check panel service status.';
     }finally{
       delete stage.dataset.pending;
       inputs.forEach(el=>el.disabled=false);
@@ -1522,6 +1605,7 @@ function bindPanelPreview(setShared){
       updatePanelFields(widgetReceiverReport);
       return;
     }
+    updatePanelExample();
     const line=index-1;
     const button=buttons[line-state.app.panel_fields.length];
     const kind=button?'button':index?'field':'costume';

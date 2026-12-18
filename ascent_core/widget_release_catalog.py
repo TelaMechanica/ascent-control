@@ -199,7 +199,7 @@ def support_archives(filename, *, bundled=False):
     from .picker_unload import (CLASSIC_ARCHIVES as PICKER_STARTUP, CLASSIC_PICKER_KIT,
                                 CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER, LEGACY_ARCHIVES)
     if bundled:
-        for widget, current in (('picker', '1.2.20'), ('mapster', '1.2.9'), ('netrunner', '2.10.20')):
+        for widget, current in (('picker', '1.2.20'), ('mapster', '1.2.10'), ('netrunner', '2.10.20')):
             prefix = f'ascent-{widget}-'
             if filename.startswith(prefix) and filename.endswith('.zip'):
                 if _version(filename[len(prefix):-4]) > _version(current):
@@ -244,7 +244,7 @@ def support_archives(filename, *, bundled=False):
         return picker_kit('1.2.11')
     if filename in ('ascent-picker-1.2.10.zip', 'ascent-picker-1.2.11.zip'):
         return picker_kit('1.2.10')
-    if filename in ('ascent-mapster-1.2.8.zip', 'ascent-mapster-1.2.9.zip'):
+    if filename in ('ascent-mapster-1.2.8.zip', 'ascent-mapster-1.2.9.zip', 'ascent-mapster-1.2.10.zip'):
         from .mapster_status import CLASSIC_ARCHIVES, INDUSTRIAL_ARCHIVES
         return {**CLASSIC_ARCHIVES, **INDUSTRIAL_ARCHIVES, **shared_startup('1.2.12'), **two_step()}
     if filename == 'ascent-mapster-1.2.7.zip':

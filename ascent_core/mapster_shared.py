@@ -360,18 +360,18 @@ def upgrade_payload(library, archives):
 #: The current shared Mapster release and the retained predecessor whose receipt
 #: must still be recognized. Both desktop providers are byte-identical, so the
 #: installed release is distinguished by its receipt, never by the provider hash.
-SHARED_VERSION = '1.2.9'
-SHARED_PREDECESSOR = '1.2.8'
+SHARED_VERSION = '1.2.10'
+SHARED_PREDECESSOR = '1.2.9'
 
 
 def shared_pair(*, prior=False, version=SHARED_VERSION):
     from .mapster_status import _CLASSIC_COMPONENTS, industrial_pair
     from dataclasses import replace
-    from .reviewed_views import SHARED_MAPSTER, STATUS_MAPSTER
+    from .reviewed_views import SHARED_MAPSTER, STATUS_MAPSTER, PANEL_MAPSTER
     pair = replace(industrial_pair(), bundle_sha256=TRANSFER_SHA256, files=_CLASSIC_COMPONENTS)
     if prior:
         return pair
-    provider = {SHARED_VERSION: STATUS_MAPSTER, '1.2.8': SHARED_MAPSTER, '1.2.7': SHARED_MAPSTER}[version]
+    provider = {SHARED_VERSION: PANEL_MAPSTER, '1.2.9': STATUS_MAPSTER, '1.2.8': SHARED_MAPSTER, '1.2.7': SHARED_MAPSTER}[version]
     return replace(pair, version=version, provider_sha256=provider.digest)
 
 

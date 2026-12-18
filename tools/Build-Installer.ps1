@@ -53,7 +53,7 @@ $panelVerify=@()
 if($C01TestImage){
  if($Edition -ne 'acplus' -or -not $OwnshipArchive){throw 'C01 qualification requires private AC+ with Ownship'}
  $C01TestImage=(Resolve-Path -LiteralPath $C01TestImage).ProviderPath
- $panelPin='ca92e7872a9c166355a9f8accea755502462b3cd850694054849ee99c716ed4b'
+ $panelPin='0c40a8b304e60ba0ec65789881a54dff95d6138576eb0f6940767ccc1ff6042a'
  if((Get-FileHash -LiteralPath $C01TestImage -Algorithm SHA256).Hash -ne $panelPin){throw 'C01 template mismatch'}
  $panelVerify=@('--c01-test')
 }
@@ -147,6 +147,9 @@ try{
   }
   New-Item -ItemType Directory -Path (Join-Path $publish 'runtime/panel-templates')|Out-Null
   Copy-Item -LiteralPath $C01TestImage -Destination (Join-Path $publish 'runtime/panel-templates/C01.bin')
+  $panelZip=Join-Path (Split-Path -Parent $C01TestImage) 'ascent-panel-status-max.zip'
+  if((Get-FileHash -LiteralPath $panelZip -Algorithm SHA256).Hash -ne '0d70927b3e7ddcdc34373d7da36c0d6d2a14f17d86d77ad78c4749ee767fbe76'){throw 'Panel service mismatch'}
+  Copy-Item -LiteralPath $panelZip -Destination (Join-Path $publish 'runtime/panel-templates/ascent-panel-status-max.zip')
   [IO.File]::WriteAllText((Join-Path $publish 'ascent_c01_test.txt'),$panelPin)
  }
  Test-OwnshipPayload $publish

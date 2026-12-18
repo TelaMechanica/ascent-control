@@ -157,6 +157,28 @@
     {
       "additional_permissions": [],
       "bundle": {
+        "name": "ascent-mapster-max-1.2.3.zip",
+        "sha256": "fea8f474538f8e309744f02386e61332fc127b29105d49b86daecf015e82352c",
+        "version": "1.2.3"
+      },
+      "package": {
+        "name": "ascent-mapster-1.2.10.zip",
+        "sha256": "9fe2115bc6f5e20dc7367acb0bbcee4f6a8a2fc250f5f799a65fc7a3c4d6adab"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-mapster-bench-e56042b.zip",
+        "revision": "e56042bdee66fe463365327849b4d9da0db4fd00",
+        "sha256": "769f0cda03b99852bd6dd7f0ffc69ca49b71e141b934502f06ab0252309920e8"
+      },
+      "repository": "TelaMechanica/ascent-mapster",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "1.2.10",
+      "widget": "mapster"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
         "name": "ascent-netrunner-2.10.2-bundle.zip",
         "sha256": "41859e6c676adcf99c709143d0ff1770913a29d3bcead22cf3860366dbd6764e",
         "version": "2.10.2"
@@ -681,9 +703,31 @@
       "sdk": "ascent.widget.runtime-capabilities.v1",
       "version": "1.2.20",
       "widget": "picker"
+    },
+    {
+      "additional_permissions": [],
+      "bundle": {
+        "name": "ascent-tracker-0.2.3-bundle.zip",
+        "sha256": "cefe8e54799036b157fa4935742af669badd74f1b288f88d77f1bead443abba7",
+        "version": "0.2.3"
+      },
+      "package": {
+        "name": "ascent-tracker-0.2.3.zip",
+        "sha256": "41efd7a9f485d2dcd365f12eee761b33c3e1d048c5cf6c54eecfb850ef972852"
+      },
+      "package_schema": "ascent.widget.package.v1",
+      "provider": {
+        "name": "ascent-tracker-home-view-46c5e91.zip",
+        "revision": "46c5e91d77ac203e12e0188003b7c7a245607cd5",
+        "sha256": "da9bb17c808a3bb72943e772dafda123c515b7f4ffd538569c76835e914a6625"
+      },
+      "repository": "TelaMechanica/ascent-tracker",
+      "sdk": "ascent.widget.runtime-capabilities.v1",
+      "version": "0.2.3",
+      "widget": "tracker"
     }
   ],
   "repository": "TelaMechanica/ascent-control",
   "schema": "ascent.widget.release-catalog.v1",
-  "sequence": 22
+  "sequence": 23
 }

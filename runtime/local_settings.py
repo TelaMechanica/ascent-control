@@ -249,7 +249,7 @@ def set_panel_costume(costume: object) -> dict:
 
 
 PANEL_FIELDS = ("none", "tracker.link", "tracker.sources", "tracker.forwarding",
-                "receiver.mode", "receiver.mcs", "tracker.msl", "receiver.frequency", "receiver.power")
+                "receiver.mode", "receiver.mcs", "tracker.msl", "receiver.frequency", "receiver.power", "picker.name")
 PANEL_DEFAULT_LINES = ("receiver.mode", "receiver.frequency", "receiver.power", "receiver.mcs")
 PANEL_LINES = len(PANEL_DEFAULT_LINES)
 
@@ -277,7 +277,7 @@ def set_panel_field(line, field) -> dict:
 
 # Home-screen press actions in physical Up, Down, Left, Right, Center order.
 PANEL_OPTION_CODES = {"none": 0, "wifi": 2, "mode": 3, "network": 4, "tracker.source": 6,
-                      "tracker.elevation": 10, "netrunner.ip": 11}
+                      "tracker.elevation": 10, "netrunner.ip": 11, "mapster.map": 12, "picker.select": 13}
 PANEL_BUTTONS = ("up", "down", "left", "right", "center")
 _PANEL_DEFAULTS = {
     "default": ("none", "wifi", "mode", "network", "none"),
@@ -296,6 +296,8 @@ def shared_panel_profile():
     profile["actions"].update({
         "wifi": "NETRUNNER WiFi",
         "netrunner.ip": "NETRUNNER IP",
+        "mapster.map": "MAPSTER MAP",
+        "picker.select": "PICKER VTX",
         "tracker.source": "TRACKER SOURCES",
         "tracker.elevation": "TRACKER MSL",
     })

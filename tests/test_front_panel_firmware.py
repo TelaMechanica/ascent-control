@@ -247,7 +247,7 @@ def test_c01_test_package_requires_edition_opt_in_and_exact_template(tmp_path, m
     from ascent_core import service_receiver as receiver
     image = tmp_path / 'runtime/panel-templates/C01.bin'
     image.parent.mkdir(parents=True)
-    image.write_bytes(b'x' * 1125552)
+    image.write_bytes(b'x' * 1132976)
     digest = hashlib.sha256(image.read_bytes()).hexdigest()
     marker = tmp_path / 'ascent_c01_test.txt'
     edition = tmp_path / 'ascent_edition.txt'
@@ -259,5 +259,5 @@ def test_c01_test_package_requires_edition_opt_in_and_exact_template(tmp_path, m
     edition.write_bytes(b'ac')
     assert not receiver._c01_test_package(tmp_path)
     edition.write_bytes(b'acplus')
-    image.write_bytes(b'y' * 1125552)
+    image.write_bytes(b'y' * 1132976)
     assert not receiver._c01_test_package(tmp_path)

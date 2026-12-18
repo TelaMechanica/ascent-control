@@ -218,6 +218,52 @@ links() {
     test "$(readlink "$settings")" = "$target"
 }
 @VERIFIER@
+# An independent AC+ panel never yields its UART to a no-panel Tracker.
+# Verify the sole live owner, its launch inputs and both open endpoints.
+independent_panel() (
+    test "@OPTIONAL_PANEL@" = yes || test "${main##*/}" = .acplus-tracker-paused || return 1
+    ordinary "$port" && test "$(readlink -f "$port")" = "$port" && test "$(wc -c < "$port")" -le 64 || return 1
+    exec 4<"$port"
+    lease=/proc/self/fd/4
+    test "$lease" -ef "$port" || return 1
+    line=$(cat "$lease") || return 1
+    printf '%s\n' "$line" | grep -Eq '^panel-service-v1:[1-9][0-9]*:[1-9][0-9]*$' || return 1
+    case "$line" in *[!a-z0-9:-]*) return 1;; esac
+    test "$(wc -c < "$lease")" = "$((${#line}+1))" || return 1
+    pid=${line%:*}
+    proc=/proc/${pid#*:}
+    home=/tmp/ascent-panel-v1
+    bin=$home/python/bin/python3.11
+    script=$home/host/panel_main.py
+    base_panel=/usrdata/ascent/panel-service-v1
+    test "$(readlink "$init/S99zzacpanel")" = "$base_panel/startup" || return 1
+    for file in "$bin" "$script" "$base_panel/startup"; do
+        ordinary "$file" && test "$(readlink -f "$file")" = "$file" || return 1
+    done
+    test "$(digest "$base_panel/startup")" = 194360d04e105b3c8d2b2f65175262af33c05b41cfe3124e6f8cd3756d58ceb4 &&
+    test "$(readlink "$proc/exe")" = "$bin" && test "$proc/exe" -ef "$bin" &&
+    test "$(digest "$proc/exe")" = 304aa87a76ebb13fd22d253ac157f14980ff2cdb23e6274f3b045571405e07dc &&
+    test "$(digest "$script")" = 275b6832dfe03e8a9318cdf567d44d092e5a1bc96b72e09356dfe0aa25dfeca3 &&
+    test "$(digest "$proc/cmdline")" = 62d6c8095515328452bfa57158360fa5da5f735b1a3036ab397939e66bd5f538 || return 1
+    sock=/tmp/ascent-panel/panel-reply.sock
+    test -S "$sock" && test "$(readlink -f "$sock")" = "$sock" || return 1
+    inode=$(awk -v path="$sock" '$8==path && $5=="0002" {print $7}' /proc/net/unix) || return 1
+    case "$inode" in ''|0*|*[!0-9]*) return 1;; esac
+    uart=
+    owns=no
+    bound=no
+    for fd in "$proc"/fd/*; do
+        if test "$fd" -ef "$lease"; then owns=yes; fi
+        if test "$(readlink "$fd" || :)" = "socket:[$inode]"; then bound=yes; fi
+        if test "$fd" -ef /dev/ttyS0; then
+            grep -Eq '^flags:[[:space:]]+[0-7]*[26]$' "$proc/fdinfo/${fd##*/}" || return 1
+            uart=$fd
+        fi
+    done
+    test "$owns" = yes && test "$bound" = yes && test -n "$uart" &&
+    exclusive_uart "$uart" && test "$uart" -ef /dev/ttyS0 &&
+    ordinary "$port" && test "$port" -ef "$lease" && test "$(cat "$lease")" = "$line"
+)
 healthy() {
     ordinary "$run/bridge.pid" && ordinary "$run/settings.pid" || return 1
     bridge=$(cat "$run/bridge.pid") || return 1
@@ -229,7 +275,7 @@ healthy() {
     test "$(tr '\000' '\n' < /proc/$supervisor/cmdline | sed -n '2p')" = "$root/station-settings/current/host/station_supervisor.py" &&
     test -S "$run/panel-station.sock" &&
     test -s "$run/status.json" || return 1
-    if [ "@OPTIONAL_PANEL@" = yes ] && absent "$port"; then
+    if [ "@OPTIONAL_PANEL@" = yes ] && { absent "$port" || independent_panel; }; then
         absent "$run/panel-reply.sock" || return 1
         children=0
         for exe in /proc/[0-9]*/exe; do
@@ -240,7 +286,8 @@ healthy() {
 --no-panel" || return 1
             children=$((children+1))
         done
-        test "$children" = 1 && uart_released
+        test "$children" = 1 || return 1
+        if absent "$port"; then uart_released; else independent_panel; fi
         return $?
     fi
     ordinary "$port" && test -S "$run/panel-reply.sock" || return 1
@@ -350,7 +397,7 @@ idle() {
     if absent "$port"; then
         uart_released
     else
-        test -z "${1:-}" && panel_handoff
+        independent_panel || { test -z "${1:-}" && panel_handoff; }
     fi
 }
 unbound_socket() {
@@ -414,6 +461,31 @@ if [ "@BLANK_MODE@" != observe ] || ! absent "$lock"; then
     flock -nx 9
 fi
 absent "$base/@OTHER_RETIREMENT@"@ON_CONFLICT@
+"""
+
+# Only for the reviewed paused WF 0.2.0 to fields-only 0.2.3 switch.
+# Reuse verification and both rehearsals, but never restart the old bridge.
+_PAUSED = r"""
+absent "$main"
+main=$init/.acplus-tracker-paused
+healthy() {
+    absent "$init/S99ztracker" && absent "$run/bridge.pid" || return 1
+    ordinary "$run/settings.pid" && test -S "$run/panel-station.sock" || return 1
+    supervisor=$(cat "$run/settings.pid") || return 1
+    case "$supervisor" in ''|*[!0-9]*) return 1;; esac
+    test "$(readlink /proc/$supervisor/exe)" = "$root/python/bin/python3.11" &&
+    test "$(tr '\000' '\n' < /proc/$supervisor/cmdline | sed -n '2p')" = "$root/station-settings/current/host/station_supervisor.py" || return 1
+    for exe in /proc/[0-9]*/exe; do
+        test "$(readlink "$exe" || :)" != "$root/tracker-ingress" || return 1
+    done
+    absent "$run/panel-reply.sock" || unbound_socket "$run/panel-reply.sock" || return 1
+    if absent "$port"; then uart_released; else independent_panel; fi
+}
+start() {
+    "$settings" start 6>&- 7>&- 8>&- 9>&- >&2 || return 1
+    i=0
+    until healthy; do test "$i" -lt 15 || return 1; sleep 1; i=$((i+1)); done
+}
 """
 
 _LIVE = r"""
@@ -818,11 +890,14 @@ def _seed_command(boot_id, inventory, grid):
     return netrunner_boot_guard(boot_id) + _verification_script(inventory, blank_mode="seed") + _SEED
 
 
-def _command(boot_id, operation, payload=None, *, inventory=None, incoming=None):
+def _command(boot_id, operation, payload=None, *, inventory=None, incoming=None, paused=False):
     """Only a rehearsal can verify a different candidate while the original is live."""
     _require(incoming is None or operation == 'rehearse')
     _require(boot_id and operation in ('backup', 'unload', 'restore', 'rehearse'))
     base = _verification_script(inventory)
+    if paused:
+        _require(operation in ('rehearse', 'unload'))
+        base += _PAUSED
     if operation in ('restore', 'rehearse'):
         _require(payload and _bundle(payload, inventory=incoming or inventory) == payload)
         script = _RESTORE.replace('@STAGE@', _TEMP_STAGE) if operation == 'restore' else _REHEARSE
@@ -900,6 +975,7 @@ def station_profile(name, hardware, firmware, serial):
 # never the unload. Keep the removal receipt even when the display is late.
 _STOCK_AFTER_UNLOAD = r"""
 stock_returned() (
+    independent_panel && return 0
     attempt=0
     while absent "$port"; do
         uart_released || return 1
@@ -988,8 +1064,10 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
     if station is None:
         _require(operation in ('backup', 'unload', 'restore'))
     else:
-        _require(operation in ('seed', 'restore', 'unload', 'update', 'rollback', 'switch', 'replace_parked'))
-        _require((previous is not None) == (operation in ('switch', 'replace_parked')))
+        _require(operation in ('seed', 'restore', 'unload', 'update', 'rollback', 'switch', 'switch_paused', 'replace_parked'))
+        _require((previous is not None) == (operation in ('switch', 'switch_paused', 'replace_parked')))
+        if operation == 'switch_paused':
+            _require(legacy and previous.version == '0.2.0' and station.version == '0.2.3')
         _require(type(station.inventory) is StationInventory)
         _require(before_unload is not None)
     transport = service._transport
@@ -1004,6 +1082,8 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
             elif action == 'rollback':
                 command = (_rollback_parked(boot_id, station.inventory, data) if previous is None else
                            _rollback_parked(boot_id, previous.inventory, data, station.inventory))
+            elif operation == 'switch_paused' and action in ('rehearse', 'unload'):
+                command = _command(boot_id, action, data, inventory=inventory, incoming=incoming, paused=True)
             elif inventory is not None or incoming is not None:
                 command = _command(boot_id, action, data, inventory=inventory, incoming=incoming)
             else:

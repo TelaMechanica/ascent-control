@@ -13,9 +13,9 @@ from zipfile import ZipFile
 from .service_access import AccessDenied
 
 NAME = 'ascent-panel-status-max.zip'
-BUNDLE = '104f0fa8cd6c0b49037795fc2954a91c1fb08d95f71d2b6710d5556e365d0d55'
-PAYLOAD = 'b0a59101601b6c68f4bc55720c03150ffdfcd1775419564e7c2ecf2cfd71e6d0'
-INSTALL = 'df7b21e28f5c1d42e41ea6291447347f4729cf43fb5366b9fe8456f1a7440ea2'
+BUNDLE = '0d70927b3e7ddcdc34373d7da36c0d6d2a14f17d86d77ad78c4749ee767fbe76'
+PAYLOAD = 'a6c82ac9ea1aa4cb0e4ea0d2b37bd863f19c2ff0b01f5b713264ebefb4c94794'
+INSTALL = '82d9b84ffe02e3a1734a99731e738e72183432a423209c847d58a7e8dfc26f9b'
 _SLOT = '00000000-0000-0000-0000-000000000000'
 _BOOT = re.compile('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 _PRESENT = 'PANEL_STATUS_PRESENT'
@@ -27,9 +27,10 @@ def _require(ok):
 
 
 def verified_upload(command, data):
-    if type(data) is not bytes or len(data) != 10414080 or type(command) is not str or not command.isascii():
+    if type(data) is not bytes or len(data) != 5365760 or type(command) is not str or not command.isascii():
         return False
     normalized, count = _BOOT.subn(_SLOT, command)
+    normalized = re.sub(r'vrx\.max\.(?:wf|hf) 1\.18\.[45]', '@PROFILE@ @FACTORY@', normalized)
     return (count == 1 and _SLOT not in command and sha256(normalized.encode('ascii')).hexdigest() == INSTALL
             and sha256(data).hexdigest() == PAYLOAD)
 
@@ -58,6 +59,7 @@ def provision(service, receiver, binding, boot, receipt, path, *, expected=None)
     _require(pin[0] == 'C01' and pin in _APPROVED_PANEL_OPTIONS)
     _require(expected is None or (type(expected) is str and expected == receipt['revision']))
     inspect, install, data = _files(path, boot)
+    install = install.replace("@PROFILE@", receiver_profile(receiver)).replace("@FACTORY@", receipt["factory"])
 
     def check():
         service._require()

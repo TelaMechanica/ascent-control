@@ -373,4 +373,5 @@ def test_direct_panel_save_requires_exact_approval(monkeypatch):
     with pytest.raises(AccessDenied, match='READ_ONLY'):
         receiver._direct_panel_query(BOOT, 'a'*64, [0]*9)
     with pytest.raises(AccessDenied, match='INVALID'):
-        receiver._direct_panel_query(BOOT, 'a'*64, [0]*8+[9])
+        receiver._direct_panel_query(BOOT, 'a'*64, [0]*8+[10])
+    assert receiver._valid_panel_selectors([0]*8+[9])

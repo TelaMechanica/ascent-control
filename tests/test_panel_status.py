@@ -18,7 +18,7 @@ PIN = ('C01', '1.18.5', 'a'*64)
 def component(tmp_path, monkeypatch):
     path = tmp_path / files.NAME
     template = 'fixture ' + files._SLOT
-    payload = b'x'*10414080
+    payload = b'x'*5365760
     with ZipFile(path, 'w') as archive:
         archive.writestr('inspect', 'read ' + files._SLOT)
         archive.writestr('install', template)

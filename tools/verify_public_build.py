@@ -89,14 +89,15 @@ def panel_files(root, profile, enabled):
         if marker.exists():
             raise ValueError('Unexpected private panel marker')
         return set()
-    pin = "ca92e7872a9c166355a9f8accea755502462b3cd850694054849ee99c716ed4b"
+    pin = "0c40a8b304e60ba0ec65789881a54dff95d6138576eb0f6940767ccc1ff6042a"
     modules = profile['panel_overlay_sources']
     if set(modules) != {'runtime/front_panel_firmware.py', 'runtime/tracker_pairing.py', 'runtime/panel_mapster.py'}:
         raise ValueError('Unexpected panel helpers')
     plain(marker)
     if marker.read_bytes() != pin.encode('ascii') or (root / 'ascent_edition.txt').read_bytes() != b'acplus':
         raise ValueError('Expected a private AC+ test package')
-    files = {**modules, 'runtime/panel-templates/C01.bin': pin}
+    files = {**modules, 'runtime/panel-templates/C01.bin': pin,
+             'runtime/panel-templates/ascent-panel-status-max.zip': '0d70927b3e7ddcdc34373d7da36c0d6d2a14f17d86d77ad78c4749ee767fbe76'}
     for name, digest in files.items():
         plain(root / name)
         if sha(root / name) != digest:

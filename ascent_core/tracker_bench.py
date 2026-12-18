@@ -24,19 +24,22 @@ MAX_BUNDLE = 'ascent-tracker-widget-max-9e10d47.zip'
 STATUS_DESKTOP_BUNDLE = 'ascent-tracker-home-view-46c5e91.zip'
 PREVIOUS_STATUS_BUNDLE = 'ascent-tracker-home-view-3e35958.zip'
 STATION_PACKAGE = 'ascent-tracker-0.2.0.zip'
+FIELD_VERSION = '0.2.3'
+FIELD_PACKAGE = f'ascent-tracker-{FIELD_VERSION}.zip'
 OPTIONAL_VERSION = '0.2.2'
 OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = '08bc03cb6f0b8a455dd459b074fd9841775bcff17a5c7b8d972c07c02d2205b6'
+STATION_CATALOG_SHA256 = 'd0d28380577552823ef7696155506cc6be6116effb5f95e7ca0c23fb2c2609af'
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
-HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE)
+HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE, FIELD_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
 MAX_BUNDLE_IMAGE = 'firmware/crowpanel/tracker-crowpanel-playback-r2.bin'
 MAX_BUNDLE_IMAGE_SHA256 = 'b75de1287a272a69e2e0b6c04814918274c5ffdb35e4d0dad126cfe469c37e6d'
 FLASH_IMAGE = 'matc-aat-crowpanel-display-4beda77d-app.bin'
 FLASH_IMAGE_SHA256 = '4beda77de705709bc7dddf9626038c31bc1e78c7c3d65b8ced514621294cdf06'
 BUNDLES = {
+    FIELD_PACKAGE: (FIELD_VERSION, '41efd7a9f485d2dcd365f12eee761b33c3e1d048c5cf6c54eecfb850ef972852'),
     OPTIONAL_PACKAGE: (OPTIONAL_VERSION, 'a84cdcb690da94ddc6b60fa885175fdfe5c5be40467642c3fb270192d670a752'),
     DUAL_PACKAGE: (DUAL_VERSION, 'c2a01603c1a14df931096ac0ff6f92dde1fedd00a02fdd2c06199b489b3f7798'),
     STATION_PACKAGE: ('0.2.0', '5a4cc566c4379af22b9abc0abc492a49d6f7a05c20bcbcde6074499f22f89922'),
@@ -107,7 +110,7 @@ def extract_receiver_payload(package, bundle_name, variant, required):
 # Registered once at startup after checking the signed snapshots. A release
 # must have a distinct receiver tree. A newer ZIP alone never changes status.
 STATION_PACKAGES = {STATION_VERSION: STATION_PACKAGE, DUAL_VERSION: DUAL_PACKAGE,
-                    OPTIONAL_VERSION: OPTIONAL_PACKAGE}
+                    OPTIONAL_VERSION: OPTIONAL_PACKAGE, FIELD_VERSION: FIELD_PACKAGE}
 
 
 def station_version_key(version):
@@ -304,6 +307,10 @@ def _store(library, filename, data):
 
 
 UNIFIED_WIDGET_SPECS = {
+    'ascent-mapster-1.2.10.zip': (
+        'mapster', '1.2.10', reviewed_views.PANEL_MAPSTER,
+        'ascent-mapster-bench-e56042b.zip', 'ascent-mapster-max-1.2.3.zip',
+    ),
     'ascent-mapster-1.2.9.zip': (
         'mapster', '1.2.9', reviewed_views.STATUS_MAPSTER,
         'ascent-mapster-bench-23af23f.zip', 'ascent-mapster-max-1.2.3.zip',
@@ -871,6 +878,10 @@ def receiver_lifecycle(report, packages):
                    and tracker.get('startup') is True and not legacy)
         interrupted = interrupted or (observed == 'interrupted' and package_action == 'recover')
         offers = []
+        paused = (can_use_legacy and observed == 'runtime_unavailable' and not legacy
+                  and tracker.get('startup') is False and version == selected == STATION_VERSION)
+        if paused and package_action == 'switch_paused' and FIELD_VERSION in supported:
+            offers.append(dict(action='update', id=prefix + FIELD_VERSION, version=FIELD_VERSION))
         if can_use_legacy and ((legacy and observed == 'running' and tracker['startup'] and action == 'unload')
                 or (package_action is None and (interrupted or (observed == 'absent' and action == 'install')))):
             offers.append(dict(action=action, id='tracker-max-wf-station', version='Legacy'))
@@ -890,11 +901,13 @@ def receiver_lifecycle(report, packages):
                     if current or not newer:
                         offers.append(dict(action='update' if newer else 'rollback',
                                            id=prefix + other, version=other))
-        widget('tracker', observed if legacy or current or interrupted or observed == 'absent' else 'unknown',
-               version if current else None, offers, ('recover',) if interrupted else ())
+        widget('tracker', observed if legacy or current or paused or interrupted or observed == 'absent' else 'unknown',
+               version if current or paused else None, offers, ('recover',) if interrupted else ())
         if current:
             widgets['tracker']['startup'] = True
-        if (legacy or current) and tracker.get('station_reason') == 'tracker_package_required':
+        if paused:
+            widgets['tracker']['startup'] = False
+        if (legacy or current or paused) and tracker.get('station_reason') == 'tracker_package_required':
             widgets['tracker']['operations']['unload']['reason'] = 'tracker_package_required'
         if can_use_legacy and legacy and observed == 'running' and tracker['startup'] and tracker.get('package_eligible'):
             widgets['tracker']['importable_upgrades'] = [v for v in STATION_PACKAGES if v in supported]
@@ -930,14 +943,13 @@ def receiver_lifecycle(report, packages):
                         'receiver_session': report.get('receiver_session'), 'widgets': widgets}
             from .mapster_status import INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE
             if mapster.get('lifecycle_release') == SHARED_RELEASE and mapster.get('stock') is True:
-                release, version = SHARED_RELEASE, '1.2.9'
-                # The Industrial 1.2.6 baseline and the retained 1.2.7 and 1.2.8 shared
-                # release are each reported by their own receipt and upgrade to 1.2.9.
-                if installed in ('1.2.6', '1.2.7', '1.2.8'):
+                release, version = SHARED_RELEASE, '1.2.10'
+                # Report each prior release by its own receipt before offering an upgrade.
+                if installed in ('1.2.6', '1.2.7', '1.2.8', '1.2.9'):
                     version = installed
                     if (mapster.get('update_available') is True and mapster.get('files_present') is True
                             and mapster.get('runtime_verified') is True):
-                        offers.append(dict(action='update', id=release, version='1.2.9'))
+                        offers.append(dict(action='update', id=release, version='1.2.10'))
             if mapster.get('lifecycle_release') == INDUSTRIAL_RELEASE and not mapster.get('stock'):
                 release, version = INDUSTRIAL_RELEASE, '1.2.6'
             if mapster.get('lifecycle_release') == INDUSTRIAL_START:
@@ -986,7 +998,7 @@ def receiver_lifecycle(report, packages):
                             key=version_key, reverse=True)
                     except (OSError, PackageInvalid):
                         importable = []
-                if installed in (*_EXTRA_PROVIDERS, '1.2.6', PREVIOUS_VRX_VERSION, VRX_VERSION) and mapster_state == 'running':
+                if installed in (*_EXTRA_PROVIDERS, '1.2.9', '1.2.6', PREVIOUS_VRX_VERSION, VRX_VERSION) and mapster_state == 'running':
                     retained = {item.get('version') for item in packages if item.get('id') == 'mapster'
                                 and item.get('kind') == 'unified' and item.get('source') == 'library'}
                     prior = [v for v in providers() if v != VERSION and v in retained
@@ -1006,7 +1018,7 @@ def receiver_lifecycle(report, packages):
                 and mapster.get('startup_interrupted') is True):
             from .mapster_status import SHARED_RELEASE
             widget('mapster', 'interrupted', None,
-                   [dict(action='recover', id=SHARED_RELEASE, version='1.2.9')], ('recover',))
+                   [dict(action='recover', id=SHARED_RELEASE, version='1.2.10')], ('recover',))
         else:
             widget('mapster', mapster_state, installed, offers)
         if importable:

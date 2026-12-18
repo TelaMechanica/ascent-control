@@ -193,9 +193,15 @@ DUAL_STATION = recovery.StationInventory(
     '70d47161c92c0f57c150e5eb633c5c779103b4d1f65d32b8043fd4d41e63d3df',
     'a391c7e164efb9b61e3bf16589e5dcb81a546842cd333fca54e38cbfd97c3d77',
     '8528ca3d792bd08828022435e343731bcbdc5ff2c60477c615e402dbcbfbb231', 658)
-EXTRA_INVENTORIES = {tracker_bench.DUAL_VERSION: DUAL_STATION,
+FIELD_STATION = recovery.StationInventory(
+    '5518973e9a5b0506724ea47cf1189982fee3be837d85cd8673e2e2097af695f1',
+    '8dac5d303522e765d6a34754295c95930e9e5f05a206290a3e34daf77b05b2c9',
+    '2b2f96bed75e07faf6e6d38801519b69075af7ed17b6d2c53aa43e6ba39f2821', 657, optional_panel=True)
+EXTRA_INVENTORIES = {tracker_bench.FIELD_VERSION: FIELD_STATION,
+                     tracker_bench.DUAL_VERSION: DUAL_STATION,
                      tracker_bench.OPTIONAL_VERSION: recovery.OPTIONAL_STATION}
-EXTRA_PROFILES = {tracker_bench.DUAL_VERSION: recovery.DUAL_PROFILES,
+EXTRA_PROFILES = {tracker_bench.FIELD_VERSION: recovery.DUAL_PROFILES,
+                  tracker_bench.DUAL_VERSION: recovery.DUAL_PROFILES,
                   tracker_bench.OPTIONAL_VERSION: recovery.DUAL_PROFILES}
 
 
@@ -231,6 +237,12 @@ def _imported(library, version=tracker_bench.STATION_VERSION):
 
 def _package_probe(boot_id, version=tracker_bench.STATION_VERSION):
     base = recovery.netrunner_boot_guard(boot_id) + recovery._verification_script(_inventory(version), blank_mode="observe")
+    if version == tracker_bench.STATION_VERSION:
+        base += '\nif ! absent "$init/.acplus-tracker-paused"; then\n' + recovery._PAUSED + recovery._LIVE + """
+    echo TRACKER_PAUSED
+    exit 0
+fi
+"""
     # The previous release may be parked before its first retirement move.
     # Let the retained archive verify and restore that generation.
     return base + f'''
@@ -271,7 +283,7 @@ def _package_state(service, reviewed_target, boot_id, version=tracker_bench.STAT
     if reply.get('rc') != 0:
         return None
     return {'TRACKER_BLANK\n': 'seed', 'TRACKER_PRESERVED\n': 'restore',
-            'TRACKER_CURRENT\n': 'unload', 'TRACKER_INTERRUPTED\n': 'recover',
+            'TRACKER_PAUSED\n': 'paused', 'TRACKER_CURRENT\n': 'unload', 'TRACKER_INTERRUPTED\n': 'recover',
             'TRACKER_PARKED\n': 'parked'}.get(reply.get('stdout'))
 
 
@@ -293,6 +305,8 @@ echo NONE
     if reply.get('rc') == 0:
         link = reply.get('stdout')
         if link == 'NONE\n':
+            if fallback in EXTRA_INVENTORIES and EXTRA_INVENTORIES[fallback].optional_panel:
+                return fallback
             return tracker_bench.STATION_VERSION if legacy_supported(reviewed_target[1]) else fallback
         if link in (PACKAGED.current + '\n', recovery._CURRENT + '\n'):
             return tracker_bench.STATION_VERSION
@@ -333,6 +347,13 @@ def _package_observation(service, reviewed_target, boot_id, inventory, library, 
     if not package_supported(selected, profile, firmware):
         return None
     state = _package_state(service, reviewed_target, boot_id, selected)
+    if state == 'paused' and selected == tracker_bench.STATION_VERSION:
+        row = dict(state='runtime_unavailable', startup=False, version=selected, package_version=selected)
+        if selected not in versions:
+            return dict(row, station_reason='tracker_package_required')
+        if tracker_bench.FIELD_VERSION in versions:
+            row['package_action'] = 'switch_paused'
+        return row
     if state == 'unload':
         row = dict(state='running', startup=True, version=selected, package_version=selected)
         if selected in versions:
@@ -393,11 +414,13 @@ def apply_package(service, reviewed_target, boot_id, action, library, config,
             state = _package_state(service, reviewed_target, boot_id, selected)
             if action in ('update', 'rollback') and selected != version:
                 newer = tracker_bench.station_version_key(version) > tracker_bench.station_version_key(selected)
-                if ((action == 'update') != newer or state not in ('unload', 'parked')
+                paused = (state == 'paused' and selected == tracker_bench.STATION_VERSION
+                          and version == tracker_bench.FIELD_VERSION and action == 'update')
+                if ((action == 'update') != newer or (state not in ('unload', 'parked') and not paused)
                         or (state == 'parked' and newer)):
                     raise AccessDenied('TRACKER_PREFLIGHT_UNCONFIRMED')
                 required[selected], previous = _prepared(library, selected, profile)
-                operation = 'switch' if state == 'unload' else 'replace_parked'
+                operation = 'switch_paused' if paused else 'switch' if state == 'unload' else 'replace_parked'
             else:
                 operation = {('install', 'seed'): 'seed', ('install', 'restore'): 'restore',
                              ('recover', 'recover'): 'restore', ('recover', 'parked'): 'restore',
