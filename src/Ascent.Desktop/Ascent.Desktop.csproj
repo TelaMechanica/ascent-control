@@ -620,6 +620,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\..\runtime\www\assets\c01-rest.png">
+      <Link>runtime\www\assets\c01-rest.png</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\..\runtime\www\assets\ascent_skull.png">
       <Link>runtime\www\assets\ascent_skull.png</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

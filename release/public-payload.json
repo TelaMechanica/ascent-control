@@ -1153,8 +1153,8 @@
       "target": "ascent_core/service_enrollment.py"
     },
     {
-      "bytes": 292432,
-      "sha256": "3a9c275036654d586ae45434bceb6b8fb832a17fba9ff90f2ec4bc02204dd6c1",
+      "bytes": 292973,
+      "sha256": "0c643a7bbc44636254afb07fcd13efd0ccd9f232fc509c5a39bc11be9990f41a",
       "source": "ascent_core/service_receiver.py",
       "target": "ascent_core/service_receiver.py"
     },
@@ -1560,7 +1560,7 @@
     "ascent_core/service_gate2.py": "a25185fd27fd58c8b63b943ebbe7d1119411edc1b5fa367276658c9541b8ab81",
     "ascent_core/service_key_policy.py": "59e2cc9d47b762cbfbfccfc7d00950194388c13b004807d620506ae5bc5b21e0",
     "ascent_core/service_loopback_ssh.py": "19a73866131306ebc381a2080e76e3a15c3d26ed184ad25ac347398d3006aa93",
-    "ascent_core/service_receiver.py": "3a9c275036654d586ae45434bceb6b8fb832a17fba9ff90f2ec4bc02204dd6c1",
+    "ascent_core/service_receiver.py": "0c643a7bbc44636254afb07fcd13efd0ccd9f232fc509c5a39bc11be9990f41a",
     "ascent_core/service_records.py": "f820aa940a69f4d3167d941995180f569fa4c9242ce32bea7526973f85f47960",
     "ascent_core/service_target.py": "c2350de5920e59d7410f1046c4964716f183ac1f3ae5cacb98aec4cceeb9b705",
     "ascent_core/tracker_bench.py": "57d2e875005d3cacba84ed1c84054df5e58d93764f0a090b640eee8a2a8f40d5",
@@ -1808,7 +1808,7 @@
     "runtime/www/index.html": "dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d",
     "src/Ascent.Desktop/App.xaml": "c224747501fff732ca28f968e11c59109f726e60d69c9668843a3f232552c054",
     "src/Ascent.Desktop/App.xaml.cs": "c6011d45cdad7c170a0c4c0c3038316f2db8313183e0354dab943b2a9cfe0b93",
-    "src/Ascent.Desktop/Ascent.Desktop.csproj": "65d46b09d92d1b8a6c6aff29f4e6810694f18418bbd1b113b8b8cbd013c523be",
+    "src/Ascent.Desktop/Ascent.Desktop.csproj": "602ad82067b641e02ba8d9dfb39a3a97ca4b7c6280109c7a3676c2c125a531d0",
     "src/Ascent.Desktop/Assets/AscentControl.ico": "b1bb2afcf46f9fbf8d233ff84958ccf17596021ab639f11313801ae5f3da652e",
     "src/Ascent.Desktop/Assets/AscentControlIcon.png": "03d93cfd69f86cfe17591f04de53afbdb0d49113e22016838089e9271cb36060",
     "src/Ascent.Desktop/BackendHost.cs": "3e61de3af500c9203cc4c858b4d7415ad038e3b6f6d9aa74a71f9ad18ea12fba",

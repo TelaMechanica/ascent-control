@@ -243,6 +243,15 @@ read_reply() {
       test -d "$parent" && test -x "$parent" && test ! -L "$parent" || exit 2
     fi
   done
+  tree=/usrdata/ascent/widgets/tracker
+  settings=/etc/init.d/S99ztracker-settings
+  if test -e "$tree" || test -L "$tree" || test -e "$settings" || test -L "$settings"; then
+    test -d "$tree" && test ! -L "$tree" || exit 2
+    test "$(readlink "$settings")" = "$tree/station-settings/current/receiver/S99ztracker-settings" && test -f "$settings" || exit 2
+    if ! test -e /etc/init.d/S99ztracker; then
+      test "$(readlink /etc/init.d/.acplus-tracker-paused)" = "$tree/S99ztracker" && test -f "$tree/S99ztracker" || exit 2
+    fi
+  fi
   for absent in /tmp/ascent-tracker/panel-reply.sock; do
     test ! -e "$absent" && test ! -L "$absent" || exit 2
   done
