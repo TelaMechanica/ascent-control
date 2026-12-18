@@ -1393,7 +1393,7 @@ function bindInstalledPanel(inputs){
       if(!current())return;
       receipt=null;summary.textContent='';
       status.textContent=provision?'Installation unverified. Read installed options before retrying.':writing?'Save unverified. Read installed options before retrying.':
-        'Options unavailable. Check the panel connection and firmware. Older versions may lack readback.';
+        'Options unavailable. Factory firmware has no C01 settings. For a factory panel, start with Check factory version under Receiver Startup.';
     }finally{
       pending=false;delete stage.dataset.pending;delete inspect.dataset.pending;
       inputs.forEach(el=>el.disabled=false);
@@ -1662,9 +1662,9 @@ function updateFrontPanelStartup(){
     }
   }
   const updater=$('#frontPanelUpdater');
-  const descriptions={tracker_legacy:'Older Tracker bridge active',tracker:'Tracker owns the panel connection',busy:'Updater busy',staged:'Firmware already staged',present:'Updater files present'};
+  const descriptions={independent:'Independent panel service active',tracker_legacy:'Older Tracker bridge active',tracker:'Tracker owns the panel connection',busy:'Updater busy',staged:'Firmware already staged',present:'Updater files present'};
   if(updater)updater.textContent=descriptions[report?.panel_updater?.state]||'Unverified';
-  label.textContent=paused?'Default (Tracker paused)':intent===true?'Tracker':intent===false?'Default':'Unverified';
+  label.textContent=report?.panel_updater?.state==='independent'?'Independent panel service':paused?'Default (Tracker paused)':intent===true?'Tracker':intent===false?'Default':'Unverified';
   const receipt=$('#panelReceipt'), push=$('#pushPanel');
   if(receipt)receipt.disabled=!!panelReceiverReason()||!state.app.panel_templates?.length||receipt.dataset.pending==='true'||!report?.receiver_session?.boot_id;
   if(push)push.disabled=!!probe?.disabled||!!receipt?.disabled||!$('#probeResult')?.dataset.version||
@@ -1712,8 +1712,8 @@ function renderFrontPanel(){
   $('#content').innerHTML=pageHead('MANAGE FRONT PANEL')+'<div class="settings-group">'+
     sharedPanelPreview()+
     panel('RECEIVER STARTUP','<div class="setting-row"><span>Configured mode</span><strong id="frontPanelStartup">Unverified</strong></div><div class="setting-row"><span>Firmware updater</span><strong id="frontPanelUpdater">Unverified</strong></div><div id="nightwitchRecovery" role="status"></div>'+
-      '<div class="toolbar"><button class="secondary" id="probeFactory" disabled>Check factory version</button></div><div id="probeResult" role="status"></div>'+
-      '<div class="toolbar"><button class="action" id="pushShared" hidden disabled>Review and flash front panel</button><button class="secondary" id="panelReceipt" disabled>Check transfer status</button></div><div role="status" id="panelProgress"></div>')+
+      '<p class="muted">For a factory panel, choose Check factory version here, then Check firmware build in Shared Panel Preview. Return here to review and flash. Check transfer status reads progress.</p><div class="toolbar"><button class="secondary" id="probeFactory" disabled>Check factory version</button></div><div id="probeResult" role="status"></div>'+
+      '<div class="toolbar"><button class="action" id="pushShared" disabled>Review and flash front panel</button><button class="secondary" id="panelReceipt" disabled>Check transfer status</button></div><div role="status" id="panelProgress"></div>')+
     (state.app.panel_costume?'<details class="panel"'+(state.app.edition==='acplus'?'':' hidden')+'><summary class="panel-title">Legacy firmware and recovery</summary><div class="panel-body">':'')+
     panel('LEGACY FIRMWARE','<div class="setting-row"><label for="frontPanelMode">Legacy firmware profile</label><select id="frontPanelMode" aria-describedby="appearanceHelp trackerMaintenance"><option value="automatic">Automatic</option><option value="default">Default</option><option value="tracker">Tracker</option></select></div>'+
       '<p class="muted" id="appearanceHelp">Automatic follows receiver startup at build time. Each image includes one appearance and its 5D joystick profile. Build and push firmware to change the panel.</p>'+
@@ -1727,7 +1727,8 @@ function renderFrontPanel(){
   const names={C01:'Mild',C02:'Wild',tracker:'Tracker',default:'Default'};
   bindPanelPreview((data,identity)=>{
     sharedBuild=null;
-    shared.hidden=true;
+    shared.hidden=false;
+    shared.textContent='Review and flash front panel';
     shared.disabled=true;
     delete shared.dataset.buildIdentity;
     if(!data||!Number.isInteger(widgetReceiverReport?.panel_selection_epoch))return;
@@ -1791,7 +1792,8 @@ function renderFrontPanel(){
         verified:names[data.mode]+' answered after transfer. Receiver connection restored. SHA-256 '+data.sha256};
       if(!messages[data.state])throw new Error();
       progress.textContent=messages[data.state];
-      if(data.state==='verified'&&['tracker','C01','C02'].includes(data.mode)&&widgetReceiverReport?.tracker_boot?.paused===true)
+      if(data.state==='verified'&&data.mode==='C01')progress.textContent+=' Read installed options, then save buttons and lines to the panel. Install independent display files if offered. Restart the receiver to start the display service.';
+      if(data.state==='verified'&&data.mode==='tracker'&&widgetReceiverReport?.tracker_boot?.paused===true)
         progress.textContent+=' Open Tracker and choose “Resume Tracker at boot and now” to restart the receiver service.';
     }catch(error){
       progress.textContent=error.message||'Transfer unverified. Keep power connected. Check transfer status before proceeding.';

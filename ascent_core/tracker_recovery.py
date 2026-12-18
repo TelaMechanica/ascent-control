@@ -383,6 +383,7 @@ panel_handoff() (
     return 1
 )
 panel_mode=closed
+field_restore=no
 idle() {
     for f in "$run/bridge.pid" "$run/settings.pid"; do
         absent "$f" || return 1
@@ -604,6 +605,13 @@ verify "$stage/tree"
 
 _TEMP_STAGE = _STAGE.replace('@DESTINATION@', 'stage=$scratch/tree-parent; mkdir "$stage"')
 
+# Exact normalized 0.2.3 application. Grid and operator files are already
+# present for LOAD. The full application-only LZO UBIFS fixture used 15,996
+# KiB. Allow 17 MiB for it and retain the 4 MiB reserve after actual sync.
+_FIELDS_TREE = '5518973e9a5b0506724ea47cf1189982fee3be837d85cd8673e2e2097af695f1'
+_WF_020_TREE = 'd637861455520a50a3c57bea8e1b6e7c0b6dfe5a4abe9a6712143b1813e01477'
+
+
 _REHEARSE = _LIVE + _TEMP_STAGE + """
 mv -T "$stage/tree" "$stage/verified"
 verify "$stage/verified"
@@ -614,7 +622,15 @@ required=$(du -sk "$stage/verified" | awk '{print $1}')
 # Use the same verified-package UBIFS reserve as restore. The scratch
 # tree lives on tmpfs and its uncompressed allocation is not a UBIFS cost.
 if [ "@PACKAGED_REHEARSAL@" = yes ] && compressed_volume "$base"; then
-    test "$((available+reclaimed))" -ge 24576 || exit 81
+    if [ "@FIELD_SWITCH@" = yes ]; then
+        # The WF 0.2.0 removal returned about 16,700 KiB. Cap credit
+        # below that measured value, never at uncompressed du. Unknown
+        # sources get no speculative credit toward an incoming switch.
+        test "$reclaimed" -le @MAX_CREDIT@ || reclaimed=@MAX_CREDIT@
+        test "$((available+reclaimed))" -ge 21504 || exit 81
+    else
+        test "$((available+reclaimed))" -ge 24576 || exit 81
+    fi
 else
     test "$((available+reclaimed))" -ge 38912 || exit 81
     test "$((available+reclaimed))" -ge "$((required+4096))" || exit 81
@@ -773,9 +789,10 @@ done
 floor=38912
 if compressed_volume "$base"; then
     floor=24576
+    if [ "${field_restore:-no}" = yes ]; then floor=21504; fi
 fi
 test "$available" -ge 4096
-test "$((available+present))" -ge "$floor"
+test "$((available+present))" -ge "$floor" || exit 81
 stage=$(mktemp -d "$base/.restore-tracker.XXXXXX")
 idle
 check_system
@@ -785,11 +802,28 @@ test "$(position_digest "$held/position.conf")" = "$config"
 # Never overwrite it. Verify the complete result before reactivating.
 # Publish the settings link first so an interrupted restore retains its
 # release selector. It is still checked against the verified reference.
+# On the measured package reserve, prove actual cost on the target
+# volume before moving any new component into retained storage. The
+# existing EXIT trap removes only the private stage on a failed copy.
+if [ "$floor" = 21504 ]; then
+    for file in $files; do
+        absent "$held/$file" || continue
+        cp -a "$reference/$file" "$stage/$file" || exit 81
+        sync
+        test "$(free_kib "$base")" -ge 4096 || exit 81
+    done
+    if [ "$present" = 0 ]; then verify "$stage"; fi
+    idle
+    check_data "$held"
+    test "$(position_digest "$held/position.conf")" = "$config"
+fi
 for file in station-settings $files; do
     if absent "$held/$file"; then
-        cp -a "$reference/$file" "$stage/$file"
-        sync
-        test "$(free_kib "$base")" -ge 4096
+        if [ "$floor" != 21504 ]; then
+            cp -a "$reference/$file" "$stage/$file"
+            sync
+            test "$(free_kib "$base")" -ge 4096
+        fi
         mv -T "$stage/$file" "$held/$file"
     fi
 done
@@ -906,12 +940,17 @@ def _command(boot_id, operation, payload=None, *, inventory=None, incoming=None,
             # inventory. Only the two scratch trees use the candidate inventory.
             script = _LIVE + _verifier(incoming) + script.removeprefix(_LIVE)
         script = script.replace('@PACKAGED_REHEARSAL@', 'yes' if inventory is not None else 'no')
+        fields = incoming is not None and incoming.tree == _FIELDS_TREE
+        credit = 15872 if inventory is not None and inventory.tree == _WF_020_TREE else 0
+        script = script.replace('@FIELD_SWITCH@', 'yes' if fields else 'no').replace('@MAX_CREDIT@', str(credit))
         action = script.replace('@ARCHIVE@', sha256(payload).hexdigest())
     else:
         _require(payload is None)
         action = _LIVE + (_CAPTURE if operation == 'backup' else _DETACH)
     if operation == 'restore':
         base += '\npanel_mode=restore\n'
+        if inventory is not None and inventory.tree == _FIELDS_TREE:
+            base += 'field_restore=yes\n'
     return netrunner_boot_guard(boot_id) + base + action
 
 
@@ -1138,6 +1177,8 @@ def run(service, reviewed_target, boot_id, operation, path, *, before_unload=Non
                 code = 0
             elif receipt and code == 0:
                 code = 255
+            if action == 'restore' and code == 81:
+                raise AccessDenied('TRACKER_RESTORE_SPACE')
             if action == 'rehearse' and (code != 0 or output != marker):
                 if code == 81:
                     raise AccessDenied('TRACKER_RESTORE_SPACE')

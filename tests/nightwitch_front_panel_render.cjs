@@ -409,7 +409,8 @@ async function main() {
   await probe.onclick();
   const install=element('#pushShared');
   await element('#checkSharedBuild').onclick();
-  assert.equal(install.hidden,true);
+  assert.equal(install.hidden,false);
+  assert.equal(install.disabled,true);
   deployable=true;
   await element('#checkSharedBuild').onclick();
   assert.equal(install.textContent,'Review and flash front panel — Wild');

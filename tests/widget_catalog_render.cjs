@@ -468,15 +468,28 @@ function mount(request, options={}){
   pickerWidgets.page.close();
  }
 
- {
-  const manager=mount(async()=>({ok:true,receiver,receiver_session,lifecycle:{
-   schema:'ascent.widget.lifecycle.v1',receiver,receiver_session,widgets:{picker:{
-    page_source:'receiver',receiver_state:'running',receiver_payload_version:'1.2.1',
-    operations:{unload:{available:false,offers:[],reason:'picker_libraries_in_use'}}
-   }}}}),{advanced:false,selectedTarget:receiver});
+ for(const [reason,warning] of [
+  ['picker_libraries_in_use','still using Picker files'],
+  ['picker_overlay_in_use','even with the OSD hidden'],
+  ['picker_uart_in_use','using the Picker serial library'],
+  ['picker_package_required','Import the matching Picker package']
+ ]){
+  let writes=0;
+  const manager=mount(async(path,method)=>{
+   if(method==='POST')writes++;
+   return {ok:true,receiver,receiver_session,lifecycle:{
+    schema:'ascent.widget.lifecycle.v1',receiver,receiver_session,widgets:{picker:{
+     page_source:'receiver',receiver_state:'running',receiver_payload_version:'1.2.20',
+     operations:{unload:{available:false,offers:[],reason}}
+    }}}};
+  },{advanced:false,selectedTarget:receiver});
   await flush();
-  assert(manager.root.textContent.includes('Loaded · The receiver is still using Picker files. Unload unavailable.'));
-  assert(!walk(manager.root).some(node=>node.textContent==='Unload'));
+  assert(walk(manager.root).some(n=>n.tagName==='td'&&n.textContent==='Loaded'&&n.className==='good'));
+  assert(!manager.root.textContent.includes(warning));
+  const before=writes;
+  await button(manager.root,'Unload').onclick();
+  assert(manager.root.textContent.includes(warning));
+  assert.equal(writes,before);
   manager.page.close();
  }
 
@@ -1000,7 +1013,7 @@ function mount(request, options={}){
       legacy:present,startup:present,operations:{[present?'unload':'load']:offer}}}}};
   },{advanced:false,selectedTarget:receiver});
   await flush();
-  assert(view.root.textContent.includes('Tracker-compatible firmware'));
+  assert(!view.root.textContent.includes('Tracker-compatible firmware'));
   await button(view.root,loaded?'Unload':'Load').onclick();
   assert.equal(action.widget_id,'tracker');
   assert.equal(action.release_id,'tracker-max-wf-station');

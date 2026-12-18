@@ -219,7 +219,7 @@
       return row;
     }
     const receiverRows=node('tbody');
-    const receiverNotice=node('p'),trackerNotice=node('p',undefined,'muted');
+    const receiverNotice=node('p');
     const importedVersions=new Map(), desktopOnly=new Set(), observations=new Map(), incoming=new Map();
     let verifiedReport=null;
     function pendingUpgrade(id,observed){
@@ -252,10 +252,6 @@
     function renderStatus(){
       receiverRows.replaceChildren();
       const showTracker=!['classic','pro'].includes(receiverFamily);
-      const tracker=showTracker&&observations.get('tracker');
-      trackerNotice.textContent=tracker?.entries?.some(e=>['install','unload','recover'].includes(e.action))
-        ? 'Tracker 0.2.2 leaves the stock display in control. Panel controls require Tracker-compatible firmware. Older versions can take the panel port at startup. LOAD does not flash the panel.'
-        : '';
       const ids=new Set([...importedVersions.keys(),...observations.keys()]);
       if(!showTracker)ids.delete('tracker');
       for(const id of [...ids].sort()){
@@ -303,7 +299,6 @@
       receiverTable.appendChild(packageHeader(true));
       receiverTable.appendChild(receiverRows);
       receiverBody.appendChild(receiverTable);
-      receiverBody.appendChild(trackerNotice);
       receiverPanel.appendChild(receiverBody);
       root.appendChild(receiverPanel);
     }
@@ -339,7 +334,7 @@
             else if(reply?.error==='TRACKER_PREFLIGHT_UNCONFIRMED')
               actionProblem='Tracker did not confirm readiness. No change was sent. Check the refreshed receiver status.';
             else if(reply?.error==='TRACKER_RESTORE_SPACE')
-              actionProblem='Tracker needs more internal storage to verify a restore. The station was left running.';
+              actionProblem='Tracker needs more internal storage. Free space on the receiver before trying again.';
             else if(reply?.error==='TRACKER_REHEARSAL_UNCONFIRMED')
               actionProblem='Tracker could not confirm the restore check. No stop request was sent. Refresh receiver status.';
             else if(reply?.error==='TRACKER_ROLLED_BACK_DRAIN')
@@ -579,11 +574,19 @@
           if(pickerState==='running'||pickerState==='runtime_unavailable'){
             const status=pickerState==='running'?'Loaded':'Runtime unavailable';
             const reason=picker.operations?.unload?.reason;
-            const hint=reason==='picker_overlay_in_use'?' · The receiver is using the Picker display overlay. Unload unavailable.':
-              reason==='picker_uart_in_use'?' · The receiver is using Picker’s serial library. Shared ownership unverified. Unload unavailable.':
-              reason==='picker_libraries_in_use'?' · The receiver is still using Picker files. Unload unavailable.':
-              reason==='picker_package_required'?' · Import the matching Picker package before unloading':'';
-            observe('picker',pickerVersion??'—',status+(packageHint||hint),actions);
+            const blocked={
+              picker_overlay_in_use:'The receiver has the Picker display library open. This can happen even with the OSD hidden.',
+              picker_uart_in_use:'The receiver is using the Picker serial library.',
+              picker_libraries_in_use:'The receiver is still using Picker files.',
+              picker_package_required:'Import the matching Picker package before unloading.'
+            };
+            if(picker.operations?.unload?.available===false&&Object.hasOwn(blocked,reason)){
+              actions.push({action:'unload',label:labels.unload,run:()=>{
+                if(!closed&&!receiverBusy&&verifiedReport===report)
+                  receiverNotice.textContent='Cannot unload Picker. '+blocked[reason];
+              }});
+            }
+            observe('picker',pickerVersion??'—',status+packageHint,actions);
           }else if(pickerState==='interrupted'){
             observe('picker','—','Removal interrupted',actions);
           }else if(pickerState==='absent'){
