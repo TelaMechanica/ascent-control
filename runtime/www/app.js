@@ -1694,7 +1694,15 @@ function renderFrontPanel(){
           PANEL_CHECK_RECEIPT:'A previous transfer is unresolved. Check transfer status.'};
         throw new Error(errors[data?.error]||'');
       }
-      const messages={none:'No pending transfer.',pending:'Transfer pending. Keep power connected and check transfer status.',
+      if(data.state==='filename_rejected'){
+        delete $('#probeResult').dataset.version;
+        $('#probeResult').textContent='Check factory version again before reviewing a new build.';
+        sharedBuild=null;
+        delete shared.dataset.buildIdentity;
+        forgetBuild();
+      }
+      const messages={filename_rejected:'The updater rejected the filename before flashing. Check the factory version and firmware build again. No automatic retry.',
+        none:'No pending transfer.',pending:'Transfer pending. Keep power connected and check transfer status.',
         refused:'Preflight failed before flashing. Check factory firmware again.',
         verified:names[data.mode]+' answered after transfer. Receiver connection restored. SHA-256 '+data.sha256};
       if(!messages[data.state])throw new Error();

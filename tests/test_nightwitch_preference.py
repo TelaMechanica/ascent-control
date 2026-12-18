@@ -4,6 +4,7 @@ import json
 import sys
 import threading
 from contextlib import contextmanager
+import pytest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
@@ -327,7 +328,8 @@ def test_factory_transition_requires_confirmed_current_receiver_and_free_uart(tm
         assert post()[0] == 403
 
 
-def test_push_requires_bound_build_and_blocks_replay(tmp_path, monkeypatch):
+@pytest.mark.parametrize('terminal', ['verified', 'filename_rejected'])
+def test_push_requires_bound_build_and_blocks_replay(tmp_path, monkeypatch, terminal):
     from types import SimpleNamespace
     import front_panel_firmware as fw
     token = '7'*64
@@ -367,8 +369,8 @@ def test_push_requires_bound_build_and_blocks_replay(tmp_path, monkeypatch):
         state[0]='unverified'
         assert check()[1]['state']=='unverified'
         assert post()[0]==409
-        state[0]='verified'
-        assert check()[1]['state']=='verified'
+        state[0]=terminal
+        assert check()[1]['state']==terminal
         assert check()[1]['state']=='none'
         assert calls==['push']
         desktop.local_settings.set_nightwitch_enabled(False)

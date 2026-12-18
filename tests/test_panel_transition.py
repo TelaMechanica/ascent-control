@@ -126,7 +126,12 @@ def test_detached_transfer(tmp_path, mode, scenario):
     (tmp_path/'fw').mkdir()
     (tmp_path/'boot').write_text(BOOT)
     fake = tmp_path/'fake'
-    fake.write_text('#!/bin/sh\necho "upgrade success"\necho invoked >> calls\n')
+    fake.write_text("""#!/bin/sh
+echo "$1" > argument
+test "$#" = 1 && test "$1" = esp_fw_1_19_0.bin && test "$(cat "$1")" = fixture || exit 255
+echo "upgrade success"
+echo invoked >> calls
+""")
     fake.chmod(0o700)
     image = tmp_path/'esp_fw_1_19_0.bin'
     image.write_bytes(b'fixture')
@@ -151,7 +156,9 @@ def test_detached_transfer(tmp_path, mode, scenario):
             os.write(master,frame(0x61,bytes((0,1,18,4 if scenario=='changed_patch' else 5))))
             refused = scenario in ('bad_digest','changed_patch')
             if not refused:
-                assert select.select([master],[],[],4)[0]
+                ready = select.select([master],[],[],4)[0]
+                assert (tmp_path/'argument').read_text().strip() == image.name
+                assert ready
                 query = os.read(master,64)
                 assert query == frame(0xf6 if shared else 0xf4,query[5:9])
                 number = 1 if mode in ('default','C01') or scenario=='wrong_mode' else 2
@@ -226,6 +233,15 @@ def test_transfer_stage_reserves_only_after_digest_and_checks_receipt():
     assert status()=='unverified'
     output[0]='VERSION 4\nRELEASED\nREFUSED\nRC 1\n'
     assert status()=='refused'
+    log = b'-------esp upgrade now--------\nfile_name error, need like this:esp_fw_15_1_2.bin \n'
+    rejected = 'VERSION 5\nRELEASED\nATTEMPTED\nRC 255\n' + hashlib.sha256(log).hexdigest() + '  updater.log\n'
+    output[0] = rejected
+    assert status() == 'filename_rejected'
+    for bad in (rejected.split('RC 255')[0]+'RC 255\n', rejected.replace('VERSION 5','VERSION 4'),
+                rejected.replace('RELEASED','RELEASE_UNKNOWN'), rejected.replace('9fab','8fab'),
+                rejected.replace('RELEASED','ACCEPTED\nRELEASED')):
+        output[0] = bad
+        assert status() == 'unverified'
     target.binding = SimpleNamespace(selection_epoch=5)
     payload = b'fixture' * 20
     payload += hashlib.sha256(payload).digest()

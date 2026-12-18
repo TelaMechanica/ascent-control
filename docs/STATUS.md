@@ -1,5 +1,23 @@
 # Current status
 
+## AC+ 0.51.37 panel transfer test
+
+On Ascent VRX Max WF 19.2.17, holding Left at power-on was followed by
+a verified stock 1.18.5 reply. Tracker remained paused across restart.
+The desktop maintenance pause requires the recent source list to clear.
+One phone can contribute multiple CoT identifiers, retained for 90 seconds.
+
+In 0.51.36 the final staging check replaced the verified image name with
+a wildcard. The updater rejected it before opening the image. The stock
+display remained active. The corrected job keeps the filename read-only.
+The transfer fixture now opens the actual file passed to the updater.
+
+For this exact rejection, stay on the same receiver boot. Use Check
+transfer status to reconcile the receipt, then repeat Check factory
+version and Check firmware build before reviewing a new transfer.
+Other ambiguous attempts remain unresolved. Never retry automatically.
+Physical C01 startup, controls and recovery require separate observations.
+
 ## AC+ 0.51.36 private Max panel test
 
 The optional C01 test input is limited to private AC+ builds with Ownship.

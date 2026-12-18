@@ -11,7 +11,7 @@ async function main() {
     bindings:{up:'mode',down:'wifi',left:'none',right:'tracker.source',center:'netrunner.ip'},
     fields:['tracker.msl','none','receiver.power','receiver.frequency']};
   const stages=[], pushes=[], writes = [], transitions=[], builds=[];
-  let rejectSave = false, receiptMode='default';
+  let rejectSave = false, receiptMode='default', receiptState='verified';
   const context = boot({fetch: async (url, options) => {
     if(url==='/api/front-panel/options'){
       const body=JSON.parse(options.body);
@@ -55,7 +55,7 @@ async function main() {
       return {ok:true,json:async()=>({ok:true,state:'pending'})};
     }
     if(url==='/api/front-panel/status'){
-      return {ok:true,json:async()=>({ok:true,state:'verified',mode:receiptMode,sha256:'b'.repeat(64)})};
+      return {ok:true,json:async()=>({ok:true,state:receiptState,mode:receiptMode,sha256:'b'.repeat(64)})};
     }
     if(url==='/api/front-panel/probe'){
       assert.deepEqual(JSON.parse(options.body),{receiver,boot_id:session.boot_id,confirmed:true});
@@ -409,6 +409,18 @@ async function main() {
   deployable=true;
   await element('#checkSharedBuild').onclick();
   assert.equal(install.textContent,'Review and flash front panel — Wild');
+  assert.equal(install.disabled,false);
+  const beforeRejection=pushes.length;
+  receiptState='filename_rejected';
+  await element('#panelReceipt').onclick();
+  assert.match(element('#panelProgress').textContent,/rejected the filename/);
+  assert.equal(install.disabled,true);
+  await install.onclick();
+  assert.equal(pushes.length,beforeRejection);
+  receiptState='verified';
+  await probe.onclick();
+  assert.equal(install.disabled,true);
+  await element('#checkSharedBuild').onclick();
   assert.equal(install.disabled,false);
   accept({...ready,panel_selection_epoch:6});
   assert.equal(install.disabled,true);

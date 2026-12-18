@@ -106,8 +106,8 @@ clear_path() {
   test ! -e /etc/init.d/S99ztracker && test ! -L /etc/init.d/S99ztracker || exit 2
   test -z "$(pidof esp_upgrade tracker-ingress || true)" || exit 2
   test -d "$stage" && test -r "$stage" && test -x "$stage" || exit 2
-  for image in "$stage"/esp_fw_*_*_*.bin; do
-    if [ -e "$image" ] || [ -L "$image" ]; then exit 2; fi
+  for staged_file in "$stage"/esp_fw_*_*_*.bin; do
+    if [ -e "$staged_file" ] || [ -L "$staged_file" ]; then exit 2; fi
   done
 }
 clear_path
@@ -389,7 +389,7 @@ def _panel_transfer_job(boot_id, mode, patch, digest, *, app_digest=None):
 (
 """ + script + r"""
 test "$version" = '@PATCH@'
-image=esp_fw_1_19_0.bin
+readonly image=esp_fw_1_19_0.bin
 updater=/usr/bin/esp_upgrade
 test "$(uname -m)" = aarch64
 test -x "$updater" && test ! -L "$updater" || exit 2
@@ -1811,10 +1811,25 @@ class ReceiverService:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         with self.enrolled(target, key_type=None) as enrollment:
             reply = self._transport._run_reviewed_widget_command(enrollment,
-                f'set -eu; cd /tmp/ac-nightwitch-{transaction}; if test -f result; then cat result; else echo pending; fi', 8)
+                f"""set -eu
+cd /tmp/ac-nightwitch-{transaction}
+if ! test -f result; then echo pending; exit 0; fi
+test ! -L result && test "$(wc -c < result)" -le 80 || exit 2
+cat result
+if test -f updater.log && test ! -L updater.log && grep -qx 'RC 255' result &&
+   test ! -e esp_fw_1_19_0.bin && test ! -L esp_fw_1_19_0.bin &&
+   test ! -e /tmp/esp/lock && test ! -L /tmp/esp/lock &&
+   ! pidof esp_upgrade >/dev/null 2>&1; then
+    sha256sum updater.log
+fi""", 8)
             enrollment.check()
         if reply.get('rc') != 0:
             raise AccessDenied('PANEL_TRANSFER_UNVERIFIED')
+        # The pinned updater rejected the wildcard in 0.51.36 before opening the image.
+        # Only the exact complete log and released attempt identify that failure.
+        if reply['stdout'] == (f'VERSION {patch}\nRELEASED\nATTEMPTED\nRC 255\n'
+                '9faba035c891ddad1c137c0123e010dfb1ca301028c8ea447bbc5bd7be09f0cd  updater.log\n'):
+            return 'filename_rejected'
         report = reply['stdout'].strip()
         if report == 'pending':
             return 'pending'

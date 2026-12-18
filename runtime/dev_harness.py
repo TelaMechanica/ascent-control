@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.36'
+APP_VERSION = '0.51.37'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -8452,7 +8452,13 @@ class Handler(SimpleHTTPRequestHandler):
                         raise AccessDenied('PANEL_TRANSFER_UNVERIFIED')
                     result = service.panel_transfer_status(reviewed_target=target,
                         transaction=record['transaction'], patch=record['patch'])
-                    if result in ('verified', 'refused'):
+                    if result == 'filename_rejected':
+                        if (service.panel_updater_inventory(reviewed_target=target) or {}).get('state') != 'present':
+                            raise AccessDenied('PANEL_UART_UNAVAILABLE')
+                        _, current = service.widget_manager_session(reviewed_target=target)
+                        if current['boot_id'] != record['boot_id']:
+                            raise AccessDenied('WIDGET_BOOT_CHANGED')
+                    if result in ('verified', 'refused', 'filename_rejected'):
                         os.replace(marker, marker.with_name('panel-last-' + unit + '.json'))
                     self.json_response({'ok': True, 'state': result, 'mode': record['mode'], 'sha256': record['sha256']})
             except (ValueError, TypeError, KeyError):
