@@ -282,7 +282,7 @@ void loop() {
     ++decoded;
     const bool visible = decoded == target;
     if (media::render(clipId,decoded,visible ? rgb : nullptr) && visible) {
-      if (!intro && !tracker_provider::draw(rgb,now,hud.mode(),hud.bars()))
+      if (!intro && !tracker_provider::draw(rgb,now,hud.mode(),hud.bars(),hud.link=='2'))
         wordmark::draw(rgb,hud.mode(),hud.bars());
       if(controls.page!=menus::Idle) menus::draw(rgb,controls,hud.mode());
       display.drawRGB(rgb);

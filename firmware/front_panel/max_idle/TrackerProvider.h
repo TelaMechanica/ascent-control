@@ -183,7 +183,7 @@ inline void drawEditor(uint8_t *rgb) {
     menus::text(rgb,4,63,field.hint(),0xece3db);
 }
 
-inline bool draw(uint8_t *rgb,uint32_t now,const char *mode,int quality=-1) {
+inline bool draw(uint8_t *rgb,uint32_t now,const char *mode,int quality=-1,bool radioLinked=false) {
   using namespace tracker_radio;
   if(editing()) { drawEditor(rgb); return true; }
   const bool tracker=report.current(now);
@@ -199,22 +199,27 @@ inline bool draw(uint8_t *rgb,uint32_t now,const char *mode,int quality=-1) {
     return true;
   }
   browsing=false;
-  // Four text rows end at y=31. Never substitute a modulation index for quality.
+  // Signal uses the stock display level, never the numeric modulation index.
   const int reported=report.bars(now);
-  wordmark::signalBars(rgb,157,38,quality>=0?quality:reported);
+  const int bars=quality>=0?quality:reported;
   const uint32_t ack=peerAckAt.load();
   if(displayLines.selected() || !tracker || !fields.current(now)) {
     DisplayLines::Labels labels{};
     displayLines.format(labels,now,mode,tracker,ready,ack && now-ack<3500,
                         sources.freshCount(now),sources.streaming());
     const char *lines[4]={labels[0],labels[1],labels[2],labels[3]};
-    menus::idleLines(rgb,lines);
+    for(int row=0;row<4;++row) if(displayLines.layout()[row]==5) {
+      lines[row]="";
+      wordmark::signalBars(rgb,157,6+8*row,bars);
+    }
+    menus::idleLines(rgb,lines,radioLinked);
     return true;
   }
   const auto view=fields.scene(0,ready,ack && now-ack<3500,sources.freshCount(now),sources.streaming());
   // A three-selector bridge retains the receiver mode above its saved fields.
   const char *lines[4]={mode,view.labels[0],view.labels[1],view.labels[2]};
-  menus::idleLines(rgb,lines);
+  wordmark::signalBars(rgb,157,38,bars);
+  menus::idleLines(rgb,lines,radioLinked);
   return true;
 }
 }

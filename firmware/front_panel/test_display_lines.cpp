@@ -63,7 +63,7 @@ int main(int argc,char **argv) {
   assert(!accept(13));
   m.revision[0]=4;
   assert(accept(14) && !accept(15));
-  check(15,"NORMAL","5800 MHZ","100 MW","MCS 0",false);
+  check(15,"NORMAL","5800 MHZ","0.100 W","MCS 0",false);
   check(3514,"NORMAL","FREQ -","POWER -","MCS -");
   poll(4000);
   m.revision[0]=6; m.revision[1]=2; m.revision[2]=3; m.revision[3]=1;
@@ -133,7 +133,7 @@ int main(int argc,char **argv) {
   assert(!accept(16002));
   m.revision[17]=0;
   assert(accept(16003) && fields.serviceReady(16003));
-  check(16004,"20 DBM","MARS 2","NORMAL","FREQ -",false);
+  check(16004,"0.10 W","MARS 2","NORMAL","FREQ -",false);
   assert(!fields.serviceReady(19503));
   check(19503,"POWER -","VTX -","NORMAL","FREQ -",false);
 }

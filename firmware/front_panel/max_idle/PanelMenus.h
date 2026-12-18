@@ -228,7 +228,7 @@ inline void text(uint8_t *rgb,int x,int y,const char *value,uint32_t ink,unsigne
 }
 // Four rows of uppercase telemetry. Use the seven ink rows of the 6x10
 // terminal font and reserve one scanline between fields.
-inline void idleLines(uint8_t *rgb,const char *const (&lines)[4]) {
+inline void idleLines(uint8_t *rgb,const char *const (&lines)[4],bool radioLinked=false) {
   for(unsigned row=0;row<4;++row) {
     const char *s=lines[row];
     unsigned n=0;
@@ -240,6 +240,12 @@ inline void idleLines(uint8_t *rgb,const char *const (&lines)[4]) {
       for(unsigned y=0;y<7;++y) for(unsigned x=0;x<6;++x) {
         if(!(menuGlyphs[c-32][y+1] & (1u<<x))) continue;
         unsigned at=3*((1+8*row+y)*160+159-6*(n-i)+x);
+        if(!strcmp(s,"NORMAL") || !strcmp(s,"RELAY")) {
+          rgb[at]=radioLinked?0x6c:0xff;
+          rgb[at+1]=radioLinked?0xd3:0xff;
+          rgb[at+2]=radioLinked?0x92:0xff;
+          continue;
+        }
         rgb[at]=row?0xec:0xd9;
         rgb[at+1]=row?0xe3:0x9f;
         rgb[at+2]=row?0xdb:0x74;

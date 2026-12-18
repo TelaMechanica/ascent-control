@@ -366,8 +366,7 @@ int main(int argc,char **argv) {
     assert(!intro && clipId!=0 && clipId<19);
     uint8_t neutral[sizeof rgb]{};
     rest::apply(neutral,1,0);
-    // The idle HUD includes the quality glyph below the four rows.
-    wordmark::signalBars(neutral,157,38,hud.bars()>=0?hud.bars():tracker_provider::report.bars(nowMs));
+    // In a configured four-row layout the signal stays in its selected row.
     for(int y=0;y<80;++y)
       assert(!memcmp(rgb+480*y,neutral+480*y,3*(y<32?93:160)));
     advance(-1,6);

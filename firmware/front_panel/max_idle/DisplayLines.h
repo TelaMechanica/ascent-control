@@ -114,11 +114,20 @@ public:
         case 7: if(flags&4) snprintf(s,sizeof s,"%u MHZ",mhz);
                 else strcpy(s,"FREQ -");
                 break;
-        case 8: if(flags&8) snprintf(s,sizeof s,"%u MW",mw);
-                else if((flags&1) && unit==1) snprintf(s,sizeof s,"PWR RAW %u",unsigned(uint8_t(power)));
-                else if(unit==2) snprintf(s,sizeof s,"%d DBM",int(int8_t(power)));
-                else strcpy(s,"POWER -");
-                break;
+        case 8: {
+          // Convert a verified local setting only. A raw power code has no units.
+          int dbm=int(int8_t(power));
+          if(flags&8) snprintf(s,sizeof s,"%u.%03u W",mw/1000,mw%1000);
+          else if(unit==2 && dbm>=0 && dbm<=40) {
+            unsigned milli=unsigned(lround(pow(10.,dbm/10.)));
+            if(milli<100) snprintf(s,sizeof s,"0.%03u W",milli);
+            else {
+              unsigned hundredths=unsigned(lround(pow(10.,dbm/10.)/10.));
+              snprintf(s,sizeof s,"%u.%02u W",hundredths/100,hundredths%100);
+            }
+          } else strcpy(s,"POWER -");
+          break;
+        }
         case 9: strcpy(s,nickname[0]?nickname:"VTX -"); break;
         default: s[0]=0;
       }
