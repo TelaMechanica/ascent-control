@@ -73,7 +73,7 @@ def provision(service, receiver, binding, boot, receipt, path, *, expected=None)
             check()
             enrollment.check()
             reply = service._transport._run_reviewed_widget_command(
-                enrollment, script, 90 if payload else 12,
+                enrollment, script, 60 if payload else 12,
                 **({'source_data': payload} if payload else {}))
             enrollment.check()
             check()

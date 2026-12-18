@@ -57,6 +57,7 @@ def test_max_bound_single_upload(monkeypatch, component, variant, board):
     uploads = []
 
     def command(enrollment, script, timeout, *, source_data=None):
+        assert timeout + 5 <= 70  # Service channel includes the transport margin.
         nonlocal state
         if source_data is not None:
             assert files.verified_upload(script, source_data) and BOOT in script

@@ -1460,7 +1460,7 @@
     },
     {
       "bytes": 4385,
-      "sha256": "92b0321682ebc89d2d0480b78c4aa5297ad16717d299677e9d91bf7fcafaba5b",
+      "sha256": "9882657a1c58aca81fd36c4f2a27c04c61e06ed22b01e66d08bdb6d4cf3e8edf",
       "source": "ascent_core/panel_status.py",
       "target": "ascent_core/panel_status.py"
     },
@@ -1544,7 +1544,7 @@
     "ascent_core/ownship_startup.py": "555d928696d24b99e0edc9b0d590b9c4d12619f44f79f638b65f3d7a7adef8af",
     "ascent_core/ownship_vrx.py": "a68999e71d6929dbb219558557cd9a82785825bc8c9f05a3561356bf05b44fc7",
     "ascent_core/packages.py": "de12022f2d3ed772b78fc888f7aff687a9661405b80cc8ed3f68a11327a95246",
-    "ascent_core/panel_status.py": "92b0321682ebc89d2d0480b78c4aa5297ad16717d299677e9d91bf7fcafaba5b",
+    "ascent_core/panel_status.py": "9882657a1c58aca81fd36c4f2a27c04c61e06ed22b01e66d08bdb6d4cf3e8edf",
     "ascent_core/picker_unload.py": "cd9af157d8f2cb86a54a5aa39d0682f1071448862e1791d596f338f6a6aba838",
     "ascent_core/receiver_clock.py": "675a00788715cb12b8b8e927e9feb82268e99180d5d013aaeba771958954fa19",
     "ascent_core/receiver_profiles.py": "f00daa8124b0735b83854a82020c3ad430466b1bb1122eb5c00203b3fdf9a7b8",
@@ -1889,7 +1889,7 @@
     "tests/test_ownship_settings.py": "e44e35008699130f022110f6771d5dcff6c8c8d5bf0c548feb6b76868ba79ca1",
     "tests/test_ownship_startup.py": "c80a34d0613d13a8d8973e8f6a933c8b290498056fbf586dfbbe4deafb685097",
     "tests/test_packages.py": "125a4886498f5b832f32963b3444ce66b379e90e3d498995543ad87311de33f4",
-    "tests/test_panel_status.py": "b0ad2b5751fb1c52ff62f32e6b88dbf893c2ff0dff94de732eb5a86282f3ac6f",
+    "tests/test_panel_status.py": "8739307a27c9c4b230de03a6b118698514c9c195a21cd86d5a8c1724c1fc4e1b",
     "tests/test_phase475_hid_encoding.py": "eed233b67a0f9da44121df096f332e0311a22d7a84a8a02919f4ab67fde45081",
     "tests/test_picker_layout_recovery.py": "4d767c25ca892941f41299daeb29b1158a797255698809024ae85228b3d6b485",
     "tests/test_portable_ecdsa_routing.py": "90c667c47305dab85fa8c6fe3b2ed141adba1abd40b815c2f785b2a8105a3227",
