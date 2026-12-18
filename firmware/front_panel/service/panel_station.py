@@ -151,9 +151,9 @@ def _decode_frequency(packet, *, tagged=False):
             or (not tagged and any(header[9:13]))
             or header[17] != checksum or packet[-1] != 0xbb):
         return None
-    # Local Ground TX centre at +12 in kHz. Peer (+76) is a different
-    # direction. Follow the receiver's integer MHz display conversion.
-    mhz = struct.unpack_from('<I', packet, 18 + 12)[0] // 1000
+    # Aircraft video downlink uses peer TX at +12 in the second 76-byte
+    # record. Follow the receiver's integer MHz display conversion.
+    mhz = struct.unpack_from('<I', packet, 18 + 76 + 12)[0] // 1000
     return mhz if 0 < mhz < 65535 else None
 
 
@@ -517,4 +517,3 @@ def replace_peer(panel, expected, candidate):
     if latest != dict(panel=panel.upper(), peer=candidate.upper()):
         raise RuntimeError('Replacement readback differs')
     return latest
-
