@@ -1,5 +1,9 @@
 # Current status
 
+## AC+ 0.51.38 Picker test
+
+Admit Picker 1.2.20 from 561a97e alongside 1.2.19. The Max receiver files are unchanged. Test applying a hidden rack with Nickname only saved and RC disabled. Physical switching and live identity require separate checks.
+
 ## AC+ 0.51.37 panel transfer test
 
 On Ascent VRX Max WF 19.2.17, holding Left at power-on was followed by

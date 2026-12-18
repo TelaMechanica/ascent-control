@@ -70,6 +70,7 @@ PICKER_RELEASE = PairedRelease(
 
 # Keep old views identifiable, but never give a legacy unload provider write access.
 _PICKER_MAX_PRESENTATIONS = {
+    'ascent-picker-bench-561a97e.zip': '4434d3d7642f91c1cf6c33995af8131b081cc13a166d3913c36a93189f72b898',
     'ascent-picker-bench-ac42867.zip': 'de5c188e64eb99752b063076e6bd215cbc533084c06f9e8e0a4b1993dd030e3e',
     'ascent-picker-bench-00540ac.zip': '351558ae99faa4424dcf92fb37df9c71ba8652a05c8c4004d6a3ccf53a7fcfa1',
     'ascent-picker-bench-fada315.zip': '99d976beccc28a1c414037c889001bf3f5a142e361c19cacd8346b0042208ec7',
@@ -99,6 +100,8 @@ EXTRA_RELEASES = {}
 
 def releases():
     return {PICKER_RELEASE.version: PICKER_RELEASE,
+            '1.2.20': replace(PICKER_RELEASE, version='1.2.20',
+                                     provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-561a97e.zip']),
             CLASSIC_VERSION: replace(PICKER_RELEASE, version=CLASSIC_VERSION,
                                      provider_sha256=_PICKER_MAX_PRESENTATIONS['ascent-picker-bench-ac42867.zip']),
             '1.2.18': replace(PICKER_RELEASE, version='1.2.18',

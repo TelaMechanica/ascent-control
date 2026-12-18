@@ -199,7 +199,7 @@ def support_archives(filename, *, bundled=False):
     from .picker_unload import (CLASSIC_ARCHIVES as PICKER_STARTUP, CLASSIC_PICKER_KIT,
                                 CLASSIC_STARTUP_KIT, CLASSIC_STARTUP_WORKER, LEGACY_ARCHIVES)
     if bundled:
-        for widget, current in (('picker', '1.2.19'), ('mapster', '1.2.9'), ('netrunner', '2.10.20')):
+        for widget, current in (('picker', '1.2.20'), ('mapster', '1.2.9'), ('netrunner', '2.10.20')):
             prefix = f'ascent-{widget}-'
             if filename.startswith(prefix) and filename.endswith('.zip'):
                 if _version(filename[len(prefix):-4]) > _version(current):
@@ -235,7 +235,7 @@ def support_archives(filename, *, bundled=False):
                 'classic-usb-client-v1.zip': '1e0319c8eaab7bdf0cc5efbd7a5c67879897c815e27c145f185d55b9f20f14f5'}
     if filename in ('ascent-netrunner-2.10.13.zip', 'ascent-netrunner-2.10.14.zip'):
         return {'classic-usb-policy-v1.zip': '31d779e7f086450df1e5f63518d2cf10415bbbd476dfc37ea6316e56ddfe2db1'}
-    if filename == 'ascent-picker-1.2.19.zip':
+    if filename in ('ascent-picker-1.2.19.zip', 'ascent-picker-1.2.20.zip'):
         from .picker_unload import OSD_ARCHIVES
         return {**support_archives('ascent-picker-1.2.18.zip'), **OSD_ARCHIVES}
     if filename in ('ascent-picker-1.2.13.zip', 'ascent-picker-1.2.14.zip', 'ascent-picker-1.2.15.zip', 'ascent-picker-1.2.17.zip', 'ascent-picker-1.2.18.zip'):
