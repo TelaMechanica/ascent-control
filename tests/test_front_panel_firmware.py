@@ -241,3 +241,23 @@ def test_c01_choices_survive_preview_and_change_without_a_new_image(tmp_path, mo
         if draft != before:
             with pytest.raises(ValueError,match='changed'):
                 fw.preview_shared('C01',before)
+
+
+def test_c01_test_package_requires_edition_opt_in_and_exact_template(tmp_path, monkeypatch):
+    from ascent_core import service_receiver as receiver
+    image = tmp_path / 'runtime/panel-templates/C01.bin'
+    image.parent.mkdir(parents=True)
+    image.write_bytes(b'x' * 1125552)
+    digest = hashlib.sha256(image.read_bytes()).hexdigest()
+    marker = tmp_path / 'ascent_c01_test.txt'
+    edition = tmp_path / 'ascent_edition.txt'
+    edition.write_bytes(b'acplus')
+    monkeypatch.setattr(receiver, '_C01_TEMPLATE', digest)
+    assert not receiver._c01_test_package(tmp_path)
+    marker.write_bytes(digest.encode())
+    assert receiver._c01_test_package(tmp_path)
+    edition.write_bytes(b'ac')
+    assert not receiver._c01_test_package(tmp_path)
+    edition.write_bytes(b'acplus')
+    image.write_bytes(b'y' * 1125552)
+    assert not receiver._c01_test_package(tmp_path)

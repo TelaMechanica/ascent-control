@@ -83,7 +83,28 @@ def expected_files(profile,dependencies):
     return expected
 
 
-def verify(root,reference,phase):
+def panel_files(root, profile, enabled):
+    marker = root / 'ascent_c01_test.txt'
+    if not enabled:
+        if marker.exists():
+            raise ValueError('Unexpected private panel marker')
+        return set()
+    pin = "ca92e7872a9c166355a9f8accea755502462b3cd850694054849ee99c716ed4b"
+    modules = profile['panel_overlay_sources']
+    if set(modules) != {'runtime/front_panel_firmware.py', 'runtime/tracker_pairing.py', 'runtime/panel_mapster.py'}:
+        raise ValueError('Unexpected panel helpers')
+    plain(marker)
+    if marker.read_bytes() != pin.encode('ascii') or (root / 'ascent_edition.txt').read_bytes() != b'acplus':
+        raise ValueError('Expected a private AC+ test package')
+    files = {**modules, 'runtime/panel-templates/C01.bin': pin}
+    for name, digest in files.items():
+        plain(root / name)
+        if sha(root / name) != digest:
+            raise ValueError('Panel payload differs: ' + name)
+    return set(files)
+
+
+def verify(root,reference,phase,*,c01_test=False):
     root=Path(root).resolve();reference=Path(reference).resolve()
     profile=json.loads((reference/'release/public-payload.json').read_text())
     deps=json.loads((reference/'release/dependencies.json').read_text())
@@ -117,6 +138,8 @@ def verify(root,reference,phase):
     runtime=root/'runtime'
     actual={p.relative_to(root).as_posix() for p in runtime.rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix!='.pyc'}
     wanted={p for p in expected if p.startswith('runtime/')}
+    if phase=='publish':
+        wanted.update(panel_files(root, profile, c01_test))
     if phase=='publish' and actual!=wanted:raise ValueError('Published runtime inventory differs from the public allowlist')
     for path in runtime.glob('*.py'):
         if path.stem.startswith(BLOCKED):raise ValueError('Private runtime module present')
@@ -150,7 +173,7 @@ def verify(root,reference,phase):
         hdpro=builder.preflight(target='hdpro')
         if hdpro.get('can_build') or hdpro.get('error')!='HDPRO_BUILD_WITHHELD':raise ValueError('HD Pro build hold is not enforced')
     return {'version':profile['version'],'release_channel':profile.get('release_channel'),'payload_files':len(expected),'camera_payloads':19,
-            'hdpro':'image build withheld; prior tester payload has confirmed defects','private_runtime_modules':0,'wsl_required':False}
+            'hdpro':'image build withheld; prior tester payload has confirmed defects','private_runtime_modules':3 if c01_test else 0,'wsl_required':False}
 
 
 def main():
@@ -158,8 +181,9 @@ def main():
     parser.add_argument('--root',type=Path,required=True)
     parser.add_argument('--reference',type=Path,default=Path(__file__).resolve().parents[1])
     parser.add_argument('--phase',choices=('source','publish'),required=True)
+    parser.add_argument('--c01-test',action='store_true')
     args=parser.parse_args()
-    print(json.dumps(verify(args.root,args.reference,args.phase)))
+    print(json.dumps(verify(args.root,args.reference,args.phase,c01_test=args.c01_test)))
 
 
 if __name__=='__main__':main()

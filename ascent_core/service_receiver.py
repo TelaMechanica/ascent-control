@@ -43,7 +43,25 @@ _PANEL_RECOVERY_READ = _TRACKER_PAIRING_READ.replace('panel_station.read_pairing
 
 # Only the private release build may pin exact (costume, factory, running
 # application SHA-256) tuples. Template hashes and local previews are ineligible.
-_APPROVED_PANEL_OPTIONS = frozenset()
+_C01_TEMPLATE = "ca92e7872a9c166355a9f8accea755502462b3cd850694054849ee99c716ed4b"
+_C01_APP = "e6fc17a9d8a6d6ab98f037c1298d684c484312072e32e80ec58ffe05d7a4394e"
+
+
+def _c01_test_package(root):
+    """Only the private Max test package carries both the opt-in and fixed image."""
+    try:
+        if ((root / 'ascent_edition.txt').read_bytes() != b'acplus'
+                or (root / 'ascent_c01_test.txt').read_bytes() != _C01_TEMPLATE.encode('ascii')):
+            return False
+        image = root / 'runtime/panel-templates/C01.bin'
+        return (image.stat().st_size == 1125552 and not image.is_symlink()
+                and hashlib.sha256(image.read_bytes()).hexdigest() == _C01_TEMPLATE)
+    except OSError:
+        return False
+
+
+_APPROVED_PANEL_OPTIONS = (frozenset(('C01', version, _C01_APP) for version in ('1.18.4', '1.18.5'))
+                           if _c01_test_package(Path(__file__).resolve().parents[1]) else frozenset())
 _PANEL_STATION_SHA256 = '7431bfefb02b3fb7a1614bca6aa4fbbea148f1e82263a24cfd3a178dff816e03'
 
 

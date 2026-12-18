@@ -13,6 +13,7 @@ param(
   # Supplied separately by the private AC+ release builder. Never fetch
   # private assets into a public workflow or include them in the base edition.
   [string]$OwnshipArchive,
+  [string]$C01TestImage,
   [string]$DependencyCache,
   [int]$BuildRevision=1,
   [switch]$PublishOnly
@@ -48,6 +49,14 @@ foreach($required in @('python.exe','pythonw.exe','python312.zip','python312._pt
  if(-not $payloadSpec.dependencies.pyembed.PSObject.Properties[$required]){throw ('Embedded Python pin is missing: '+$required)}
 }
 if(-not $payloadSpec.dependencies.gstreamer.PSObject.Properties['bin/gstreamer-1.0-0.dll']){throw 'Pinned media runtime inventory is missing'}
+$panelVerify=@()
+if($C01TestImage){
+ if($Edition -ne 'acplus' -or -not $OwnshipArchive){throw 'C01 qualification requires private AC+ with Ownship'}
+ $C01TestImage=(Resolve-Path -LiteralPath $C01TestImage).ProviderPath
+ $panelPin='ca92e7872a9c166355a9f8accea755502462b3cd850694054849ee99c716ed4b'
+ if((Get-FileHash -LiteralPath $C01TestImage -Algorithm SHA256).Hash -ne $panelPin){throw 'C01 template mismatch'}
+ $panelVerify=@('--c01-test')
+}
 $version=$payloadSpec.version
 if($payloadSpec.release_channel -eq 'internal-development'){throw 'Internal development source is not approved for an MSI release; complete the publication review first'}
 if($BuildRevision -lt 1 -or $BuildRevision -gt 65535){throw 'BuildRevision must be between 1 and 65535'}
@@ -130,8 +139,18 @@ try{
   New-Item -ItemType Directory -Path (Join-Path $publish 'services')|Out-Null
   Copy-Item -LiteralPath $OwnshipArchive -Destination (Join-Path $publish $ownshipRelative)
  }
+ if($C01TestImage){
+  foreach($name in @('runtime/front_panel_firmware.py','runtime/panel_mapster.py','runtime/tracker_pairing.py')){
+   $helper=Join-Path $repo $name
+   if((Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash -ne $payloadSpec.panel_overlay_sources.$name){throw ('Panel helper mismatch: '+$name)}
+   Copy-Item -LiteralPath $helper -Destination (Join-Path $publish $name)
+  }
+  New-Item -ItemType Directory -Path (Join-Path $publish 'runtime/panel-templates')|Out-Null
+  Copy-Item -LiteralPath $C01TestImage -Destination (Join-Path $publish 'runtime/panel-templates/C01.bin')
+  [IO.File]::WriteAllText((Join-Path $publish 'ascent_c01_test.txt'),$panelPin)
+ }
  Test-OwnshipPayload $publish
- & (Join-Path $publish 'pyembed\python.exe') -I (Join-Path $source 'tools\verify_public_build.py') --root $publish --reference $source --phase publish
+ & (Join-Path $publish 'pyembed\python.exe') -I (Join-Path $source 'tools\verify_public_build.py') --root $publish --reference $source --phase publish @panelVerify
  if($LASTEXITCODE -ne 0){throw 'Published public payload verification failed'}
  & (Join-Path $source 'tools\Test-GStreamerPayload.ps1') -StageDir (Join-Path $publish 'gstreamer')
  if($LASTEXITCODE -ne 0){throw 'Published media runtime validation failed'}
@@ -167,13 +186,14 @@ foreach($file in Get-ChildItem -LiteralPath $publish -Recurse -File){
  if(-not(Test-Path -LiteralPath $other) -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $other -Algorithm SHA256).Hash){throw ('Extracted payload mismatch: '+$relative)}
  $count++
 }
-& (Join-Path $payload 'pyembed\python.exe') -I (Join-Path $source 'tools\verify_public_build.py') --root $payload --reference $source --phase publish
+& (Join-Path $payload 'pyembed\python.exe') -I (Join-Path $source 'tools\verify_public_build.py') --root $payload --reference $source --phase publish @panelVerify
 if($LASTEXITCODE -ne 0){throw 'Extracted public payload verification failed'}
 New-Item -ItemType Directory -Force -Path $OutputDir|Out-Null
 $final=Join-Path $OutputDir (Split-Path -Leaf $msi)
 if(Test-Path -LiteralPath $final){throw 'Preserve the existing MSI; select another output directory'}
 Copy-Item -LiteralPath $msi -Destination $final
 $record=[ordered]@{edition=$Edition;source_commit=$sourceCommit;version=$version;file_version=$fileVersion;msi=$final;bytes=(Get-Item -LiteralPath $final).Length;sha256=(Get-FileHash -LiteralPath $final -Algorithm SHA256).Hash.ToLowerInvariant();verified_payload_files=$count;extracted_payload=$payload;work=$WorkDir;installed=$false;hardware_executed=$false;signed=$false}
+if($C01TestImage){$record.c01_test_sha256=$panelPin}
 if($OwnshipArchive){$record.ownship_sha256=$ownshipPin}
 $record|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $OutputDir ('public-msi-build-result-'+$Edition+'.json'))
 Write-Host ($record|ConvertTo-Json -Compress)

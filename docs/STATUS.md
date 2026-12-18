@@ -1,5 +1,15 @@
 # Current status
 
+## AC+ 0.51.36 private Max panel test
+
+The optional C01 test input is limited to private AC+ builds with Ownship.
+The builder checks the fixed image and three helpers at publication and
+extraction. The test package supports explicit C01 review and settings
+readback on recognized factory versions. Physical recovery, installation,
+animation, five button actions and four display lines remain unverified.
+Mapster stored map selection still requires panel integration. Picker rack
+selection is exploratory. No firmware or private artwork is distributed here.
+
 ## AC+ 0.51.35 background staging
 
 Ascent VRX Ground 19.2.17 can stage a verified JPEG on a writable microSD

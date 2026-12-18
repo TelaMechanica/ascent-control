@@ -174,7 +174,10 @@ _SHARED_DIR = Path(__file__).with_name("panel-templates")
 
 
 # Only exact template revisions approved for deployment can leave the desktop.
-_RELEASED_TEMPLATES = {}
+from ascent_core.service_receiver import _C01_TEMPLATE, _c01_test_package
+
+_RELEASED_TEMPLATES = ({"C01": _C01_TEMPLATE}
+                       if _c01_test_package(Path(__file__).resolve().parents[1]) else {})
 
 
 def _shared_image(costume, bindings):
