@@ -6,6 +6,7 @@
 #include "DisplayLines.h"
 #include "BootGate.h"
 #include "PanelMenus.h"
+#include "Wordmark.h"
 
 namespace tracker_provider {
 static PanelReport report;
@@ -145,7 +146,8 @@ struct MenuSession {
       return controls.page==menus::Idle;
     }
     if(tracker && !editing() && !browsing) return true;
-    if(action==11 && !tracker) controls.openIp(key,now);
+    if((action==12 || action==13) && !tracker) controls.openWidget(key,action,now);
+    else if(action==11 && !tracker) controls.openIp(key,now);
     else if(!input(now,action,key,held))
       controls.key(static_cast<menus::Key>(action),mode,now,key);
     return tracker && !editing() && !browsing;
@@ -181,7 +183,7 @@ inline void drawEditor(uint8_t *rgb) {
     menus::text(rgb,4,63,field.hint(),0xece3db);
 }
 
-inline bool draw(uint8_t *rgb,uint32_t now,const char *mode) {
+inline bool draw(uint8_t *rgb,uint32_t now,const char *mode,int quality=-1) {
   using namespace tracker_radio;
   if(editing()) { drawEditor(rgb); return true; }
   const bool tracker=report.current(now);
@@ -197,6 +199,9 @@ inline bool draw(uint8_t *rgb,uint32_t now,const char *mode) {
     return true;
   }
   browsing=false;
+  // Four text rows end at y=31. Never substitute a modulation index for quality.
+  const int reported=report.bars(now);
+  wordmark::signalBars(rgb,157,38,quality>=0?quality:reported);
   const uint32_t ack=peerAckAt.load();
   if(displayLines.selected() || !tracker || !fields.current(now)) {
     DisplayLines::Labels labels{};

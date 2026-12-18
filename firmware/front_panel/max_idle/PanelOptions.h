@@ -11,8 +11,8 @@ struct Values {
   uint8_t rows[4];
   bool valid() const {
     for(auto key:keys)
-      if(key && key!=2 && key!=3 && key!=4 && key!=6 && key!=10 && key!=11) return false;
-    for(auto row:rows) if(row>8) return false;
+      if(key && key!=2 && key!=3 && key!=4 && key!=6 && key!=10 && key!=11 && key!=12 && key!=13) return false;
+    for(auto row:rows) if(row>9) return false;
     return true;
   }
 };

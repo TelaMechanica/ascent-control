@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "NicWire.h"
+#include "PanelActions.h"
 #include "MenuFont.h"
 
 namespace menus {
@@ -61,10 +62,16 @@ struct FieldKeys {
            entry==Left?"Up/down    Right back":"Up/down     Left back";
   }
 };
-enum Page { Idle, Mode, Nics, Wifi, NetRunnerIp };
+enum Page { Idle, Mode, Nics, Wifi, NetRunnerIp, Mapster, Picker };
 class Controls {
  public:
   FieldKeys field;
+  Action action;
+  void openWidget(Key key,unsigned id,uint32_t now) {
+    close(); field.open(key); touched=now;
+    page=id==12?Mapster:Picker;
+    action.open(id);
+  }
   Page page=Idle;
   unsigned item=0;
   bool password=false, wifiPending=false, wifiValid=false, wifiRequested=false, passwordRead=false, ssidHex=false;
@@ -98,7 +105,7 @@ class Controls {
     return empty;
   }
   void close() {
-    page=Idle; notice=nullptr; item=0; password=wifiPending=wifiValid=wifiRequested=passwordRead=ssidHex=false;
+    action.clear(); page=Idle; notice=nullptr; item=0; password=wifiPending=wifiValid=wifiRequested=passwordRead=ssidHex=false;
     wifiState='?'; wifiPos=0; memset(wifiLine,0,sizeof(wifiLine));
     memset(ssid,0,sizeof(ssid)); memset(pass,0,sizeof(pass));
   }
@@ -107,12 +114,13 @@ class Controls {
     touched=now;
     if(page==Idle) {
       field.open(physical==None?key:physical);
-      if(key==Left) { page=Mode; item=!strcmp(current,"RELAY"); }
+      if(key==Left) { page=Mode; item=!strcmp(current,"RELAY"); action.open(3,item); }
       if(key==Right) { page=Nics; item=0; }
       if(key==Down) { page=Wifi; }
     } else if(key==field.back()) close();
     else if(key==field.previous() || key==field.next()) {
-      if(page==Mode) { item^=1; notice=nullptr; }
+      if(page==Mode) { if(!action.applying) { item^=1; action.open(3,item); notice=nullptr; } }
+      else if(page==Mapster || page==Picker) action.move(key==field.previous()?-1:1);
       else if(page==Nics || page==NetRunnerIp) {
         const unsigned count=addressCount();
         if(count) item=(item%count + (key==field.previous()?count-1:1))%count;
@@ -122,8 +130,10 @@ class Controls {
         password=!password; wifiRequested=password && !statusOnly && wifiState=='A'; wifiPending=passwordRead=false;
         memset(pass,0,sizeof(pass));
       }
-    } else if(page==Mode && key==Center)
-      notice=!strcmp(current,item?"RELAY":"NORMAL")?"Already active":"Use stock mode control";
+    } else if(action.kind && key==Center) {
+      action.press(now);
+      notice=action.review?"IN again to reboot":action.state==Action::Selected?"Already active":"Checking receiver";
+    }
   }
   bool requestWifi(uint32_t now) {
     if(!wifiRequested || page!=Wifi) return false;
@@ -188,6 +198,8 @@ class Controls {
   }
   void tick(uint32_t now) {
     interfaces.tick(now);
+    action.tick(now);
+    if(action.applying) touched=now;
     if(page!=Idle && now-touched>=20000) close();
     if(wifiPending && now-requested>=4000) { wifiPending=false; resetWifiLine(); }
     // SSID heartbeats must never extend the lifetime of a previously read AP password.
@@ -247,7 +259,21 @@ inline void draw(uint8_t *rgb,const Controls &c,const char *mode) {
     text(rgb,5,20,c.item?"  NORMAL":"> NORMAL",c.item?dim:0xffffff);
     text(rgb,5,31,c.item?"> RELAY":"  RELAY",c.item?0xffffff:dim);
     char active[24]; snprintf(active,sizeof(active),"Active  %s",mode);
-    text(rgb,5,49,c.notice?c.notice:active,dim);
+    const auto &a=c.action;
+    text(rgb,5,44,active,dim);
+    text(rgb,5,55,a.review?"IN again to reboot":a.applying?"Applying mode...":
+         *a.detail?a.detail:c.notice?c.notice:"Checking receiver",a.review?copper:dim);
+    text(rgb,5,67,c.field.hint(),dim);
+  } else if(c.page==Mapster || c.page==Picker) {
+    const auto &a=c.action;
+    char title[26];
+    snprintf(title,sizeof title,"%s  %u/%u",c.page==Picker?"Picker":"Mapster",a.count?a.index+1:0,a.count);
+    text(rgb,5,2,title,copper);
+    text(rgb,5,14,c.page==Picker?"Last selection":"Active map",dim);
+    text(rgb,5,24,*a.active?a.active:"-",0xffffff);
+    text(rgb,5,37,*a.choice?a.choice:a.state==Action::Loading?"Reading...":"-",copper);
+    text(rgb,5,51,a.review?(c.page==Picker?"Powered on? IN to switch":"IN again to load map"):
+         a.applying?"Waiting for readback":a.detail,a.review?0xffffff:dim);
     text(rgb,5,67,c.field.hint(),dim);
   } else if(c.page==Nics || c.page==NetRunnerIp) {
     text(rgb,5,3,c.page==Nics?"IP addresses":"NetRunner IP",copper);

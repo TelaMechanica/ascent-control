@@ -146,7 +146,7 @@ void testOptions() {
   q[10]^=1;exchange(2);q[10]^=1;
   q[16]^=1;exchange(3);q[16]^=1;
   q[28]=1;exchange(1);
-  q[28]=3;q[36]=9;exchange(1);
+  q[28]=3;q[36]=10;exchange(1);
   assert(!commits);
   const uint8_t next[]={3,6,10,11,2,5,2,4,7};
   memcpy(q+28,next,9);
@@ -366,6 +366,8 @@ int main(int argc,char **argv) {
     assert(!intro && clipId!=0 && clipId<19);
     uint8_t neutral[sizeof rgb]{};
     rest::apply(neutral,1,0);
+    // The idle HUD includes the quality glyph below the four rows.
+    wordmark::signalBars(neutral,157,38,hud.bars()>=0?hud.bars():tracker_provider::report.bars(nowMs));
     for(int y=0;y<80;++y)
       assert(!memcmp(rgb+480*y,neutral+480*y,3*(y<32?93:160)));
     advance(-1,6);

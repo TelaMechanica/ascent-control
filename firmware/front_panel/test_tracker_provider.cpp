@@ -69,8 +69,20 @@ int main(){
   deliver(layout,1104);
   uint8_t rgb[160*80*3]{};
   assert(t::draw(rgb,1104,"RELAY"));
+  // The initial report has no fresh quality. Only the unavailable dash is lit.
+  assert(rgb[(160*36+157)*3]==0x99);
+  for(int level=0;level<=4;++level) {
+    memset(rgb,0,sizeof rgb);
+    assert(t::draw(rgb,1104,"RELAY",level));
+    for(int i=0;i<4;++i) {
+      const auto at=(160*38+147+3*i)*3;
+      assert(rgb[at]==(i<level?0x6c:0x77));
+      assert(rgb[at+1]==(i<level?0xd3:0x7c));
+      assert(!rgb[at-160*3*(2+i)]);
+    }
+  }
   bool seen[4]{};
-  for(int y=0;y<80;++y) for(int x=0;x<160;++x)
+  for(int y=0;y<32;++y) for(int x=0;x<160;++x)
     if(rgb[(160*y+x)*3]) { assert(x>=110 && y>=1 && y<32 && y%8); seen[y/8]=true; }
   for(bool ink:seen) assert(ink);
   assert(t::input(1110,6,menus::Up,1) && t::browsing);

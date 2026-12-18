@@ -133,7 +133,7 @@ menus::Key pollJoystick(uint32_t now) {
 }
 boot::Gate gate;
 bool receiverReady(uint32_t now) {
-  return gate.ready() || tracker_provider::report.current(now);
+  return gate.ready() || tracker_provider::report.current(now) || tracker_provider::displayLines.serviceReady(now);
 }
 panel_options::Controller options;
 panel_options::Store optionStore;
@@ -174,6 +174,14 @@ void pollStatus(uint32_t now) {
     const bool binary = uartFrames.active() || c == 0xfe;
     boot::Reply reply;
     if (uartFrames.feed(c, now, reply)) {
+      if(reply.opcode==0xfa) {
+        tracker_provider::displayLines.measurement(now,reply.nonce,reply.length);
+        continue;
+      }
+      if(reply.opcode==0xf9) {
+        controls.action.reply(reply.nonce,reply.length,now);
+        continue;
+      }
       if(reply.opcode==panel_options::requestOpcode) {
         handleOptions(reply);
         continue;
@@ -194,7 +202,7 @@ void pollStatus(uint32_t now) {
         continue;
       }
       tracker_provider::receive(reply,now);
-      if (gate.ready() && reply.opcode==0x83) hud.reply(reply.first,reply.length,now);
+      if ((gate.ready() || tracker_provider::displayLines.serviceReady(now)) && reply.opcode==0x83) hud.reply(reply.first,reply.length,now);
       gate.receive(reply, now);
     }
     if (binary) { pos = hud.pos = 0; controls.interfaces.resetLine(); controls.resetWifiLine(); continue; }
@@ -209,11 +217,16 @@ void pollStatus(uint32_t now) {
       pos = 0;
     }
   }
+  controls.action.send(Serial1,now);
   tracker_provider::poll(now);
-  if(tracker_provider::report.current(now)) return;
-  uint8_t op = gate.request(now);
-  if(gate.ready() && controls.requestWifi(now)) op=0x33;
-  else if (gate.ready() && hud.request(now)) op=3;
+  const bool coordinated=tracker_provider::displayLines.serviceReady(now);
+  uint8_t op=0;
+  if((coordinated || gate.ready()) && controls.requestWifi(now)) op=0x33;
+  else if(coordinated && hud.request(now)) op=3;
+  else if(!coordinated && !tracker_provider::report.current(now)) {
+    op=gate.request(now);
+    if(gate.ready() && hud.request(now)) op=3;
+  }
 
   if (op) {
     const uint8_t request[] = {0xfe,0xef,op,0,0,0,0,13,10};
@@ -269,7 +282,7 @@ void loop() {
     ++decoded;
     const bool visible = decoded == target;
     if (media::render(clipId,decoded,visible ? rgb : nullptr) && visible) {
-      if (!intro && !tracker_provider::draw(rgb,now,hud.mode()))
+      if (!intro && !tracker_provider::draw(rgb,now,hud.mode(),hud.bars()))
         wordmark::draw(rgb,hud.mode(),hud.bars());
       if(controls.page!=menus::Idle) menus::draw(rgb,controls,hud.mode());
       display.drawRGB(rgb);

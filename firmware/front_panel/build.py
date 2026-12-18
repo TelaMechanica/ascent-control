@@ -67,7 +67,7 @@ def stage(work, costume, tracker, nightwitch):
     expected = set('''
         BootGate.h BuildReceipt.h C01Media.h C02Media.h Decoder.c Decoder.h
         DisplayLines.h OptionsStore.h PanelOptions.h FactoryRequest.h JoystickProfile.h MenuFont.h NicWire.h PanelDisplay.h
-        PanelMenus.h PanelPairing.h PairingRadio.h PanelStatus.h StatusWire.h Timeline.h TrackerProvider.h
+        PanelActions.h PanelMenus.h PanelPairing.h PairingRadio.h PanelStatus.h StatusWire.h Timeline.h TrackerProvider.h
         Wordmark.h max_idle.ino
     '''.split())
     if {p.name for p in sources.iterdir()} != expected:

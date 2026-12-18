@@ -28,6 +28,18 @@ inline uint16_t letter(char c) {
     default:  return glyph(6,1,2,0,2);
   }
 }
+inline void signalBars(uint8_t *rgb,int right,int baseline,int level) {
+  if(level<0 || level>4) {
+    for(int i=0;i<4;++i) pixel(rgb,right-i,baseline-2,0x999d9e);
+    return;
+  }
+  for(int bar=0;bar<4;++bar) {
+    const int height=2+bar;
+    const uint32_t color=bar<level ? 0x6cd392 : 0x777c80;
+    for(int y=0;y<height;++y) for(int dx=0;dx<2;++dx)
+      pixel(rgb,right-10+3*bar+dx,baseline-y,color);
+  }
+}
 inline void draw(uint8_t *rgb,const char *mode,int level) {
   constexpr int right=157;
   for(int y=0;y<5;++y) for(int x=0;x<59;++x)
@@ -51,15 +63,6 @@ inline void draw(uint8_t *rgb,const char *mode,int level) {
     }
     --x;
   }
-  if(level<0) {
-    for(int i=0;i<4;++i) pixel(rgb,right-i,19,0x999d9e);
-    return;
-  }
-  for(int bar=0;bar<4;++bar) {
-    const int height=2+bar;
-    const uint32_t color=bar<level ? 0x6cd392 : 0x777c80;
-    for(int y=0;y<height;++y) for(int dx=0;dx<2;++dx)
-      pixel(rgb,right-10+3*bar+dx,21-y,color);
-  }
+  signalBars(rgb,right,21,level);
 }
 }

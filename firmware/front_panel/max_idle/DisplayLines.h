@@ -13,6 +13,11 @@ class DisplayLines {
   uint8_t ids[4]={4,7,8,5};
   uint8_t flags=0, mcs=0;
   unsigned mhz=0, mw=0;
+  int nextPower=-1, power=-1;
+  uint8_t nextUnit=0, unit=0;
+  uint32_t serviceSeen=0;
+  bool service=false;
+  char nickname[12]{};
   double metres=0;
 public:
   void trackerChanged() {
@@ -27,7 +32,7 @@ public:
     local=configured=true;
     pending=0;
     requested=false;
-    flags=0;
+    flags=unit=0; service=false; nickname[0]=0;
   }
   template<class Next, class Send>
   void poll(uint32_t now, Next next, Send send) {
@@ -36,6 +41,7 @@ public:
     memcpy(m.magic,"MSL1",4);
     m.kind=local?17:15;
     if(local) memcpy(m.revision,ids,4);
+    nextPower=-1; nextUnit=0;
     pending=next();
     if(!pending) pending=1;
     m.sequence=pending;
@@ -45,6 +51,15 @@ public:
     elevationCurrent=true;
     send(m);
   }
+  // Extension is committed only with a correlated, timely row snapshot.
+  bool measurement(uint32_t now,const uint8_t *p,size_t n) {
+    if(!pending || now-sent>=1000 || n!=14 || !menus::checksummed(p,n) ||
+       memcmp(p,&pending,8) || p[8]>2 || (!p[8] && p[9])) return false;
+    nextUnit=p[8]; nextPower=p[9];
+
+    return true;
+  }
+  bool serviceReady(uint32_t now) const { return service && now-serviceSeen<3500; }
   bool reply(uint32_t now,const uint8_t *data,size_t size) {
     if(!pending || now-sent>=1000 || size!=sizeof(Message)) return false;
     Message m;
@@ -53,15 +68,23 @@ public:
        StationMslMenu::checksum(m)!=m.crc) return false;
     const auto p=m.revision;
     if(local && memcmp(p,ids,4)) return false;
-    for(int i=0;i<4;++i) if(p[i]>8) return false;
-    for(int i=10;i<32;++i) if(p[i]) return false;
+    for(int i=0;i<4;++i) if(p[i]>9) return false;
+    // Row 9 carries only the last verified Picker target's short name.
+    bool ended=!memchr(p,9,4);
+    for(int i=10;i<32;++i) {
+      if(!p[i]) ended=true;
+      else if(ended || i>=21 || p[i]<32 || p[i]>126) return false;
+    }
     const unsigned freq=p[6]+256u*p[7], power=p[8]+256u*p[9];
     if(p[4]>15 || p[5]==255 || (!(p[4]&1) && p[5]) ||
        !isfinite(m.metres) || fabs(m.metres)>StationMslMenu::limit ||
        (!(p[4]&2) && m.metres!=0) || bool(p[4]&4)!=bool(freq) ||
        (!(p[4]&8) && power)) return false;
-    memcpy(ids,p,4);
+    memcpy(ids,p,4); memcpy(nickname,p+10,11);
     flags=elevationCurrent ? p[4] : (p[4] & ~2u);
+    this->power=nextPower; unit=nextUnit;
+    service=nextPower>=0;
+    if(service) serviceSeen=now;
     mcs=p[5]; metres=m.metres; mhz=freq; mw=power;
     pending=0;
     configured=true;
@@ -72,7 +95,7 @@ public:
   using Labels=char[4][12];
   void format(Labels &out,uint32_t now,const char *mode,bool tracker,
               bool ready,bool linked,unsigned sources,bool forwarding) {
-    if(now-received>=3500) flags=0;
+    if(now-received>=3500) {flags=0; unit=0; nickname[0]=0;}
     for(int i=0;i<4;++i){
       auto &s=out[i];
       switch(ids[i]){
@@ -92,8 +115,11 @@ public:
                 else strcpy(s,"FREQ -");
                 break;
         case 8: if(flags&8) snprintf(s,sizeof s,"%u MW",mw);
+                else if((flags&1) && unit==1) snprintf(s,sizeof s,"PWR RAW %u",unsigned(uint8_t(power)));
+                else if(unit==2) snprintf(s,sizeof s,"%d DBM",int(int8_t(power)));
                 else strcpy(s,"POWER -");
                 break;
+        case 9: strcpy(s,nickname[0]?nickname:"VTX -"); break;
         default: s[0]=0;
       }
     }

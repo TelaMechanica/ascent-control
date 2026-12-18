@@ -75,4 +75,36 @@ int main() {
   }
   assert(!m.passwordRead && !m.password && !*m.pass && !strcmp(m.wifiValue(),"aB"));
   wifi("~WT0,,",40006); assert(!strcmp(m.wifiValue(),"Connecting..."));
+  struct Bus {
+    uint8_t packet[29]{};
+    unsigned sent=0;
+    void write(uint8_t *p,size_t n) { assert(n==29); memcpy(packet,p,n); ++sent; }
+  } bus;
+  for(uint8_t page:{3,12,13}) {
+    Action a;
+    a.open(page); a.send(bus,10);
+    assert(bus.packet[7]==0 && checksummed(bus.packet+5,20));
+    auto answer=[&](uint8_t state,uint32_t now) {
+      uint8_t reply[93]={1,page,state,0};
+      memcpy(reply+4,&a.pending,4); reply[8]=42; reply[16]=2;
+      uint32_t sum=panelCrc(reply,89);
+      memcpy(reply+89,&sum,4);
+      reply[18]='X';
+      assert(!a.reply(reply,93,now));
+      reply[18]=0;
+      assert(a.reply(reply,93,now));
+    };
+    answer(Action::Ready,20);
+    a.press(21); assert(a.review);
+    a.tick(5021); assert(!a.review);
+    a.press(5022); a.press(5023); a.send(bus,5024);
+    assert(bus.packet[7]==1);
+    unsigned sends=bus.sent;
+    a.press(5025); a.send(bus,5026); assert(bus.sent==sends);
+    answer(Action::Working,5030);
+    a.send(bus,5530); assert(bus.packet[7]==2);
+    answer(Action::Verified,5550); assert(!a.applying);
+    a.move(-1); assert(a.index==1 && !a.token);
+    a.clear(); assert(!a.kind && !a.dirty);
+  }
 }

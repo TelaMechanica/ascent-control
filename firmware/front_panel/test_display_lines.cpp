@@ -59,7 +59,7 @@ int main(int argc,char **argv) {
   m.revision[31]=1;
   assert(!accept(12));
   m.revision[31]=0;
-  m.revision[0]=9;
+  m.revision[0]=10;
   assert(!accept(13));
   m.revision[0]=4;
   assert(accept(14) && !accept(15));
@@ -115,4 +115,25 @@ int main(int argc,char **argv) {
   m.kind=18;
   assert(!accept(15201));
   check(15202,"POWER -","SRC 7","NORMAL","FREQ -");
+  rows[1]=9;
+  fields.select(rows);
+  localPoll(16000);
+  uint8_t extra[14]{};
+  memcpy(extra,&m.sequence,8);
+  extra[8]=2; extra[9]=20;
+  uint32_t crc=menus::panelCrc(extra,10);
+  memcpy(extra+10,&crc,4);
+  extra[9]++;
+  assert(!fields.measurement(16001,extra,14));
+  extra[9]--;
+  assert(fields.measurement(16001,extra,14) && !fields.serviceReady(16001));
+  m.kind=18;
+  memcpy(m.revision+10,"MARS 2",6);
+  m.revision[17]='X';
+  assert(!accept(16002));
+  m.revision[17]=0;
+  assert(accept(16003) && fields.serviceReady(16003));
+  check(16004,"20 DBM","MARS 2","NORMAL","FREQ -",false);
+  assert(!fields.serviceReady(19503));
+  check(19503,"POWER -","VTX -","NORMAL","FREQ -",false);
 }
