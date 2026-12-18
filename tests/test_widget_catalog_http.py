@@ -59,6 +59,10 @@ def test_manager_status_requires_one_verified_receiver_boot(path, server, monkey
         assert reviewed_target == (first.binding, receiver) and boot_id == boot
         return dict(state='running', legacy=True, startup=True)
     monkeypatch.setattr(service, 'tracker_inventory', tracker_inventory)
+    def storage(*, reviewed_target, boot_id):
+        assert reviewed_target == (first.binding, receiver) and boot_id == boot
+        return {'widgets_kib': {'picker': 432}}
+    monkeypatch.setattr(service, 'receiver_storage', storage)
     observed = []
     def inventory(family, target):
         assert target == receiver
@@ -72,6 +76,8 @@ def test_manager_status_requires_one_verified_receiver_boot(path, server, monkey
     code, report = request(server, 'GET', path, token=TOKEN)
 
     assert observed == ([provider] if provider else [])
+    if not error and provider == 'max':
+        assert report['receiver_storage']['widgets_kib']['picker'] == 432
     if not error and provider == 'classic':
         assert 'load_available' not in report['picker_inventory']
     assert len(commands) == 2
