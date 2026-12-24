@@ -678,16 +678,8 @@ def plan_variant_build(donor: str | Path, target: str) -> dict:
     donor contains no Z camera code, and that is correct -- it is what "normal donor"
     means. This function reports that as an observation.
 
-    There are exactly TWO blockers and they are INDEPENDENT. Clearing one does not
-    clear the other, and the panel must not merge them into a single "cannot build":
-
-      1. FILESYSTEM BUILDER. Adding a file means regenerating a UBIFS volume. The
-         proven packer rewrites existing nodes in place at unchanged length; it cannot
-         add one. A donor-geometry rebuild (Mode A) has not been built or gated.
-
-      2. PAYLOAD. An authentic variant payload is needed at a version that matches the
-         donor. Payloads cannot be synthesised -- the sensor driver is compiled machine
-         code -- so one has to come from an authentic image of that product.
+    Donor compatibility, filesystem regeneration and payload availability
+    are independent checks. A byte-identical rebuild proves only packing.
     """
     target = str(target or "").strip().lower()
     # A camera being researched is selectable for planning, but never classified
@@ -765,6 +757,14 @@ def plan_variant_build(donor: str | Path, target: str) -> dict:
                    "from another variant would stack two camera stacks that were "
                    "never built to coexist",
             "clears_when": "a normal G_Sky donor is selected",
+        })
+    elif target == "z40" and report.get("sha256") != firmware_builder.SKY_DONOR_SHA256:
+        blockers.append({
+            "id": "DONOR_HASH_MISMATCH",
+            "what": (f"This Normal Sky {donor_version or '(unknown version)'} image is unsupported. "
+                     + firmware_builder.Z40_DONOR_REQUIREMENT),
+            "why": "Rebuilding the container unchanged does not verify the Z40 application patch sites.",
+            "clears_when": "the original Normal Sky 19.2.14 image is selected",
         })
 
     # ---- the donor's missing variant code is EXPECTED, not a fault -------------
@@ -889,6 +889,10 @@ def plan_variant_build(donor: str | Path, target: str) -> dict:
              f"existing Z40 candidate was built from a 17.5.8 payload on a 19.2.14 "
              f"donor. What no build can establish is that the camera starts; that is "
              f"a bench question and it stays one.")
+
+    if target == "z40" and donor_product == "normal":
+        route = (firmware_builder.Z40_DONOR_REQUIREMENT
+                 + " The Z40 payload comes from 17.5.8. Camera startup requires a bench test.")
 
     # "nothing to do" is not "yes you can do it". An operator who selected a Hub
     # donor and asked for a Hub must be told the file they already have IS the answer,

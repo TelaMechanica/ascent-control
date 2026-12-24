@@ -55,6 +55,7 @@ MKFS_KNOWN_GOOD = "2.2.0"
 MKFS_SEARCH = ("/usr/sbin/mkfs.ubifs", "/sbin/mkfs.ubifs", "/usr/bin/mkfs.ubifs")
 
 SKY_DONOR_SHA256 = 'f166927ff1e0090666236f6003bdd306961304e7dec606d347a63d3894fbd7d0'
+Z40_DONOR_REQUIREMENT = "Z40 Stage 1 and Gate 2 require the exact stock Normal Sky 19.2.14 image."
 LED_POLICIES = ('normal', 'blackout_60s')
 
 
@@ -1091,6 +1092,9 @@ def run_variant_build(target: str, *, donor: str, sources: dict, work_dir: str,
     if missing:
         raise BuilderError("INPUT_MISSING", "this build needs " + ", ".join(missing),
                            {"needs": ["donor", "hub", slot]})
+    # The file can change after planning, and callers can skip the planner.
+    if target == "z40" and _sha256(donor) != SKY_DONOR_SHA256:
+        raise BuilderError("DONOR_HASH_MISMATCH", Z40_DONOR_REQUIREMENT)
     out_name = check_output_name(out_name, target)
     tr = translate or (lambda p: str(p))
     host_wrap = wrap or (lambda argv: wrap_for_host(argv, backend=backend))
