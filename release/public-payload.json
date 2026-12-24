@@ -403,8 +403,8 @@
       "target": "runtime/caddx_firmware_upgrade.py"
     },
     {
-      "bytes": 45378,
-      "sha256": "5f61735b20db80c08ae696597297870abe7881c8e578f268c243ba32f71f4dad",
+      "bytes": 45579,
+      "sha256": "9d9bf5bfd0aebc73732b2fa8ac4bf9cfc2cf1c7a0de91c82db4c312bbbc78d7e",
       "source": "runtime/caddx_firmware_variant.py",
       "target": "runtime/caddx_firmware_variant.py"
     },
@@ -541,8 +541,8 @@
       "target": "runtime/experimental.py"
     },
     {
-      "bytes": 66928,
-      "sha256": "440859595f4ea664ff2af2002737958a788081bf4882ef69cfcad7a31db20cc4",
+      "bytes": 67239,
+      "sha256": "d772dc49eae13589d5b76fe031f0467cb56e3a2d7b5f004fbd992a0550224fb0",
       "source": "runtime/firmware_builder.py",
       "target": "runtime/firmware_builder.py"
     },
@@ -1610,7 +1610,7 @@
     "docs/SHARED_SOURCE_IMPORT.json": "76206d3ceab3302c76e17a3afd2531f6e06b41655c5c932dc7f1236793b993ee",
     "docs/SOURCE_REVIEW.md": "6f08de97f00d27fc1a8094d516cee51032bc696b671de1b930b6822c5fe9a731",
     "docs/STANDALONE_WIDGET_INVENTORY.md": "aacfd6823d1741077fa54a17a71c797ca9e6d7da3dfc8d1668aaf98fca8aba87",
-    "docs/STATUS.md": "2e2db6d74c0ba7e3875282c6ddfd56f39d8636ff615b24aca259c664ea8230d0",
+    "docs/STATUS.md": "a3ab55eafb2d367efd744ea900f70b4a9ae0618a838903fc27bb8e52a43a751c",
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "ac8da210f3047046df77b97d583212995eff87bd1202a0418fc05685b4acdb82",
     "docs/sdk/PUBLISHER_TRUST.md": "9387e1245cd4ce2fae4b57385ff7649d99287730867492ec63b19286498cc405",
@@ -1697,7 +1697,7 @@
     "runtime/caddx_display_profiles.py": "78027a6b6854ba9281a44dc9f38a15361da24e8e233509fbe27b4bddb5b26044",
     "runtime/caddx_fcc_unlock.py": "6cc9282658114fe779da3500cbd5b3653e26ad9d30b4a2ff6a0b38117cf9b78a",
     "runtime/caddx_firmware_upgrade.py": "37a895f1e8c2c5243ec7a58e2c02a48385e20bc90695234b39d7c3dd93e341ae",
-    "runtime/caddx_firmware_variant.py": "5f61735b20db80c08ae696597297870abe7881c8e578f268c243ba32f71f4dad",
+    "runtime/caddx_firmware_variant.py": "9d9bf5bfd0aebc73732b2fa8ac4bf9cfc2cf1c7a0de91c82db4c312bbbc78d7e",
     "runtime/caddx_fw_version.py": "d85c61227e2543f4a5eafa55a1ed4d9461effa850185ec2bd58ca1a4563ec820",
     "runtime/caddx_hid.py": "93e520390a6d2e08ccb853db610ed25335bf34585cb167456659f6ce3ec4cc6c",
     "runtime/caddx_layout_store.py": "4f59ddde3474d68058ee2f1340a579eb77e317f374edd200ac84fc2da0684862",
@@ -1722,7 +1722,7 @@
     "runtime/device_naming.py": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
     "runtime/device_session.py": "048aaeffc527bda07ab41a788e288831d5f2fb0981243e7ce45bb32eea506c46",
     "runtime/experimental.py": "dff62541dee4f57327ca1c7d50149b39a89b8ef336cadfdfe4820b3c8e41c16e",
-    "runtime/firmware_builder.py": "440859595f4ea664ff2af2002737958a788081bf4882ef69cfcad7a31db20cc4",
+    "runtime/firmware_builder.py": "d772dc49eae13589d5b76fe031f0467cb56e3a2d7b5f004fbd992a0550224fb0",
     "runtime/firmware_camera_support.py": "f138340e2c53567fa595f1849d4224900eb7d664973add75fdbb2115e9d5f4e4",
     "runtime/firmware_native_backend.py": "31d1eee7d268b7c88d197b53367c8420c643102773ab903a3b67c6908737539b",
     "runtime/first_access_tool.py": "d08009cd7a2df81067f6c79546f63c8ab2eebaf664294e6fc79ed662389a8e07",
@@ -1958,6 +1958,7 @@
     "tests/test_widget_sdk_contract.py": "a9d4044424ffa399ac4728e51aba3f848379a679d5e7acb95d81464a2dcd5159",
     "tests/test_widget_source_inventory.py": "6dd9c1ba464ab766d6a80ee5365ab46a3f67c58bb58ba27f3796ef9bb69aad80",
     "tests/test_windows_device_inventory_native.py": "88ecfa16d21a59dd343b181c545fee2e0e6ada5752dbc6d478d0803feba1997d",
+    "tests/test_z40_donor.py": "b3494d78cb402450452505d13010e918687c12ce6a265f32d0b211298f38a65b",
     "tests/tracker_home_bridge.cjs": "df5f1606ad1ac3d6e41d91940275d45793cc4766dc4e0f17fb5bdf0005927c11",
     "tests/widget_catalog_render.cjs": "031345816bff10b2a0628fe5be3be542282a2c3290d842d68c16fe345148d0ff",
     "tests/widget_layout_discovery_render.cjs": "b03cade3024ab7838941ee32a740228c66884b5890317604b995caa9bbeb289f",
