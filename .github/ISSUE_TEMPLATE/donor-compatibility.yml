@@ -6,6 +6,7 @@ body:
       value: |
         ASCENT provides the builder. You supply your own stock firmware and keep it locally.
         In Firmware, enable Advanced and open Build a Product Variant. Choose the donor and target, then select **Check if it can be built** and **Save compatibility report**.
+        For a two-image zoom experiment, specify both roles in the app and save the report after the attempt.
         Review the JSON before sharing. Never attach firmware, extracted files, screenshots containing paths, raw logs, credentials or device identifiers.
   - type: textarea
     id: request

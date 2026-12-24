@@ -499,6 +499,11 @@ def classify(app_version: dict, sensors: dict, hub: dict, tuning: int,
 
 def analyse(path: str | Path) -> dict:
     """Identify a local firmware image. Reads only; writes nothing, contacts nothing."""
+    return analyse_with_application(path)[0]
+
+
+def analyse_with_application(path):
+    """Keep the selected ELF tied to the same read as its identity. Never return bytes over HTTP."""
     p = Path(path)
     try:
         size = p.stat().st_size
@@ -550,7 +555,7 @@ def analyse(path: str | Path) -> dict:
         "note": ("Read from the image itself. Filename and version string are not "
                  "evidence: four files in this project's corpus share the name "
                  "Ascent_G_Sky_19_2_5.img and two of them are an 18.21.4 Hub donor."),
-    }
+    }, app
 
 
 # ---------------------------------------------------------- variant build plan --

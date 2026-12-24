@@ -6036,10 +6036,19 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
     for k, v in (body.get("inputs") or {}).items():
         if k != "donor" and v and k not in sources:
             sources[k] = v
+    if "zoom" in sources:
+        if APP_EDITION != EDITION_ACPLUS or target not in ("z40", "z8"):
+            return {"ok": False, "error": "CAPABILITY_UNAVAILABLE", "message": "Zoom pairs require AC+ and a Z8 or Z40 output."}
+        experimental.require("firmware_variant_build")
+        if set(sources) != {"zoom", "zoom_sha256", "base_sha256"} or not all(
+                isinstance(x, str) and x.strip() for x in sources.values()):
+            return {"ok": False, "error": "INVALID_PAIR", "message": "Check both selected images again."}
     if not donor:
-        return {"ok": False, "error": "INPUT_MISSING", "message": "A donor image is required."}
+        return {"ok": False, "error": "INPUT_MISSING", "message": "A target image is required."}
     try:
         rep = caddx_firmware_variant.analyse(str(donor))
+        if "zoom" in sources and rep["sha256"] != sources["base_sha256"]:
+            raise firmware_builder.BuilderError("PAIR_CHANGED", "The target changed. Check both images again.")
         av = rep.get("app_version") or {}
         sub = None
         # The Hub's sub-version (Hub_6) travels with it; Z8/Z40 sources carry
@@ -6070,7 +6079,7 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
                 "message": "A build is already running. One at a time.",
                 "state": dict(_BUILDER_STATE)}
     _BUILDER_STATE.update({"running": True, "target": target, "stage": None,
-                           "donor_sha256": rep.get("sha256"),
+                           "donor_sha256": rep.get("sha256"), "zoom_sha256": sources.get("zoom_sha256"),
                            "stages": [], "started": time.time(), "result": None,
                            "out_name": out_name, "work_dir": work_dir, "options": options})
 
@@ -6084,9 +6093,12 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
             rows[-1]["status"] = status
 
     def job():
+        trial_dir = None
         try:
+            if "zoom" in sources and rep["sha256"] != firmware_builder.SKY_DONOR_SHA256:
+                trial_dir = tempfile.TemporaryDirectory(prefix="ascent-zoom-", ignore_cleanup_errors=True)
             res = firmware_builder.run_variant_build(
-                target, donor=str(donor), sources=sources, work_dir=work_dir,
+                target, donor=str(donor), sources=sources, work_dir=trial_dir.name if trial_dir else work_dir,
                 out_name=out_name, builder_dir=pre["builder_dir"], mkfs=pre["mkfs_path"],
                 translate=firmware_builder.make_translator(backend=pre), on_stage=on_stage,
                 python_path=pre.get("python_path") or "python3", backend=pre, options=options)
@@ -6098,6 +6110,9 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
         except Exception as e:                                  # noqa: BLE001
             res = {"ok": False, "error": "BUILD_FAILED",
                    "message": sanitize_error(f"{type(e).__name__}: {e}"), "image": None}
+        finally:
+            if trial_dir:
+                trial_dir.cleanup()
         _BUILDER_STATE["result"] = res
         _BUILDER_STATE["running"] = False
         _BUILDER_LOCK.release()
@@ -6245,6 +6260,8 @@ def firmware_variant_plan(body: dict) -> dict:
         capability = firmware_builder.sky_led_capability()
         if not capability['available']:
             return {'ok':False, 'error':'CAPABILITY_UNAVAILABLE', 'message':capability['reason']}
+    if "zoom" in body and (APP_EDITION != EDITION_ACPLUS or target not in ("z40", "z8")):
+        return {"ok": False, "error": "CAPABILITY_UNAVAILABLE", "message": "Choose Z8 or Z40 in AC+ for paired images."}
     plan = caddx_firmware_variant.plan_variant_build(path.strip(),
                                                      str(body.get("target") or ""))
     plan["options"] = options
@@ -6252,6 +6269,12 @@ def firmware_variant_plan(body: dict) -> dict:
     if report:
         report["app_version"] = APP_VERSION
     if plan.get("outcome") == "ANALYSIS_FAILED":
+        return plan
+    if "zoom" in body:
+        try:
+            plan["stage1"] = firmware_builder.zoom_pair_plan(plan, body["zoom"], firmware_builder.default_builder_dir())
+        except (firmware_builder.BuilderError, caddx_firmware_variant.FirmwareVariantError) as exc:
+            return {"ok": False, "error": exc.code, "message": "Zoom donor – " + exc.message}
         return plan
     plan["stage1"] = _variant_stage1_slots(path.strip(), plan, body.get("folder"))
     if report:
@@ -9060,7 +9083,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             try:
                 self.json_response(firmware_browse(
-                    title="Choose a donor image",
+                    title={"zoom": "Choose the zoom donor image", "base": "Choose the stock Ascent_G_Sky target"}.get(
+                        self._read_json_body().get("role"), "Choose a donor image"),
                     file_filter="Ascent Sky image (*.img)|*.img|All (*.*)|*.*"))
             except FirmwareUpgradeError as e:
                 self.json_response({"ok": False, "error": e.code, "stage": e.stage,

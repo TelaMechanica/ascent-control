@@ -1,5 +1,9 @@
 # Current status
 
+## AC+ two-image zoom experiment · Codex
+
+Z8 and Z40 accept an explicitly selected zoom source and a separate Normal Sky target. The included Hub support supplies the shared camera code and tuning. A trial on an unrecognized target stops after application verification at the latest. On stock 19.2.14 the existing image profile still applies. A 19.2.13 Z40 source reached Stage 1 with 19.2.14 and 19.2.17 targets. The first pair failed the zoom sensor layout check and the second encountered a different target layout. Neither produced a verified image. No new firmware compatibility or physical qualification is claimed.
+
 ## Local donor compatibility reports · Codex
 
 Firmware → Advanced → Build a Product Variant offers a reviewed JSON export after checking a stock image. Users supply their own firmware and can submit the report through the donor compatibility issue form. The export contains selected hashes, versions and check results. No automatic submission occurs. Z8 and Hub now check the same exact 19.2.14 base as their shared Gate 2. No new firmware version or hardware qualification is claimed.

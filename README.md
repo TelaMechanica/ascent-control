@@ -89,6 +89,19 @@ source images are unnecessary for the included donor-only builders. Supply your
 own exact normal 19.2.14 donor image. ASCENT supplies the builder and does
 not distribute donor firmware or provide firmware updates on request.
 
+AC+ also offers **Use my own zoom donor · Experimental** for Z8 and Z40.
+In **Firmware → Advanced → Build a Product Variant**, select the output
+product and enable the switch. Choose the matching zoom image first and the
+stock **Ascent_G_Sky** target second. AC+ checks both file identities again
+when you start. It uses the selected zoom application with included Hub support
+and tuning. It never swaps the roles or searches the folder for another pair.
+
+**Try experimental build** runs the existing checks on the supported stock base.
+**Test application only** tries the application transplant and verifier on an
+unrecognized stock base in temporary storage. It cannot create a firmware
+image. A compatible zoom application, verified target profile and successful
+final image checks are all required for output. Neither action flashes hardware.
+
 To request another donor, open **Firmware**, enable **Advanced** and choose
 the stock image and target under **Build a Product Variant**. Select **Check
 if it can be built**. No device, build or flash is required. Review the report

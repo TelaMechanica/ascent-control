@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import posixpath
+import re
 import shutil
 import stat
 import subprocess
@@ -1027,6 +1028,74 @@ def _verified_image_identity(path: str, report: dict) -> dict:
     return {"sha256": digest, "bytes": size}
 
 
+def zoom_pair_plan(plan, zoom_path, builder_dir):
+    """Respect the two chosen roles. Never discover siblings or substitute a bundled zoom donor."""
+    import caddx_firmware_variant as variant
+
+    target = plan["target"]
+    report = plan["compatibility_report"]
+    if target not in ("z8", "z40") or not isinstance(zoom_path, str) or not zoom_path.strip():
+        raise BuilderError("ZOOM_REQUIRED", "Select a Z8 or Z40 zoom donor and a separate stock Sky target.")
+    zoom = variant.analyse(zoom_path)
+    kind = zoom["verdict"]["product"]
+    version = zoom["app_version"].get("APP_VERSION", "")
+    report["zoom"] = {
+        "product": kind if kind in ("normal", "z8", "z40", "hub", "inconsistent") else "unknown",
+        "firmware_version": version if re.fullmatch(r"[0-9]{1,3}(?:[.][0-9]{1,3}){2}", version) else None,
+        "donor_sha256": zoom["sha256"], "application_sha256": zoom["application_sha256"],
+        "matches_bundled_application": zoom["application_sha256"] == camera_support.FILES[
+            target + "/usrdata/fpv/ar_ldyhs_sky"]["sha256"],
+    }
+    # The ordinary plan describes the included donor. Its payload version and
+    # "already this product" advice do not apply to an explicit pair.
+    plan["authentic_payloads_held"] = []
+    plan["notes"] = []
+    plan["cautions"] = []
+    report["cautions"] = []
+    plan["route"] = ("Use the selected zoom application with the included Hub camera libraries and tuning. "
+                     "Only a verified application on a supported stock target can produce an image.")
+
+    def block(code, reason):
+        plan["blockers"].append({"id": code, "what": reason})
+        report["failed_checks"].append(code)
+
+    if report["donor_sha256"] == zoom["sha256"]:
+        block("SAME_IMAGE", "Choose two different images. The zoom donor and target are identical.")
+    elif kind != target:
+        block("ZOOM_ROLE_MISMATCH", f"The zoom donor must contain a {target.upper()} application. Check the two file roles.")
+    if plan["donor_product"] != "normal" or not report["application_sha256"] or not report["firmware_version"]:
+        block("TARGET_ROLE_MISMATCH", "Choose a stock Normal Ascent_G_Sky target with a readable application and version.")
+    try:
+        support = inspect_camera_support(builder_dir, target)
+    except BuilderError:
+        support = None
+    if not support:
+        block("CAMERA_SUPPORT_UNAVAILABLE", "The verified Hub camera support pack is required.")
+    plan["buildable"] = not plan["blockers"]
+    plan["outcome"] = report["preflight"] = "EXPERIMENTAL" if plan["buildable"] else "BLOCKED"
+    trial = report["failed_checks"] == ["DONOR_HASH_MISMATCH"]
+    report["source_inputs_complete"] = plan["buildable"] or trial
+    report["application_trial_available"] = trial
+    return {"mode": "zoom_pair", "complete": plan["buildable"] or trial, "trial": trial}
+
+
+def _pair_applications(target, donor, sources):
+    import caddx_firmware_variant as variant
+    if target not in ("z40", "z8") or set(sources) != {"zoom", "zoom_sha256", "base_sha256"}:
+        raise BuilderError("INVALID_PAIR", "Check both selected images again.")
+    applications = {}
+    for role, path, expected, product in (
+            ("n19", donor, sources["base_sha256"], "normal"),
+            (target, sources["zoom"], sources["zoom_sha256"], target)):
+        info, app = variant.analyse_with_application(path)
+        if info["sha256"] != expected:
+            raise BuilderError("PAIR_CHANGED", "An image changed after checking. Check both images again.")
+        if info["verdict"]["product"] != product or not app or not app.startswith(b"\x7fELF"):
+            raise BuilderError("PAIR_ROLE_MISMATCH", "Check the zoom donor and stock target roles.")
+        applications[role] = app
+    return applications
+
+
 def run_variant_build(target: str, *, donor: str, sources: dict, work_dir: str,
                       out_name: str, builder_dir: str, mkfs: str,
                       runner=_hidden_run, translate=None, wrap=None,
@@ -1086,14 +1155,19 @@ def run_variant_build(target: str, *, donor: str, sources: dict, work_dir: str,
                            f"{target!r} is not one of: " + ", ".join(sorted(PIPELINE)))
     slot = PIPELINE[target]["slot"]
     support = inspect_camera_support(builder_dir, target)
-    use_support = support is not None and not any(sources.values())
+    paired = "zoom" in sources
+    if paired and not support:
+        raise BuilderError("CAMERA_SUPPORT_UNAVAILABLE", "Verified Hub support is required for paired inputs.")
+    use_support = support is not None and (paired or not any(sources.values()))
     need = {} if use_support else {"hub": sources.get("hub"), slot: sources.get(slot)}
     missing = [k for k, v in need.items() if not v] + ([] if donor else ["donor"])
     if missing:
         raise BuilderError("INPUT_MISSING", "this build needs " + ", ".join(missing),
                            {"needs": ["donor", "hub", slot]})
     # The file can change after planning, and callers can skip the planner.
-    if _sha256(donor) != SKY_DONOR_SHA256:
+    applications = _pair_applications(target, donor, sources) if paired else None
+    trial = paired and sources["base_sha256"] != SKY_DONOR_SHA256
+    if not trial and _sha256(donor) != SKY_DONOR_SHA256:
         raise BuilderError("DONOR_HASH_MISMATCH", CAMERA_DONOR_REQUIREMENT)
     out_name = check_output_name(out_name, target)
     tr = translate or (lambda p: str(p))
@@ -1141,6 +1215,8 @@ def run_variant_build(target: str, *, donor: str, sources: dict, work_dir: str,
         if detail:
             rec["detail"] = detail
         ok = rc == 0
+        if paired and name == "verify":
+            ok = ok and "RESULT: PASS" in out.splitlines()
         if report is not None:
             summ = summarise_report(_read(report))
             rec["verdict"] = summ.get("pass")
@@ -1165,8 +1241,15 @@ def run_variant_build(target: str, *, donor: str, sources: dict, work_dir: str,
     if use_support:
         emit("support", "running", None)
         try:
-            roots = camera_support.materialize_target(support["pack_dir"], target, x_dir)
-            for role in ("hub", slot):
+            if paired:
+                roots = camera_support.materialize_target(support["pack_dir"], target, x_dir, external_zoom=True)
+                for role, data in applications.items():
+                    os.makedirs(os.path.dirname(app_of(role)), exist_ok=False)
+                    with open(app_of(role), "xb") as stream:
+                        stream.write(data)
+            else:
+                roots = camera_support.materialize_target(support["pack_dir"], target, x_dir)
+            for role in (("hub",) if paired else ("hub", slot)):
                 if role not in roots or not os.path.isfile(app_of(role)):
                     raise camera_support.CameraSupportError("Camera support application is missing")
         except (camera_support.CameraSupportError, OSError) as exc:
@@ -1174,9 +1257,13 @@ def run_variant_build(target: str, *, donor: str, sources: dict, work_dir: str,
             emit("support", "fail", None)
             return fail("support", str(exc))
         result["camera_support"] = {"pack_id": support["pack_id"], "source_versions": support["source_versions"]}
+        if paired:
+            result["camera_support"]["source_versions"] = {"hub": support["source_versions"]["hub"]}
+            result["zoom_sha256"] = sources["zoom_sha256"]
+            result["application_only"] = trial
         stages.append({"stage": "support", "ok": True, "pack_id": support["pack_id"]})
         emit("support", "pass", None)
-        extract_inputs = (("n19", donor),)
+        extract_inputs = () if paired else (("n19", donor),)
     else:
         extract_inputs = (("n19", donor), ("hub", sources["hub"]), (slot, sources[slot]))
     # ---- extract: the donor application and any external source images ----
@@ -1190,11 +1277,12 @@ def run_variant_build(target: str, *, donor: str, sources: dict, work_dir: str,
             return fail("extract", f"{name} has no /fpv/ar_ldyhs_sky")
 
     # ---- gate 1: the donor rebuilds and verifies, unmodified ----------------
-    if not step("gate1", gate1_argv(builder_dir=bdir, mkfs=mkfs, donor=tr(donor),
-                                    work=tr(paths["gate1_work"]),
-                                    out_path=tr(paths["gate1_img"]),
-                                    report_path=tr(paths["gate1_report"])),
-                report=paths["gate1_report"]):
+    # On an unknown base the application trial touches neither image gate.
+    if not trial and not step(
+            "gate1", gate1_argv(builder_dir=bdir, mkfs=mkfs, donor=tr(donor),
+                                work=tr(paths["gate1_work"]), out_path=tr(paths["gate1_img"]),
+                                report_path=tr(paths["gate1_report"])),
+            report=paths["gate1_report"]):
         return fail("gate1", "gate 1 did not pass on this donor; nothing was transplanted")
 
     # ---- stage 1: the forward-ported application (an ELF) -------------------
@@ -1211,6 +1299,16 @@ def run_variant_build(target: str, *, donor: str, sources: dict, work_dir: str,
     stages.append(rec)
     emit("stage1", "pass" if built_app else "fail", None)
     if not built_app:
+        if paired:
+            # Only fixed reason codes go into the public report. The raw stage
+            # output may include local paths or exception details.
+            if "dedicated Z40 register-program extent changed" in err:
+                result["compatibility_failure"] = "ZOOM_LAYOUT"
+                return fail("stage1", "The zoom donor uses a different sensor initialization routine.")
+            if "patch site " in err or ("in pic_target" in err and "IndexError" in err):
+                result["compatibility_failure"] = "TARGET_LAYOUT"
+                return fail("stage1", "The target application layout differs at a required camera patch.")
+            result["compatibility_failure"] = "APPLICATION_CHECKS"
         return fail("stage1", "stage 1 produced no application")
     result["app"] = {"kind": "elf", "path": paths["app"], "sha256": _sha256(paths["app"]),
                      "bytes": os.path.getsize(paths["app"]),
@@ -1222,7 +1320,18 @@ def run_variant_build(target: str, *, donor: str, sources: dict, work_dir: str,
                                       new_app=tr(paths["app"]),
                                       stage1_report=tr(paths["app_report"]),
                                       direct_source=s1_inputs.get(target))):
+        if paired:
+            result["compatibility_failure"] = "APPLICATION_CHECKS"
         return fail("verify", "the application did not verify")
+
+    if trial:
+        result.update(ok=True, app=None, message="Application checks passed. This target has no verified image profile.")
+        return result
+    if paired and result["app"]["sha256"] != result["app"]["expected_sha256"]:
+        result["compatibility_failure"] = "APPLICATION_PROFILE"
+        stages[-1]["ok"] = False
+        emit("verify", "fail", None)
+        return fail("verify", "The generated application differs from the verified image profile.")
 
     # ---- staging: delta files out of the extracted Hub usrdata --------------
     emit("staging", "running", None)

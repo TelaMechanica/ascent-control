@@ -260,7 +260,7 @@ def _target_files(target):
     return selected
 
 
-def materialize_target(pack_dir, target, fresh_extract_dir):
+def materialize_target(pack_dir, target, fresh_extract_dir, *, external_zoom=False):
     """Copy only verified target inputs into a new build extraction directory."""
     selected = _target_files(target)
     validate_support_pack(pack_dir)
@@ -271,9 +271,11 @@ def materialize_target(pack_dir, target, fresh_extract_dir):
         raise CameraSupportError('Camera support output must be a fresh directory')
     out.mkdir()
     for key, value in selected.items():
+        if external_zoom and value['role'] in ('z8', 'z40'):
+            continue
         data = _read(root / value['payload'], value)
         destination = out / key  # Only compiled-in, fixed POSIX-relative paths.
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open('xb') as stream:
             stream.write(data)
-    return {role: out / role for role in TARGET_ROLES[target]}
+    return {role: out / role for role in TARGET_ROLES[target] if (out / role).is_dir()}
