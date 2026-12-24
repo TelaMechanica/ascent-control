@@ -172,7 +172,8 @@ class ChannelMap:
     assumed, because which end means "on" is a receiver-side convention.
     """
 
-    def __init__(self, entries=None):
+    def __init__(self, entries=None, *, profile=None):
+        self.profile = profile
         self.entries: list[dict | None] = list(entries or [None] * CHANNEL_COUNT)
         if len(self.entries) != CHANNEL_COUNT:
             raise HidError('MAP_WRONG_LENGTH',
@@ -368,13 +369,16 @@ class CrsfStream:
                 previous=self._hid_source
                 compatible=(previous.get('device',{}).get('device_id')==device['device_id'] and previous.get('fingerprint')==fingerprint
                     and all(previous.get('device',{}).get(k)==device.get(k) for k in ('product','manufacturer','vendor_id','product_id')))
-                if not compatible:
+                # An identical USB layout can belong to a different active model.
+                if not compatible or self._map.profile == hid_source.EDGETX_ADVANCED:
                     if any(self._map.entries):
-                        self._mapping_review=dict(reason='Device or consumed HID layout changed; explicitly revalidate',
+                        self._mapping_review=dict(reason=('Confirm EdgeTX model after reconnect' if compatible else 'Device or consumed HID layout changed; explicitly revalidate'),
                             channels=copy.deepcopy(self._map.describe()),
                             calibration=self._calibration.state() if self._calibration else None,
                             device_id=previous.get('device',{}).get('device_id'),descriptor_id=previous.get('fingerprint'))
-                    self._map=ChannelMap();self._calibration=None;self._calibrating=False
+                    self._map=ChannelMap()
+                    if not compatible:
+                        self._calibration=None;self._calibrating=False
                 self._axes=None;self._buttons=[];self._raw_axes=[];self._sample_sequence=-1
                 self._last_frame_hex=None;self._sent=0;self._last_error=None;self._started_at=None
                 self._detect_channel=None;self._detect_result=None
@@ -542,6 +546,23 @@ class CrsfStream:
         self._latched = {}
         self._prev_buttons = []
 
+    def apply_edgetx_map(self, body):
+        """Bind the reviewed layout for this reader session without starting output."""
+        with self._source_lock, self._lock:
+            self.require_source(dict(body, action='map'))
+            if body.get('apply') is not True or body.get('verified') is not True:
+                raise HidError('APPLY_REQUIRED', 'Confirm the active EdgeTX model and channel order.')
+            source = self._hid_source
+            if not source.get('present') or not self._axes or time.monotonic() - self._axes_at > self._stale_after:
+                raise HidError('HID_NO_AXES', 'Connect the radio and wait for live input.')
+            if self.running or self._calibrating or self._detect_channel is not None:
+                raise HidError('HID_BUSY', 'Stop output, calibration and detection before mapping.')
+            if hid_source.recognition(source['device'], source['layout'])['profile_kind'] != hid_source.EDGETX_ADVANCED:
+                raise HidError('HID_LAYOUT_CHANGED', 'Expected EdgeTX Joystick with CH1–17 set to Slider.')
+            offsets = hid_source.slider_channels(source['layout'])
+            entries = [dict(source=SOURCE_AXIS, index=i) for i in offsets[:CHANNEL_COUNT]]
+            self.set_channel_map(ChannelMap(entries, profile=hid_source.EDGETX_ADVANCED))
+
     def set_channel_map(self, channel_map: 'ChannelMap') -> None:
         with self._lock:
             if self._hid_source:
@@ -695,7 +716,11 @@ class CrsfStream:
         with self._lock:
             age = (time.monotonic() - self._axes_at) if self._axes else None
             profile=hid_source.recognition(self._hid_source.get('device',{}),self._hid_source.get('layout',{}))['profile_kind']
+            advanced = profile == hid_source.EDGETX_ADVANCED
+            order = hid_source.slider_channels(self._hid_source['layout']) if advanced else None
             return {
+                'edgetx_order': order,
+                'map_profile': self._map.profile,
                 'running': self.running, 'rate_hz': self._rate_hz,
                 'source_identity': copy.deepcopy(self._hid_source),
                 'mapping_revalidation': copy.deepcopy(self._mapping_review),
@@ -705,7 +730,8 @@ class CrsfStream:
                                   for i,item in enumerate(self._hid_source.get('layout',{}).get('buttons',[]))],
                 'inputs': [dict(item,normalized=self._axes[i] if self._axes else None,
                             raw=self._raw_axes[i] if i<len(self._raw_axes) else None,
-                            logical_channel=(f"CH{item['usage']-0x30+1}" if profile=='edgetx_classic' and item['usage_page']==1 and 0x30<=item['usage']<=0x37 else None))
+                            logical_channel=(f"CH{17-item['data_index']}" if advanced else
+                                             f"CH{item['usage']-0x30+1}" if profile=='edgetx_classic' and item['usage_page']==1 and 0x30<=item['usage']<=0x37 else None))
                            for i,item in enumerate(self._hid_source.get('layout',{}).get('axes',[]))],
                 'stale_after_ms': int(self._stale_after * 1000),
                 'axes': list(self._axes) if self._axes else None,

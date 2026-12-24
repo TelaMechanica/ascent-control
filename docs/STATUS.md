@@ -1,5 +1,9 @@
 # Current status
 
+## EdgeTX Advanced · local development
+
+Live leads radio setup with the 17-Slider profile. Use Advanced USB Joystick, circular cut and inversion off, CH1–17 set to Axis / Slider and remaining entries disabled. Compare all 17 readings with the active model before confirming. Map CH1–16 explicitly for the current connection. CH17 is for monitoring in this preset. AC uses its normal calibration and CRSF scaling. Check the active model again after changes, since identical USB layouts cannot distinguish models. Legacy receiver controls and manual mapping remain available. No automatic transmission. Host checks do not qualify installed or physical output.
+
 ## Desktop night preview · local development
 
 The Live Video window offers Off, Normal, Strong and Monochrome on supported 8-bit SDR targets. Each session starts Off. The effect applies only to the desktop picture. Receiver HDMI, camera settings and recordings remain outside this feature.

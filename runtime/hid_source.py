@@ -104,6 +104,35 @@ def restricted_public_device(device):
     return False
 
 
+EDGETX_ADVANCED = 'edgetx_advanced_17'
+
+
+def slider_channels(layout):
+    """Windows 40-byte EdgeTX Joystick. Return array offsets in CH1–17 order."""
+    axes = layout.get('axes', [])
+    buttons = layout.get('buttons', [])
+    if (layout.get('collection_usage_page') != 1 or layout.get('collection_usage') != 4
+            or layout.get('report_length') != 40 or layout.get('hats')
+            or len(axes) != 17 or len(buttons) != 2):
+        return None
+    for button in buttons:
+        if (button.get('usage_page'), button.get('report_id'), button.get('link_collection'),
+                button.get('bit_size'), button.get('logical_min'), button.get('logical_max')) != (9, 0, 0, 1, 0, 1):
+            return None
+    if {(b.get('usage'), b.get('data_index')) for b in buttons} != {(1, 17), (2, 18)}:
+        return None
+    offsets = {}
+    for offset, axis in enumerate(axes):
+        if (axis.get('usage_page'), axis.get('usage'), axis.get('report_id'), axis.get('link_collection'),
+                axis.get('bit_size'), axis.get('logical_min'), axis.get('logical_max')) != (1, 0x36, 0, 1, 16, 0, 2048):
+            return None
+        offsets[axis.get('data_index')] = offset
+    if set(offsets) != set(range(17)):
+        return None
+    # Raw word 1 matched Windows data index 16, word 17 matched 0.
+    return [offsets[i] for i in reversed(range(17))]
+
+
 def recognition(device,layout):
     usages=[(a['usage_page'],a['usage']) for a in layout.get('axes',[])]
     buttons=[(b['usage_page'],b['usage']) for b in layout.get('buttons',[])]
@@ -116,6 +145,8 @@ def recognition(device,layout):
     rc_shape=len(usages)==8 and len(buttons)==24
     likely_rc=family or rc_shape or bool(re.search(r'\btbs\b',manufacturer+' '+product,re.I))
     profile='edgetx_classic' if family and classic else 'edgetx_variant' if family else 'generic_rc_hid' if likely_rc else 'generic_hid'
+    if hint and slider_channels(layout) is not None:
+        profile = EDGETX_ADVANCED
     model=None
     if re.search(r'\bradiomaster\b',product,re.I):
         match=re.search(r'\b(zorro|boxer|pocket|gx12|ax12|tx16s?)\b',product,re.I)

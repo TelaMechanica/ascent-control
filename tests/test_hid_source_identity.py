@@ -278,3 +278,91 @@ def test_private_hid_configuration_is_excluded_from_public_inventories():
     import subprocess
     result=subprocess.run(['git','check-ignore','runtime/hid_private_families.txt'],cwd=root,capture_output=True,text=True)
     assert result.returncode==0
+
+
+def slider_connection(epoch='one'):
+    doc = connection(epoch)
+    axes = [dict(usage_page=1, usage=0x36, report_id=0, bit_size=16, link_collection=1,
+                 logical_min=0, logical_max=2048, data_index=i) for i in range(17)]
+    buttons = [dict(usage_page=9, usage=i+1, report_id=0, bit_size=1, link_collection=0,
+                    logical_min=0, logical_max=1, data_index=17+i) for i in range(2)]
+    doc['descriptor'] = dict(axes=axes, buttons=buttons, report_length=40,
+                             collection_usage_page=1, collection_usage=4)
+    return doc
+
+
+def slider_input(s, doc):
+    s.source_event(doc)
+    axes = doc['descriptor']['axes']
+    raw = [max(0, 17-a['data_index'])*100 for a in axes]
+    values = [H.normalize_to_2048(v, 0, a['logical_max']) for v,a in zip(raw, axes)]
+    s.source_sample(dict(epoch='one', sequence=1, axes=values, raw_axes=raw,
+                         buttons=[False]*len(doc['descriptor']['buttons'])))
+    return dict(profile=S.EDGETX_ADVANCED, apply=True, verified=True, epoch='one',
+                descriptor_id=s.rc_source_status()['descriptor_id'])
+
+
+@pytest.mark.parametrize('shuffle', [False, True])
+def test_edgetx_slider_map_and_reconnect(monkeypatch, shuffle):
+    import caddx_crsf as crsf
+    s = stream()
+    monkeypatch.setattr(D, 'CRSF_STREAM', s)
+    monkeypatch.setattr(D, 'cgc_eligibility', lambda: {})
+    monkeypatch.setattr(D, '_hid_receiver_identity_token', lambda: 'current')
+    doc = slider_connection()
+    axes = doc['descriptor']['axes']
+    if shuffle:
+        axes[:] = axes[7:] + axes[:7]
+    request = slider_input(s, doc)
+    assert not s.channel_map.complete
+    with pytest.raises(H.HidError, match='Receiver changed'):
+        D.hid_channel_map(request)
+    result = D.hid_channel_map(dict(request, receiver_token='current'))['stream']
+    assert result['map_profile'] == S.EDGETX_ADVANCED
+    assert [result['inputs'][i]['logical_channel'] for i in result['edgetx_order']] == [
+        f'CH{n}' for n in range(1, 18)]
+    frame = crsf.build_rc_channels(result['channels'])
+    assert crsf.decode_channels(frame) == [crsf.map_hid_axis(n*100) for n in range(1, 17)]
+    assert not s.running
+    doc.update(epoch='two', epoch_order=next(ORDERS))
+    s.source_event(doc)
+    assert not s.channel_map.complete and s.state()['mapping_revalidation']
+    with pytest.raises(H.HidError, match='observation changed'):
+        s.apply_edgetx_map(request)
+
+
+@pytest.mark.parametrize('change', ['usage', 'link_collection', 'bit_size', 'report_id',
+                                    'logical_max', 'data_index', 'buttons', 'length', 'vendor'])
+def test_slider_lookalikes_keep_manual_mapping(change):
+    s = stream()
+    doc = slider_connection()
+    layout = doc['descriptor']
+    if change == 'buttons':
+        layout['buttons'].pop()
+    elif change == 'length':
+        layout['report_length'] += 1
+    elif change == 'vendor':
+        doc['device']['vendor_id'] = 1
+    else:
+        layout['axes'][5][change] += 20 if change == 'data_index' else 1
+    request = slider_input(s, doc)
+    assert s.state()['edgetx_order'] is None
+    with pytest.raises(H.HidError, match='Expected EdgeTX'):
+        s.apply_edgetx_map(request)
+    assert not s.channel_map.complete
+
+
+def test_slider_requires_verified_live_idle_source():
+    s = stream()
+    request = slider_input(s, slider_connection())
+    for field in ('verified', 'apply'):
+        with pytest.raises(H.HidError, match='Confirm'):
+            s.apply_edgetx_map(dict(request, **{field:False}))
+    s.start_calibration(17)
+    with pytest.raises(H.HidError, match='Stop output'):
+        s.apply_edgetx_map(request)
+    s.finish_calibration()
+    s._axes_at -= 10
+    with pytest.raises(H.HidError, match='live input'):
+        s.apply_edgetx_map(request)
+    assert not s.channel_map.complete and not s.running

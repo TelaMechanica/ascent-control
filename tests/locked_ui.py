@@ -3,7 +3,7 @@
 from pathlib import Path
 import hashlib
 ROOT=Path(__file__).resolve().parents[1]/"runtime/www"
-LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': 'c963c92ec58d81c56d08533fb9433febdf30dbd51c0b3a30360540a207e19d3c', 'app.js': '4c8a1512c79aaa0efe9b5f7281e41bbf6fcfa0b13ec5afaa7ca4b70418498103', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65', 'domains/widget_catalog.js': 'ee718afd408ba84cabecc57b984ed78fd580e2bf111ce2c4f6f528cbab636614'}
+LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': '3eaa8a0f8b495a9e359f231a2c3754e0d83f6e428b7b766566ab73655ea70bad', 'app.js': 'f2939cd0cd041e87f7cf1d69f0ff31a05acef1dac968d35cf40b2d6d77f01f19', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': '4eb621ece77b9c02b882824628a669dd35db4635a9e72a3d2d718f9023d67977', 'domains/widget_catalog.js': '8e73bb75a90f6b3845c623530b3f3c6554561b46a27a233cc914becdfd7e4d26'}
 # 2026-12-15: retry busy status reads only and distinguish session failures.
 # 2026-12-15: remove the clock row and explain widget status and panel ownership.
 # 2026-12-15: gate optional Tracker controls on the active receiver.
@@ -332,3 +332,10 @@ PREVIOUS_PINS.append(('app.js','dafeceb51db90c5b535a620e4aa845c7abab9844357cd4e6
 
 # Preserve the prior panel transfer status checkpoint.
 PREVIOUS_PINS.append(('app.js','a3f1c1760cfa722c9b013f8b6a4b65b14357f9fea2e3d748fbaf126b7598a7f3'))
+
+# December 24. Retain prior checks and the c2a7b1d manifest before EdgeTX Live setup.
+PREVIOUS_PINS.append(('app.css', 'c963c92ec58d81c56d08533fb9433febdf30dbd51c0b3a30360540a207e19d3c'))
+PREVIOUS_PINS.append(('domains/widget_catalog.js', 'ee718afd408ba84cabecc57b984ed78fd580e2bf111ce2c4f6f528cbab636614'))
+PREVIOUS_PINS.append(('app.js', '4c8a1512c79aaa0efe9b5f7281e41bbf6fcfa0b13ec5afaa7ca4b70418498103'))
+PREVIOUS_PINS.append(('app.js', '2fcef3309026e972aad30195bfcadc0875264c493159a97a1ef6ad9b69c3237c'))
+PREVIOUS_PINS.append(('domains/rc_source.js', 'e8750a0fffa654a0fb74584df8d796a87ed5a43dbebd92affa812ae839473e65'))

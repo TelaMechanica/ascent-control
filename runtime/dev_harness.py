@@ -2813,6 +2813,11 @@ def hid_channel_map(body: dict) -> dict:
     """
     with CRSF_STREAM._source_lock:
         CRSF_STREAM.require_source(body)
+        if body.get('profile') == hidaxes.hid_source.EDGETX_ADVANCED:
+            if body.get('receiver_token') != _hid_receiver_identity_token():
+                raise hidaxes.HidError('HID_RECEIVER_CHANGED', 'Receiver changed. Review the mapping again.')
+            CRSF_STREAM.apply_edgetx_map(body)
+            return hid_state()
         entries = body.get("channels")
         if not isinstance(entries, list):
             raise hidaxes.HidError("MAP_REQUIRED", "channels must be a list of 16 entries")

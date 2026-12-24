@@ -5337,7 +5337,7 @@ function liveHeaderPanel(){
   if(e&&!e.eligible){
     body+=notice('Live control needs the USB network adapter belonging to the SAME physical unit as the serial port, so it can bind the right source address. Multiple Ascent units expose the same device-side IP — destination IP is not identity — so an unbound socket is refused rather than guessed.','warn');
   }
-  return panel('LIVE CONTROL PLANE',body);
+  return panel('RECEIVER CONNECTION · CGC',body);
 }
 
 function liveSelfTestPanel(){
@@ -5752,7 +5752,12 @@ function liveSticksPanel(){
   if(!host) return panel('STICKS (HID)',
     notice('Raw HID access needs the desktop application. This page is not running inside the WebView2 host.','warn'));
 
-  let body='<div id="liveHidReader">';
+  const order=st?.edgetx_order;
+  const mapped=st?.map_profile==='edgetx_advanced_17';
+  let body=order
+    ? notice('17 Sliders detected. Compare each channel with the active model on the radio, especially ARM. USB cannot identify the active model.')
+    : notice('EdgeTX Advanced setup · Select Joystick, set CH1–17 to Axis / Slider, leave other entries blank and turn off inversion and circular cut. Reconnect USB, then find your radio.');
+  body+='<div id="liveHidReader">';
   // The reader half, in the host.
   body+=kv('Reader',!l.hidStatusUnavailable&&l.hidStream?.rc_source?.device_present
       ? `REGISTERED — ${hid?.product||'device'} (${hid?.axisCount??0} axes`
@@ -5781,14 +5786,19 @@ function liveSticksPanel(){
       : '<div class="empty">NO HID DEVICE WITH GENERIC DESKTOP AXES WAS FOUND</div>';
   }
   body+=`<div class="toolbar" style="justify-content:flex-start;flex-wrap:wrap">`
-    +`<button class="secondary" id="hidList">FIND STICKS</button>`
+    +`<button class="secondary" id="hidList">FIND RADIO OR CONTROLLER</button>`
     +`<button class="secondary" id="hidStop"${hid?.running?'':' disabled'}>STOP READER</button></div>`;
 
   body+='<div id="liveHidAxes">';
   // Live axes, as the CRSF chain sees them.
   const axes=st?.axes||hid?.lastAxes;
   const inputCurrent=!l.hidStatusUnavailable&&RcSource.present(l.hidStream?.rc_source).input==='Input live';
-  if(axes&&axes.length){
+  if(order){
+    body+=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px" aria-label="EdgeTX channel monitor">`
+      +order.map((i,n)=>`<div><strong>CH${n+1}</strong> <code>${esc(axes?.[i]??'—')}</code>${n===16?' · Monitor only':''}
+        <meter style="width:100%" aria-label="CH${n+1}" min="0" max="2048" value="${Number(axes?.[i]??0)}"></meter></div>`).join('')
+      +'</div>'+notice(inputCurrent?'Live radio inputs · 0–2048':'Input stale or unavailable. Wait for live values.',inputCurrent?'':'warn');
+  }else if(axes&&axes.length){
     const ch=st?.channels;
     body+=`<table><thead><tr><th>INPUT (HID)</th><th>NORMALIZED 0–2048</th><th>INPUT STATE</th></tr></thead><tbody>`
       +axes.slice(0,8).map((a,i)=>`<tr><td><code>${esc(st?.inputs?.[i]?.logical_channel||st?.inputs?.[i]?.label||`Axis ${i}`)}</code></td><td><code>${esc(a)}</code></td>`
@@ -5797,6 +5807,18 @@ function liveSticksPanel(){
   }
 
   body+='</div>';
+  if(order){
+    if(l.mappingEdgeTx) body+=notice('Applying the EdgeTX channel map…');
+    if(mapped) body+=notice('EdgeTX map applied for this connection. CH1–16 feed the corresponding outputs. CH17 is monitor only.');
+    else {
+      body+=`<label><input type="checkbox" id="etxVerified"> I verified the model and CH1–17 against the radio monitor.</label>
+        <div class="toolbar"><button class="action" id="etxApply" disabled>MAP CH1–16</button></div>`
+        +notice('Replaces the current map for this connection. Transmission stays off. Recheck after a model change.');
+      if(st.running||st.calibrating||st.detecting) body+=notice('Stop transmission, calibration and detection before mapping.','warn');
+    }
+    if(st.calibration) body+=notice('AC calibration is active and affects output. Review it under Manual setup.','warn');
+    body+='<details'+(st.calibrating||st.detecting?' open':'')+'><summary>Manual setup · calibration and channel binding</summary>';
+  }
   // Calibration. CGC has none -- its parser trusts the descriptor -- so a stick
   // that does not reach its declared endpoints never produces full CRSF travel.
   const cal=st?.calibration;
@@ -5919,9 +5941,11 @@ function liveSticksPanel(){
     body+=panel('CHANNEL BINDING',eb);
   }
 
+  if(order) body+='</details>';
   // The transmit half, in the backend.
   // The channel map. No default exists, and the reason is on the page.
   const mapOk=st?.map_complete===true;
+  if(order) body+='<details><summary>Output assignments and values</summary>';
   body+='<div id="liveHidMap">';
   body+=kv('Channel map',mapOk?'COMPLETE — 16 of 16 assigned':`INCOMPLETE — channels ${(st?.map_unassigned||[]).join(', ')||'?'} unassigned`,false);
   if(st?.channel_map){
@@ -5937,10 +5961,11 @@ function liveSticksPanel(){
       +st.mapping_revalidation.channels.map(r=>`<tr><td>${r.channel}</td><td>${esc(r.assigned?`${r.source} ${r.index??r.value??''}`:'Unassigned')}</td></tr>`).join('')+`</tbody></table></details>`;
   }
   body+='</div>';
-  if(!mapOk){
+  if(!mapOk&&!order){
     body+=notice('Assign every output channel before transmitting. Unassigned channels are never centred or zeroed: either can change a switch, including ARM. Filling from axes in order is an explicit camera/gimbal choice, never a default.','warn');
     body+=`<div class="toolbar" style="justify-content:flex-start"><button class="secondary" id="hidVendorMap">FILL FROM AXES IN ORDER (CAMERA / GIMBAL WORK ONLY)</button></div>`;
   }
+  if(order) body+='</details>';
   body+='<div id="liveHidStream">';
   const ethernet=maxEthernetTarget();
   if(ethernet) body+=kv('Control destination',`MAX ETH · ${ethernet.device_ip}:9100`)
@@ -5956,11 +5981,12 @@ function liveSticksPanel(){
   body+=`<div class="toolbar" style="justify-content:flex-start;flex-wrap:wrap">`
     +`<select id="crsfRate"><option value="50">50 Hz</option><option value="100">100 Hz</option>`
     +`<option value="150">150 Hz</option></select>`
-    +`<button class="action" id="crsfStreamStart"${(inputCurrent&&!st?.running&&mapOk&&(!ethernet||l.hidStream?.rc_source?.receiver_token))?'':' disabled'}>START TRANSMITTING</button>`
+    +`<button class="action" id="crsfStreamStart"${(inputCurrent&&(ethernet||l.doc?.eligibility?.eligible===true)&&!st?.running&&mapOk&&(!ethernet||l.hidStream?.rc_source?.receiver_token))?'':' disabled'}>START TRANSMITTING</button>`
     +`<button class="secondary" id="crsfStreamStop"${st?.running?'':' disabled'}>STOP TRANSMITTING</button></div>`;
-  body+=notice('Transmission stops when stick input goes stale. It does not hold the last position and it does not send centre — centre is a real command, whereas silence lets the receiver’s own configured failsafe take over, which is the one set up for exactly this case. CGC has no staleness handling at all; this is ours.','warn');
-  body+=noticeDetail('Input axes use their HID usage identities and normalized range 0–2048. EdgeTX input CH1–CH32 are separate from the 16 ASCENT/CRSF output slots. Output follows the explicit channel map; nothing is assigned or centred automatically.');
-  return '<div id="liveRcIdentity">'+rcIdentityPanel(l.hidStatusUnavailable?null:l.hidStream?.rc_source)+'</div>'+panel('STICKS (HID)',body);
+  body+=notice('AC stops sending when input goes stale. Verify receiver failsafe behavior before use.','warn');
+  if(!order) body+=noticeDetail('Input axes use their HID usage identities and normalized range 0–2048. EdgeTX input CH1–CH32 are separate from the 16 ASCENT/CRSF output slots. Output follows the explicit channel map; nothing is assigned or centred automatically.');
+  return panel(order||!hid?.running?'EDGETX ADVANCED':'CONTROLLER SETUP',body)
+    +'<div id="liveRcIdentity">'+rcIdentityPanel(l.hidStatusUnavailable?null:l.hidStream?.rc_source)+'</div>';
 }
 
 function liveCrsfPanel(){
@@ -5992,7 +6018,7 @@ function liveCrsfPanel(){
 
 function renderLive(){
   const l=liveState();
-  let out=pageHead('LIVE','CGC v0.3.5 CONTROL PLANE — UDP 9001');
+  let out=pageHead('LIVE','VIDEO · EDGETX · RECEIVER CONTROLS');
   if(maxEthernetTarget()){
     out+=liveVideoPanel()+'<div id="maxEthPanel">'+maxEthernetPanel(true)+'</div>'
       +'<div id="liveHidControls">'+liveSticksPanel()+'</div>'+liveResultPanel();
@@ -6003,7 +6029,9 @@ function renderLive(){
   if(!l.doc||readError){
     out+=readError?notice('Could not read live state. '+humanError(readError),'error')
       :notice('Reading live state…');
-    $('#content').innerHTML=out;return;
+    out+='<div id="liveHidControls">'+liveSticksPanel()+'</div>';
+    $('#content').innerHTML=out;l.hidControlsKey=liveHidControlsKey();
+    bindLiveHid(livePost,liveAction);return;
   }
   /* ADVANCED is reachable here too. The toggle lives in the config nav, which is
      hidden in LIVE, yet several rows below gate on advancedOn() -- so without a
@@ -6018,18 +6046,19 @@ function renderLive(){
      a wrong number, which is not the person who opened LIVE to look at the
      picture. */
   const ok=l.doc?.eligibility?.eligible===true;
-  out+=liveHeaderPanel();
   if(ok) out+=liveVideoPanel();
-  out+=liveSelfTestPanel();
+  out+='<div id="liveHidControls">'+liveSticksPanel()+'</div>';
   out+=liveResultPanel();
+  out+=liveHeaderPanel();
+  out+=liveSelfTestPanel();
   out+=liveReadPanel();
   if(ok){ out+=liveOsdPanel();
           const controls=liveKeysPanel()+liveChannelPanel()+livePowerPanel()+liveModePanel();
           out+=l.doc.self_test?.verdict==='no_reply'
             ?'<details><summary>REMOTE CONTROLS · NO REPLY</summary>'+notice('Commands can still affect the receiver. The displayed choices are defaults, not readbacks.','warn')+controls+'</details>'
             :controls;
-          out+='<div id="liveHidControls">'+liveSticksPanel()+'</div>'; out+=liveCrsfPanel(); }
-  else out+=notice('Controls are hidden because live control is not available for the selected device. Nothing here would reach the right unit.','warn');
+          out+=liveCrsfPanel(); }
+  else out+=notice('Receiver controls require a supported connection. You can still check radio input locally.','warn');
   $('#content').innerHTML=out;
   l.hidControlsKey=liveHidControlsKey();
   bindLive();
@@ -6039,7 +6068,8 @@ function renderLive(){
 function liveHidControlsKey(){
   const l=liveState(), st=l.hidStream?.stream;
   return JSON.stringify([l.hidStream?.rc_source?.epoch,l.hid?.running,
-    st?.calibrating,!!st?.calibration,st?.detecting,st?.map_complete,
+    st?.calibrating,!!st?.calibration,st?.detecting,st?.map_complete,st?.map_profile,
+    st?.edgetx_order&&[st.running,l.hidStream?.rc_source?.descriptor_id,l.hidStream?.rc_source?.receiver_token],
     (st?.channel_map||[]).map(r=>[r.source,r.index,r.value,r.mode,r.assigned])]);
 }
 function paintLiveVideoStatus(){
@@ -6064,6 +6094,7 @@ function paintLiveTelemetry(forceControls=false){
     const source=fragment.querySelector('#'+id), destination=$('#'+id);
     if(source&&destination)destination.disabled=source.disabled;
   }
+  updateEdgeTxButton();
   $$('[data-live-channel]').forEach(node=>{
     node.textContent=l.hidStream?.stream?.channels?.[Number(node.dataset.liveChannel)-1]??'—';
   });
@@ -6078,8 +6109,25 @@ async function liveAction(fn){
   try{l.result=await fn();await reloadLive();}catch(e){l.error=e;}
   l.busy=false;render();
 }
+function updateEdgeTxButton(){
+  const button=$('#etxApply'), l=liveState(), st=l.hidStream?.stream;
+  if(button) button.disabled=!$('#etxVerified')?.checked||!st?.edgetx_order||l.busy||l.hidStatusUnavailable
+    ||st.running||st.calibrating||!!st.detecting||RcSource.present(l.hidStream?.rc_source).input!=='Input live';
+}
 function bindLiveHid(post,act){
   const l=liveState();
+  $('#etxVerified')?.addEventListener('change',updateEdgeTxButton);
+  $('#etxApply')?.addEventListener('click',()=>{
+    updateEdgeTxButton();
+    if($('#etxApply').disabled)return;
+    const request=hidSourceRequest({profile:'edgetx_advanced_17',apply:true,verified:true});
+    l.mappingEdgeTx=true;
+    act(async()=>{
+      try{ l.hidStream=acceptHidObservation(await post('/api/cgc/hid/map',request)); }
+      finally{ l.mappingEdgeTx=false; }
+      return null;
+    });
+  });
   $('#hidList')?.addEventListener('click',()=>{
     const h=hostChannel(); if(h) h.postMessage({type:'hid',action:'list'}); });
   $('#hidStop')?.addEventListener('click',()=>{

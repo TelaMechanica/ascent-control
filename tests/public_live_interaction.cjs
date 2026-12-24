@@ -37,5 +37,33 @@ const {boot}=require('./public_ui_render_check.cjs');
  assert.equal(l.video.ok,false);assert.match(l.video.message,/bridge unavailable/);assert.equal(contentWrites,0);
  // A HID source/descriptor change only rebuilds its own controls, never video.
  hid={stream:{axes:[42],map_complete:false},rc_source:{epoch:'reader-two'}};await poll();assert.equal(contentWrites,0);
+ // EdgeTX is usable locally before a receiver is selected. Applying never starts output.
+ const requests=[];
+ hid={rc_source:{epoch:'slider',descriptor_id:'layout',receiver_token:null,device_present:true,
+     generated_at_ms:Date.now(),stale_after_ms:5000,input_age_ms:0,input_fresh:true,profile_kind:'edgetx_advanced_17'},
+   stream:{axes:Array.from({length:17},(_,i)=>1700-i*100),edgetx_order:Array.from({length:17},(_,i)=>16-i),
+     channel_map:[],running:false,map_complete:false}};
+ l.hidStream=hid;l.hid={running:true};l.doc={eligibility:{eligible:false}};
+ ctx.fetch=async(url,options)=>{
+   if(options?.method==='POST'){
+     requests.push([url,JSON.parse(options.body)]);
+     hid.stream.map_profile='edgetx_advanced_17';hid.stream.map_complete=true;
+   }
+   return {ok:true,json:async()=>url.endsWith('/live')?l.doc:hid};
+ };
+ ui.renderLive();
+ assert.match(html,/EDGETX ADVANCED/);
+ assert.match(html,/CH1<\/strong> <code>100<\/code>/);
+ assert.match(html,/CH17<\/strong> <code>1700<\/code> · Monitor only/);
+ const verify=ctx.document.querySelector('#etxVerified'), apply=ctx.document.querySelector('#etxApply');
+ apply.onclick();assert.equal(requests.length,0);
+ verify.checked=true;verify.onchange();assert.equal(apply.disabled,false);
+ hid.rc_source.input_fresh=false;await poll();assert.equal(apply.disabled,true);
+ hid.rc_source.input_fresh=true;await poll();assert.equal(apply.disabled,false);
+ apply.onclick();await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(requests,[['/api/cgc/hid/map',{profile:'edgetx_advanced_17',verified:true,apply:true,
+    epoch:'slider',descriptor_id:'layout',receiver_token:null}]]);
+ assert.match(html,/EdgeTX map applied/);
+ assert.match(html,/id="crsfStreamStart" disabled/);
  console.log('Live polling, click dispatch, endpoint choices, host status, drafts, stop and bridge failures PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
