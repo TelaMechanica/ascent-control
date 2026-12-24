@@ -105,6 +105,7 @@ public partial class MainWindow : Window
             {
                 _uiEverLoaded = true;
                 ShowBrowser();
+                SendNightState();
             }
             else
             {
@@ -278,6 +279,22 @@ public partial class MainWindow : Window
     // ---------------------------------------------------------------------------
 
     private VideoWindow? _video;
+    private readonly NightControls _night = new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ascent Control"));
+
+    private void SendNightState(string? error = null, bool saving = false)
+    {
+        if (_shuttingDown) return;
+        try { Browser.CoreWebView2?.PostWebMessageAsJson(_night.Snapshot(_video, error, saving)); }
+        catch (Exception e) { _log?.WriteLine("[video] night preview status: " + e.GetType().Name); }
+    }
+
+    private void PlayerNightChanged()
+    {
+        if (_video?.HasPreview != true) _night.Reset();
+        SendNightState();
+    }
+
     private HidPump? _hid;
     private Uri? _backendBaseUri;
 
@@ -381,6 +398,14 @@ public partial class MainWindow : Window
             var root = doc.RootElement;
             if (!root.TryGetProperty("type", out var type) || type.GetString() != "video") return;
             action = root.TryGetProperty("action", out var a) ? (a.GetString() ?? "") : "";
+            if (action is "night" or "nightDefault")
+            {
+                var name = root.TryGetProperty("mode", out var mode) && mode.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? mode.GetString() : null;
+                var save = action == "nightDefault";
+                SendNightState(_night.Change(_video, name, save), save);
+                return;
+            }
             url = root.TryGetProperty("url", out var u) ? (u.GetString() ?? "") : "";
             options = new VideoPlaybackOptions(
                 root.TryGetProperty("transport", out var t) ? t.GetString() ?? "auto" : "auto",
@@ -400,7 +425,9 @@ public partial class MainWindow : Window
             {
                 if (action == "stop")
                 {
+                    _night.Reset();
                     _video?.StopVideo();
+                    SendNightState();
                     ReplyVideo(true, "Video stopped.", null);
                     return;
                 }
@@ -421,7 +448,13 @@ public partial class MainWindow : Window
                 if (_video is null || !_video.IsLoaded)
                 {
                     _video = new VideoWindow(_log) { Owner = this };
-                    _video.Closed += (_, _) => _video = null;
+                    _video.NightStateChanged += PlayerNightChanged;
+                    _video.Closed += (_, _) =>
+                    {
+                        _video = null;
+                        PlayerNightChanged();
+                        ReplyVideo(true, "Video window closed.", null);
+                    };
                     _video.StatusChanged += status => ReplyVideo(status.Error is null,
                         status.State == "decoded-input" ? "Decoded video frames are reaching the video sink."
                         : status.State == "frames-stale" ? "Video input stale: no new decoded frames."
@@ -430,7 +463,9 @@ public partial class MainWindow : Window
                 }
                 _video.Show();
                 _video.Activate();
-                var reason = _video.Play(url, options);
+                var reason = _video.Play(url, options, _night.Next);
+                _night.Reset();
+                SendNightState();
                 ReplyVideo(reason is null,
                            reason ?? "Playback requested; waiting for decoded frames.",
                            VideoWindow.DescribePipeline(VideoPlaybackOptions.DisplayEndpoint(url), options.LatencyMs, options.Transport));

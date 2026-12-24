@@ -102,13 +102,16 @@ internal static unsafe partial class Program
         try
         {
             GstVideoController? player = null;
+            var controls = new NightControls(scratch.PathName);
+            string? latest = null;
+            window.NightStateChanged += () => latest = controls.Snapshot(window);
             string? Start()
             {
                 var result = window.StartPlayback((controller, handle) =>
                 {
                     player = controller;
                     return controller.StartPipeline(pipeline, handle);
-                });
+                }, controls.Next);
                 if (result != null) return result;
                 var preview = player!.Preview!;
                 var field = typeof(NightPreview).GetField("_sink",
@@ -126,7 +129,11 @@ internal static unsafe partial class Program
                 { (NightMode.Off, 0x102040), (NightMode.Normal, 0x1c3054), (NightMode.Strong, 0x2a4268),
                   (NightMode.Monochrome, 0x4a4a4a), (NightMode.Off, 0x102040) })
             {
-                window.NightChoice.SelectedIndex = (int)mode;
+                if (mode == NightMode.Normal || mode == NightMode.Monochrome)
+                    Check(controls.Change(window, mode.ToString(), false) == null, "Live change");
+                else window.NightChoice.SelectedIndex = (int)mode;
+                WaitFor(() => latest != null && latest.Contains($"\"mode\":\"{mode}\"") &&
+                    latest.Contains("\"pending\":false"), "Player reply");
                 WaitFor(() => session.Failure != null || session.Submitted == mode && _pixel == value,
                         $"No matching {mode} pixels");
                 Check(session.Failure == null && player.Preview == session, session.Failure ?? "Session replaced");
@@ -139,6 +146,11 @@ internal static unsafe partial class Program
             Check(!window.NightChoice.IsEnabled && player.Preview == null, "Stop");
             Check(Start() == null && player.Preview != session && window.NightChoice.SelectedIndex == 0, "Restart");
             WaitFor(() => _pixel == 0x102040, "Restart Off");
+            Check(controls.Change(window, "Strong", true) == null && window.SelectedNight == NightMode.Off,
+                "Changing the default must leave playback alone");
+            window.StopVideo();
+            Check(Start() == null && window.SelectedNight == NightMode.Strong, "Saved default");
+            WaitFor(() => _pixel == 0x2a4268, "Restart Strong");
             Console.WriteLine("PASS synthetic Windows player");
         }
         finally { window.Close(); }

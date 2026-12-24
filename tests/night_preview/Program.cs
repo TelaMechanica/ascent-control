@@ -17,6 +17,24 @@ internal static unsafe partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        using var scratch = new TempFiles();
+        var controls = new NightControls(scratch.PathName);
+        Check(controls.Next == NightMode.Off, "Factory default");
+        Check(controls.Change(null, "Strong", true) == null, "Save");
+        controls = new NightControls(scratch.PathName);
+        Check(controls.Default == NightMode.Strong && controls.Next == NightMode.Strong, "Reload");
+        Check(controls.Change(null, "1", true) != null && controls.Change(null, "Bogus", false) != null,
+            "Only named modes");
+        Check(controls.Change(null, "Normal", false) == null && controls.Next == NightMode.Normal,
+            "Stage next session");
+        controls.Reset();
+        Check(controls.Next == NightMode.Strong, "Reset");
+        var path = System.IO.Path.Combine(scratch.PathName, "night-preview.txt");
+        var blocked = new NightControls(path);
+        Check(blocked.Change(null, "Normal", true) != null && blocked.Default == NightMode.Off, "Save failure");
+        System.IO.File.WriteAllText(path, "bad mode");
+        Check(new NightControls(scratch.PathName).Default == NightMode.Off, "Invalid preference");
+        Console.WriteLine("PASS default, reload, staging, invalid modes and failed save");
         var code = NightRenderer.Shaders.Value.GetAwaiter().GetResult();
         using var renderer = new NightRenderer();
         for (int i = 0; i < 2; i++)

@@ -6,7 +6,7 @@ Live displays one meter per reported HID axis and uses the reported controller n
 
 ## Desktop night preview · local development
 
-The Live Video window offers Off, Normal, Strong and Monochrome on supported 8-bit SDR targets. Each session starts Off. The effect applies only to the desktop picture. Receiver HDMI, camera settings and recordings remain outside this feature.
+The Live Video window offers Off, Normal, Strong and Monochrome on supported 8-bit SDR targets. Application Settings → Image Enhancement saves the default for new sessions, initially Off. In Live → Video, choose Night Preview before opening the window or while watching. The Live selector and video window follow each other. Stop or close to return to the saved default. The effect applies only to the desktop picture. Receiver HDMI, camera settings and recordings remain outside this feature.
 
 On Windows x64 with .NET 8, run `dotnet run --project tests/night_preview -c Release` for software D3D11 pixel checks. Append `-- "<GStreamer root>"` for a synthetic WPF playback test using the bundled runtime. It samples the target before presentation. Physical output and live latency remain unverified.
 

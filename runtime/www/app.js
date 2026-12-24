@@ -4914,6 +4914,55 @@ function bindOwnshipSettings(){
   draw(null,'');
 }
 
+// The native player owns the saved preference, next choice and running session.
+const nightModes=['Off','Normal','Strong','Monochrome'];
+let nightVideo={preferred:'Off',mode:'Off',active:false,ready:false};
+function nightPicker(id,mode){
+  return `<select id="${id}" class="text-input"${!nightVideo.ready||id==='videoNight'&&nightVideo.failure?' disabled':''}>`
+    +nightModes.map(m=>`<option value="${m}"${m===mode?' selected':''}>${m}</option>`).join('')+'</select>';
+}
+function nightHint(){
+  if(!nightVideo.ready)return 'Waiting for the desktop player…';
+  return nightVideo.failure||(nightVideo.pending?'Waiting for video…':
+    nightVideo.active?'Desktop only · This session':'Desktop only · Next playback');
+}
+function nightPreferences(){
+  if(!hostChannel())return '';
+  return panel('IMAGE ENHANCEMENT',`<div class="setting-row"><div><h3><label for="nightDefault">Default Night Preview</label></h3>
+    <p>Applies when you start a video. Changes in Live or the video window last for one session. Receiver HDMI and recordings stay unchanged.</p></div>
+    <div>${nightPicker('nightDefault',nightVideo.preferred)}<p id="nightDefaultStatus" role="status"></p></div></div>`);
+}
+function bindNightPicker(save){
+  const picker=$(save?'#nightDefault':'#videoNight');
+  picker?.addEventListener('change',()=>{
+    const status=$(save?'#nightDefaultStatus':'#videoNightStatus');
+    if(status)status.textContent=save?'Saving…':'Updating…';
+    try{
+      hostChannel().postMessage({type:'video',action:save?'nightDefault':'night',mode:picker.value});
+    }catch{
+      picker.value=save?nightVideo.preferred:nightVideo.mode;
+      if(status)status.textContent='Desktop player unavailable.';
+    }
+  });
+}
+function receiveNightState(d){
+  if(!nightModes.includes(d.mode)||!nightModes.includes(d.preferred))return;
+  nightVideo={...d,ready:true};
+  const live=$('#videoNight'), pref=$('#nightDefault');
+  if(live){
+    live.value=d.mode;
+    live.disabled=!!d.failure;
+    const status=$('#videoNightStatus');
+    if(status)status.textContent=(!d.saving&&d.error)||nightHint();
+  }
+  if(pref){
+    pref.value=d.preferred;
+    pref.disabled=false;
+    const status=$('#nightDefaultStatus');
+    if(status&&d.saving)status.textContent=d.error||'Saved for new playback sessions.';
+  }
+}
+
 function renderSettings(){
   let out=pageHead('APPLICATION SETTINGS','LOCAL PREFERENCES');
   const theme=document.body.classList.contains('day')?'day':'night';
@@ -4924,7 +4973,7 @@ function renderSettings(){
       + `<div><select id="langSel">`
       + Object.entries(i18n.locales()).map(([code,m])=>
           `<option value="${code}"${i18n.locale()===code?' selected':''}>${esc(m.native)}</option>`).join('')
-      + `</select></div></div>`)}${panel('LOCAL SAVE DIRECTORY',saveDirBody())}${''}${panel('BATTERY WARNINGS',batteryWarningsBody())}${panel('NETWORK DEVICES',networkDevicesBody())}${''}${panel('CONNECTION',kv('Ground address',state.app?.ground||'192.168.3.102')+`<div class="notice">Ground address is supplied by the launcher in this alpha. Editable connection profiles come after device discovery is qualified.</div>`)}</div>`;
+      + `</select></div></div>`)}${nightPreferences()}${panel('LOCAL SAVE DIRECTORY',saveDirBody())}${''}${panel('BATTERY WARNINGS',batteryWarningsBody())}${panel('NETWORK DEVICES',networkDevicesBody())}${''}${panel('CONNECTION',kv('Ground address',state.app?.ground||'192.168.3.102')+`<div class="notice">Ground address is supplied by the launcher in this alpha. Editable connection profiles come after device discovery is qualified.</div>`)}</div>`;
   if(typeof state.app?.nightwitch_enabled==='boolean'){
     out+=panel('FRONT PANEL', '<label class="switch-row"><span>Use Default Front Panel</span>'
       +'<input id="nightwitchBoot" type="checkbox" role="switch" '+(state.app.nightwitch_enabled?'':'checked')+'><i aria-hidden="true"></i></label>'
@@ -4940,6 +4989,7 @@ function renderSettings(){
   $('#content').innerHTML=out;
   '';
   '';
+  bindNightPicker(true);
   $('#backgroundChoose')?.addEventListener('click',prepareBackgroundImage);
   $('#backgroundStage')?.addEventListener('click',stageBackgroundImage);
   $('#backgroundSave')?.addEventListener('click',saveBackgroundImage);
@@ -5660,6 +5710,8 @@ function liveVideoPanel(){
       +(playback.selectable?`<label>Stream name <select id="videoStream" class="text-input">${['live.ch01','live.ch02','live.ch03'].map(name=>`<option value="${name}"${playback.stream===name?' selected':''}>${name}</option>`).join('')}</select></label>`:'')
       +`<label>Media transport <select id="videoTransport" class="text-input">${[['auto','Automatic'],['tcp','TCP'],['udp','UDP']].map(([k,label])=>`<option value="${k}"${playback.transport===k?' selected':''}>${label}</option>`).join('')}</select></label>`
       +`<label>Buffer <select id="videoBuffer" class="text-input">${[20,100,200,500].map(ms=>`<option value="${ms}"${playback.latencyMs===ms?' selected':''}>${ms} ms</option>`).join('')}</select></label></div>`;
+    body+=`<div class="toolbar" style="justify-content:flex-start"><label>Night Preview ${nightPicker('videoNight',nightVideo.mode)}</label>
+      <span id="videoNightStatus" class="muted" role="status">${esc(nightHint())}</span></div>`;
     if(playback.endpoint==='manual') body+=`<label>RTSP endpoint <input id="videoManualUrl" class="text-input" value="${esc(playback.manualUrl)}" placeholder="rtsp://receiver-address/live.ch01"></label><p class="muted">Manual endpoint identity is not verified. Windows routing selects the network interface. For Wi-Fi testing, compare TCP with a 200 ms buffer; these choices affect host playback only.</p>`;
   }
   body+='<div id="liveVideoStatus">';
@@ -6219,6 +6271,7 @@ function bindLive(){
   for(const [id,key] of [['videoEndpoint','endpoint'],['videoStream','stream'],['videoTransport','transport'],['videoBuffer','latencyMs']]){
     $('#'+id)?.addEventListener('change',e=>{liveVideoSelection();l.videoOptions[key]=key==='latencyMs'?Number(e.target.value):e.target.value;render();});
   }
+  bindNightPicker(false);
   $('#videoManualUrl')?.addEventListener('input',e=>{liveVideoSelection();l.videoOptions.manualUrl=e.target.value;const button=$('#videoStart');if(button)button.disabled=!e.target.value.trim();});
   $('#videoStart')?.addEventListener('click',()=>{
     const h=hostChannel(); if(!h) return;
@@ -7819,6 +7872,7 @@ $('#connectionSelect')?.addEventListener?.('change',()=>{
 (()=>{ const h=hostChannel(); if(!h||!h.addEventListener) return;
   h.addEventListener('message',ev=>{
     const d=ev&&ev.data; if(!d) return;
+    if(d.type==='videoNight'){receiveNightState(d);return;}
     if(d.type==='video'){
       const previous=liveState().video||{};
       liveState().video={...previous,...d,pipeline:d.pipeline??previous.pipeline};
