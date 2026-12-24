@@ -1,10 +1,10 @@
 # Current status
 
-## AC+ paired camera builds · development source
+## AC+ paired camera builds · 0.51.42 testing candidate
 
 The experimental workflow accepts separate camera and Normal Sky images for Z8, Z40 and Hub. The single-image workflow still requires the exact Normal Sky 19.2.14 base.
 
-Offline AC+ jobs produced verified images on Normal Sky 18.21.8 with Z8 17.5.16, Z40 19.2.13 and Hub 18.21.4 subversion 6. Each job used the supplied camera and stock images, plus the documented support pack. The image checks covered file contents and metadata, container integrity, and unchanged components. Physical camera operation and the Windows installer remain unqualified.
+Offline AC+ jobs produced verified images on Normal Sky 18.21.8 with Z8 17.5.16, Z40 19.2.13 and Hub 18.21.4 subversion 6. Each job used the supplied camera and stock images, plus the documented support pack. The image checks covered file contents and metadata, container integrity, and unchanged components. Native Windows jobs passed for all three pairs and for all three single-image builds on 19.2.14. The [qualification record](../release/windows-camera-qualification.json) identifies the inputs, expected manifests and verified outputs by hash. These offline results leave physical camera operation and installation untested.
 
 Issue #70 remains open for the exact Normal Sky 18.21.7 image. A different build number alone no longer blocks a paired attempt. The application, updater and filesystem must pass their checks on that specific pair.
 

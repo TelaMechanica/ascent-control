@@ -2,7 +2,7 @@
   "schema": "ascent.public.build_inputs.v1",
   "version": "0.43.54",
   "release_tag": "v0.43.54",
-  "native_manifest_sha256": "1f2927b3b386e6c411400471a227544262189e565bd21a9b5b8843c20be88891",
+  "native_manifest_sha256": "0e02423170b69d45d8601320f779f8c7a1005e477fa329de8b13578c971797ca",
   "native": {
     "name": "ASCENT-Native-Windows-Tools-0.43.54-v2.zip",
     "bytes": 21126715,
@@ -864,6 +864,16 @@
         "bytes": 17720,
         "sha256": "35b27ea25dc1189bedacfcf15b4193103092bec0cb66421b2e0b3c62e9b5b4b7"
       }
+    }
+  },
+  "qualified_metadata": {
+    "manifest.json": {
+      "bytes": 22261,
+      "sha256": "0e02423170b69d45d8601320f779f8c7a1005e477fa329de8b13578c971797ca"
+    },
+    "qualification.json": {
+      "bytes": 5950,
+      "sha256": "be065e357d04d1c7198a1114ad183194adc148a0af41a6517d6bc0d7599e37bb"
     }
   }
 }

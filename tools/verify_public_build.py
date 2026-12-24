@@ -80,6 +80,11 @@ def expected_files(profile,dependencies):
             target='runtime/device_tools/'+name
             if target in expected:raise ValueError('Duplicate public package target')
             expected[target]=entry
+    for name in ('qualification.json', 'manifest.json'):
+        target = 'runtime/device_tools/native_builder/windows-x64/' + name
+        if target not in expected:
+            raise ValueError('Missing archived native metadata')
+        expected[target] = dependencies['qualified_metadata'][name]
     return expected
 
 

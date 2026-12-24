@@ -114,6 +114,40 @@ def stage_pyserial(root, cache):
                     output.write(data)
 
 
+def stage_camera_qualification(root, output, records):
+    """Bind unchanged archive tools to the separately reviewed Windows job receipt."""
+    directory = output / 'native_builder/windows-x64'
+    qualification = root / 'release/windows-camera-qualification.json'
+    data = qualification.read_bytes()
+    proof = json.loads(data)
+    manifest_path = directory / 'manifest.json'
+    manifest = json.loads(manifest_path.read_bytes())
+    scripts = {p.name: digest(p) for p in (root / 'firmware/mode_a').glob('*.py')}
+    runtime = {name: digest(root / 'runtime' / name) for name in (
+        'firmware_builder.py', 'firmware_camera_support.py', 'firmware_native_backend.py',
+        'caddx_firmware_variant.py', 'caddx_firmware_upgrade.py')}
+    if (proof['schema'] != 'ascent.firmware.native_qualification.v1'
+            or proof['platform'] != 'win32' or proof['builder_files'] != scripts
+            or proof['runtime_files'] != runtime
+            or proof['camera_archive_sha256'] != records['camera']['sha256']
+            or proof['helper_sha256'] != manifest['files'][manifest['helper']]
+            or proof['archive_sha256'] != records['native']['sha256']):
+        raise ValueError('Windows camera qualification does not cover these inputs')
+    for mode in ('targets', 'paired_targets'):
+        if any(proof[mode][target]['passed'] is not True for target in ('z8', 'z40', 'hub')):
+            raise ValueError('Incomplete Windows camera qualification')
+    manifest['builder_files'] = scripts
+    manifest['files']['qualification.json'] = hashlib.sha256(data).hexdigest()
+    encoded = (json.dumps(manifest, sort_keys=True, indent=2) + '\n').encode()
+    for name, content in [('qualification.json', data), ('manifest.json', encoded)]:
+        pin = records['qualified_metadata'][name]
+        if len(content) != pin['bytes'] or hashlib.sha256(content).hexdigest() != pin['sha256']:
+            raise ValueError('Windows camera metadata differs from release pins')
+    # Only the two metadata files in the fresh, verified extraction are superseded.
+    (directory / 'qualification.json').write_bytes(data)
+    manifest_path.write_bytes(encoded)
+
+
 def stage(root, native=None, camera=None, cache=None, max_uart2=None):
     root=Path(root).resolve();records=json.loads((root/'release/dependencies.json').read_text())
     cache=Path(cache) if cache else root/'.stage/downloads'
@@ -122,6 +156,7 @@ def stage(root, native=None, camera=None, cache=None, max_uart2=None):
     for key,supplied in [('native',native),('camera',camera)]:unpack(acquire(records[key],supplied,cache),records[key],output)
     stage_max_uart2(records['max_uart2'], max_uart2, cache, output)
     scripts=root/'firmware/mode_a';staged=output/'mode_a';staged.mkdir(exist_ok=True)
+    stage_camera_qualification(root, output, records)
     native_manifest=json.loads((output/'native_builder/windows-x64/manifest.json').read_text())
     actual={p.name:digest(p) for p in scripts.glob('*.py')}
     if actual!=native_manifest['builder_files']:raise ValueError('Public camera source differs from qualified scripts')

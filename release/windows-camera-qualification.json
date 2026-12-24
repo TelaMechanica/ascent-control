@@ -1,0 +1,94 @@
+{
+  "archive_sha256": "690a07c66c3abc75d4e8c003b78f0433d095cf1f4dd72a2cedd03c646e74fb48",
+  "builder_files": {
+    "arm_tools.py": "be8cd0f96dfadedd10a437842d617963535e820d43a10f01f7e2afd4e876632f",
+    "ascent_g_sky_image_tool.py": "a3ebfdf109e5adbf6a870fc5ff456b475512b7779d0a57a83d03d879e94e0965",
+    "deflate_distance.py": "0f6fa8e686f799d44ceedf76623525d0c80e75c45d092e2cfc2d3507f21f0013",
+    "direct_camera.py": "18c7c5cfba36fbba3e6fd48afebaee469baed46f9d3033fb8ef038b6dda87816",
+    "emu.py": "1fee5f49f3f25a07ca7dcb6e9eb73d4bcbcc466948c14ebd5424eb8b745b650e",
+    "extract.py": "4a12a4612d440424aa6d26075ecb5dc918d82056e304515aab42b4abad0ef6c6",
+    "fextent.py": "e09ffa54ab8bbd591d13a8accce6c75a97e10e1e50b7207365801d553eef02df",
+    "fs_backend.py": "21f79bc4cd6510d0f5fb56e58163baddf4a313750b838a5eee110d170e2bfc69",
+    "hub_build.py": "3eea2fe525880b127369e4ee64c23c13bc5a9425c92a8f29b6eddbac588c4300",
+    "hub_gate2.py": "9fb71cf21fc0036a16357089240559051b9a0edc27ec6fa85d3ebbce36ce3e34",
+    "mode_a_build.py": "bc71b6ce635d375d7688510a5b17e2b37d955662b6274296ced0e4cfed05c0f4",
+    "rc_displayport.py": "720201ee9d34030d4f977d24d0e71c304eb67c0066411cb97537f6451e98afdd",
+    "rc_displayport_transport.py": "879ca4923a6ea433f5ffa41d947bdcfb559820293f67ad8c0241dfa26345d8e0",
+    "sensor_lifecycle.py": "132f74b802cdc1a0d39f30a84171ad0d932207e1fe4378216f5741f0f46b113e",
+    "ubifs_inventory.py": "1cc7d8d377535686ccd5641f4a4dde1095cae30554e7723e9b1d7746bb8c97da",
+    "variant_identity.py": "fad5c7dd9b363293cda9ebd0ca76dd54414e5cb8a5d343f2562a41203ff34217",
+    "verify_hub_app.py": "6a0603459c7bb079462d659994e16f72b7e1de4b9eb1633aaf6d14d9f42386fd",
+    "verify_hub_config.py": "933f4c617ee7fb1aa8a6c9bc1878604deab545cd597b7fae610665add7038454",
+    "verify_variant_identity.py": "70ead501408955e30f24d917771688f615f27f9d41b2e2fdfbf9fff0bba200c1",
+    "verify_z40_app.py": "284d943af2b24c61f49d30d9f04e45333b87a4ef595653fc9513e6a2a6aa069f",
+    "verify_z8_app.py": "134b2e5f44a2ccab131707565bf684ef77a11a27ed403be9cb7c3afe601ed924",
+    "z40_build.py": "985818af5517f7380dbd7efb84b2ff1dcd69d20c0834aacfe143d18debcd4496",
+    "z8_build.py": "10d2fdba71f42b81fdd6c633be24f53d35ebb603c8908e7dd092cc9530a787b1",
+    "z8_gate2.py": "cf23c5942791be6071db5e65013c70d71ff2bf08d3a45e31cf7d82f51cb460d3"
+  },
+  "camera_archive_sha256": "177d6da1ccd187d1b06969c5aad92d20ae815dfd33663af54b84228ef53b6f7d",
+  "helper_sha256": "82a0a33a90e38bf65fc2983a2e5371a347a31d217fe7103b9c8fedd8d778d2f7",
+  "paired_targets": {
+    "hub": {
+      "application_sha256": "cfbc9a5c86ab869b48310fad700c1173693f1e33fc27ff2d0c07b975329e6c85",
+      "camera_sha256": "a5b22b7b7a07b05771ff83088ccb998c14448f73e6bb53a3737da5d3f58d1cf6",
+      "image_bytes": 17609633,
+      "image_sha256": "d6bd13f9f341d47bbbd25f01b848e7f89e98235dd0ae0af4793cb980f1dfe0f2",
+      "manifest_sha256": "81a179fc3a6e980d2e5541b272507eaf817a95a3882f62d892abe98bad39f7c3",
+      "passed": true,
+      "target_sha256": "186bcbc9fd62cebca3f3957c914ae1e9d07d6cc2893ef7db9085890e92604262"
+    },
+    "z40": {
+      "application_sha256": "fa51ba65aa6fbc0a01573b675f28703fe496c9ce905537ff5ed10e4805dd0a4c",
+      "camera_sha256": "118dd3b858f89a412303377eda5474a23a91df5b4bd0e95c77898a2bdf39e46a",
+      "image_bytes": 17609633,
+      "image_sha256": "786685650af765efc0bbd51f01ff8c348a2cb260b17b7142123e453e68d7e9f9",
+      "manifest_sha256": "e75859609747cfda3f3c4178af39517fbc22737cfe264919fa6b23ba05031f33",
+      "passed": true,
+      "target_sha256": "186bcbc9fd62cebca3f3957c914ae1e9d07d6cc2893ef7db9085890e92604262"
+    },
+    "z8": {
+      "application_sha256": "1806996f36098206004041350e296169fe8a910d4b95754554f157bc8122fef1",
+      "camera_sha256": "b45b9f28eb6e92dc75b83a8810a18f1950908e130ef100e41bef2efc6e1c859b",
+      "image_bytes": 17609633,
+      "image_sha256": "fb5d992b9e150afc5c7ffdbcb4b03a8823ee9f8bd7aeed0b37a3519a0f30889b",
+      "manifest_sha256": "d2ac5a5c48162670a737cdbc5f94a9aed68f0dbbf5e9ebc17ed13a4851478d57",
+      "passed": true,
+      "target_sha256": "186bcbc9fd62cebca3f3957c914ae1e9d07d6cc2893ef7db9085890e92604262"
+    }
+  },
+  "platform": "win32",
+  "runtime_files": {
+    "caddx_firmware_upgrade.py": "37a895f1e8c2c5243ec7a58e2c02a48385e20bc90695234b39d7c3dd93e341ae",
+    "caddx_firmware_variant.py": "786280057cdffcf36572cd95498f7073a096e41d62d76dfde0bf374bb307e0f2",
+    "firmware_builder.py": "1739c2152c1e03dbf613749b9d6b4556f4cc3039a06cea33993c09bae6edd4cf",
+    "firmware_camera_support.py": "ff4fbeab6c62687de60e6298a1f16caedd2334a9ea76c7262f1b8e66920c6149",
+    "firmware_native_backend.py": "31d1eee7d268b7c88d197b53367c8420c643102773ab903a3b67c6908737539b"
+  },
+  "schema": "ascent.firmware.native_qualification.v1",
+  "scope": "Offline Windows builds and independent image checks only. Hardware untested.",
+  "source_commit": "df2be75cea50bf0214a2b094dffcfa5f9e55ef8b",
+  "targets": {
+    "hub": {
+      "application_sha256": "9c7117c8f863309484e7b0137f99b22090e79f4215c6a636b9714b11c862c829",
+      "image_bytes": 17740705,
+      "image_sha256": "6d4459721c59775cf088b4892c9ece53d2a04308b65c407e21604c62a4962255",
+      "passed": true,
+      "target_sha256": "f166927ff1e0090666236f6003bdd306961304e7dec606d347a63d3894fbd7d0"
+    },
+    "z40": {
+      "application_sha256": "33b0b2365ab1207140b5af8376229b78d6aeb70349506460d56c86eb4b33eeb4",
+      "image_bytes": 17609633,
+      "image_sha256": "00228ed915645cbcb1f76a575282fd9bb75b412f0d39189c5e6fd504bffdcfa4",
+      "passed": true,
+      "target_sha256": "f166927ff1e0090666236f6003bdd306961304e7dec606d347a63d3894fbd7d0"
+    },
+    "z8": {
+      "application_sha256": "e5995decf482824d4c3d815365fad7fdbb9c1392abecc031aa612489b3d7b280",
+      "image_bytes": 17609633,
+      "image_sha256": "b82e063aff342fb6a01db3464315be6044efd0dd1040c12eb6a08c42fbb91f4c",
+      "passed": true,
+      "target_sha256": "f166927ff1e0090666236f6003bdd306961304e7dec606d347a63d3894fbd7d0"
+    }
+  }
+}

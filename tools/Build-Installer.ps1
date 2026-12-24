@@ -109,6 +109,10 @@ foreach($file in Get-ChildItem -LiteralPath $metadataRoot -Recurse -File){
 }
 $python=Join-Path $source 'pyembed\python.exe'
 $staging=@('-I',(Join-Path $source 'tools\stage_public_inputs.py'),'--root',$source)
+if($DependencyCache){
+ $archives=Join-Path $DependencyCache '.stage\downloads'
+ if(Test-Path -LiteralPath $archives){$staging+=@('--cache',$archives)}
+}
 if($NativeArchive){$staging+=@('--native-archive',(Resolve-Path -LiteralPath $NativeArchive).ProviderPath)}
 if($CameraArchive){$staging+=@('--camera-archive',(Resolve-Path -LiteralPath $CameraArchive).ProviderPath)}
 if($MaxUart2Archive){$staging+=@('--max-uart2-archive',(Resolve-Path -LiteralPath $MaxUart2Archive).ProviderPath)}
