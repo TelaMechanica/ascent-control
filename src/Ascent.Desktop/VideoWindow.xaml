@@ -13,15 +13,35 @@
       the approved web UI and teaching it that it no longer owns the window. See
       VideoSurface.cs.
 
-      The status text below is the only WPF content here, and the video surface is
+      The status text shares the video grid. The control bar stays outside it. The surface is
       added over it in code once the stream starts, so the message is what is visible
       before the first frame and after a failure.
     -->
-    <Grid x:Name="Root">
-        <TextBlock x:Name="Status"
-                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                   Margin="32" TextWrapping="Wrap" TextAlignment="Center"
-                   FontFamily="Cascadia Mono, IBM Plex Mono, Roboto Mono, Consolas" FontSize="11" Foreground="#FF9A948A"
-                   Text="STARTING VIDEO…"/>
-    </Grid>
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="#16191C" Padding="12,7">
+            <DockPanel LastChildFill="True">
+                <Label Content="_Night mode" Target="{Binding ElementName=NightChoice}"
+                       Foreground="#E9EDF0" VerticalContentAlignment="Center" Padding="0,0,10,0"/>
+                <ComboBox x:Name="NightChoice" Width="134" Height="28" Padding="7,3"
+                          AutomationProperties.Name="Desktop night mode" SelectedIndex="0"
+                          IsEnabled="False" SelectionChanged="NightChanged"
+                          ToolTip="Desktop preview only. Leaves the camera, receiver and recordings unchanged.">
+                    <ComboBoxItem Content="Off"/>
+                    <ComboBoxItem Content="Normal"/>
+                    <ComboBoxItem Content="Strong"/>
+                    <ComboBoxItem Content="Monochrome"/>
+                </ComboBox>
+                <TextBlock x:Name="NightState" Text="Desktop only" Margin="12,0,0,0"
+                           VerticalAlignment="Center" Foreground="#C4CBD1" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
+        </Border>
+        <Grid x:Name="Root">
+            <TextBlock x:Name="Status"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Margin="32" TextWrapping="Wrap" TextAlignment="Center"
+                       FontFamily="Cascadia Mono, IBM Plex Mono, Roboto Mono, Consolas" FontSize="11" Foreground="#FF9A948A"
+                       Text="STARTING VIDEO…"/>
+        </Grid>
+    </DockPanel>
 </Window>

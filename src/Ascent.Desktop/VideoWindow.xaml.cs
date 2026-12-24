@@ -9,6 +9,8 @@ namespace Ascent.Desktop;
 public partial class VideoWindow : Window
 {
     private readonly GstVideoController _controller = new();
+    private readonly System.Windows.Threading.DispatcherTimer _nightTimer =
+        new() { Interval = TimeSpan.FromMilliseconds(150) };
     private VideoSurface? _surface;
     private readonly BoundedLogWriter? _log;
     private long _generation;
@@ -19,7 +21,8 @@ public partial class VideoWindow : Window
     {
         InitializeComponent();
         _log = log;
-        Closed += (_, _) => { Interlocked.Increment(ref _generation); _controller.Dispose(); };
+        _nightTimer.Tick += (_, _) => RefreshNightState();
+        Closed += (_, _) => { _nightTimer.Stop(); Interlocked.Increment(ref _generation); _controller.Dispose(); };
         _controller.Changed += status =>
         {
             var generation = Interlocked.Read(ref _generation);
@@ -47,10 +50,42 @@ public partial class VideoWindow : Window
                 {
                     Interlocked.Increment(ref _generation);
                     _controller.Stop();
+                    ResetNight();
                 }
                 StatusChanged?.Invoke(status);
             }));
         };
+    }
+
+    private void ResetNight()
+    {
+        _nightTimer.Stop();
+        NightChoice.IsEnabled = false;
+        NightChoice.SelectedIndex = 0;
+        NightState.Text = "Desktop only";
+    }
+
+    private void NightChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (NightChoice is not { IsEnabled: true, SelectedIndex: >= 0 }) return;
+        _controller.Preview?.Select((NightMode)NightChoice.SelectedIndex);
+        RefreshNightState();
+    }
+
+    private void RefreshNightState()
+    {
+        var preview = _controller.Preview;
+        if (preview is null) { ResetNight(); return; }
+        if (preview.Failure is string failure)
+        {
+            ResetNight();
+            NightState.Text = failure;
+            _log?.WriteLine("[video] " + failure);
+            return;
+        }
+        NightChoice.IsEnabled = true;
+        NightState.Text = preview.Submitted == (NightMode)NightChoice.SelectedIndex
+            ? "Desktop only" : "Desktop only · Waiting for video…";
     }
 
     /// <summary>The pipeline this window would run, for the UI to display.</summary>
@@ -60,7 +95,18 @@ public partial class VideoWindow : Window
     /// <summary>Start the stream. Returns null on success or a reason to show.</summary>
     internal string? Play(string rtspUri, VideoPlaybackOptions? options = null)
     {
+        var reason = StartPlayback((controller, handle) => controller.Start(rtspUri, handle, options));
+        if (reason is null)
+            _log?.WriteLine("[video] playback requested " + VideoPlaybackOptions.DisplayEndpoint(rtspUri)
+                + $" transport={options?.Transport ?? "auto"} buffer_ms={options?.LatencyMs ?? 20}");
+        return reason;
+    }
+
+    // Also exercised with a finite local source by the Windows desktop fixture.
+    internal string? StartPlayback(Func<GstVideoController, IntPtr, string?> start)
+    {
         Interlocked.Increment(ref _generation);
+        ResetNight();
         Status.Text = "STARTING VIDEO…";
         if (_surface is null)
         {
@@ -88,14 +134,15 @@ public partial class VideoWindow : Window
             handle = _surface.SurfaceHandle;
         }
 
-        var reason = _controller.Start(rtspUri, handle, options);
+        var reason = start(_controller, handle);
         if (reason is not null)
         {
+            _controller.Stop();
             _log?.WriteLine("[video] start failed: " + reason);
             return ShowFailure("Video could not start.", reason);
         }
-        _log?.WriteLine("[video] playback requested " + VideoPlaybackOptions.DisplayEndpoint(rtspUri)
-            + $" transport={options?.Transport ?? "auto"} buffer_ms={options?.LatencyMs ?? 20}");
+        _nightTimer.Start();
+        RefreshNightState();
         return null;
     }
 
@@ -103,6 +150,7 @@ public partial class VideoWindow : Window
     {
         Interlocked.Increment(ref _generation);
         _controller.Stop();
+        ResetNight();
         Status.Text = "VIDEO STOPPED.";
     }
 

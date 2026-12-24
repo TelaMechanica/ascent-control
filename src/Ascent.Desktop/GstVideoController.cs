@@ -10,7 +10,8 @@ internal sealed class GstVideoController : IDisposable
     private Run? _run;
     private sealed class Run
     {
-        internal IntPtr Pipeline, Pad;
+        internal IntPtr Pipeline, Pad, Sink;
+        internal readonly NightPreview Preview = new();
         internal UIntPtr ProbeId;
         internal GstInterop.PadProbe? Probe;
         internal readonly CancellationTokenSource Cancel = new();
@@ -21,6 +22,7 @@ internal sealed class GstVideoController : IDisposable
     }
     internal event Action<VideoPlaybackStatus>? Changed;
     internal string? LastError { get; private set; }
+    internal NightPreview? Preview { get { lock (_gate) return _run?.Preview; } }
     internal bool IsPlaying { get { lock (_gate) return _run is not null; } }
 
     internal static string BuildDescription(string rtspUri, int latencyMs = 20,
@@ -72,14 +74,15 @@ internal sealed class GstVideoController : IDisposable
         }
         if (windowHandle != IntPtr.Zero)
             GstInterop.gst_video_overlay_set_window_handle(sink, windowHandle);
-        var run = new Run { Pipeline = pipeline,
+        var run = new Run { Pipeline = pipeline, Sink = sink,
             Pad = GstInterop.gst_element_get_static_pad(sink, "sink") };
-        GstInterop.gst_object_unref(sink);
         if (run.Pad == IntPtr.Zero)
         {
+            GstInterop.gst_object_unref(sink);
             GstInterop.gst_object_unref(pipeline);
             return "The video sink has no observable input pad.";
         }
+        if (windowHandle != IntPtr.Zero) run.Preview.Attach(sink);
         run.Probe = (_, _, _) =>
         {
             // Never throw through a native callback; no UI work on streaming thread.
@@ -218,6 +221,8 @@ internal sealed class GstVideoController : IDisposable
         lock (_gate) { run = _run; _run = null; }
         if (run is null) return;
         run.Cancel.Cancel();
+        run.Preview.Disconnect();
+        GstInterop.gst_object_unref(run.Sink);
         // Bus wait is bounded200ms; finish it before releasing its native pipeline.
         run.Watch?.Join();
         GstInterop.gst_element_set_state(run.Pipeline, GstInterop.STATE_NULL);

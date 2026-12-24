@@ -1,5 +1,11 @@
 # Current status
 
+## Desktop night preview · local development
+
+The Live Video window offers Off, Normal, Strong and Monochrome on supported 8-bit SDR targets. Each session starts Off. The effect applies only to the desktop picture. Receiver HDMI, camera settings and recordings remain outside this feature.
+
+On Windows x64 with .NET 8, run `dotnet run --project tests/night_preview -c Release` for software D3D11 pixel checks. Append `-- "<GStreamer root>"` for a synthetic WPF playback test using the bundled runtime. It samples the target before presentation. Physical output and live latency remain unverified.
+
 ## C01 and Ownship distribution
 
 On December 18, 2026 the release owner authorized public distribution of C01 and Ownship, including bundled AC+ installers. The original private testing restriction below is superseded. Publication review still covers the exact installer and embedded components. Record hardware qualification separately for each build and receiver profile.
