@@ -1,15 +1,14 @@
 const assert=require('node:assert/strict');
 const {boot}=require('./public_ui_render_check.cjs');
 const requests=[];
-let trial=true;
 const ctx=boot({fetch:async(url,options)=>{
   const body=JSON.parse(options?.body || '{}');
   if(url.startsWith('/api/firmware/variant/'))requests.push([url,body]);
   const json=async()=>{
     if(url.endsWith('/browse'))return {path:body.role+'.img'};
-    if(url.endsWith('/plan'))return {ok:true,target:'z40',outcome:trial?'BLOCKED':'EXPERIMENTAL',
-      buildable:!trial,blockers:trial?[{id:'DONOR_HASH_MISMATCH',what:'Target mismatch'}]:[],
-      stage1:{mode:'zoom_pair',complete:true,trial},
+    if(url.endsWith('/plan'))return {ok:true,target:'z40',outcome:'EXPERIMENTAL',
+      buildable:true,blockers:[],
+      stage1:{mode:'zoom_pair',complete:true},
       compatibility_report:{target:'z40',donor_sha256:'b'.repeat(64),
         zoom:{product:'z40',firmware_version:'19.2.13',donor_sha256:'a'.repeat(64)}}};
     if(url.endsWith('/build'))return {ok:true,state:{running:true,target:'z40'}};
@@ -34,7 +33,7 @@ const {state,renderFirmware}=ctx.__ui;
   await el('fwVarPlan').onclick();
   assert.equal(requests[2][1].zoom,'zoom.img');
   assert.equal(requests[2][1].path,'base.img');
-  assert.match(el('content').innerHTML,/TEST APPLICATION ONLY/);
+  assert.match(el('content').innerHTML,/TRY EXPERIMENTAL BUILD/);
   await el('fwVarBuild').onclick();
   assert.equal(requests.length,4);
   assert.equal(requests[3][1].path,'base.img');
@@ -49,7 +48,11 @@ const {state,renderFirmware}=ctx.__ui;
   el('fwZoomPath').oninput({target:{value:'other.img'}});
   assert.equal(v.plan,null);
   assert.equal(el('fwVarBuild').disabled,true);
-  trial=false;
+  v.target='hub';
+  renderFirmware();
+  assert.match(el('content').innerHTML,/1. Hub donor/);
+  assert.match(el('content').innerHTML,/2. Target Ascent_G_Sky/);
+  v.target='z40';
   await el('fwVarPlan').onclick();
   assert.match(el('content').innerHTML,/TRY EXPERIMENTAL BUILD/);
   el('fwVarPair').onchange({target:{checked:false}});

@@ -533,6 +533,8 @@ def verify_gate2(T, donor: bytes, donor_char: dict, img: bytes) -> dict:
     v["asw_header_delta_offsets"] = hdr_delta
     dasw, rasw = T.parse_asw(donor), T.parse_asw(img)
     comps = {}
+    if len(dasw["components"]) != len(rasw["components"]):
+        raise SystemExit("FAIL COMPONENT_COUNT")
     for dc, rc in zip(dasw["components"], rasw["components"]):
         if (dc["id"], dc["offset"], dc["partition_bytes"], dc["upgrade"], dc["dual"]) != \
                 (rc["id"], rc["offset"], rc["partition_bytes"], rc["upgrade"], rc["dual"]):
@@ -681,30 +683,142 @@ def explain_growth(dvol, rvol, dinv, rinv, dubi, rubi) -> dict:
                      "delta_bytes_in_lebs": (rubi["volumes"][0]["lebs"] - dubi["volumes"][0]["lebs"]) * leb}}
 
 
+APP = "/fpv/ar_ldyhs_sky"
+
+
+def paired_plan(args, tool, target_inventory, sources):
+    """Rebuild expected bytes from fresh originals in this isolated gate process."""
+    import tempfile
+    from variant_identity import UPDATER_PATH, paired_identity
+    from verify_variant_identity import _execute
+    if args.pair == 'hub':
+        import hub_build as engine
+        import verify_hub_app as verifier
+        from hub_gate2 import HUB_DELTA as allowed
+        reference_hash = '35ceb1672002e205d7d4f29b646c1c681af8fcc5ebcf110f3d545562441b6cbd'
+    else:
+        reference_hash = 'c84eb115ec5070aea26f38b071891f0ae41b6bb9f1acc1b173676e1a2e1327cf'
+        if args.pair == 'z8':
+            import z8_build as engine
+            import verify_z8_app as verifier
+            from z8_gate2 import Z8_DELTA as allowed
+        else:
+            import z40_build as engine
+            import verify_z40_app as verifier
+            allowed = PHASE1_DELTA
+
+    camera = args.camera.read_bytes()
+    reference = args.reference.read_bytes()
+    if sha(camera) != args.camera_sha or sha(reference) != reference_hash:
+        raise SystemExit('REFUSED: camera or comparison input changed')
+    check_asw_seal(camera)
+    volume, _ = volume_of(tool, camera, PHASE1_COMPONENT)
+    camera_files = INV.inventory(volume, with_content=True)['entries']
+    original = target_inventory['entries']
+    if args.pair == 'hub':
+        for name in sources.keys() - {APP}:
+            if camera_files[name]['content'] != sources[name]:
+                raise SystemExit('REFUSED: staged support differs from selected Hub')
+    with tempfile.TemporaryDirectory() as td:
+        stock, selected, support = [Path(td) / n for n in ('stock', 'camera', 'reference')]
+        stock.write_bytes(original[APP]['content'])
+        selected.write_bytes(camera_files[APP]['content'])
+        support.write_bytes(reference)
+        inputs = (selected, stock, support) if args.pair == 'hub' else (support, stock, selected)
+        build, *_, expected = engine.build(*map(str, inputs))
+        if sources[APP] != expected:
+            raise SystemExit('REFUSED: application differs from replay against originals')
+        # Independently check the emitted program with the original inputs. Never
+        # accept patch ranges or addresses from a user-provided report.
+        candidate, receipt = Path(td) / 'candidate', Path(td) / 'receipt'
+        candidate.write_bytes(expected)
+        receipt.write_text(json.dumps(build.report, default=str))
+        if args.pair == 'z40':
+            tuning = Path(td) / 'tunning'
+            tuning.mkdir()
+            for name, entry in allowed.items():
+                if name.startswith('/fpv/tunning/'):
+                    if sha(sources[name]) != entry[1]:
+                        raise SystemExit('REFUSED: unexpected tuning file')
+                    (tuning / Path(name).name).write_bytes(sources[name])
+        verify_inputs = [inputs[0], stock, candidate, receipt]
+        if args.pair != 'hub':
+            verify_inputs.append(selected)
+        if verifier.main(*map(str, verify_inputs)) != 0:
+            raise SystemExit('REFUSED: independent application verification failed')
+
+    subtype = 'Hub' if args.pair == 'hub' else args.pair
+    updater, layout = paired_identity(original[UPDATER_PATH]['content'], subtype)
+    proof = _execute(updater, subtype, layout)
+    delta = dict(allowed)
+    delta[APP] = ('replace', sha(expected), len(expected))
+    delta[UPDATER_PATH] = ('replace', sha(updater), len(updater))
+    sources[UPDATER_PATH] = updater
+    sites = []
+    for patch in build.report['patches']:
+        if 'span' in patch:
+            sites.append({k: patch[k] for k in ('site', 'span', 'what')})
+    provenance = {}
+    for path in delta:
+        if path == APP:
+            origin = 'camera_graft'
+        elif path == UPDATER_PATH:
+            origin = 'target_updater'
+        elif args.pair == 'hub':
+            origin = 'selected_hub'
+        else:
+            origin = 'included_hub_tuning'
+        provenance[path] = dict(origin=origin, target_sha256=original.get(path, {}).get('sha256'),
+                                camera_sha256=camera_files.get(path, {}).get('sha256'))
+    manifest = dict(schema='ascent.camera.plan.v1', provenance=provenance, variant=args.pair,
+                    target_sha256=args.target_sha, camera_sha256=args.camera_sha,
+                    reference_sha256=reference_hash, camera_application_sha256=camera_files[APP]['sha256'],
+                    layout=build.report['elf'], target_sites=build.report['target_layout'],
+                    patches=sites, identity=layout, files=delta)
+    return manifest, proof
+
+
 def gate2(donor_path: Path, gate1_report: Path, sources: dict[str, Path], work: Path, mkfs: Path,
-          verifier_path: str, out_path: Path) -> dict:
+          verifier_path: str, out_path: Path, *, pair=None) -> dict:
     from variant_identity import patch_updater, UPDATER_PATH, EXPECTED_SHA
-    global PHASE1_DELTA
+    global PHASE1_DELTA, CAMERA_SUBTYPE
     T, verifier_sha = load_verifier(verifier_path)
     donor = donor_path.read_bytes()
     g1 = json.loads(gate1_report.read_text())
     if not g1.get("PASS") or g1.get("donor_sha256") != sha(donor) or g1.get("verifier_sha256") != verifier_sha:
         raise SystemExit("REFUSED: gate 1 has not passed on this donor with this verifier")
-    if not sha(donor).startswith(GATE2_DONOR_SHA):
+    if pair and sha(donor) != pair.target_sha:
+        raise SystemExit("REFUSED: selected target changed")
+    if not pair and not sha(donor).startswith(GATE2_DONOR_SHA):
         raise SystemExit("REFUSED: the frozen phase-1 delta is defined against 19.2.14 f166927f... only")
     donor_char = T.characterize(donor_path)
     T.verify(donor, donor=donor_char)
     src = {p: Path(s).read_bytes() for p, s in sources.items()}
     work.mkdir(parents=True, exist_ok=True)
-    dvol, _ = volume_of(T, donor, PHASE1_COMPONENT)
+    dvol, ubi = volume_of(T, donor, PHASE1_COMPONENT)
     donor_inventory = INV.inventory(dvol, with_content=True)
-    updater = patch_updater(donor_inventory["entries"][UPDATER_PATH]["content"], CAMERA_SUBTYPE)
-    from verify_variant_identity import verify_identity
-    identity_execution = verify_identity(updater, CAMERA_SUBTYPE)
-    # Add one explicit pinned replacement; retain every existing camera/file guard.
-    PHASE1_DELTA = dict(PHASE1_DELTA)
-    PHASE1_DELTA[UPDATER_PATH] = ("replace", EXPECTED_SHA[CAMERA_SUBTYPE], len(updater))
-    src[UPDATER_PATH] = updater
+    if pair:
+        plan, identity_execution = paired_plan(pair, T, donor_inventory, src)
+        CAMERA_SUBTYPE = identity_execution["subtype"]
+        PHASE1_DELTA = plan["files"]
+        updater = src[UPDATER_PATH]
+        sb = T.ubifs_superblock(dvol)
+        plan["ubi"] = {k: ubi[k] for k in ("peb_size", "vid_hdr_offset", "data_offset", "leb_size")}
+        plan["filesystem"] = {k: sb[k] for k in SB_FIELDS_MUST_MATCH}
+        plan["components"] = [{k: c[k] for k in ("id", "offset", "bytes", "partition_bytes", "sha256")}
+                              for c in T.parse_asw(donor)["components"]]
+        plan["changes"] = expected_semantic_delta(donor_inventory)
+        planned = json.dumps(plan, indent=2, sort_keys=True).encode()
+        with pair.manifest.open("xb") as stream:
+            stream.write(planned)
+    else:
+        updater = patch_updater(donor_inventory["entries"][UPDATER_PATH]["content"], CAMERA_SUBTYPE)
+        from verify_variant_identity import verify_identity
+        identity_execution = verify_identity(updater, CAMERA_SUBTYPE)
+        # Add one explicit pinned replacement; retain every existing camera/file guard.
+        PHASE1_DELTA = dict(PHASE1_DELTA)
+        PHASE1_DELTA[UPDATER_PATH] = ("replace", EXPECTED_SHA[CAMERA_SUBTYPE], len(updater))
+        src[UPDATER_PATH] = updater
     inv = apply_phase1_delta(donor_inventory, src)
     comp, meta = _regen_fs_component(T, donor, PHASE1_COMPONENT, inv, work, mkfs)
     img = assemble_asw(T, donor, {PHASE1_COMPONENT: comp})
@@ -716,11 +830,18 @@ def gate2(donor_path: Path, gate1_report: Path, sources: dict[str, Path], work: 
               "sources": {p: {"path": str(s), "sha256": sha(src[p]), "bytes": len(src[p])}
                           for p, s in sources.items()},
               "build": {"component": PHASE1_COMPONENT, **meta}}
+    if pair:
+        report["gate"] = "mode_a_gate2_pair_" + pair.pair
     report["camera_identity"] = {"subtype": CAMERA_SUBTYPE, "updater_sha256": sha(updater),
                                  "rootfs_unchanged": True,
-                                 "method": "pinned command-60 hook; original hardware selector retained",
+                                 "method": "relocated command-60 hook" if pair else "pinned command-60 hook; original hardware selector retained",
                                  "execution_gate": identity_execution}
     report["verification"] = verify_gate2(T, donor, donor_char, img)   # raises before any write
+    if pair:
+        if (pair.manifest.read_bytes() != planned or donor_path.read_bytes() != donor
+                or sha(pair.camera.read_bytes()) != pair.camera_sha):
+            raise SystemExit("REFUSED: inputs or expected manifest changed")
+        report["manifest_sha256"] = sha(planned)
     out_path.write_bytes(img)
     report["image"] = {"file": out_path.name, "sha256": sha(img), "bytes": len(img)}
     report["PASS"] = True
@@ -738,12 +859,18 @@ def main(argv=None) -> int:
     ap.add_argument("--gate2", action="store_true", help="build the frozen Z40 phase-1 candidate")
     ap.add_argument("--gate1-report", type=Path)
     ap.add_argument("--source", action="append", default=[], metavar="DEVPATH=FILE")
+    ap.add_argument("--pair", choices=("hub", "z40", "z8"))
+    ap.add_argument("--camera", type=Path)
+    ap.add_argument("--reference", type=Path)
+    ap.add_argument("--manifest", type=Path)
+    ap.add_argument("--target-sha")
+    ap.add_argument("--camera-sha")
     a = ap.parse_args(argv)
     if a.gate2:
         if not a.gate1_report:
             raise SystemExit("REFUSED: --gate2 needs --gate1-report")
         sources = dict(x.split("=", 1) for x in a.source)
-        rep = gate2(a.donor, a.gate1_report, sources, a.work, a.mkfs, a.verifier, a.out)
+        rep = gate2(a.donor, a.gate1_report, sources, a.work, a.mkfs, a.verifier, a.out, pair=a if a.pair else None)
         a.report.write_text(json.dumps(rep, indent=1, default=str))
         print(json.dumps({"PASS": rep["PASS"], **rep["image"]}, indent=1))
         return 0

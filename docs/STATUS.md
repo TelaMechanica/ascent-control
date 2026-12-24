@@ -1,16 +1,14 @@
 # Current status
 
-## AC+ two-image zoom experiment · Codex
+## AC+ paired camera builds · development source
 
-Z8 and Z40 accept an explicitly selected zoom source and a separate Normal Sky target. The included Hub support supplies the shared camera code and tuning. A trial on an unrecognized target stops after application verification at the latest. On stock 19.2.14 the existing image profile still applies. A 19.2.13 Z40 source reached Stage 1 with 19.2.14 and 19.2.17 targets. The first pair failed the zoom sensor layout check and the second encountered a different target layout. Neither produced a verified image. No new firmware compatibility or physical qualification is claimed.
+The experimental workflow accepts separate camera and Normal Sky images for Z8, Z40 and Hub. The single-image workflow still requires the exact Normal Sky 19.2.14 base.
 
-## Local donor compatibility reports · Codex
+Offline AC+ jobs produced verified images on Normal Sky 18.21.8 with Z8 17.5.16, Z40 19.2.13 and Hub 18.21.4 subversion 6. Each job used the supplied camera and stock images, plus the documented support pack. The image checks covered file contents and metadata, container integrity, and unchanged components. Physical camera operation and the Windows installer remain unqualified.
 
-Firmware → Advanced → Build a Product Variant offers a reviewed JSON export after checking a stock image. Users supply their own firmware and can submit the report through the donor compatibility issue form. The export contains selected hashes, versions and check results. No automatic submission occurs. Z8 and Hub now check the same exact 19.2.14 base as their shared Gate 2. No new firmware version or hardware qualification is claimed.
+Issue #70 remains open for the exact Normal Sky 18.21.7 image. A different build number alone no longer blocks a paired attempt. The application, updater and filesystem must pass their checks on that specific pair.
 
-## Z40 donor checks · issue #70 · local development
-
-Codex updated the variant planner and builder to check the stock Normal Sky 19.2.14 SHA-256. The planner reports 18.21.7 as unsupported even when the container round trip succeeds. The build checks the bytes again before running any stage. Synthetic host checks cover both donor decisions. The 18.21.7 application port, Gate 2 image verification for that base and physical camera tests remain open.
+**Save compatibility report** exports selected hashes, versions and check results. Share only that reviewed JSON when reporting compatibility problems. Keep firmware and build directories private.
 
 ## EdgeTX Advanced · local development
 

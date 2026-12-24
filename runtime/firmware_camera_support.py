@@ -271,7 +271,7 @@ def materialize_target(pack_dir, target, fresh_extract_dir, *, external_zoom=Fal
         raise CameraSupportError('Camera support output must be a fresh directory')
     out.mkdir()
     for key, value in selected.items():
-        if external_zoom and value['role'] in ('z8', 'z40'):
+        if external_zoom and value['role'] == target:
             continue
         data = _read(root / value['payload'], value)
         destination = out / key  # Only compiled-in, fixed POSIX-relative paths.

@@ -4,7 +4,7 @@
 Proves the properties the task requires, independently of the builder's own report:
 
   S1  ELF: three PT_LOADs ascending/disjoint, INTERP first, PHDR dropped, RW memsz grown,
-      new R+X segment at 0x2b0000.
+      new R+X segment above the expanded writable segment.
   S2  byte diff vs stock 19.2.14 confined to the declared entry-redirect spans, the phdr table,
       the RW memsz field and the appended RX segment.
   S3  no branch anywhere in stock .text lands strictly inside a 4-byte redirect span.
@@ -30,7 +30,6 @@ import fextent as FE
 from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB, CS_MODE_ARM
 from capstone.arm import ARM_OP_IMM, ARM_OP_REG, ARM_OP_MEM, ARM_REG_PC
 
-NEW_RX_VA = 0x2b0000
 FAILS = []
 
 
@@ -42,6 +41,7 @@ def check(cond, name, detail=""):
 
 def main(hub_p, n19_p, new_p, rep_p):
     H = FE.Image(hub_p); N = FE.Image(n19_p)
+    sites = FE.camera_layout(N, direct=False)
     rep = json.load(open(rep_p))
     new = open(new_p, "rb").read()
     orig = open(n19_p, "rb").read()
@@ -56,7 +56,8 @@ def main(hub_p, n19_p, new_p, rep_p):
     asc = all(loads[i][2] + loads[i][5] <= loads[i + 1][2] for i in range(len(loads) - 1))
     check(len(loads) == 3 and asc, "S1 three PT_LOADs ascending/disjoint",
           f"{[hex(p[2]) for p in loads]}")
-    rx = [p for p in loads if p[2] == NEW_RX_VA]
+    sites.rx = FE.camera_rx(loads[1][2] + loads[1][5])
+    rx = [p for p in loads if p[2] == sites.rx]
     check(len(rx) == 1 and rx[0][6] == 5 and rx[0][2] == rx[0][3],
           "S1 new segment present, R+X (flags=5), vaddr==paddr", str(rx))
     check(6 not in [p[0] for p in ph], "S1 PT_PHDR dropped")
@@ -67,7 +68,7 @@ def main(hub_p, n19_p, new_p, rep_p):
         site = int(pp["site"], 16)
         spans.append((N.off(site), N.off(site) + pp["span"]))
     # allowed stock-region changes: patch spans + phdr table region
-    phdr_lo, phdr_hi = e_phoff, e_phoff + 32 * e_phnum
+    phdr_lo, phdr_hi = FE.verify_camera_spans(N, sites, "hub", rep["patches"])
     stray = []
     minlen = min(len(orig), len(new))
     i = 0
@@ -89,7 +90,7 @@ def main(hub_p, n19_p, new_p, rep_p):
     rx_file_off = int(rep["elf"]["rx_file_off"], 16)
 
     def rx_bytes(va, n):
-        off = rx_file_off + (va - NEW_RX_VA)
+        off = rx_file_off + (va - sites.rx)
         return new[off:off + n]
 
     # ---------------- S5 shim ABI / registers / stack / return semantics
@@ -205,9 +206,9 @@ def main(hub_p, n19_p, new_p, rep_p):
     # The carried Thumb code occupies RX below the first (ARM) shim. Disassemble that region with
     # skipdata and resync so literal pools do not desync the sweep; count blx/bl into shim addresses.
     first_shim = min(shim_vas)
-    thumb_rx = rx_bytes(NEW_RX_VA, first_shim - NEW_RX_VA)
+    thumb_rx = rx_bytes(sites.rx, first_shim - sites.rx)
     mdTS = Cs(CS_ARCH_ARM, CS_MODE_THUMB); mdTS.detail = True; mdTS.skipdata = True
-    for ins in mdTS.disasm(thumb_rx, NEW_RX_VA):
+    for ins in mdTS.disasm(thumb_rx, sites.rx):
         if ins.mnemonic in ("blx", "bl") and ins.operands and ins.operands[0].type == ARM_OP_IMM:
             tgt = ins.operands[0].imm
             if tgt in blx_to_shim:
@@ -298,7 +299,7 @@ def main(hub_p, n19_p, new_p, rep_p):
         callback_cell = None
         for candidate in rep["relocations"]:
             if candidate.get("kind") == "got" and candidate.get("hub_slot_off") == slot:
-                callback_cell = (0x263700 + int(candidate["new_off"], 16)) & 0xffffffff
+                callback_cell = (sites.got + int(candidate["new_off"], 16)) & 0xffffffff
                 break
         check(callback_cell is not None, "S10 callback GOT cell explicitly relocated", object_name)
         if callback_cell is not None:

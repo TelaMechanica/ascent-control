@@ -49,6 +49,7 @@ def check(cond, name, detail=""):
 def main(hub_p, n19_p, new_p, rep_p, direct_source=None):
     rep = json.load(open(rep_p))
     H, N, X = FE.Image(hub_p), FE.Image(n19_p), FE.Image(new_p)
+    sites = FE.camera_layout(N, direct=True)
     L = rep["layout"]
     sym = {k: int(v, 16) for k, v in rep["sym"].items()}
     orig, new = N.data, X.data
@@ -81,11 +82,12 @@ def main(hub_p, n19_p, new_p, rep_p, direct_source=None):
     nrw = [s for s in N.elf.iter_segments() if s["p_type"] == "PT_LOAD"][1]
     check(loads[1]["p_filesz"] == nrw["p_filesz"] and loads[1]["p_memsz"] > nrw["p_memsz"],
           "S1 RW segment: file part unchanged, memsz grown")
-    check(loads[2]["p_flags"] == 5 and loads[2]["p_vaddr"] % 0x1000 == loads[2]["p_offset"] % 0x1000,
+    sites.rx = FE.camera_rx(loads[1]["p_vaddr"] + loads[1]["p_memsz"])
+    check(loads[2]["p_vaddr"] == sites.rx and loads[2]["p_flags"] == 5 and loads[2]["p_vaddr"] % 0x1000 == loads[2]["p_offset"] % 0x1000,
           "S1 new segment R+X, congruent")
 
     # ---------------- S2
-    spans = [(0x34, 0x34 + 8 * 32)]
+    spans = [FE.verify_camera_spans(N, sites, "z8", rep["patches"])]
     for p in rep["patches"]:
         if p.get("span"):
             a = N.off(int(p["site"], 16))
@@ -99,7 +101,7 @@ def main(hub_p, n19_p, new_p, rep_p, direct_source=None):
     vspans = [(int(p["site"], 16), int(p["site"], 16) + p["span"]) for p in rep["patches"] if p.get("span", 0) > 4]
     bad, scanned, skipped = [], 0, 0
     for nm, (va, sz, ty) in X.syms.items():
-        if ty != "STT_FUNC" or not sz or not (0x10000 <= va < 0x262000):
+        if ty != "STT_FUNC" or not sz or not (N.segs[0][1] <= va < N.segs[0][1] + N.segs[0][2]):
             continue
         try:
             f = FE.extent(X, va)
@@ -228,22 +230,22 @@ def main(hub_p, n19_p, new_p, rep_p, direct_source=None):
     e = E(); st = e.alloc(0x80)
     e.mu.mem_write(st + 0x38, struct.pack("<II", 0x111, 0x222))
     e.mu.reg_write(UC_ARM_REG_R4, st); e.mu.reg_write(UC_ARM_REG_R3, 0x16)
-    e.stop_at = {0x6701c, 0x66fee}
+    e.stop_at = {(sites.init + 0x60), (sites.init + 0x32)}
     from unicorn.arm_const import UC_ARM_REG_SP
     e.mu.reg_write(UC_ARM_REG_SP, 0x7f000000 - 0x1000)
     e.mu.emu_start(sym["tramp_ivv"] | 1, 0x7e000000, count=200)
     geo = struct.unpack_from("<III", bytes(e.mu.mem_read(st + 0x44, 12)))
-    check(e.reg(UC_ARM_REG_PC) & ~1 == 0x6701c and geo[0] == 2000 and geo[1] == 1500 and geo[2] == 50,
+    check(e.reg(UC_ARM_REG_PC) & ~1 == (sites.init + 0x60) and geo[0] == 2000 and geo[1] == 1500 and geo[2] == 50,
           "D6 tramp_ivv case 0x16 -> 2000x1500@50, joins common path", f"pc={hex(e.reg(UC_ARM_REG_PC))} {geo}")
 
     # D7 init_vb pools
     e = E(); r4 = e.alloc(0x100)
     from unicorn.arm_const import UC_ARM_REG_R4
     e.mu.reg_write(UC_ARM_REG_R4, r4)
-    e.stop_at = {0x65350}
+    e.stop_at = {(sites.vb + 0xc8)}
     e.mu.reg_write(UC_ARM_REG_SP, 0x7f000000 - 0x1000)
     try:
-        e.mu.emu_start(0x6536e | 1, 0x7e000000, count=60)
+        e.mu.emu_start((sites.vb + 0xe6) | 1, 0x7e000000, count=60)
     except Exception:
         pass
     pool0 = struct.unpack_from("<i", bytes(e.mu.mem_read(r4 + 8, 4)))[0]
@@ -269,8 +271,8 @@ def main(hub_p, n19_p, new_p, rep_p, direct_source=None):
     gl = [x for x in e.log if x[0] == "gpio"]
     check(gl and gl[0][1] == 58 and gl[0][2] == 0, "D9 z8_gpio_lo writes GPIO58 = 0", str(gl[:2]))
     e = E(); e.stubs[sym["set_gpio_val"] & ~1] = lambda em: em.log.append(("gpio", em.reg(__import__("unicorn").arm_const.UC_ARM_REG_R0), em.reg(__import__("unicorn").arm_const.UC_ARM_REG_R1))) or 0
-    e.stubs[0x65cac] = lambda em: em.log.append(("helper", em.reg(__import__("unicorn").arm_const.UC_ARM_REG_R0))) or 0
-    e.stop_at = {0x66140}
+    e.stubs[sites.mipi] = lambda em: em.log.append(("helper", em.reg(__import__("unicorn").arm_const.UC_ARM_REG_R0))) or 0
+    e.stop_at = {(sites.video + 0x54)}
     e.mu.reg_write(UC_ARM_REG_SP, 0x7f000000 - 0x1000)
     try:
         e.mu.emu_start(sym["tramp_gpio_hi"] | 1, 0x7e000000, count=60)
@@ -291,14 +293,14 @@ def main(hub_p, n19_p, new_p, rep_p, direct_source=None):
     # D12 vi_register_sensor: 22 rows, row 0x16 -> g_sns_imx586_obj, row 0x0b stock
     e = E(); e.call(sym["z8_init"]) if "z8_init" in sym else None
     e.call(N.syms["vi_register_sensor"][0] | 1)
-    info = 0x2709e4
+    info = sites.info
     tptr, cnt = e.u32(info + 0x14), e.u32(info + 0x18)
     rows = [struct.unpack("<8I", bytes(e.mu.mem_read(tptr + 32 * i, 32))) for i in range(cnt)]
     r16 = [r for r in rows if r[0] == 0x16]
     r0b = [r for r in rows if r[0] == 0x0b]
     obj_imx = sym["g_sns_imx586_obj"]
-    stock0b = struct.unpack_from("<8I", N.data, N.off(0x265780) + 32 * next(i for i in range(21)
-              if struct.unpack_from("<I", N.data, N.off(0x265780) + 32 * i)[0] == 0x0b))
+    stock0b = struct.unpack_from("<8I", N.data, N.off(sites.table) + 32 * next(i for i in range(21)
+              if struct.unpack_from("<I", N.data, N.off(sites.table) + 32 * i)[0] == 0x0b))
     check(cnt == 22 and r16 and r16[0][1] == obj_imx, "D12 vi_register_sensor: 22 rows; row 0x16 -> g_sns_imx586_obj",
           f"cnt={cnt} row16obj={hex(r16[0][1]) if r16 else None}")
     check(r0b and r0b[0][1] == stock0b[1], "D12 row 0x0b left stock (not retargeted)",
@@ -328,14 +330,14 @@ def main(hub_p, n19_p, new_p, rep_p, direct_source=None):
         check(rejected, "D14 zero callback mutation rejected by registration/table validation", hex(cell))
 
     from emu import actual_table_lane_policy
-    actual_lanes = actual_table_lane_policy(new_p, rep)
+    actual_lanes = actual_table_lane_policy(new_p, rep, sites)
     check(len(actual_lanes['cases']) == 4, 'emitted sensor-table lane writes succeed under real ELF permissions')
 
     from emu import imx586_lane_policy
-    lanes = imx586_lane_policy(new_p)
+    lanes = imx586_lane_policy(new_p, sites)
     check(len(lanes['cases']) == 12, 'IMX586 getter vendor lane policy, repeated calls and unrelated-context guards')
     try:
-        imx586_lane_policy(new_p, remove_hook=True)
+        imx586_lane_policy(new_p, sites, remove_hook=True)
     except EmuError:
         lane_mutation_rejected = True
     else:

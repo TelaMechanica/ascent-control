@@ -30,6 +30,11 @@ class IdentityEmu(Emu):
 def verify_identity(updater: bytes, subtype: str) -> dict:
     if hashlib.sha256(updater).hexdigest() != EXPECTED_SHA[subtype]:
         raise ValueError("identity execution gate received an unpinned updater")
+    return _execute(updater, subtype)
+
+
+def _execute(updater, subtype, layout=None):
+    call = layout["call"] if layout else CALL_VA
     cases = []
     with tempfile.TemporaryDirectory() as td:
         path = Path(td) / "updater.elf"
@@ -39,11 +44,11 @@ def verify_identity(updater: bytes, subtype: str) -> dict:
                                     (0x30, "Ascent_GT_MAX_HF", "Ascent-GT-MAX-HF"),
                                     (0x80, "Ascent_GT_MAX_WF", "Ascent-GT-MAX-WF"),
                                     (0x20, "Ascent_GT", None)):
-                e = IdentityEmu(path, {0x1b6f8: "strcmp", 0x1b578: "strncpy",
+                e = IdentityEmu(path, {v: k for k, v in layout["imports"].items()} if layout else {0x1b6f8: "strcmp", 0x1b578: "strncpy",
                     0x1b4c4: "snprintf", 0x1b674: "strlen", 0x1b0d8: "printf", 0x1b270: "memcpy"})
                 # Fixed donor literal references: hardware role and alternate-brand flag.
-                ota = e.u32(0x22640) + 0x22536
-                extra = e.u32(0x2264c) + 0x2258a
+                ota = layout["ota"] if layout else e.u32(0x22640) + 0x22536
+                extra = layout["extra"] if layout else e.u32(0x2264c) + 0x2258a
                 e.mu.mem_write(ota + 4, b"\x04")
                 e.mu.mem_write(extra + 109, bytes([flag]))
                 name = e.alloc(80, b"\0" * 64 + b"N" * 16)
@@ -53,7 +58,7 @@ def verify_identity(updater: bytes, subtype: str) -> dict:
                 for reg in regs:
                     e.mu.reg_write(reg, 0x12340000 + reg)
                 # Execute the real patched call-site BL, then stop before the next stock instruction.
-                e.call(CALL_VA, name, 64, 0x10, board, stop={CALL_VA + 4})
+                e.call(call, name, 64, 0x10, board, stop={call + 4})
                 wanted = base.replace("Ascent_", "Roi_") if flag else base
                 if not flag and hw:
                     wanted += "_" + subtype
@@ -66,7 +71,7 @@ def verify_identity(updater: bytes, subtype: str) -> dict:
                 assert bytes(e.mu.mem_read(hardware - 16, 16)) == b"L" * 16
                 assert bytes(e.mu.mem_read(hardware + 32, 16)) == b"R" * 16
                 assert e.reg(UC_ARM_REG_SP) == STACK_TOP - 0x1000
-                assert e.reg(UC_ARM_REG_PC) == CALL_VA + 4
+                assert e.reg(UC_ARM_REG_PC) == call + 4
                 for reg in regs:
                     assert e.reg(reg) == 0x12340000 + reg
                 cases.append({"brand_flag": flag, "board": board, "name": wanted,

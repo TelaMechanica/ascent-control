@@ -370,7 +370,7 @@ def plt_instruction_resolution(path, report):
             'tail_veneers_executed': len(report.get('plt_tail_veneers', {})), 'hardware_access': False}
 
 
-def imx586_lane_policy(path, *, remove_hook=False):
+def imx586_lane_policy(path, sites, *, remove_hook=False):
     """Actual getter execution with synthetic rows: software policy, not sensor proof."""
     import fextent as FE
     image = FE.Image(path)
@@ -380,12 +380,12 @@ def imx586_lane_policy(path, *, remove_hook=False):
                                 (17, 1, b'imx586'), (17, 2, b'cv2004')):
         em = Emu(path, image.plt)
         if remove_hook:
-            em.mu.mem_write(0x65a98, b'\xf8\xb5\x00\x20')
+            em.mu.mem_write(sites.row, b'\xf8\xb5\x00\x20')
         combo = em.alloc(128)
         table = em.alloc(32)
         em.w32(table, 0x16)
         em.w32(table + 12, combo)
-        state = 0x2709e4
+        state = sites.info
         em.w32(state + 4, 0x16)
         em.w32(state + 20, table)
         em.w32(state + 24, 1)
@@ -399,7 +399,7 @@ def imx586_lane_policy(path, *, remove_hook=False):
         for invocation in range(2):
             em.w32(combo + 0x24, 0xabcdef01)
             em.w32(combo + 0x28, 0x12345678)
-            returned = em.call(0x65a98)
+            returned = em.call(sites.row)
             actual = (em.u32(combo + 0x24), em.u32(combo + 0x28))
             if returned != table or actual != expected:
                 raise EmuError(f'IMX586 lane policy mismatch: board={board}, kind={kind}, sensor={sensor!r}, call={invocation}, actual={actual}, expected={expected}')
@@ -408,7 +408,7 @@ def imx586_lane_policy(path, *, remove_hook=False):
     return {'cases': cases, 'hardware_access': False}
 
 
-def actual_table_lane_policy(path, report):
+def actual_table_lane_policy(path, report, sites):
     """Use the emitted table/attributes and ELF CPU permissions, not heap substitutes."""
     import fextent as FE
     image = FE.Image(path)
@@ -422,15 +422,15 @@ def actual_table_lane_policy(path, report):
         em.w32(context, 2)
         em.w32(context + 4, board)
         em.mu.mem_write(context + 8, b'imx586\0')
-        em.w32(0x2709e4 + 4, 0x16)
+        em.w32(sites.info + 4, 0x16)
         sequence = [(b'imx586', 0x16)]
         if 'z40_init' in report['sym']:
             sequence += [(b'ps5280', 0x0b), (b'ps5280', 0x0c), (b'imx586', 0x16)]
         for iteration in range(2):
             for sensor, sensor_type in sequence:
                 em.mu.mem_write(context + 8, sensor + b'\0')
-                em.w32(0x2709e4 + 4, sensor_type)
-                selected = em.call(0x65a98)
+                em.w32(sites.info + 4, sensor_type)
+                selected = em.call(sites.row)
                 combo = em.u32(selected + 12)
                 if not any(segment['p_type'] == 'PT_LOAD' and segment['p_flags'] & 2
                            and segment['p_vaddr'] <= combo < segment['p_vaddr'] + segment['p_memsz']

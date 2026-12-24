@@ -36,8 +36,6 @@ IMX586_BSS = (0x2d1b50, 0x2d3008)       # exclusive imx586 .bss (os02k10 ctx at 
 MODE_TBL = (0x290504, 0x2905b8)         # g_imx586_mode_tbl (.data.rel.ro, pure data)
 HUB_TABLE = 0x2936fc                    # Hub sensor-table base (same as Z40 build)
 HUB_GOT = 0x2916cc
-N19_GOT = 0x263700
-GOT_MAP_SYM = {0x514: 0x4f4, 0x54c: 0x52c}          # stderr, __stack_chk_guard (same offsets as Z40)
 GLUE_DATA = [(0x294b28, 4, "data"), (0x294b2c, 4, "data"), (0x29df98, 36, "bss"),
              (0x29fde4, 4, "bss"), (0x29fde8, 4, "bss")]     # shared zoom/msp glue data (as Z40)
 RODATA_CONSTS = [(0x1c24e4, 12)]                     # VPSS low-delay attr {1,200,0} (as Z40)
@@ -55,7 +53,6 @@ FAR_TO_NOP = {"farsight_set_sel_sensor", "farsight_imx586_set_init_exposure",
               "farsight_ps5280_set_init_exposure"}
 HUB_EXPANDER_ADDRS = {0x69980, 0x699e4}      # Hub I2C expander helpers -> z8_nop
 CALL_REDIRECT = {"fpv_hub_check_current_cam": "z8_cam"}   # force the z8 filename branch
-NEW_RX_VA = 0x2b0000
 ATTR_SIZES = {2: 0x44, 3: 0xc8, 4: 0x2c, 5: 0x78, 6: 0x20, 7: 0x20}   # isp,combo,vichn,videv,vipipe,mipiext
 
 
@@ -134,7 +131,7 @@ class Z8Build(Z.Build):
     def map_data(self, t, user):
         H = self.H
         if t == HUB_GOT:
-            return ("got_base", N19_GOT)
+            return ("got_base", self.sites.got)
         sec = H.section_of(t)
         if sec == ".text":
             m = self.map_text(t)
@@ -273,15 +270,15 @@ class Z8Build(Z.Build):
     def fill_carried(self):
         H = self.H
         ub = self.relocate_block(IMX586_UNIT[0], IMX586_UNIT[1], self.unit_new, self.unit_funcs, "imx586_unit")
-        o = self.unit_new - NEW_RX_VA
+        o = self.unit_new - self.sites.rx
         self.rx[o:o + len(ub)] = ub
         for n, g in self.glue_blocks.items():
             b = self.relocate_block(g["lo"], g["hi"], g["new"], [g["func"]], n)
-            o = g["new"] - NEW_RX_VA
+            o = g["new"] - self.sites.rx
             self.rx[o:o + len(b)] = b
         # mode table: pure data, but scan for any pointer (fail-closed if found)
         mt = self.relocate_words(H.data[H.off(MODE_TBL[0]):H.off(MODE_TBL[1])], MODE_TBL[0], "mode_tbl", destination=self.mode_tbl_new)
-        o = self.mode_tbl_new - NEW_RX_VA
+        o = self.mode_tbl_new - self.sites.rx
         self.rx[o:o + len(mt)] = mt
         # imx586 .data image (relocates g_sns_imx586_obj vtable pointers into the carried unit)
         dimg = self.relocate_words(H.data[H.off(IMX586_DATA[0]):H.off(IMX586_DATA[1])], IMX586_DATA[0], "imx586_data", destination=self.data_new)
@@ -296,7 +293,7 @@ class Z8Build(Z.Build):
                     continue
                 done.add(t)
                 rb = self.relocate_words(H.data[H.off(t):H.off(t) + ln], t, f"rodata_const_{t:#x}", destination=new)
-                o = new - NEW_RX_VA
+                o = new - self.sites.rx
                 self.rx[o:o + len(rb)] = rb
 
     # ---- GOT cell remap hook (relocate_block consults GOT_CELL_TARGETS global) -------
@@ -306,11 +303,11 @@ class Z8Build(Z.Build):
     # ---- sensor table: one added row -> g_sns_imx586_obj -----------------------------
     def build_table(self):
         N, H = self.N, self.H
-        tbl = bytearray(N.data[N.off(0x265780):N.off(0x265780) + 0x2a0])
+        tbl = bytearray(N.data[N.off(self.sites.table):N.off(self.sites.table) + 0x2a0])
         for i in range(21):
             t, obj = struct.unpack_from("<II", tbl, 32 * i)
             if t == 0x16:
-                die("19.2.14 already has a type 0x16 row")
+                die("The stock target already has a type 0x16 row")
         # Z8 leaves stock row 0x0b UNTOUCHED (no farsight, no ps5280 retarget)
         hrow = None
         for i in range(22):
@@ -356,13 +353,13 @@ class Z8Build(Z.Build):
         # continue at 0x66140 (mov r4,r0). lr is dead here (frame-saved), so no preservation needed.
         SRC["tramp_gpio_hi"] = ("movs r0, #58\nmovs r1, #1\nbl set_gpio_val\n"
                                 "movw r0, #0x6d0c\nmovt r0, #0x4004\nbl helper65cac\nb.w dovv_cont\n.ltorg\n")
-        ext["helper65cac"] = 0x65cac | 1
-        ext["dovv_cont"] = 0x66140 | 1
+        ext["helper65cac"] = self.sites.mipi | 1
+        ext["dovv_cont"] = (self.sites.video + 0x54) | 1
         # drop the Z40-only new functions that do not apply to Z8
         for dead in ("z40_cam", "z8_unreachable", "sensor_prepare_dual", "z40_main_sensor"):
             SRC.pop(dead, None)
         # z8 strings: add "Z8"; the imx586 string already present; override pqfile to z8 filename
-        mk = self.new_string if final else (lambda b: NEW_RX_VA)
+        mk = self.new_string if final else (lambda b: self.sites.rx)
         ext["s_Z8"] = mk(b"Z8")
         ext["s_pqfile"] = mk(b"cam_imx586_50fps_z8_xg1.bin")
         # the fopen trampoline uses s_pqfile; re-point its source string (already references s_pqfile label)
@@ -374,102 +371,102 @@ class Z8Build(Z.Build):
         N = self.N
         A = lambda src, addr, syms=ext: assemble(src, addr, {k: v for k, v in syms.items()})
         # H1a main: force imx586 (NO sensor_prepare_dual)
-        self.expect(0x5a6aa, "bl")
-        if N.name_of(0x658c8) != "uav_ar_sys_detect_sensor":
-            die("H1a: unexpected callee at main+0x5a6aa")
-        self.patch(0x5a6aa, A("mov r0, r6\nbl z8_main_sensor\nmov r8, r0\nb.w h1_join\n", 0x5a6aa,
-                              dict(ext, h1_join=0x5a6fc | 1)), 0x5a6e6 - 0x5a6aa,
+        self.expect(self.sites.detect, "bl")
+        if N.name_of(N.disasm1(self.sites.detect).operands[0].imm) != "uav_ar_sys_detect_sensor":
+            die(f"H1a: unexpected callee at {self.sites.detect:#x}")
+        self.patch(self.sites.detect, A("mov r0, r6\nbl z8_main_sensor\nmov r8, r0\nb.w h1_join\n", self.sites.detect,
+                              dict(ext, h1_join=self.sites.join | 1)), self.sites.defaults - self.sites.detect,
                    "H1a main: force imx586 + gctx 2000x1500@50 (no sensor_prepare_dual)")
         # H1b main: record cfg -> msp_rc_config_init, streamzoom_init
-        self.expect(0x5a7ba, "bl")
-        self.patch(0x5a7ba, enc_bl(0x5a7ba, ext["tramp_rec"]), 4, "H1b main: tramp_rec")
+        self.expect(self.sites.record, "bl")
+        self.patch(self.sites.record, enc_bl(self.sites.record, ext["tramp_rec"]), 4, "H1b main: tramp_rec")
         # H2 get_sensor_type: imx586 -> 0x16
         g = N.syms["get_sensor_type"][0] & ~1
         self.patch(g, enc_bw(g, ext["tramp_gst"]), 4, "H2 get_sensor_type: imx586 -> E1 0x16")
         # H3 init_vi_vpss: case 0x16 2000x1500@50
-        self.expect(0x67138, "ldr", "r0")
-        self.patch(0x67138, enc_bw(0x67138, ext["tramp_ivv"]), 4, "H3 init_vi_vpss: case 0x16 2000x1500@50")
+        self.expect((self.sites.init + 0x17c), "ldr", "r0")
+        self.patch((self.sites.init + 0x17c), enc_bw((self.sites.init + 0x17c), ext["tramp_ivv"]), 4, "H3 init_vi_vpss: case 0x16 2000x1500@50")
         # H4 vi_register_sensor: 22-row table + sizes
-        for a, m, frag, new in [(0x66b38, "sub", "#0x2ac", "subw sp, sp, #0x2cc"),
-                                (0x66b46, "mov", "#0x2a0", "mov.w r2, #0x2c0"),
-                                (0x66b56, "mov", "#0x2a0", "mov.w r0, #0x2c0"),
-                                (0x66b7c, "mov", "#0x2a0", "mov.w r2, #0x2c0"),
-                                (0x66b9c, "add", "#0x2ac", "addw sp, sp, #0x2cc")]:
+        for a, m, frag, new in [((self.sites.register + 0x8), "sub", "#0x2ac", "subw sp, sp, #0x2cc"),
+                                ((self.sites.register + 0x16), "mov", "#0x2a0", "mov.w r2, #0x2c0"),
+                                ((self.sites.register + 0x26), "mov", "#0x2a0", "mov.w r0, #0x2c0"),
+                                ((self.sites.register + 0x4c), "mov", "#0x2a0", "mov.w r2, #0x2c0"),
+                                ((self.sites.register + 0x6c), "add", "#0x2ac", "addw sp, sp, #0x2cc")]:
             ins = self.expect(a, m, frag)
             self.patch(a, A(new + "\n", a), ins.size, f"H4 vi_register_sensor {ins.op_str} -> {new}")
-        for a, frag, new in [(0x66b4c, "#0x2a4", "str r3, [sp, #0x2c4]"), (0x66b8e, "#0x2a4", "ldr r3, [sp, #0x2c4]")]:
+        for a, frag, new in [((self.sites.register + 0x1c), "#0x2a4", "str r3, [sp, #0x2c4]"), ((self.sites.register + 0x5e), "#0x2a4", "ldr r3, [sp, #0x2c4]")]:
             ins = self.expect(a, "str" if new.startswith("str") else "ldr", frag)
             self.patch(a, A(new + "\n", a), ins.size, f"H4 canary {ins.op_str} -> {new}")
-        self.expect(0x66b76, "movs", "#0x15")
-        self.patch(0x66b76, A("movs r2, #0x16\n", 0x66b76), 2, "H4 row count 0x15 -> 0x16")
-        tgt, lit = self.pic_target(0x66b3c, 0x66b44)
-        if tgt != 0x265780:
+        self.expect((self.sites.register + 0x46), "movs", "#0x15")
+        self.patch((self.sites.register + 0x46), A("movs r2, #0x16\n", (self.sites.register + 0x46)), 2, "H4 row count 0x15 -> 0x16")
+        tgt, lit = self.pic_target((self.sites.register + 0xc), (self.sites.register + 0x14))
+        if tgt != self.sites.table:
             die("H4 table literal mismatch")
-        self.patch(lit, struct.pack("<I", (self.table_new - (0x66b44 + 4)) & 0xFFFFFFFF), 4,
+        self.patch(lit, struct.pack("<I", (self.table_new - ((self.sites.register + 0x14) + 4)) & 0xFFFFFFFF), 4,
                    "H4 table source -> new 22-row table")
         # H5 fpv_sys_get_sensor_type: imx586 -> 586
         f0 = N.syms["fpv_sys_get_sensor_type"][0] & ~1
         self.patch(f0, enc_bw(f0, ext["tramp_fsgst"]), 6, "H5 fpv_sys_get_sensor_type: imx586 -> E2 586")
         # H6 fpv_config_init default fps 60 -> 50
-        self.expect(0x5f6c4, "movs", "r2, #0x3c")
-        self.patch(0x5f6c4, A("movs r2, #50\n", 0x5f6c4), 2, "H6 fpv_config_init default fps 60 -> 50")
+        self.expect((self.sites.configure + 0x68), "movs", "r2, #0x3c")
+        self.patch((self.sites.configure + 0x68), A("movs r2, #50\n", (self.sites.configure + 0x68)), 2, "H6 fpv_config_init default fps 60 -> 50")
         # H7 fpv_sys_ch0_res_remap: fps always 50
         c0, csz = N.syms["fpv_sys_ch0_res_remap"][0] & ~1, N.syms["fpv_sys_ch0_res_remap"][1]
         self.patch(c0, A("str r0, [r3]\nldr ip, [sp]\nstr r1, [ip]\nldr ip, [sp, #4]\nmovs r1, #50\n"
                          "str r1, [ip]\nmovs r0, #0\nbx lr\n", c0), csz,
                    "H7 fpv_sys_ch0_res_remap: out_w=w, out_h=h, out_fps=50, return 0")
         # H8 uav_ar_sys_set_sensor_res: rotation tail
-        self.expect(0x65686, "ldr", "r0")
-        self.patch(0x65686, A("str.w fp, [r4, #0x68]\nbl uninit_vpss\nmovw r0, #10000\nldr ip, =usleep_arm\nblx ip\n"
+        self.expect((self.sites.resolution + 0x4e), "ldr", "r0")
+        self.patch((self.sites.resolution + 0x4e), A("str.w fp, [r4, #0x68]\nbl uninit_vpss\nmovw r0, #10000\nldr ip, =usleep_arm\nblx ip\n"
                               "bl init_vpss\nmov r0, fp\nbl uar_ar_set_sensor_want_rotation\nmovs r0, #0\n"
-                              "add sp, #20\npop.w {r4, r5, r6, r7, r8, r9, sl, fp, pc}\n.ltorg\n", 0x65686),
-                   0x656cc - 0x65686, "H8 uav_ar_sys_set_sensor_res: rotation tail")
+                              "add sp, #20\npop.w {r4, r5, r6, r7, r8, r9, sl, fp, pc}\n.ltorg\n", (self.sites.resolution + 0x4e)),
+                   (self.sites.resolution + 0x94) - (self.sites.resolution + 0x4e), "H8 uav_ar_sys_set_sensor_res: rotation tail")
         # H9 MSP parser: INAV RC slot
-        self.expect(0x6ccda, "bl")
-        self.patch(0x6ccda, enc_bl(0x6ccda, ext["tramp_msp"]), 4, "H9 MSP parser: mspSerialParaINAVRcSlot")
+        self.expect(self.sites.msp, "bl")
+        self.patch(self.sites.msp, enc_bl(self.sites.msp, ext["tramp_msp"]), 4, "H9 MSP parser: mspSerialParaINAVRcSlot")
         # H10 load_pq_bin: accept imx586; z8 filename
-        self.expect(0x66c62, "cmp", "r0, #0")
-        self.patch(0x66c62, enc_bw(0x66c62, ext["tramp_acc"]), 4, "H10a load_pq_bin: accept 'imx586'")
-        self.expect(0x66cdc, "blx")
-        self.patch(0x66cdc, enc_bl(0x66cdc, ext["tramp_fopen"]), 4,
+        self.expect((self.sites.compare + 0x4), "cmp", "r0, #0")
+        self.patch((self.sites.compare + 0x4), enc_bw((self.sites.compare + 0x4), ext["tramp_acc"]), 4, "H10a load_pq_bin: accept 'imx586'")
+        self.expect(self.sites.open, "blx")
+        self.patch(self.sites.open, enc_bl(self.sites.open, ext["tramp_fopen"]), 4,
                    "H10b load_pq_bin: filename -> /usrdata/fpv/tunning/cam_imx586_50fps_z8_xg1.bin")
         # H11 init_vb: 2000x1500 pools (same proven values as Z40)
-        self.expect(0x6536e, "vstr")
-        self.patch(0x6536e, A("movw r3, #0xdc80\nmovt r3, #0x39\nstr r3, [r4, #8]\nmovs r3, #0\nstr r3, [r4, #12]\n"
+        self.expect((self.sites.vb + 0xe6), "vstr")
+        self.patch((self.sites.vb + 0xe6), A("movw r3, #0xdc80\nmovt r3, #0x39\nstr r3, [r4, #8]\nmovs r3, #0\nstr r3, [r4, #12]\n"
                               "movs r3, #4\nstr r3, [r4, #16]\nmovw r3, #0xc3a0\nmovt r3, #0x45\nstr r3, [r4, #56]\n"
                               "movs r3, #0\nstr r3, [r4, #60]\nmovs r3, #4\nstr r3, [r4, #64]\nb.w vb_join\n",
-                              0x6536e, dict(ext, vb_join=0x65350 | 1)), 0x653be - 0x6536e,
+                              (self.sites.vb + 0xe6), dict(ext, vb_join=(self.sites.vb + 0xc8) | 1)), (self.sites.vb + 0x136) - (self.sites.vb + 0xe6),
                    "H11 init_vb: pool0 3792000x4 (RAW 2000x1500), pool1 4572064x4 (YUV 2000x1500)")
         # Dedicated Z8 uses offline VI / online VPSS (mode 1).
-        self.expect(0x66110, "movs", "r0, #3")
-        self.patch(0x66110, A("movs r0, #1\n", 0x66110), 2, "H12a direct-camera vi_vpss_mode 3 -> 1 (native Z8)")
+        self.expect((self.sites.video + 0x24), "movs", "r0, #3")
+        self.patch((self.sites.video + 0x24), A("movs r0, #1\n", (self.sites.video + 0x24)), 2, "H12a direct-camera vi_vpss_mode 3 -> 1 (native Z8)")
         # Z8 GPIO58 LOW: replace the removable "here-1" debug print (ldr+add+blx puts, 8 bytes at
         # 0x66116) with a call to z8_gpio_lo. Fires after set_vi_vpss_mode, before sensor start.
-        self.expect(0x66116, "ldr", "r0")
-        self.expect(0x66118, "add", "r0, pc")
-        self.expect(0x6611a, "blx")
-        self.patch(0x66116, A("bl z8_gpio_lo\n", 0x66116), 0x6611e - 0x66116,
+        self.expect((self.sites.video + 0x2a), "ldr", "r0")
+        self.expect((self.sites.video + 0x2c), "add", "r0, pc")
+        self.expect((self.sites.video + 0x2e), "blx")
+        self.patch((self.sites.video + 0x2a), A("bl z8_gpio_lo\n", (self.sites.video + 0x2a)), (self.sites.video + 0x32) - (self.sites.video + 0x2a),
                    "Z8 GPIO58 LOW after set_vi_vpss_mode (replaces here-1 debug)")
         # H12b do_init_vi_vpss: scale coef after VPSS channel loop
-        self.expect(0x66856, "ldr", "r3, [r5, #4]")
-        self.patch(0x66856, enc_bl(0x66856, ext["tramp_scale"]), 4,
+        self.expect((self.sites.video + 0x76a), "ldr", "r3, [r5, #4]")
+        self.patch((self.sites.video + 0x76a), enc_bl((self.sites.video + 0x76a), ext["tramp_scale"]), 4,
                    "H12b do_init_vi_vpss: ss_mpi_vpss_set_chn_scale_coef_type(0,0,1)")
         # Z8 GPIO58 HIGH: trampoline at the sensor-start -> MIPI-RX join (0x6613a). Replace the
         # 6-byte "ldr r0,=0x40046d0c (2); bl 0x65cac (4)" with "b.w tramp_gpio_hi (4); nop (2)".
-        self.expect(0x6613a, "ldr", "r0")
-        self.expect(0x6613c, "bl")
-        if self.pic_target(0x6613a, 0x6613a)[0] is not None:
+        self.expect((self.sites.video + 0x4e), "ldr", "r0")
+        self.expect((self.sites.video + 0x50), "bl")
+        if self.pic_target((self.sites.video + 0x4e), (self.sites.video + 0x4e))[0] is not None:
             pass
-        lit = ((0x6613a + 4) & ~3) + self.N.disasm1(0x6613a).operands[1].mem.disp
+        lit = (((self.sites.video + 0x4e) + 4) & ~3) + self.N.disasm1((self.sites.video + 0x4e)).operands[1].mem.disp
         if self.N.u32(lit) != 0x40046d0c:
-            die(f"GPIO58-high: expected ldr r0,=0x40046d0c at 0x6613a, got {self.N.u32(lit):#x}")
-        if self.N.disasm1(0x6613c).operands[0].imm != 0x65cac:
-            die("GPIO58-high: expected bl 0x65cac at 0x6613c")
-        self.patch(0x6613a, enc_bw(0x6613a, ext["tramp_gpio_hi"]), 0x66140 - 0x6613a,
+            die(f"GPIO58-high: expected ldr r0,=0x40046d0c at {self.sites.video + 0x4e:#x}, got {self.N.u32(lit):#x}")
+        if self.N.disasm1((self.sites.video + 0x50)).operands[0].imm != self.sites.mipi:
+            die("GPIO58-high: expected the stock MIPI helper call")
+        self.patch((self.sites.video + 0x4e), enc_bw((self.sites.video + 0x4e), ext["tramp_gpio_hi"]), (self.sites.video + 0x54) - (self.sites.video + 0x4e),
                    "Z8 GPIO58 HIGH at sensor-start -> MIPI-RX join (tramp_gpio_hi)")
 
 
-def build(hub, n19, z8):
+def build(hub, n19, z8, *, _data_end=None, paired=True):
     # point the reused parent machinery at the Z8 configuration (process-local; file untouched)
     Z.FARSIGHT_UNIT = IMX586_UNIT
     Z.RODATA_BLOCK = (IMX586_UNIT[0], IMX586_UNIT[0])     # empty: no separate rodata block for Z8
@@ -478,15 +475,15 @@ def build(hub, n19, z8):
     Z.GLUE_DATA = GLUE_DATA
     Z.RODATA_CONSTS = RODATA_CONSTS
     Z.HUB_GOT = HUB_GOT
-    Z.N19_GOT = N19_GOT
-    Z.GOT_MAP_SYM = GOT_MAP_SYM
     Z.GOT_CELL_TARGETS = {0x484: ("imx586_data", 0x299fa4), 0x8bc: ("private_flag", None)}
     Z.GLUE_STATICS = dict(GLUE_STATICS, zoom_process=0)   # zoom_process key must exist; expander off
     Z.EXPANDER_HELPERS = set()
     Z.EXPANDER_SEQS = []
     Z.CALL_REDIRECT = {}
-    Z.NEW_RX_VA = NEW_RX_VA
     b = Z8Build(hub, n19, z8)
+    if _data_end is not None:
+        b.sites.rx = FE.camera_rx(_data_end)
+    b.legacy_z8 = not paired
     funcs = b.carry_functions()
     b.layout(funcs)
     b.alloc_new_code()
@@ -499,6 +496,9 @@ def build(hub, n19, z8):
         if int(x["value"], 16) in starts:
             die(f"unrelocated word {x} equals a real object start")
     b.report["nonpointer_words_verified"] = b.report.pop("refused")
+    # Relink once if this camera's actual writable allocation crosses a boundary.
+    if _data_end is None and b.rw_base + b.rw_size > b.sites.rx:
+        return build(hub, n19, z8, _data_end=b.rw_base + b.rw_size, paired=paired)
     elf = b.emit()
     b.report["carried_functions"] = {n: {"hub_entry": hex(f.entry), "hub_span": [hex(f.lo), hex(f.hi)]}
                                      for n, f in funcs.items()}
@@ -528,8 +528,9 @@ if __name__ == "__main__":
     ap.add_argument("--z8", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--report", required=True)
+    ap.add_argument("--paired", action="store_true")
     a = ap.parse_args()
-    b, elf = build(a.hub, a.n19, a.z8)
+    b, elf = build(a.hub, a.n19, a.z8, paired=a.paired)
     Path(a.out).write_bytes(elf)
     b.report["output"] = {"sha256": hashlib.sha256(elf).hexdigest(), "bytes": len(elf)}
     Path(a.report).write_text(json.dumps(b.report, indent=1, default=str))

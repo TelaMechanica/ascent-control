@@ -3,7 +3,7 @@
 from pathlib import Path
 import hashlib
 ROOT=Path(__file__).resolve().parents[1]/"runtime/www"
-LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': '71643897b511fa06268ff77acb838d3c17d13d577d5e863dc3a8756762acc551', 'app.js': 'c4ce25a73ef8dbc781ec05de918665e68356089769233bb8b4303ca60204f47b', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'f4d3ec37640d131369a37197f5ca28a3110410ba09c27d836a0c84d91e4fda1d', 'domains/widget_catalog.js': '8e73bb75a90f6b3845c623530b3f3c6554561b46a27a233cc914becdfd7e4d26'}
+LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': '71643897b511fa06268ff77acb838d3c17d13d577d5e863dc3a8756762acc551', 'app.js': '90d84cd26c6a0afad1555037b0b881bd75dcd4800cdd91b0078d90dabf9d32b4', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'f4d3ec37640d131369a37197f5ca28a3110410ba09c27d836a0c84d91e4fda1d', 'domains/widget_catalog.js': '8e73bb75a90f6b3845c623530b3f3c6554561b46a27a233cc914becdfd7e4d26'}
 # 2026-12-15: retry busy status reads only and distinguish session failures.
 # 2026-12-15: remove the clock row and explain widget status and panel ownership.
 # 2026-12-15: gate optional Tracker controls on the active receiver.
@@ -353,3 +353,6 @@ PREVIOUS_PINS.append(('app.js', 'db567f5a391bec3b8e07d60322320157c92551e7d9572c9
 
 # December 24. Preserve c510d57 before explicit AC+ zoom pairs.
 PREVIOUS_PINS.append(('app.js', 'a9802ba0726c69227ec82eaf1186a42b3bbcacb5347362bee8c83d7ed837928b'))
+
+# December 24. Preserve eff9eb0 before paired camera profiles.
+PREVIOUS_PINS.append(('app.js', 'c4ce25a73ef8dbc781ec05de918665e68356089769233bb8b4303ca60204f47b'))

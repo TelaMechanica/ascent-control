@@ -383,3 +383,136 @@ def _cfg_got_loads(img: Image, f: Func):
         for _, offset, lit in indices:
             found.append((a, lit, offset, got[0][1]))
     return sorted(found)
+
+
+def unique(values, label):
+    values = set(values)
+    if len(values) != 1:
+        raise ValueError(f"patch site {label}: expected one match, found {len(values)}")
+    return values.pop()
+
+
+def camera_rx(end):
+    """Place the new code at the first 64 KiB boundary above live data."""
+    if end <= 0 or end > 0xffff0000:
+        raise ValueError("invalid camera data extent")
+    return (end + 0xffff) & ~0xffff
+
+
+def camera_layout(img, *, direct):
+    """Resolve the stock camera ABI from the unmodified target only."""
+    from types import SimpleNamespace
+    import re
+
+    def func(name):
+        entry, size, kind = img.syms[name]
+        if kind != 'STT_FUNC' or not size or not entry & 1:
+            raise ValueError(f"patch site {name}: expected Thumb function")
+        return extent(img, entry)
+
+    def refs(fn, section):
+        return {target for _, _, target in fn.pic if img.section_of(target) == section}
+
+    def calls(fn, name):
+        return sorted({pc for pc, dest, _ in fn.calls if dest and img.name_of(dest) == name})
+
+    rx, rw = [s for s in img.elf.iter_segments() if s['p_type'] == 'PT_LOAD']
+    if (rx['p_flags'], rw['p_flags']) != (5, 6):
+        raise ValueError("patch site ELF load permissions")
+    end = rw['p_vaddr'] + rw['p_memsz']
+    rel = img.elf.get_section_by_name('.rel.dyn')
+    symbols = img.elf.get_section(rel['sh_link'])
+    def slot(name):
+        return unique((r['r_offset'] - img.got[0] for r in rel.iter_relocations()
+                       if img.got[0] <= r['r_offset'] < img.got[1]
+                       and symbols.get_symbol(r['r_info_sym']).name == name), name)
+
+    init = func('init_vi_vpss')
+    register = func('vi_register_sensor')
+    info = unique(refs(register, '.bss'), 'selected sensor')
+    state = unique(refs(init, '.bss') - {info}, 'sensor state')
+    if info != state + 4 or info not in refs(init, '.bss'):
+        raise ValueError("patch site sensor state references disagree")
+    layout = SimpleNamespace(rx=camera_rx(end),
+                             got=img.got[0], stderr=slot('stderr'), guard=slot('__stack_chk_guard'),
+                             config=unique(refs(func('fpv_config_get'), '.bss'), 'configuration'),
+                             state=state, info=info, table=unique(refs(register, '.data'), 'sensor table'))
+    if not direct:
+        return layout
+
+    main = func('main')
+    layout.detect = unique(calls(main, 'uav_ar_sys_detect_sensor'), 'sensor detection')
+    layout.record = unique(calls(main, 'fpv_record_cfg'), 'record configuration')
+    layout.defaults = unique((pc for pc, (_, op, args) in main.insns.items()
+                              if layout.detect < pc < layout.detect + 80
+                              and op == 'mov.w' and args == 'r2, #0x21c'), 'resolution defaults')
+    layout.join = layout.defaults + 22
+    if main.insns.get(layout.join) != (2, 'ldrb', 'r3, [r4, #8]'):
+        raise ValueError("patch site main resume")
+    layout.row = unique((t for _, t, _ in func('uar_ar_set_sensor_want_angle').calls if t), 'row getter')
+    layout.register = register.entry
+    layout.init = init.entry
+    layout.video = func('do_init_vi_vpss').entry
+    layout.mipi = img.disasm1(layout.video + 0x50).operands[0].imm
+    layout.vb = func('init_vb').entry
+    layout.resolution = func('uav_ar_sys_set_sensor_res').entry
+    layout.configure = func('fpv_config_init').entry
+    pq = func('load_pq_bin')
+    layout.open = unique(calls(pq, 'plt:fopen'), 'tuning file')
+    comparisons = calls(pq, 'plt:strcmp')
+    layout.compare = unique((pc for pc in comparisons if pc - 12 in comparisons
+                             and pq.insns.get(pc + 4) == (2, 'cmp', 'r0, #0')), 'tuning selector')
+    text = img.elf.get_section_by_name('.text')
+    sites = []
+    for match in re.finditer(re.escape(bytes.fromhex('3368012b')), text.data()):
+        pc = text['sh_addr'] + match.start() + 8
+        if pc & 1 or img.disasm1(pc - 4).mnemonic != 'beq.w':
+            continue
+        ins = img.disasm1(pc)
+        if ins.mnemonic == 'bl' and img.name_of(ins.operands[0].imm) == 'fpv_bb_is_locked':
+            sites.append(pc)
+    layout.msp = unique(sites, 'MSP parser')
+    return layout
+
+
+def verify_camera_spans(img, sites, variant, patches):
+    """Reconstruct allowed stock edits without trusting the builder's span list."""
+    def entry(name):
+        return img.syms[name][0] & ~1
+
+    if variant == 'hub':
+        redirects = ('main', 'uav_ar_sys_detect_sensor', 'do_init_vi_vpss', 'init_vi_vpss',
+                     'init_vb', 'get_sensor_type', 'fpv_sys_get_sensor_type', 'fpv_sys_ch0_res_remap',
+                     'load_pq_bin', 'fpv_config_init', 'sample_comm_vi_set_vi_vpss_mode',
+                     'uar_ar_set_sensor_want_angle', 'uav_ar_sys_set_sensor_res')
+        expected = [(entry(name), 4) for name in redirects]
+    elif variant in ('z8', 'z40'):
+        register = extent(img, entry('vi_register_sensor'))
+        literal = unique((word for _, word, dest in register.pic if dest == sites.table), 'table literal')
+        expected = [(sites.row, 4), (sites.detect, sites.defaults - sites.detect), (sites.record, 4),
+                    (entry('get_sensor_type'), 4), (sites.init + 0x17c, 4), (literal, 4),
+                    (entry('fpv_sys_get_sensor_type'), 6), (sites.configure + 0x68, 2),
+                    (entry('fpv_sys_ch0_res_remap'), img.syms['fpv_sys_ch0_res_remap'][1]),
+                    (sites.resolution + 0x4e, 70), (sites.msp, 4), (sites.compare + 4, 4),
+                    (sites.open, 4), (sites.vb + 0xe6, 80), (sites.video + 0x24, 2),
+                    (sites.video + 0x76a, 4)]
+        expected.extend((register.entry + d, 4) for d in (8, 0x16, 0x26, 0x4c, 0x6c))
+        expected.extend((register.entry + d, 2) for d in (0x1c, 0x5e, 0x46))
+        if variant == 'z8':
+            expected.extend([(sites.video + 0x2a, 8), (sites.video + 0x4e, 6)])
+    else:
+        raise ValueError('unknown camera')
+    actual = [(int(p['site'], 16), p['span']) for p in patches if 'span' in p]
+    if sorted(expected) != sorted(actual):
+        raise ValueError('camera patch locations differ from stock analysis')
+    previous = 0
+    for start, length in sorted(expected):
+        if start < previous or length <= 0 or (start | length) & 1 or img.section_of(start) != '.text':
+            raise ValueError('invalid or overlapping camera patch')
+        previous = start + length
+    header = img.elf.header
+    lo = header['e_phoff']
+    hi = lo + header['e_phnum'] * header['e_phentsize']
+    if header['e_phentsize'] != 32 or lo < header['e_ehsize'] or hi > img.segs[0][2]:
+        raise ValueError('invalid stock ELF program header range')
+    return lo, hi

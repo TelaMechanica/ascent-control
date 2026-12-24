@@ -89,20 +89,21 @@ source images are unnecessary for the included donor-only builders. Supply your
 own exact normal 19.2.14 donor image. ASCENT supplies the builder and does
 not distribute donor firmware or provide firmware updates on request.
 
-AC+ also offers **Use my own zoom donor · Experimental** for Z8 and Z40.
-In **Firmware → Advanced → Build a Product Variant**, select the output
-product and enable the switch. Choose the matching zoom image first and the
-stock **Ascent_G_Sky** target second. AC+ checks both file identities again
-when you start. It uses the selected zoom application with included Hub support
-and tuning. It never swaps the roles or searches the folder for another pair.
+The AC+ development source adds **Use my own camera donor · Experimental**.
+In **Firmware → Advanced → Build a Product Variant**, select Z8, Z40 or Hub
+and enable the switch. Choose the matching camera image first and the stock
+**Ascent_G_Sky** target second. AC+ checks both identities again when you
+start. Both files stay local. AC+ never searches for a substitute.
 
-**Try experimental build** runs the existing checks on the supported stock base.
-**Test application only** tries the application transplant and verifier on an
-unrecognized stock base in temporary storage. It cannot create a firmware
-image. A compatible zoom application, verified target profile and successful
-final image checks are all required for output. Neither action flashes hardware.
+**Try experimental build** checks whether the camera software fits the target.
+Z8 and Z40 use included Hub support and tuning. Hub uses the selected Hub files
+and an included Normal reference. AC+ derives the target layout, verifies the
+application, rebuilds the stock filesystem and saves an expected modification
+manifest before packing. Only a verified image appears as the result.
+These checks run offline and cannot establish that a camera works on hardware.
+See [camera grafting](docs/CAMERA_GRAFTING.md) for the limits.
 
-To request another donor, open **Firmware**, enable **Advanced** and choose
+To report a compatibility problem, open **Firmware**, enable **Advanced** and choose
 the stock image and target under **Build a Product Variant**. Select **Check
 if it can be built**. No device, build or flash is required. Review the report
 and select **Save compatibility report**. Attach only `ascent-donor-report.json`

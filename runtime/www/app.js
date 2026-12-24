@@ -3489,10 +3489,10 @@ function fwCompatibilityText(v){
   if (failure) {
     result.last_failed_stage = stage;
     const reason = job.result.compatibility_failure;
-    if (['TARGET_LAYOUT','ZOOM_LAYOUT','APPLICATION_PROFILE','APPLICATION_CHECKS'].includes(reason))
+    if (['TARGET_LAYOUT','ZOOM_LAYOUT','UPDATER_LAYOUT','IMAGE_CHECKS','APPLICATION_CHECKS'].includes(reason))
       result.compatibility_failure = reason;
-  } else if (sameDonor && job.target===report.target && job.result?.ok && job.result.application_only) {
-    result.application_trial = 'PASSED';
+  } else if (sameDonor && job.target===report.target && job.result?.ok && job.result.manifest_path && job.result.image) {
+    result.offline_verification = 'PASSED';
   }
   return JSON.stringify(result, null, 2);
 }
@@ -3509,15 +3509,19 @@ function fwVariantPanel(){
   let b = notice('No Caddx release testing. Read risks below.', 'warn');
   b += '<p class="muted">Supply your own stock donor image. Checks run locally. ASCENT does not supply donor firmware.</p>';
 
-  const canPair = state.app?.edition==='acplus' && ['z40','z8'].includes(v.target);
+  const canPair = state.app?.edition==='acplus' && ['z40','z8','hub'].includes(v.target);
   const paired = canPair && v.paired;
   if (canPair){
-    b += `<label class="switch-row"><span>Use my own zoom donor · Experimental</span>
+    b += `<label class="switch-row"><span>Use my own camera donor · Experimental</span>
       <input id="fwVarPair" type="checkbox"${paired?' checked':''}${locked?' disabled':''}><i></i></label>`;
   }
   if (paired){
-    b += '<p class="muted">Choose each file by role. The zoom donor provides camera code. The stock target supplies the base firmware. AC+ also uses the included Hub support and tuning.</p>'
-       + `<div class="kv"><span>1. Zoom donor</span><span><input id="fwZoomPath" class="text-input"${locked?' disabled':''} placeholder="Z8 or Z40 .img" value="${esc(v.zoom||'')}">
+    const hub = v.target === 'hub';
+    const role = hub ? 'Hub donor' : 'Zoom donor';
+    const support = hub ? 'AC+ uses the Hub application and files with the included Normal comparison.'
+      : 'AC+ uses the zoom application with included Hub support and tuning.';
+    b += `<p class="muted">Choose each file by role. The stock target supplies the base firmware. ${support}</p>`
+       + `<div class="kv"><span>1. ${role}</span><span><input id="fwZoomPath" class="text-input"${locked?' disabled':''} placeholder="${hub?'Hub':v.target.toUpperCase()} .img" value="${esc(v.zoom||'')}">
           <button class="secondary" id="fwZoomBrowse"${locked?' disabled':''}>BROWSE…</button></span></div>`;
   }
   // A BROWSE BUTTON, like the firmware lane above. Typing a full Windows path by
@@ -3571,7 +3575,7 @@ function fwVariantPanel(){
     // earlier version of this panel reported the donor's lack of it as a fault,
     // which asked the donor to already be what the operator was trying to build.
     const zoom = p.compatibility_report?.zoom;
-    if (zoom) b += kv('Zoom donor', `${zoom.product.toUpperCase()} ${zoom.firmware_version||'unknown version'}`);
+    if (zoom) b += kv(v.target==='hub'?'Hub donor':'Zoom donor', `${zoom.product.toUpperCase()} ${zoom.firmware_version||'unknown version'}`);
     b += kv(paired?'Target image':'Donor', `${p.donor} — ${String(p.donor_product).toUpperCase()} ${p.donor_version||''}`)
        + kv('Would add', p.payload_files == null ? p.payload_adds : `${p.payload_files} files: ${p.payload_adds}`)
        + (paired ? '' : kv('Camera software available for', (p.authentic_payloads_held||[]).join(', ') || '—'));
@@ -3674,8 +3678,7 @@ function fwVariantPanel(){
     // wording before a check has been run.
     const n = (v.plan && (v.plan.blockers||[]).length) || 0;
     const gate = fwVariantBuildGate(v, feature);
-    const trial = v.plan?.stage1?.trial;
-    const why = gate.ok ? (trial?'Application checks only. No image will be produced.':'Builds on this computer. Nothing is sent to a device.')
+    const why = gate.ok ? 'Builds on this computer. Nothing is sent to a device.'
               : blocked ? (n === 1 ? 'Unavailable until the obstacle above is cleared.'
                          : n === 2 ? 'Unavailable until both obstacles above are cleared.'
                          : n > 2   ? `Unavailable until all ${n} obstacles above are cleared.`
@@ -3683,7 +3686,7 @@ function fwVariantPanel(){
               : gate.why;
     b += `<div class="toolbar" style="justify-content:flex-start">`
        + `<button class="action" id="fwVarBuild"${gate.ok?'':' disabled'}>`
-       + `${fwVariantRunning(v)?'RUNNING…':trial?'TEST APPLICATION ONLY':paired?'TRY EXPERIMENTAL BUILD':'BUILD IMAGE'}</button>`
+       + `${fwVariantRunning(v)?'RUNNING…':paired?'TRY EXPERIMENTAL BUILD':'BUILD IMAGE'}</button>`
        + `<span class="muted">${esc(why)}</span></div>`;
   }
   b += fwVariantJob(v);
@@ -3703,8 +3706,7 @@ function fwVariantSlots(v){
   if (!s1) return '';
   if (s1.mode === 'zoom_pair'){
     if (!s1.complete) return '';
-    return notice(s1.trial ? 'This target has no verified image profile. You can still try the application transplant and verification locally. No image will be written.'
-      : 'The pair can be tried. The generated application and final image must pass all verification checks.', 'warn');
+    return notice('AC+ checks the camera application, rebuilds the stock target, then verifies the image against both originals. Hardware operation remains untested.', 'warn');
   }
   if (s1.mode === 'stock_sky') return '';
   if (s1.mode === 'bundled_support' && s1.complete === true) {
@@ -3773,7 +3775,7 @@ function fwVariantBuildGate(v, feature){
   if (v.target === 'sky' && (v.plan.target !== 'sky' || v.plan.options?.led_policy !== (v.ledPolicy||'normal')))
     return {ok:false, why:'Check the selected LED setting again.'};
   if (v.paired && v.plan.stage1?.mode !== 'zoom_pair') return {ok:false, why:'Check both files first.'};
-  if (!v.plan.buildable && !v.plan.stage1?.trial) return {ok:false, why:'This image cannot be built into that product yet.'};
+  if (!v.plan.buildable) return {ok:false, why:'This image cannot be built into that product yet.'};
   if (!feature.acknowledged) return {ok:false, why:'Accept the risk above to enable this.'};
   if (!fwVariantSources(v)) return {ok:false, why:(v.plan.stage1 || {}).mode === 'support_unavailable'
     ? 'Camera support files could not be verified.'
@@ -3801,15 +3803,14 @@ function fwVariantJob(v){
   if (rows) b += `<table><thead><tr><th>STAGE</th><th>RESULT</th></tr></thead><tbody>${rows}</tbody></table>`;
   const r = j.result;
   if (r && !j.running) {
-    if (r.ok && r.application_only) {
-      b += notice('Application verification passed. Image creation remains unsupported for this target.');
-    } else if (r.ok && r.image) {
+    if (r.ok && r.image) {
       if (r.options) b += kv('Status LEDs', r.options.led_policy === 'blackout_60s' ? 'Blackout after 60 seconds' : 'Normal');
       b += kv('Build result', 'BUILD CHECKS PASSED — hardware qualification is separate')
          + kv('Image', r.image.name || r.image.path)
          + kv('Saved to', r.image.path)
          + kv('SHA-256', r.image.sha256)
          + kv('Size', `${r.image.bytes} bytes`);
+      if (r.manifest_path) b += kv('Expected modifications', r.manifest_path);
       if (r.mkfs_version_note) b += kv('Note', r.mkfs_version_note);
     } else {
       const stage = r.failed_stage ? (FW_VAR_STAGE_LABEL[r.failed_stage] || r.failed_stage) + ': ' : '';
@@ -3869,7 +3870,7 @@ async function fwVariantPlan(){
   const v = state.fwVariant;
   if (v.busy || v.starting || fwVariantRunning(v)) return;
   if (v.paired && (!v.zoom?.trim() || !v.donor?.trim())){
-    v.plan=null; v.error={message:'Choose both the zoom donor and the stock target.'}; render(); return;
+    v.plan=null; v.error={message:'Choose both the camera donor and the stock target.'}; render(); return;
   }
   v.busy = true; v.error = null; v.plan = null; render();
   const {ok, data} = await variantRequest('/api/firmware/variant/plan',
@@ -3905,7 +3906,7 @@ function bindFwVariant(){
   }
   $('#fwVarTarget')?.addEventListener('change', e => {
     v.target=e.target.value;
-    if (!['z8','z40'].includes(v.target)) v.paired=false;
+    if (!['z8','z40','hub'].includes(v.target)) v.paired=false;
     v.ledPolicy='normal'; invalidate(); render();
   });
   $('#fwVarLedPolicy')?.addEventListener('change', e => {

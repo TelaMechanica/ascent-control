@@ -27,12 +27,33 @@ EXPECTED_TIMING = (
 )
 
 
+def timing_profile(image):
+    """Identify the two supported SDK layouts by the complete instruction group."""
+    anchor = image.syms['farsight_init'][0] & ~1
+    matches = []
+    for start in range(anchor - 0x1000, anchor - 0x900, 2):
+        sites = [start + offset - PS_TIMING[1][1] for _, offset in PS_TIMING]
+        try:
+            first = image.disasm1(start)
+            if first.mnemonic != 'movw' or first.op_str not in EXPECTED_TIMING[1][1:]:
+                continue
+            decoded = [(i.mnemonic, i.op_str) for i in map(image.disasm1, sites)]
+        except FE.ExtentError:
+            continue
+        for index in (1, 2):
+            if decoded == [(row[0], row[index]) for row in EXPECTED_TIMING]:
+                matches.append((tuple(sites), index))
+    return FE.unique(matches, "Z40 PS5280 timing")
+
+
 def install_z40_hardware(owner):
     from z40_build import assemble, enc_bl, enc_bw, die
     original = FE.Image(owner.z40_path)
     modern = owner.H
     source = FE.extent(original, original.syms["farsight_init"][0])
-    if (source.lo, source.hi) != (0xfc42c, 0xfd808) or source.absw or source.tables:
+    timing_sites, sdk = timing_profile(original)
+    if (source.lo != source.entry or source.hi-source.lo != {1: 0x13dc, 2: 0x12a4}[sdk]
+            or source.absw or source.tables):
         die("dedicated Z40 register-program extent changed")
     new = owner.rx_alloc(bytes(source.hi-source.lo), align=4, mod=source.lo % 4)
     block = bytearray(original.data[original.off(source.lo):original.off(source.hi)])
@@ -77,10 +98,16 @@ def install_z40_hardware(owner):
         put(address, encoded)
         proof["references"].append([hex(address), name, hex(destination)])
 
+    def state(name):
+        fn = FE.extent(original, original.syms[name][0])
+        return FE.unique((v for _, _, v in fn.pic if original.section_of(v) == '.bss'), name)
+    sensor_state = state('farsight_get_sel_sensor') - 4
+    if sensor_state != state('farsight_get_ctx') + 16:
+        die("direct sensor state layout changed")
     for address, literal, target in source.pic:
-        if target == 0x27e6d8:
-            destination = 0x263700
-        elif target == 0x2bde8c:
+        if target == original.got[0]:
+            destination = owner.sites.got
+        elif target == sensor_state:
             destination = owner.bss_new+0x2d44c0-0x2d3008
         elif original.section_of(target) == ".rodata":
             offset = original.off(target)
@@ -93,21 +120,31 @@ def install_z40_hardware(owner):
         put(literal, struct.pack('<I', (destination-(new+address-source.lo+4)) & 0xffffffff))
         used.add(literal)
         proof["references"].append([hex(address), "data", hex(destination)])
+    rel = original.elf.get_section_by_name('.rel.dyn')
+    symbols = original.elf.get_section(rel['sh_link'])
+    stderr = FE.unique((r['r_offset'] for r in rel.iter_relocations()
+                        if symbols.get_symbol(r['r_info_sym']).name == 'stderr'), 'camera stderr')
     for address, literal, slot, base in source.gotloads:
-        if base != 0x27e6d8 or slot not in (0x4f4, 0x344):
+        if base != original.got[0] or not base <= base + slot < original.got[1]:
+            die("direct register-program GOT base changed")
+        if base + slot == stderr:
+            destination = owner.sites.stderr
+        elif original.u32(base + slot) == original.syms['g_farsight_ps5280_lane_cnt'][0]:
+            destination = (lane_cell-owner.sites.got) & 0xffffffff
+        else:
             die("direct register-program GOT dependency changed")
-        destination = 0x4f4 if slot == 0x4f4 else (lane_cell-0x263700) & 0xffffffff
         put(literal, struct.pack('<I', destination))
         used.add(literal)
     for literal, (value, size, _) in source.lits.items():
         if literal not in used and size == 4 and value and original.section_of(value):
             die(f"unclassified direct register-program literal {literal:#x}={value:#x}")
-    owner.rx[new-0x2b0000:new-0x2b0000+len(block)] = block
+    owner.rx[new-owner.sites.rx:new-owner.sites.rx+len(block)] = block
     old_entry = owner.map_text(modern.syms['farsight_init'][0]) & ~1
-    offset = old_entry-0x2b0000
+    offset = old_entry-owner.sites.rx
     owner.rx[offset:offset+4] = enc_bw(old_entry, new | 1)
     owner.sym['direct_farsight_init'] = new | 1
-    for (old_site, modern_site), (mnemonic, old_operands, modern_operands) in zip(PS_TIMING, EXPECTED_TIMING):
+    for old_site, (_, modern_site), timing in zip(timing_sites, PS_TIMING, EXPECTED_TIMING):
+        mnemonic, old_operands, modern_operands = timing[0], timing[sdk], timing[2]
         old, current = original.disasm1(old_site), modern.disasm1(modern_site)
         if ((old.mnemonic, old.op_str) != (mnemonic, old_operands)
                 or (current.mnemonic, current.op_str) != (mnemonic, modern_operands)):
@@ -116,7 +153,7 @@ def install_z40_hardware(owner):
         code = assemble(f'{mnemonic} {old_operands}\n', destination, {})
         if len(code) != current.size:
             die("direct PS5280 timing instruction width changed")
-        owner.rx[destination-0x2b0000:destination-0x2b0000+len(code)] = code
+        owner.rx[destination-owner.sites.rx:destination-owner.sites.rx+len(code)] = code
         proof['timing'].append({'source': hex(old_site), 'destination': hex(destination),
                                 'instruction': f'{mnemonic} {old_operands}'})
     owner.report['direct_camera_hardware'] = proof
@@ -142,6 +179,7 @@ def validate_z40_hardware(source_path, emitted_path, report):
     modern_start = int(report['layout']['unit_new'], 16)
     source_modern_start = int(report['layout']['unit_hub'][0], 16)
 
+    _, sdk = timing_profile(source)
     def run(image, path, transplanted):
         e = Sensor(path, image.plt)
         tables, writes = {}, []
@@ -192,7 +230,7 @@ def validate_z40_hardware(source_path, emitted_path, report):
                 e.call(tables['ae'][3], 0, exposure)
                 # Model the SDK's acknowledged register-layout state using its
                 # actual B010/B051 offset; never copy the old context wholesale.
-                e.w32(registers+(0x67c if transplanted else 0x42c), 1)
+                e.w32(registers+(0x67c if transplanted or sdk == 2 else 0x42c), 1)
                 e.call(tables['isp'][8], 0, registers)
                 count = e.u32(registers+4)
                 if not 0 < count <= 32:
@@ -203,8 +241,8 @@ def validate_z40_hardware(source_path, emitted_path, report):
 
     original_writes, original_defaults, original_exposure = run(source, source_path, False)
     current_writes, current_defaults, current_exposure = run(emitted, emitted_path, True)
-    if original_writes != current_writes or len(current_writes) != 428:
-        raise EmuError('direct sensor register stream differs from authentic dedicated Z40')
+    if original_writes != current_writes or len(current_writes) != {1: 428, 2: 416}[sdk]:
+        raise EmuError(f'direct sensor register stream differs from authentic dedicated Z40 ({len(original_writes)}, {len(current_writes)}, equal={original_writes == current_writes})')
     if original_defaults != current_defaults:
         raise EmuError('direct PS5280/IMX586 AE defaults differ from authentic dedicated Z40')
     if original_exposure != current_exposure:
@@ -234,7 +272,7 @@ def validate_direct_handover(emitted_path, report):
             return super()._libc(name)
 
     image = FE.Image(emitted_path)
-    if image.disasm1(0x66110).op_str != 'r0, #1':
+    if image.disasm1((image.syms["do_init_vi_vpss"][0] & ~1) + 0x24).op_str != 'r0, #1':
         raise EmuError('direct-camera VI/VPSS mode differs from dedicated source')
     forbidden = {'ss_mpi_isp_exit', 'ss_mpi_isp_init', 'ss_mpi_isp_mem_init',
                  'ss_mpi_ae_unregister', 'ss_mpi_awb_unregister',
@@ -330,7 +368,7 @@ def validate_z8_hardware(source_path, emitted_path, report):
         e.call(tables[0][2], 0)
         e.call(tables[0][0], 0)
         streams.append(writes)
-        if transplanted and image.disasm1(0x66110).op_str != 'r0, #1':
+        if transplanted and image.disasm1((image.syms["do_init_vi_vpss"][0] & ~1) + 0x24).op_str != 'r0, #1':
             raise EmuError('Z8 VI/VPSS mode differs from dedicated source')
     if streams[0] != streams[1] or len(streams[1]) != 197:
         raise EmuError('Z8 sensor register stream differs from authentic dedicated source')

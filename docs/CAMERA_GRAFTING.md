@@ -1,6 +1,26 @@
 # Standalone camera grafting source
 
-The source in `firmware/mode_a` builds Z8, Z40 and Hub application grafts against the frozen normal 19.2.14 donor layout. It includes independent ELF/emulation verifiers and two image gates. Gate 1 rebuilds the donor without semantic changes; gate 2 applies only the frozen per-target delta and verifies the resulting image. These are offline host checks, not hardware qualification. An unknown donor or failed check requires investigation; do not bypass the check.
+## Experimental two-image workflow
+
+AC+ takes an explicit camera donor and a stock Normal Sky target. It checks product evidence and binds the job to both SHA-256 digests. A successful preflight means the files are eligible for an attempt. The builder never flashes a device.
+
+| Output | Selected camera image supplies | Included support supplies |
+| --- | --- | --- |
+| Z8 | Dedicated application and sensor comparison | Hub camera routines and three tuning files |
+| Z40 | Dedicated application, register program and PS5280 timing | Hub camera routines and four tuning files |
+| Hub | Hub application, configuration, drivers and tuning | Normal 18.21.3 application for comparison |
+
+The target profile describes this stock image's ELF segments, symbol locations, camera tables, shared state, updater call site, partitions and filesystem geometry. The builder uses Thumb call destinations, instruction patterns, relocation names and data references to resolve edits. It retains known calling conventions, data structures and sensor layouts. Ambiguous sites, changed instruction sequences, incompatible support files or missing space can stop the build.
+
+The application verifier reconstructs the allowed edit locations from the stock executable, checks relocation and branch behavior, and runs offline ARM tests. Gate 1 checks a stock reconstruction. Gate 2 reads the originals again, reproduces the expected application, repeats independent verification and tests the relocated product-name hook. The stock updater still selects the hardware model.
+
+Before packing, AC+ writes `*_expected.json` with input hashes, patch locations, memory layout, expected file operations, file origins, metadata changes and target geometry. The final verifier parses the generated image and compares its contents against the expected changes and unchanged stock components. The host checks the image and manifest digests before showing the result. A manifest alone does not imply success. Use the job result and `*_gate2_report.json` to confirm completion.
+
+An offline pass covers the files and modeled execution. A physical test must establish startup, video, camera controls and switching on the intended equipment. Keep the work directory private.
+
+## Single-image workflow and standalone examples
+
+The following commands use the original fixed Normal 19.2.14 profile and pinned file changes. They remain separate from experimental pair selection.
 
 The desktop MSI includes a manifest-pinned camera support pack with the extracted applications and support data needed for donor-only Z8/Z40/Hub builds. The complete donor image is supplied by the user. The standalone source-image CLI below remains available. Project permissions are in LICENSE; vendor and third-party material retain their own rights and terms.
 

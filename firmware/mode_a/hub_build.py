@@ -11,7 +11,7 @@ Transplant (plan §5.1/§5.2, closures §7):
     glue; the 12 changed 19.2.14 entries are REDIRECTED (b.w) to the carried hub versions.
   * `main` gets targeted hub hooks (fpv_hub_init etc.); venc_create/stream_get kept stock.
   * Hub keeps dual-sensor + expander (NO G1 neutralization).
-  * Data model: shared stock globals -> the single 19.2.14 instance (3 anonymous via SHARED_MAP,
+  * Data model: shared stock globals -> the single 19.2.14 instance (3 anonymous via self.shared_map,
     named-objects-in-19.2.14 by name); hub-specific data/bss carried per object; fail-closed on
     any shared-but-unmapped reference.
   * String swap: /factory/mipi_hub.json -> /usrdata/fpv/mipi_hub.json (component-5 config, §5.4a).
@@ -84,14 +84,9 @@ SENSOR_UNIT = (0x100b5c, 0x1066a0)      # imx586 + farsight drivers, contiguous 
 SENSOR_DATA = (0x2995e0, 0x29a974)      # the two drivers' private .data (above stock os02k10)
 SENSOR_BSS  = (0x2d1b50, 0x2d44c8)      # the two drivers' private .bss (zero-init)
 HUB_GOT = 0x2916cc
-N19_GOT = 0x263700
-GOT_MAP_SYM = {0x514: 0x4f4, 0x54c: 0x52c}
 GLUE_DATA = [(0x294b28, 4, "data"), (0x294b2c, 4, "data"), (0x29df98, 36, "bss"),
              (0x29fde4, 4, "bss"), (0x29fde8, 4, "bss")]
 RODATA_CONSTS = []
-NEW_RX_VA = 0x2b0000
-# the 3 anonymous .bss globals shared with stock 19.2.14 code -> stock instance (deterministic)
-SHARED_MAP = {0x29df6c: 0x26ed36, 0x29fdc0: 0x2709e0, 0x29fdc4: 0x2709e4}
 # hub GOT cells that hold the address of a carried hub global (resolved to a new RX cell).
 GOT_CELL_SYMS = {0x8bc: "g_vi_src_switching"}
 # the 12 hub-aware changed functions carried & redirected (byte-identical 18.21.3<->19.2.14)
@@ -123,9 +118,11 @@ STRING_SWAP = {
 
 
 class HubBuild(Z.Build):
+    needs_zoom_sites = False
     direct_camera_routing = False  # Physical interposer keeps its own routing.
     def __init__(self, hub_path, n19_path, n18213_path):
         super().__init__(hub_path, n19_path)
+        self.shared_map = {0x29df6c: self.sites.config, 0x29fdc0: self.sites.state, 0x29fdc4: self.sites.info}
         self.base = FE.Image(n18213_path)          # normal 18.21.3, to find hub-only functions
         self.hub_objname = {v[0] & ~1: n for n, v in self.H.syms.items() if v[2] == "STT_OBJECT"}
         self._dataobj = {}                          # cache: hub object-start -> new address
@@ -244,7 +241,7 @@ class HubBuild(Z.Build):
                     self.report.setdefault("shim_redirects", []).append(
                         {"import": nm, "hub_plt": hex(t), "call_kind": kind, "shim": hex(tgt)})
                     return ("redirect", nm, tgt)
-                die(f"carried code calls {nm} via PLT; 19.2.14 lacks it and no shim is defined")
+                die(f"carried code calls {nm} via PLT; the stock target lacks it and no shim is defined")
         return super().map_call(t, kind)
 
     def alloc_shims(self):
@@ -260,13 +257,13 @@ class HubBuild(Z.Build):
             }.items()
         }
         self.shims = {}
-        sizes = {n: len(assemble_arm(src, NEW_RX_VA, name=n)) for n, src in SHIM_SRC.items()}
+        sizes = {n: len(assemble_arm(src, self.sites.rx, name=n)) for n, src in SHIM_SRC.items()}
         for name, src in SHIM_SRC.items():
             addr = self.rx_alloc(b"\0" * sizes[name], align=4)   # BLX needs target & 3 == 0
             if addr & 3:
                 die(f"shim {name} not word aligned: {addr:#x}")
             code = assemble_arm(src, addr, name=name)
-            o = addr - NEW_RX_VA
+            o = addr - self.sites.rx
             self.rx[o:o + len(code)] = code
             self.sym[name] = addr                       # ARM target: no thumb bit
             self.shims[name] = {"addr": hex(addr), "len": len(code)}
@@ -282,7 +279,7 @@ class HubBuild(Z.Build):
             init_tbl = self.rx_alloc(bytes(tbl), align=4)
             init_end = init_tbl + len(tbl)
         else:
-            init_tbl = init_end = NEW_RX_VA
+            init_tbl = init_end = self.sites.rx
         ext = {"memcpy_arm": self.plt_arm("memcpy"), "init_tbl": init_tbl, "init_end": init_end,
                "main_carried": self.sym["main"],
                "json_load_stock": self.n19("json_load_file"),
@@ -381,7 +378,7 @@ class HubBuild(Z.Build):
     def map_data(self, t, user):
         H, N = self.H, self.N
         if t == HUB_GOT:
-            return ("got_base", N19_GOT)
+            return ("got_base", self.sites.got)
         sec = H.section_of(t)
         if sec == ".text":
             m = self.map_text(t)
@@ -390,13 +387,13 @@ class HubBuild(Z.Build):
             nm = H.name_of(t)                          # fptr to a stock 19.2.14 function -> n19 addr
             if nm and nm in N.syms and N.syms[nm][2] == "STT_FUNC":
                 return ("fptr", N.syms[nm][0] | 1)
-            die(f"function pointer {t:#x} ({nm}) in {user} not carried and absent from 19.2.14")
+            die(f"function pointer {t:#x} ({nm}) in {user} not carried and absent from the stock target")
         if SENSOR_DATA[0] <= t < SENSOR_DATA[1]:      # sensor drivers' private .data block
             return ("sdata", self.sdata_new + (t - SENSOR_DATA[0]))
         if SENSOR_BSS[0] <= t < SENSOR_BSS[1]:        # sensor drivers' private .bss block
             return ("sbss", self.sbss_new + (t - SENSOR_BSS[0]))
-        if t in SHARED_MAP:                           # 3 anonymous shared stock globals -> n19 instance
-            return ("n19data", SHARED_MAP[t])
+        if t in self.shared_map:                           # 3 anonymous shared stock globals -> n19 instance
+            return ("n19data", self.shared_map[t])
         obj = self._containing_obj(t)
         if obj:
             nm, lo, hi = obj
@@ -422,10 +419,10 @@ class HubBuild(Z.Build):
         # anonymous MUTABLE state (.data/.bss). Safe to carry privately iff no stock-surviving
         # function (one whose name exists in 19.2.14 and is NOT carried) references it; such an
         # object is hub-only. If a stock-surviving function DOES touch it, carrying a private copy
-        # would split state -- fail closed so it is added to SHARED_MAP deliberately.
+        # would split state -- fail closed so it is added to self.shared_map deliberately.
         if t in self._stock_drefs():
             die(f"anonymous {sec} object at {t:#x} from {user} is shared with stock-surviving "
-                f"code but not in SHARED_MAP: classify it before building")
+                f"code but not in self.shared_map: classify it before building")
         return ("carried_data", self._carry_data_obj(t))
 
     # ---- per-object data carry (hub-specific .data/.bss/.data.rel.ro/.rodata) --------
@@ -539,12 +536,12 @@ class HubBuild(Z.Build):
         self.private_flag = 0
         self.rodata_new = self.unit_new
         # GOT cells: every GOT slot the carried code uses that is not a known libc slot
-        # (GOT_MAP_SYM). Resolve each through map_data so a slot naming a stock-shared global gets
+        # (self.got_slots). Resolve each through map_data so a slot naming a stock-shared global gets
         # the single 19.2.14 instance and a hub-only global gets its carried copy -- never guessed.
         used = {}
         for f in funcs.values():
             for a, lit, val, base in f.gotloads:
-                if base == HUB_GOT and val not in GOT_MAP_SYM:
+                if base == HUB_GOT and val not in self.got_slots:
                     used[val] = True
         self.got_cells = {}
         for off in used:
@@ -560,14 +557,14 @@ class HubBuild(Z.Build):
     def fill_carried(self):
         H = self.H
         ub = self.relocate_block(SENSOR_UNIT[0], SENSOR_UNIT[1], self.unit_new, self.unit_funcs, "sensor_unit")
-        o = self.unit_new - NEW_RX_VA
+        o = self.unit_new - self.sites.rx
         self.rx[o:o + len(ub)] = ub
         # sensor drivers' private .data (pointer words relocated); .bss stays zero-init
         sd = self.relocate_words(H.data[H.off(SENSOR_DATA[0]):H.off(SENSOR_DATA[1])], SENSOR_DATA[0], "sensor_data", destination=self.sdata_new)
         self.rw_images.append((self.sdata_new, sd))
         for n, g in self.glue_blocks.items():
             b = self.relocate_block(g["lo"], g["hi"], g["new"], [g["func"]], n)
-            o = g["new"] - NEW_RX_VA
+            o = g["new"] - self.sites.rx
             self.rx[o:o + len(b)] = b
         done = set()
         while self._data_pending:
@@ -577,7 +574,7 @@ class HubBuild(Z.Build):
                     continue
                 done.add(t)
                 rb = self.relocate_words(H.data[H.off(t):H.off(t) + ln], t, f"dataobj_{t:#x}", destination=new)
-                o = new - NEW_RX_VA
+                o = new - self.sites.rx
                 if 0 <= o < len(self.rx):
                     self.rx[o:o + len(rb)] = rb
                 else:
@@ -587,7 +584,7 @@ class HubBuild(Z.Build):
     # treats the tuple[1] as the absolute target. n19data addresses are plain 19.2.14 addresses.
 
 
-def build(hub, n19, n18213):
+def build(hub, n19, n18213, *, _data_end=None):
     Z.FARSIGHT_UNIT = SENSOR_UNIT
     Z.RODATA_BLOCK = (SENSOR_UNIT[0], SENSOR_UNIT[0])
     Z.DATA_BLOCK = (0, 0)
@@ -595,15 +592,14 @@ def build(hub, n19, n18213):
     Z.GLUE_DATA = GLUE_DATA
     Z.RODATA_CONSTS = RODATA_CONSTS
     Z.HUB_GOT = HUB_GOT
-    Z.N19_GOT = N19_GOT
-    Z.GOT_MAP_SYM = GOT_MAP_SYM
     Z.GOT_CELL_TARGETS = {}   # set authoritatively in layout() from actual GOT use
     Z.GLUE_STATICS = {"zoom_process": 0}
     Z.EXPANDER_HELPERS = set()
     Z.EXPANDER_SEQS = []
     Z.CALL_REDIRECT = {}
-    Z.NEW_RX_VA = NEW_RX_VA
     b = HubBuild(hub, n19, n18213)
+    if _data_end is not None:
+        b.sites.rx = FE.camera_rx(_data_end)
     funcs = b.carry_functions()
     b.layout(funcs)
     b.alloc_shims()               # ARM compat shims (redirect targets) -> b.sym, before fill
@@ -652,6 +648,9 @@ def build(hub, n19, n18213):
     rep["reachability_bound"] = {"named_roots": len(HUB_LAYER + HUB_GLUE + REDIRECT_FUNCS) + 1,
                                  "anon_discovered": len(b.anon),
                                  "total_carried": len(funcs)}
+    # Relink once if this camera's actual writable allocation crosses a boundary.
+    if _data_end is None and b.rw_base + b.rw_size > b.sites.rx:
+        return build(hub, n19, n18213, _data_end=b.rw_base + b.rw_size)
     elf = b.emit()
     return b, funcs, elf
 

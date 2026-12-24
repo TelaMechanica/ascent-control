@@ -148,6 +148,7 @@ def inventory(vol: bytes, *, with_content: bool = False) -> dict:
     if ROOT_INO not in ino:
         raise InventoryError("NO_ROOT", "root inode absent")
     out, seen_links = {}, {}
+    directories = set()
     stack = [("", ROOT_INO)]
     while stack:
         path, inum = stack.pop()
@@ -175,7 +176,13 @@ def inventory(vol: bytes, *, with_content: bool = False) -> dict:
                 struct.unpack_from("<Q", raw, 0)[0] if len(raw) == 8 else None)
         out[path or "/"] = rec
         if kind == S_IFDIR:
+            if inum in directories:
+                raise InventoryError("DIRECTORY_CYCLE", "repeated directory inode")
+            directories.add(inum)
             for name, target, _t in sorted(children.get(inum, [])):
+                if (name in ("", ".", "..") or name.endswith((" ", "."))
+                        or any(c in name for c in ("/", "\\", ":", "\0"))):
+                    raise InventoryError("UNSAFE_NAME", "invalid firmware directory entry")
                 stack.append((f"{path}/{name}", target))
     orphans = set(ino) - {r["inum"] for r in out.values()}
     if orphans:

@@ -45,8 +45,6 @@ GLUE_DATA = [(0x294b28, 4, "data"), (0x294b2c, 4, "data"), (0x29df98, 36, "bss")
              (0x29fdec, 36, "bss")]       # vendor four-row DisplayPort accumulator
 RODATA_CONSTS = [(0x1c24e4, 12), (0x19dc37, 6)] # low-delay attr; binary OSD frame signature
 HUB_GOT = 0x2916cc
-N19_GOT = 0x263700
-GOT_MAP_SYM = {0x514: 0x4f4, 0x54c: 0x52c}   # stderr, __stack_chk_guard
 GOT_CELL_TARGETS = {0x334: ("data", 0x29a970), 0x8bc: ("private_flag", None)}
 GLUE_STATICS = {"zoom_process": 0x69dc8, "restart_vin": 0x698b4, "set_scale": 0x6986c,
                 "zoom_thread": 0x6a874, "vpss_start_helper": 0x674e4,
@@ -62,7 +60,6 @@ EXPANDER_HELPERS = {0x69980, 0x699e4}
 # zoom_process expander read-modify-write sequences -> SoC GPIO (equal length, NOP padded)
 EXPANDER_SEQS = [(0x6a0b6, 0x6a0d2, 0), (0x6a1bc, 0x6a1dc, 1)]   # (start, end, gpio52 value)
 
-NEW_RX_VA = 0x2b0000
 
 
 # ------------------------------------------------------------------ Thumb encoders --
@@ -143,12 +140,16 @@ def assemble(src: str, addr: int, syms: dict, *, name="snippet") -> bytes:
 # ------------------------------------------------------------------ the build ------
 class Build:
     dual_sensor_lanes = True
+    needs_zoom_sites = True
     direct_camera_routing = True
     def __init__(self, hub_path, n19_path):
         self.H = FE.Image(hub_path)
         self.N = FE.Image(n19_path)
+        self.sites = FE.camera_layout(self.N, direct=self.needs_zoom_sites)
+        self.got_slots = {0x514: self.sites.stderr, 0x54c: self.sites.guard}
         self.out = bytearray(self.N.data)
         self.report = {"relocations": [], "patches": [], "refused": [], "notes": []}
+        self.report["target_layout"] = vars(self.sites)
         self.rx = bytearray()           # new RX segment bytes
         self.rw_size = 0                # new RW (bss extension) size
         self.rw_images = []             # (rw_off, bytes) copied by z40_init
@@ -161,9 +162,9 @@ class Build:
     # --- allocation -------------------------------------------------------------
     def rx_alloc(self, data: bytes, align=4, mod=0):
         """Place bytes in the new RX segment so that (addr % align) == mod."""
-        while (NEW_RX_VA + len(self.rx)) % align != mod:
+        while (self.sites.rx + len(self.rx)) % align != mod:
             self.rx += b"\x00"
-        a = NEW_RX_VA + len(self.rx)
+        a = self.sites.rx + len(self.rx)
         self.rx += data
         return a
 
@@ -238,7 +239,7 @@ class Build:
         H, N = self.H, self.N
         if self.direct_camera_routing and t not in H.plt:
             if (t & ~1) == 0x6712c:
-                return ("direct_sensor_row", "selected donor row", 0x65a99)
+                return ("direct_sensor_row", "selected donor row", (self.sites.row + 0x1))
             if (t & ~1) == 0x67358:
                 return ("direct_sensor_object", "selected donor object", self.sym["direct_sensor_object"])
             # Direct cameras preserve the ISP session during a sensor switch.
@@ -249,7 +250,7 @@ class Build:
         if t in H.plt:
             nm = H.plt[t]
             if nm not in N.plt_labels:
-                die(f"PLT symbol {nm} absent from 19.2.14")
+                die(f"PLT symbol {nm} absent from the stock target")
             arm = N.plt_target(nm, to_arm=True)
             label = N.plt_labels[nm]
             if kind == "tail" and arm == label:
@@ -277,9 +278,9 @@ class Build:
         H = self.H
         if self.direct_camera_routing and t in (0x29fdc0, 0x29fdc4):
             # Existing selected-sensor owner in the donor; never a copied cache.
-            return ("shared_selected_sensor", {0x29fdc0: 0x2709e0, 0x29fdc4: 0x2709e4}[t])
+            return ("shared_selected_sensor", {0x29fdc0: self.sites.state, 0x29fdc4: self.sites.info}[t])
         if t == HUB_GOT:
-            return ("got_base", N19_GOT)
+            return ("got_base", self.sites.got)
         sec = H.section_of(t)
         if sec == ".text":
             m = self.map_text(t)
@@ -378,10 +379,10 @@ class Build:
             for a, lit, off, base in f.gotloads:
                 if base != HUB_GOT:
                     die(f"register-indexed load at {a:#x} with PIC base {base:#x} and literal index: unclassified")
-                if off in GOT_MAP_SYM:
-                    nv = GOT_MAP_SYM[off]
+                if off in self.got_slots:
+                    nv = self.got_slots[off]
                 elif off in self.got_cells:
-                    nv = (self.got_cells[off] - N19_GOT) & 0xFFFFFFFF
+                    nv = (self.got_cells[off] - self.sites.got) & 0xFFFFFFFF
                 else:
                     die(f"GOT slot offset {off:#x} at {a:#x} unknown")
                 if lit in lit_use and lit_use[lit] != ("got", nv):
@@ -509,7 +510,7 @@ class Build:
             for address, literal, offset, base in function.gotloads:
                 if base != HUB_GOT:
                     die(f"unclassified GOT base {base:#x} at {address:#x}")
-                if offset in GOT_MAP_SYM or offset in self.got_cells:
+                if offset in self.got_slots or offset in self.got_cells:
                     continue
                 target = self.H.u32(HUB_GOT + offset)
                 if not target or self.H.section_of(target) is None:
@@ -523,27 +524,27 @@ class Build:
         H = self.H
         ub = self.relocate_block(FARSIGHT_UNIT[0], FARSIGHT_UNIT[1], self.unit_new, self.unit_funcs,
                                  "farsight_unit")
-        o = self.unit_new - NEW_RX_VA
+        o = self.unit_new - self.sites.rx
         self.rx[o:o + len(ub)] = ub
         for n, g in self.glue_blocks.items():
             b = self.relocate_block(g["lo"], g["hi"], g["new"], [g["func"]], n)
-            o = g["new"] - NEW_RX_VA
+            o = g["new"] - self.sites.rx
             self.rx[o:o + len(b)] = b
         rb = self.relocate_words(H.data[H.off(RODATA_BLOCK[0]):H.off(RODATA_BLOCK[1])], RODATA_BLOCK[0],
                                  "rodata_block", destination=self.rodata_new)
-        o = self.rodata_new - NEW_RX_VA
+        o = self.rodata_new - self.sites.rx
         self.rx[o:o + len(rb)] = rb
         dimg = self.relocate_words(H.data[H.off(DATA_BLOCK[0]):H.off(DATA_BLOCK[1])], DATA_BLOCK[0],
                                    "data_block", destination=self.data_new)
         self.rw_images.append((self.data_new, dimg))
 
-    # --- 19.2.14 helpers ---------------------------------------------------------
+    # --- stock target helpers ---------------------------------------------------------
     def n19(self, name):
         return self.N.syms[name][0] | 1
 
     def plt_arm(self, name):
         if name not in self.N.plt_labels:
-            die(f"19.2.14 has no PLT entry for {name}")
+            die(f"The stock target has no PLT entry for {name}")
         return self.N.plt_target(name, to_arm=True)
 
     def expect(self, addr, mnem_prefix, opfrag=""):
@@ -577,12 +578,15 @@ class Build:
     def _sources(self, final):
         N = self.N
         Z = FE.Image(self.z40_path)
-        # strings from the dedicated 17.5.8 Z40 binary (behavioural reference)
-        rot_fmt_addr, _ = (lambda i: ((Z.u32(((0x6785e + 4) & ~3) + i.operands[1].mem.disp) + 0x67860 + 4)
-                                      & 0xFFFFFFFF, None))(Z.disasm1(0x6785e))
-        o = Z.off(rot_fmt_addr)
+        rotation = FE.extent(Z, Z.syms["uar_ar_set_sensor_want_rotation"][0])
+        fmt = FE.unique((v for _, _, v in rotation.pic if Z.section_of(v) == ".rodata"
+                         and Z.data.startswith(b"set want rotation %d\n\0", Z.off(v))), "rotation message")
+        o = Z.off(fmt)
         rot_fmt = Z.data[o:Z.data.index(b"\0", o) + 1]
-        mk = self.new_string if final else (lambda b: NEW_RX_VA)
+        if getattr(self, "legacy_z8", False):
+            # Preserve the historical pinned single-input Z8 byte stream.
+            rot_fmt = Z.data[:8]
+        mk = self.new_string if final else (lambda b: self.sites.rx)
         S = {"Z40": mk(b"Z40"), "imx586": mk(b"imx586"), "ps5280": mk(b"ps5280"),
              "dm8c": mk(b"devmem 0x1794008c 32 0x1130"),
              "dm84": mk(b"devmem 0x17940084 32 0x1213"),
@@ -594,7 +598,7 @@ class Build:
         if self.direct_camera_routing:
             S['pspqfile'] = mk(b'cam_ps5280_50fps_z40.bin')
         if final:
-            self.report["notes"].append({"rotation_printf_format_from_z40_17_5_8": rot_fmt.decode(errors="replace")})
+            self.report["notes"].append({"rotation_printf_format": rot_fmt.decode(errors="replace")})
             tbl = bytearray()
             for dst, img in self.rw_images:
                 src = self.rx_alloc(img, align=4)
@@ -602,7 +606,7 @@ class Build:
             init_tbl = self.rx_alloc(bytes(tbl), align=4)
             init_end = init_tbl + len(tbl)
         else:
-            init_tbl = init_end = NEW_RX_VA
+            init_tbl = init_end = self.sites.rx
 
         ext = {"strcmp_arm": self.plt_arm("strcmp"), "strcpy_arm": self.plt_arm("strcpy"),
                "system_arm": self.plt_arm("system"), "usleep_arm": self.plt_arm("usleep"),
@@ -627,7 +631,7 @@ class Build:
         fs0 = N.syms["fpv_sys_get_sensor_type"][0] & ~1
         self.expect(fs0, "push", "{r4, lr}")
         self.expect(fs0 + 2, "bl")
-        ivv_msg, _ = self.pic_target(0x67138, 0x6713a)
+        ivv_msg, _ = self.pic_target((self.sites.init + 0x17c), (self.sites.init + 0x17e))
         lpq = N.syms["load_pq_bin"][0] & ~1
         SRC = {
          "direct_sensor_object":
@@ -720,7 +724,7 @@ class Build:
                 'pop {r0,r1,r2,r3,r4,lr}\nldr ip,=fopen_arm\nbx ip\n.ltorg\n')
         else:
             SRC.pop('direct_sensor_object')
-        ext["direct_sensor_row"] = 0x65a99
+        ext["direct_sensor_row"] = (self.sites.row + 0x1)
         # Normal 19.x lacks the vendor IMX586 lane override on board revision 17.
         # Keep its getter/selection behavior and correct only the selected IMX586 row.
         SRC["lane_original"] = "push {r3,r4,r5,r6,r7,lr}\nmovs r0,#0\nb.w lane_cont\n"
@@ -740,24 +744,24 @@ class Build:
                 "cmp r1,#0x0c\nbne 9f\n2: ldr r6,=s_ps5280\nb 3f\n"
                 "1: ldr r6,=s_imx586\n3:\n").replace(
                     "add r0,r5,#8\nldr r1,=s_imx586\n", "add r0,r5,#8\nmov r1,r6\n")
-        ext["lane_cont"] = 0x65a9c | 1
+        ext["lane_cont"] = (self.sites.row + 0x4) | 1
         # load_pq_bin name register: the strcmp chain moves the name into r0 before each compare
-        chain = self.expect(0x66c5a, "mov", "r0")
+        chain = self.expect((self.sites.compare - 0x4), "mov", "r0")
         namereg = chain.op_str.split(",")[1].strip()
         SRC["tramp_acc"] = SRC["tramp_acc"].replace("NAMEREG", namereg)
         ext.update({"gst_cont": (gst.address + 4) | 1, "fsgst_cont": (fs0 + 6) | 1,
-                    "ivv_msg": ivv_msg, "ivv_err": 0x66fee | 1, "ivv_join": 0x6701c | 1,
-                    "dovv_err": 0x663d4 | 1, "lpq_ok": 0x66c66 | 1, "lpq_bad": 0x66cee | 1})
+                    "ivv_msg": ivv_msg, "ivv_err": (self.sites.init + 0x32) | 1, "ivv_join": (self.sites.init + 0x60) | 1,
+                    "dovv_err": (self.sites.video + 0x2e8) | 1, "lpq_ok": (self.sites.compare + 0x8) | 1, "lpq_bad": (self.sites.open + 0x12) | 1})
         return SRC, ext
 
     def alloc_new_code(self):
         SRC, ext = self._sources(final=False)
         sizes, dummy = {}, dict(ext)
         for n in SRC:
-            dummy.setdefault(n, NEW_RX_VA | 1)
+            dummy.setdefault(n, self.sites.rx | 1)
         for n in SRC:
             d2 = {k: v for k, v in dummy.items() if k != n}
-            sizes[n] = len(assemble(SRC[n], NEW_RX_VA + 0x100000, d2, name=n)) + 8
+            sizes[n] = len(assemble(SRC[n], self.sites.rx + 0x100000, d2, name=n)) + 8
         self.new_addrs = {n: self.rx_alloc(b"\0" * sizes[n], align=4) for n in SRC}
         self.new_sizes = sizes
         for n, a in self.new_addrs.items():
@@ -772,14 +776,14 @@ class Build:
             code = assemble(SRC[n], self.new_addrs[n], d2, name=n)
             if len(code) > self.new_sizes[n]:
                 die(f"{n} grew between passes")
-            o = self.new_addrs[n] - NEW_RX_VA
+            o = self.new_addrs[n] - self.sites.rx
             self.rx[o:o + len(code)] = code
         self.newfuncs = {n: (hex(self.new_addrs[n]), self.new_sizes[n]) for n in SRC}
         return ext
 
-    # --- 19.2.14 hook sites ------------------------------------------------------
+    # --- stock target hook sites ------------------------------------------------------
     def apply_lane_hook(self, ext):
-        site = 0x65a98
+        site = self.sites.row
         original = self.N.data[self.N.off(site):self.N.off(site) + 4]
         if original != b'\xf8\xb5\x00\x20':
             die("sensor getter prologue changed; lane hook refused")
@@ -791,87 +795,87 @@ class Build:
         N = self.N
         A = lambda src, addr, syms=ext: assemble(src, addr, {k: v for k, v in syms.items()})
         # H1a main: replace detect/save/fallback/geometry chain with the dedicated Z40 sequence
-        self.expect(0x5a6aa, "bl")
-        if N.name_of(0x658c8) != "uav_ar_sys_detect_sensor":
-            die("H1a: unexpected callee at main+0x5a6aa")
-        self.patch(0x5a6aa, A("mov r0, r6\nbl z40_main_sensor\nmov r8, r0\nb.w h1_join\n", 0x5a6aa,
-                              dict(ext, h1_join=0x5a6fc | 1)), 0x5a6e6 - 0x5a6aa,
-                   "H1a main: strcpy(gctx,'imx586'); sensor_prepare_dual; gctx 2000x1500@50 (17.5.8 Z40)")
+        self.expect(self.sites.detect, "bl")
+        if N.name_of(N.disasm1(self.sites.detect).operands[0].imm) != "uav_ar_sys_detect_sensor":
+            die(f"H1a: unexpected callee at {self.sites.detect:#x}")
+        self.patch(self.sites.detect, A("mov r0, r6\nbl z40_main_sensor\nmov r8, r0\nb.w h1_join\n", self.sites.detect,
+                              dict(ext, h1_join=self.sites.join | 1)), self.sites.defaults - self.sites.detect,
+                   "H1a main: strcpy(gctx,'imx586'); sensor_prepare_dual; gctx 2000x1500@50")
         # H1b main: after fpv_record_cfg -> fpv_msp_rc_config_init, fpv_sky_streamzoom_init
-        self.expect(0x5a7ba, "bl")
-        self.patch(0x5a7ba, enc_bl(0x5a7ba, ext["tramp_rec"]), 4, "H1b main: tramp_rec")
+        self.expect(self.sites.record, "bl")
+        self.patch(self.sites.record, enc_bl(self.sites.record, ext["tramp_rec"]), 4, "H1b main: tramp_rec")
         # H2 get_sensor_type: 'imx586' -> 0x16
         g = N.syms["get_sensor_type"][0] & ~1
         self.patch(g, enc_bw(g, ext["tramp_gst"]), 4, "H2 get_sensor_type: imx586 -> E1 0x16")
         # H3 init_vi_vpss: case 0x16 before the unknown-type exit
-        self.expect(0x67138, "ldr", "r0")
-        self.expect(0x6713a, "add", "r0, pc")
-        self.patch(0x67138, enc_bw(0x67138, ext["tramp_ivv"]), 4, "H3 init_vi_vpss: case 0x16 2000x1500@50")
+        self.expect((self.sites.init + 0x17c), "ldr", "r0")
+        self.expect((self.sites.init + 0x17e), "add", "r0, pc")
+        self.patch((self.sites.init + 0x17c), enc_bw((self.sites.init + 0x17c), ext["tramp_ivv"]), 4, "H3 init_vi_vpss: case 0x16 2000x1500@50")
         # H4 vi_register_sensor: 22-row table + sizes
-        for a, m, frag, new in [(0x66b38, "sub", "#0x2ac", "subw sp, sp, #0x2cc"),
-                                (0x66b46, "mov", "#0x2a0", "mov.w r2, #0x2c0"),
-                                (0x66b56, "mov", "#0x2a0", "mov.w r0, #0x2c0"),
-                                (0x66b7c, "mov", "#0x2a0", "mov.w r2, #0x2c0"),
-                                (0x66b9c, "add", "#0x2ac", "addw sp, sp, #0x2cc")]:
+        for a, m, frag, new in [((self.sites.register + 0x8), "sub", "#0x2ac", "subw sp, sp, #0x2cc"),
+                                ((self.sites.register + 0x16), "mov", "#0x2a0", "mov.w r2, #0x2c0"),
+                                ((self.sites.register + 0x26), "mov", "#0x2a0", "mov.w r0, #0x2c0"),
+                                ((self.sites.register + 0x4c), "mov", "#0x2a0", "mov.w r2, #0x2c0"),
+                                ((self.sites.register + 0x6c), "add", "#0x2ac", "addw sp, sp, #0x2cc")]:
             ins = self.expect(a, m, frag)
             self.patch(a, A(new + "\n", a), ins.size, f"H4 vi_register_sensor {ins.mnemonic} {ins.op_str} -> {new}")
-        for a, frag, new in [(0x66b4c, "#0x2a4", "str r3, [sp, #0x2c4]"), (0x66b8e, "#0x2a4", "ldr r3, [sp, #0x2c4]")]:
+        for a, frag, new in [((self.sites.register + 0x1c), "#0x2a4", "str r3, [sp, #0x2c4]"), ((self.sites.register + 0x5e), "#0x2a4", "ldr r3, [sp, #0x2c4]")]:
             ins = self.expect(a, "str" if new.startswith("str") else "ldr", frag)
             self.patch(a, A(new + "\n", a), ins.size, f"H4 canary {ins.op_str} -> {new}")
-        ins = self.expect(0x66b76, "movs", "#0x15")
-        self.patch(0x66b76, A("movs r2, #0x16\n", 0x66b76), 2, "H4 row count 0x15 -> 0x16")
-        tgt, lit = self.pic_target(0x66b3c, 0x66b44)
-        if tgt != 0x265780:
+        ins = self.expect((self.sites.register + 0x46), "movs", "#0x15")
+        self.patch((self.sites.register + 0x46), A("movs r2, #0x16\n", (self.sites.register + 0x46)), 2, "H4 row count 0x15 -> 0x16")
+        tgt, lit = self.pic_target((self.sites.register + 0xc), (self.sites.register + 0x14))
+        if tgt != self.sites.table:
             die("H4 table literal mismatch")
-        self.patch(lit, struct.pack("<I", (self.table_new - (0x66b44 + 4)) & 0xFFFFFFFF), 4,
+        self.patch(lit, struct.pack("<I", (self.table_new - ((self.sites.register + 0x14) + 4)) & 0xFFFFFFFF), 4,
                    "H4 table source -> new 22-row table")
         # H5 fpv_sys_get_sensor_type: 'imx586' -> 586
         f0 = N.syms["fpv_sys_get_sensor_type"][0] & ~1
         self.patch(f0, enc_bw(f0, ext["tramp_fsgst"]), 6, "H5 fpv_sys_get_sensor_type: imx586 -> E2 586")
         # H6 fpv_config_init default fps 60 -> 50
-        self.expect(0x5f6c4, "movs", "r2, #0x3c")
-        self.patch(0x5f6c4, A("movs r2, #50\n", 0x5f6c4), 2, "H6 fpv_config_init default fps 60 -> 50")
+        self.expect((self.sites.configure + 0x68), "movs", "r2, #0x3c")
+        self.patch((self.sites.configure + 0x68), A("movs r2, #50\n", (self.sites.configure + 0x68)), 2, "H6 fpv_config_init default fps 60 -> 50")
         # H7 fpv_sys_ch0_res_remap: w,h passthrough; fps always 50 (17.5.8 Z40 form)
         c0, csz = N.syms["fpv_sys_ch0_res_remap"][0] & ~1, N.syms["fpv_sys_ch0_res_remap"][1]
         self.patch(c0, A("str r0, [r3]\nldr ip, [sp]\nstr r1, [ip]\nldr ip, [sp, #4]\nmovs r1, #50\n"
                          "str r1, [ip]\nmovs r0, #0\nbx lr\n", c0), csz,
                    "H7 fpv_sys_ch0_res_remap: out_w=w, out_h=h, out_fps=50, return 0")
         # H8 uav_ar_sys_set_sensor_res: Z40 tail (vpss re-init + rotation), literal pool at 0x656cc kept
-        self.expect(0x65686, "ldr", "r0")
-        self.patch(0x65686, A("str.w fp, [r4, #0x68]\nbl uninit_vpss\nmovw r0, #10000\nldr ip, =usleep_arm\nblx ip\n"
+        self.expect((self.sites.resolution + 0x4e), "ldr", "r0")
+        self.patch((self.sites.resolution + 0x4e), A("str.w fp, [r4, #0x68]\nbl uninit_vpss\nmovw r0, #10000\nldr ip, =usleep_arm\nblx ip\n"
                               "bl init_vpss\nmov r0, fp\nbl uar_ar_set_sensor_want_rotation\nmovs r0, #0\n"
-                              "add sp, #20\npop.w {r4, r5, r6, r7, r8, r9, sl, fp, pc}\n.ltorg\n", 0x65686),
-                   0x656cc - 0x65686, "H8 uav_ar_sys_set_sensor_res: Z40 tail")
+                              "add sp, #20\npop.w {r4, r5, r6, r7, r8, r9, sl, fp, pc}\n.ltorg\n", (self.sites.resolution + 0x4e)),
+                   (self.sites.resolution + 0x94) - (self.sites.resolution + 0x4e), "H8 uav_ar_sys_set_sensor_res: Z40 tail")
         # H9 MSP parser: INAV RC slot before fpv_bb_is_locked
-        self.expect(0x6ccda, "bl")
-        self.patch(0x6ccda, enc_bl(0x6ccda, ext["tramp_msp"]), 4, "H9 MSP parser: mspSerialParaINAVRcSlot")
+        self.expect(self.sites.msp, "bl")
+        self.patch(self.sites.msp, enc_bl(self.sites.msp, ext["tramp_msp"]), 4, "H9 MSP parser: mspSerialParaINAVRcSlot")
         # H10 load_pq_bin: accept imx586; override filename (17.5.8 Z40)
-        self.expect(0x66c62, "cmp", "r0, #0")
-        self.patch(0x66c62, enc_bw(0x66c62, ext["tramp_acc"]), 4, "H10a load_pq_bin: accept 'imx586'")
-        ins = self.expect(0x66cdc, "blx")
+        self.expect((self.sites.compare + 0x4), "cmp", "r0, #0")
+        self.patch((self.sites.compare + 0x4), enc_bw((self.sites.compare + 0x4), ext["tramp_acc"]), 4, "H10a load_pq_bin: accept 'imx586'")
+        ins = self.expect(self.sites.open, "blx")
         if N.name_of(ins.operands[0].imm) not in ("plt:fopen",) and N.plt.get(ins.operands[0].imm - 4) != "fopen" \
                 and N.plt.get(ins.operands[0].imm) != "fopen":
-            die(f"H10b: callee at 0x66cdc is not fopen ({ins.op_str})")
-        self.patch(0x66cdc, enc_bl(0x66cdc, ext["tramp_fopen"]), 4,
+            die(f"H10b: callee at {self.sites.open:#x} is not fopen ({ins.op_str})")
+        self.patch(self.sites.open, enc_bl(self.sites.open, ext["tramp_fopen"]), 4,
                    "H10b load_pq_bin: filename -> /usrdata/fpv/tunning/cam_imx586_50fps_z40_xg1.bin")
         # H11 init_vb default branch: Z40 pools (Hub B051)
-        self.expect(0x6536e, "vstr")
-        self.patch(0x6536e, A("movw r3, #0xdc80\nmovt r3, #0x39\nstr r3, [r4, #8]\nmovs r3, #0\nstr r3, [r4, #12]\n"
+        self.expect((self.sites.vb + 0xe6), "vstr")
+        self.patch((self.sites.vb + 0xe6), A("movw r3, #0xdc80\nmovt r3, #0x39\nstr r3, [r4, #8]\nmovs r3, #0\nstr r3, [r4, #12]\n"
                               "movs r3, #4\nstr r3, [r4, #16]\nmovw r3, #0xc3a0\nmovt r3, #0x45\nstr r3, [r4, #56]\n"
                               "movs r3, #0\nstr r3, [r4, #60]\nmovs r3, #4\nstr r3, [r4, #64]\nb.w vb_join\n",
-                              0x6536e, dict(ext, vb_join=0x65350 | 1)), 0x653be - 0x6536e,
+                              (self.sites.vb + 0xe6), dict(ext, vb_join=(self.sites.vb + 0xc8) | 1)), (self.sites.vb + 0x136) - (self.sites.vb + 0xe6),
                    "H11 init_vb: pool0 3792000x4 (RAW 2000x1500), pool1 4572064x4 (YUV 2000x1500)")
         # Dedicated direct-camera images use mode 1, independently of Hub.
-        self.expect(0x66110, "movs", "r0, #3")
-        self.patch(0x66110, A("movs r0, #1\n", 0x66110), 2, "H12a direct-camera vi_vpss_mode 3 -> 1 (native Z40)")
-        self.expect(0x66856, "ldr", "r3, [r5, #4]")
-        self.expect(0x66858, "cmp", "r3, #0")
-        self.patch(0x66856, enc_bl(0x66856, ext["tramp_scale"]), 4,
+        self.expect((self.sites.video + 0x24), "movs", "r0, #3")
+        self.patch((self.sites.video + 0x24), A("movs r0, #1\n", (self.sites.video + 0x24)), 2, "H12a direct-camera vi_vpss_mode 3 -> 1 (native Z40)")
+        self.expect((self.sites.video + 0x76a), "ldr", "r3, [r5, #4]")
+        self.expect((self.sites.video + 0x76c), "cmp", "r3, #0")
+        self.patch((self.sites.video + 0x76a), enc_bl((self.sites.video + 0x76a), ext["tramp_scale"]), 4,
                    "H12b do_init_vi_vpss: ss_mpi_vpss_set_chn_scale_coef_type(0,0,1)")
 
     def build_table(self):
         N, H = self.N, self.H
-        tbl = bytearray(N.data[N.off(0x265780):N.off(0x265780) + 0x2a0])
+        tbl = bytearray(N.data[N.off(self.sites.table):N.off(self.sites.table) + 0x2a0])
         found0b = False
         for i in range(21):
             t, obj = struct.unpack_from("<II", tbl, 32 * i)
@@ -881,7 +885,7 @@ class Build:
                 struct.pack_into("<I", tbl, 32 * i + 4, self.sym["g_sns_farsight_obj"])
                 found0b = True
             if t == 0x16:
-                die("19.2.14 already has a type 0x16 row")
+                die("The stock target already has a type 0x16 row")
         if not found0b:
             die("row 0x0b not found")
         # Hub IMX586 row (type 0x11): its four specific attrs + two shared (taken from 19.2.14 row 0x0b)
@@ -901,7 +905,7 @@ class Build:
         # shared attrs: +0x14 (index 5) and +0x1c (index 7) must equal 19.2.14 row 0x0b content
         for k, ln in ((5, 0x78), (7, 0x20)):
             if H.data[H.off(hrow[k]):H.off(hrow[k]) + ln] != N.data[N.off(n0b[k]):N.off(n0b[k]) + ln]:
-                die(f"shared attr index {k} differs between Hub IMX586 row and 19.2.14 row 0x0b")
+                die(f"shared attr index {k} differs between Hub IMX586 row and stock row 0x0b")
         row = struct.pack("<8I", 0x16, self.sym["g_sns_farsight_obj"], attrs[2], attrs[3], attrs[4],
                           n0b[5], attrs[6], n0b[7])
         self.table_new = self.rx_alloc(bytes(tbl) + row, align=8)
@@ -913,8 +917,8 @@ class Build:
         N = self.N
         out = self.out
         rw_end_new = self.rw_base + self.rw_size
-        if rw_end_new > NEW_RX_VA:
-            die(f"RW extension {rw_end_new:#x} collides with new RX segment {NEW_RX_VA:#x}")
+        if rw_end_new > self.sites.rx:
+            die(f"RW extension {rw_end_new:#x} collides with new RX segment {self.sites.rx:#x}")
         # append RX segment page-aligned at a file offset congruent to its VA
         while len(out) % 0x1000:
             out += b"\0"
@@ -931,7 +935,7 @@ class Build:
         loads = [p for p in ph if p[0] == PT_LOAD]
         rw = loads[1]
         rw[5] = rw_end_new - rw[2]                       # p_memsz grows: anonymous zero memory
-        newload = [PT_LOAD, rx_off, NEW_RX_VA, NEW_RX_VA, len(self.rx), len(self.rx), 5, 0x1000]
+        newload = [PT_LOAD, rx_off, self.sites.rx, self.sites.rx, len(self.rx), len(self.rx), 5, 0x1000]
         order = [p for p in ph if p[0] not in (PT_PHDR, PT_LOAD)]
         interp_i = next(i for i, p in enumerate(order) if p[0] == PT_INTERP)
         order = order[:interp_i + 1] + [loads[0], rw, newload] + order[interp_i + 1:]
@@ -939,7 +943,7 @@ class Build:
             die("phdr count changed")
         for i, p in enumerate(order):
             struct.pack_into("<8I", out, e_phoff + 32 * i, *p)
-        self.report["elf"] = {"rx_va": hex(NEW_RX_VA), "rx_file_off": hex(rx_off), "rx_size": len(self.rx),
+        self.report["elf"] = {"rx_va": hex(self.sites.rx), "rx_file_off": hex(rx_off), "rx_size": len(self.rx),
                               "rw_ext_base": hex(self.rw_base), "rw_ext_size": self.rw_size,
                               "rw_memsz_old_end": hex(self.rw_end), "rw_memsz_new_end": hex(rw_end_new),
                               "phdr_order": [hex(p[0]) for p in order]}
@@ -973,8 +977,10 @@ def object_starts(H):
     return out
 
 
-def build(hub, n19, z40):
+def build(hub, n19, z40, *, _data_end=None):
     b = Build(hub, n19)
+    if _data_end is not None:
+        b.sites.rx = FE.camera_rx(_data_end)
     b.z40_path = z40
     funcs = b.carry_functions()
     b.layout(funcs)
@@ -991,6 +997,9 @@ def build(hub, n19, z40):
         if v in starts:
             die(f"unrelocated word {x} equals a real object start")
     b.report["nonpointer_words_verified"] = b.report.pop("refused")
+    # Relink once if this camera's actual writable allocation crosses a boundary.
+    if _data_end is None and b.rw_base + b.rw_size > b.sites.rx:
+        return build(hub, n19, z40, _data_end=b.rw_base + b.rw_size)
     elf = b.emit()
     b.report["carried_functions"] = {n: {"hub_entry": hex(f.entry), "hub_span": [hex(f.lo), hex(f.hi)]}
                                      for n, f in funcs.items()}

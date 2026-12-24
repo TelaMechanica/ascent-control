@@ -36,7 +36,7 @@ class RcEmu(Emu):
         return super()._libc(name)
 
 
-def validate_displayport_zoom(path, report):
+def validate_displayport_zoom(path, report, msp):
     image = FE.Image(path)
     sym = {key: int(value, 16) for key, value in report['sym'].items()}
     if 'mspSerialParaOsdRcSlot' not in sym or 'displayport_zoom_frame' not in sym:
@@ -65,8 +65,8 @@ def validate_displayport_zoom(path, report):
         e.mu.mem_write(STACK_TOP-0x1000+0x514, data + b'\0'*32)
         e.mu.reg_write(UC_ARM_REG_R7, len(data))
         before = e.lock_calls
-        e.call(0x6ccda, stop=[0x6ccde])
-        if e.reg(UC_ARM_REG_PC) != 0x6ccde or e.lock_calls != before+1 or e.reg(UC_ARM_REG_R0) != 1:
+        e.call(msp, stop=[msp + 4])
+        if e.reg(UC_ARM_REG_PC) != msp + 4 or e.lock_calls != before+1 or e.reg(UC_ARM_REG_R0) != 1:
             raise EmuError('DisplayPort receive hook changed original continuation/lock result')
 
     def group(e, zoom, reset=-1000):

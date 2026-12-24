@@ -6037,8 +6037,8 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
         if k != "donor" and v and k not in sources:
             sources[k] = v
     if "zoom" in sources:
-        if APP_EDITION != EDITION_ACPLUS or target not in ("z40", "z8"):
-            return {"ok": False, "error": "CAPABILITY_UNAVAILABLE", "message": "Zoom pairs require AC+ and a Z8 or Z40 output."}
+        if APP_EDITION != EDITION_ACPLUS or target not in ("z40", "z8", "hub"):
+            return {"ok": False, "error": "CAPABILITY_UNAVAILABLE", "message": "Paired images require AC+ and Z8, Z40 or Hub."}
         experimental.require("firmware_variant_build")
         if set(sources) != {"zoom", "zoom_sha256", "base_sha256"} or not all(
                 isinstance(x, str) and x.strip() for x in sources.values()):
@@ -6053,9 +6053,9 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
         sub = None
         # The Hub's sub-version (Hub_6) travels with it; Z8/Z40 sources carry
         # none, and the updater then wants _1.
-        if target == "hub" and sources.get("hub"):
+        if target == "hub" and (sources.get("hub") or sources.get("zoom")):
             try:
-                hav = caddx_firmware_variant.analyse(str(sources["hub"])).get("app_version") or {}
+                hav = caddx_firmware_variant.analyse(str(sources.get("zoom") or sources["hub"])).get("app_version") or {}
                 sub = hav.get("APP_SUB_VERSION")
             except Exception:                                   # noqa: BLE001
                 sub = None
@@ -6093,12 +6093,9 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
             rows[-1]["status"] = status
 
     def job():
-        trial_dir = None
         try:
-            if "zoom" in sources and rep["sha256"] != firmware_builder.SKY_DONOR_SHA256:
-                trial_dir = tempfile.TemporaryDirectory(prefix="ascent-zoom-", ignore_cleanup_errors=True)
             res = firmware_builder.run_variant_build(
-                target, donor=str(donor), sources=sources, work_dir=trial_dir.name if trial_dir else work_dir,
+                target, donor=str(donor), sources=sources, work_dir=work_dir,
                 out_name=out_name, builder_dir=pre["builder_dir"], mkfs=pre["mkfs_path"],
                 translate=firmware_builder.make_translator(backend=pre), on_stage=on_stage,
                 python_path=pre.get("python_path") or "python3", backend=pre, options=options)
@@ -6110,9 +6107,6 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
         except Exception as e:                                  # noqa: BLE001
             res = {"ok": False, "error": "BUILD_FAILED",
                    "message": sanitize_error(f"{type(e).__name__}: {e}"), "image": None}
-        finally:
-            if trial_dir:
-                trial_dir.cleanup()
         _BUILDER_STATE["result"] = res
         _BUILDER_STATE["running"] = False
         _BUILDER_LOCK.release()
@@ -6260,8 +6254,8 @@ def firmware_variant_plan(body: dict) -> dict:
         capability = firmware_builder.sky_led_capability()
         if not capability['available']:
             return {'ok':False, 'error':'CAPABILITY_UNAVAILABLE', 'message':capability['reason']}
-    if "zoom" in body and (APP_EDITION != EDITION_ACPLUS or target not in ("z40", "z8")):
-        return {"ok": False, "error": "CAPABILITY_UNAVAILABLE", "message": "Choose Z8 or Z40 in AC+ for paired images."}
+    if "zoom" in body and (APP_EDITION != EDITION_ACPLUS or target not in ("z40", "z8", "hub")):
+        return {"ok": False, "error": "CAPABILITY_UNAVAILABLE", "message": "Choose Z8, Z40 or Hub in AC+ for paired images."}
     plan = caddx_firmware_variant.plan_variant_build(path.strip(),
                                                      str(body.get("target") or ""))
     plan["options"] = options
@@ -6274,7 +6268,7 @@ def firmware_variant_plan(body: dict) -> dict:
         try:
             plan["stage1"] = firmware_builder.zoom_pair_plan(plan, body["zoom"], firmware_builder.default_builder_dir())
         except (firmware_builder.BuilderError, caddx_firmware_variant.FirmwareVariantError) as exc:
-            return {"ok": False, "error": exc.code, "message": "Zoom donor – " + exc.message}
+            return {"ok": False, "error": exc.code, "message": "Camera donor – " + exc.message}
         return plan
     plan["stage1"] = _variant_stage1_slots(path.strip(), plan, body.get("folder"))
     if report:
@@ -9083,7 +9077,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             try:
                 self.json_response(firmware_browse(
-                    title={"zoom": "Choose the zoom donor image", "base": "Choose the stock Ascent_G_Sky target"}.get(
+                    title={"zoom": "Choose the camera donor image", "base": "Choose the stock Ascent_G_Sky target"}.get(
                         self._read_json_body().get("role"), "Choose a donor image"),
                     file_filter="Ascent Sky image (*.img)|*.img|All (*.*)|*.*"))
             except FirmwareUpgradeError as e:

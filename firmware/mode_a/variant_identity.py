@@ -47,3 +47,66 @@ def patch_updater(donor: bytes, subtype: str) -> bytes:
     if hashlib.sha256(result).hexdigest() != EXPECTED_SHA[subtype]:
         raise ValueError("identity patch output pin mismatch")
     return result
+
+
+def paired_identity(donor, subtype):
+    """Relocate the reviewed command-60 template for the same stock caller ABI."""
+    import tempfile
+    from pathlib import Path
+    import fextent as fe
+    from z40_build import enc_bl
+
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / 'stock.elf'
+        path.write_bytes(donor)
+        img = fe.Image(path)
+    selector = img.syms['AR_FPV_UPGRADE_GetSkyProductName'][0] & ~1
+    start, size, _ = img.syms['AR_FPV_UPGRADE_TtycomThreadCreat_V1']
+    start &= ~1
+    # Match the function call and both caller-owned destination buffers.
+    sites = []
+    for pc in range(start + 0x82, start + size - 20, 2):
+        off = img.off(pc)
+        if donor[off-8:off] != bytes.fromhex('dbe9682340214046'):
+            continue
+        if donor[off:off+4] == enc_bl(pc, selector):
+            sites.append(pc)
+    call = fe.unique(sites, 'updater camera name')
+    for offset, expected in ((-0x82, 'r1, sp, #0x2fc'), (-0x7e, 'r1, [sp, #0x30]'),
+                             (-0x78, 'r0, [sp, #0x30]'), (-0x34, 'r1, #0x20'),
+                             (-0x10, 'r8, sp, #0x258'), (16, 'r2, [sp, #0x320]')):
+        if img.disasm1(call+offset).op_str != expected:
+            raise ValueError('unrecognized command-60 buffer layout')
+    imports = {name: img.plt_target(name, to_arm=True)
+               for name in ('strcmp', 'strncpy', 'snprintf', 'strlen', 'printf', 'memcpy')}
+    if img.disasm1(call-0x2a).operands[0].imm != imports['snprintf']:
+        raise ValueError('unexpected hardware formatter')
+    refs = [addr for _, _, addr in sorted(fe.extent(img, selector).pic)
+            if img.section_of(addr) == '.bss']
+    ota, extra = dict.fromkeys(refs)
+    (index, rx), (_, rw) = [(i, s) for i, s in enumerate(img.elf.iter_segments())
+                           if s['p_type'] == 'PT_LOAD']
+    end = rx['p_offset'] + rx['p_filesz']
+    hook = rx['p_vaddr'] + rx['p_filesz']
+    blob = bytearray(PAYLOADS[subtype])
+    if (rx['p_flags'] != 5 or rw['p_flags'] != 6 or hook % 4
+            or rx['p_memsz'] != rx['p_filesz'] or hook + len(blob) > rw['p_vaddr']
+            or end + len(blob) > rw['p_offset'] or any(donor[end:end+len(blob)])):
+        raise ValueError('insufficient unused updater padding')
+    # Template offsets belong to our own assembler output, independent of firmware.
+    blob[14:18] = enc_bl(hook + 14, selector)
+    for pos, name in zip((22, 34, 46, 58, 70, 82, 118), ['strcmp', 'strncpy'] * 3 + ['snprintf']):
+        blob[pos:pos+4] = enc_bl(hook + pos, imports[name], to_arm=True)
+    for pos in range(132, 168, 4):
+        relative = struct.unpack_from('<I', blob, pos)[0] - HOOK_VA
+        if not 168 <= relative < len(blob):
+            raise ValueError('invalid hook literal')
+        struct.pack_into('<I', blob, pos, hook + relative)
+    out = bytearray(donor)
+    out[img.off(call):img.off(call)+4] = enc_bl(call, hook)
+    out[end:end+len(blob)] = blob
+    header = img.elf['e_phoff'] + index * img.elf['e_phentsize']
+    struct.pack_into('<II', out, header + 16, rx['p_filesz'] + len(blob), rx['p_memsz'] + len(blob))
+    if hashlib.sha256(donor).hexdigest() == DONOR_SHA and patch_updater(donor, subtype) != out:
+        raise ValueError('known updater regression')
+    return bytes(out), dict(call=call, hook=hook, selector=selector, ota=ota, extra=extra, imports=imports)

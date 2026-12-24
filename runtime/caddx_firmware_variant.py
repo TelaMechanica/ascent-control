@@ -502,7 +502,7 @@ def analyse(path: str | Path) -> dict:
     return analyse_with_application(path)[0]
 
 
-def analyse_with_application(path):
+def analyse_with_application(path, *, support_files=None):
     """Keep the selected ELF tied to the same read as its identity. Never return bytes over HTTP."""
     p = Path(path)
     try:
@@ -520,6 +520,8 @@ def analyse_with_application(path):
         comps = components(data)
 
         wanted_usrdata = {APP_PATH, UPDATER_PATH, *HUB_PATHS, *Z_TUNING_PATHS}
+        if support_files is not None:
+            wanted_usrdata.update(support_files)
         rootfs = regular_files(ubi_volume0(comps[COMPONENT_ROOTFS]),
                                want={APP_VERSION_PATH}) if COMPONENT_ROOTFS in comps else {}
         usrdata = regular_files(ubi_volume0(comps[COMPONENT_USRDATA]),
@@ -529,6 +531,9 @@ def analyse_with_application(path):
         exc.detail.update(sha256=digest, container=header)
         raise
 
+    if support_files is not None:
+        for name in support_files:
+            support_files[name] = usrdata.get(name)
     app_version = parse_app_version(rootfs.get(APP_VERSION_PATH, b""))
     app = usrdata.get(APP_PATH, b"")
     updater = usrdata.get(UPDATER_PATH, b"")

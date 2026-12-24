@@ -23,9 +23,9 @@ def install_hub_farsight_reentry(owner):
                   's_already': already, 's_failed': failed}, name='hub_farsight_reentry')
     if len(code) > 96:
         die('Farsight re-entry repair exceeded its fixed allocation')
-    owner.rx[address-0x2b0000:address-0x2b0000+len(code)] = code
+    owner.rx[address-owner.sites.rx:address-owner.sites.rx+len(code)] = code
     site = owner.map_text(0x104db4)
-    owner.rx[site-0x2b0000:site-0x2b0000+4] = enc_bw(site, address | 1)
+    owner.rx[site-owner.sites.rx:site-owner.sites.rx+4] = enc_bw(site, address | 1)
     owner.report['farsight_reentry'] = {'site': hex(site), 'entry': hex(address),
                                        'bytes': len(code), 'continuation': hex(continuation),
                                        'unit_new': hex(owner.unit_new),
