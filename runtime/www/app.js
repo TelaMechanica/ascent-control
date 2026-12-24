@@ -5337,7 +5337,7 @@ function liveHeaderPanel(){
   if(e&&!e.eligible){
     body+=notice('Live control needs the USB network adapter belonging to the SAME physical unit as the serial port, so it can bind the right source address. Multiple Ascent units expose the same device-side IP — destination IP is not identity — so an unbound socket is refused rather than guessed.','warn');
   }
-  return panel('RECEIVER CONNECTION · CGC',body);
+  return panel(advancedOn()?'LIVE CONTROL PLANE · CGC':'RECEIVER CONNECTION',body);
 }
 
 function liveSelfTestPanel(){
@@ -5734,16 +5734,47 @@ function rcIdentityPanel(source,compact=false){
     const observed=Number.isFinite(source?.generated_at_ms)?new Date(source.generated_at_ms).toISOString():'not recorded';
     return `<p class="muted">Last host RC status (${esc(observed)}): ${esc(p.input)} · ${esc(p.features.join(' / ')||'No host RC feature assignment')}</p>`;
   }
-  const art=RcSource.graphic(source);
-  const graphic=art?`<img class="rc-art" src="${esc(art)}" alt="Controller illustration for reported model ${esc(p.name)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="rc-art-neutral" hidden>RC</span>`:`<div class="rc-art-neutral" aria-label="Controller artwork unavailable">RC</div>`;
-  return panel('RC CONTROLLER',`<div class="rc-identity">${graphic}`
-    +`<div><strong>${esc(p.name)}</strong><div>${esc(p.detection)}</div><div class="muted">${esc(p.profile)}</div></div></div>`
+  return panel('CONTROLLER DETAILS',kv('Profile',p.profile)
     +kv('Manufacturer',source?.manufacturer||'Not reported')
     +kv('Collection',source?.collection_usage_page===1?(source.collection_usage===4?'Joystick':source.collection_usage===5?'Game Pad':'Unknown'):'Not reported')
     +kv('Controls',Number.isInteger(source?.axis_count)&&Number.isInteger(source?.button_count)?`${source.axis_count??0} axes · ${source.button_count??0} buttons${source.hat_count?' · hat detected; mapping unavailable':''}`:'Unknown')
     +kv('Input',p.input)+kv('Mapping',p.mapping)+kv('Output',p.output)
     +kv('Assigned features',p.features.join(' / ')||'None')
     +`<p class="muted">Detection and output do not establish a physical device effect.</p>`);
+}
+
+function radioIdentity(source){
+  if(!source?.device_present)return '';
+  const p=RcSource.present(source), art=RcSource.graphic(source);
+  const image=art?`<img class="rc-art" src="${esc(art)}" alt="${esc(p.name)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false">`:'';
+  return `<div class="rc-identity">${image}<span class="rc-art-neutral"${image?' hidden':''}>RC</span>
+    <div><strong>${esc(p.name)}</strong><div class="muted">${esc(p.profile)}</div>
+    <div>${esc(source.axis_count??0)} axes · ${esc(source.button_count??0)} buttons</div></div></div>`;
+}
+
+function liveAxisMonitor(st,current){
+  const inputs=st?.inputs||[];
+  const count=inputs.length||st?.axes?.length||0;
+  if(!count)return '';
+  // Classic fields identify their channels by usage. Arbitrary HID descriptors
+  // can omit channels, so parser position alone cannot identify a radio channel.
+  const order=st.edgetx_order||Array.from({length:count},(_,i)=>i);
+  if(!st.edgetx_order&&inputs.length&&inputs.every(a=>a.logical_channel))
+    order.sort((a,b)=>Number(inputs[a].logical_channel.slice(2))-Number(inputs[b].logical_channel.slice(2)));
+  const bars=order.map((i,n)=>{
+    const v=current?st.axes?.[i]:null;
+    const value=Number.isFinite(v)?v:null;
+    const assigned=(st.channel_map||[]).filter(r=>r.source==='axis'&&r.index===i);
+    const label=st.edgetx_order?`CH${n+1}`:inputs[i]?.logical_channel||
+      (assigned.length===1?`CH${assigned[0].channel}`:`IN${i+1}`);
+    const title=`${label} · ${inputs[i]?.label||'Axis'} · input ${i}`;
+    return `<div class="rc-cell" title="${esc(title)}">
+      <div class="rc-track" aria-hidden="true"><div style="height:${(value??0)*100/2048}%"></div></div>
+      <strong>${esc(label)}</strong><span>${value??'—'}</span></div>`;
+  }).join('');
+  const note=st.edgetx_order?' · CH17 monitor only':!inputs.every(a=>a.logical_channel)?' · IN = HID input':'';
+  return `<div class="rc-monitor"><div class="rc-caption">${current?'LIVE':'WAITING FOR INPUT'} · HID 0–2048${note}</div>
+    <div class="rc-bars" style="--axes:${order.length}">${bars}</div></div>`;
 }
 
 function liveSticksPanel(){
@@ -5754,14 +5785,15 @@ function liveSticksPanel(){
 
   const order=st?.edgetx_order;
   const mapped=st?.map_profile==='edgetx_advanced_17';
-  let body=order
-    ? notice('17 Sliders detected. Compare each channel with the active model on the radio, especially ARM. USB cannot identify the active model.')
-    : notice('EdgeTX Advanced setup · Select Joystick, set CH1–17 to Axis / Slider, leave other entries blank and turn off inversion and circular cut. Reconnect USB, then find your radio.');
+  const source=l.hidStream?.rc_source;
+  let body='<div id="liveRadioIdentity">'+radioIdentity(source)+'</div>';
+  if(order) body+=notice('Compare each channel with the active model on the radio, especially ARM. USB cannot identify the active model.');
+  else if(!source?.device_present||source.recognized_family==='EdgeTX')
+    body+=notice('The monitor follows your radio’s axis count. For the EdgeTX preset, use Advanced Joystick with CH1–17 set to Axis / Slider. Disable other entries, inversion and circular cut, then reconnect USB. Other layouts use manual binding.');
   body+='<div id="liveHidReader">';
   // The reader half, in the host.
   body+=kv('Reader',!l.hidStatusUnavailable&&l.hidStream?.rc_source?.device_present
-      ? `REGISTERED — ${hid?.product||'device'} (${hid?.axisCount??0} axes`
-        + `${hid?.buttonCount?`, ${hid.buttonCount} buttons`:''})`
+      ? 'REGISTERED'
       : 'STOPPED',false)
     +kv('Reports posted',hid?.posted??0);
   if(hid?.lastError) body+=kv('Reader error',safeErr(hid.lastError),false);
@@ -5790,23 +5822,8 @@ function liveSticksPanel(){
     +`<button class="secondary" id="hidStop"${hid?.running?'':' disabled'}>STOP READER</button></div>`;
 
   body+='<div id="liveHidAxes">';
-  // Live axes, as the CRSF chain sees them.
-  const axes=st?.axes||hid?.lastAxes;
-  const inputCurrent=!l.hidStatusUnavailable&&RcSource.present(l.hidStream?.rc_source).input==='Input live';
-  if(order){
-    body+=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px" aria-label="EdgeTX channel monitor">`
-      +order.map((i,n)=>`<div><strong>CH${n+1}</strong> <code>${esc(axes?.[i]??'—')}</code>${n===16?' · Monitor only':''}
-        <meter style="width:100%" aria-label="CH${n+1}" min="0" max="2048" value="${Number(axes?.[i]??0)}"></meter></div>`).join('')
-      +'</div>'+notice(inputCurrent?'Live radio inputs · 0–2048':'Input stale or unavailable. Wait for live values.',inputCurrent?'':'warn');
-  }else if(axes&&axes.length){
-    const ch=st?.channels;
-    body+=`<table><thead><tr><th>INPUT (HID)</th><th>NORMALIZED 0–2048</th><th>INPUT STATE</th></tr></thead><tbody>`
-      +axes.slice(0,8).map((a,i)=>`<tr><td><code>${esc(st?.inputs?.[i]?.logical_channel||st?.inputs?.[i]?.label||`Axis ${i}`)}</code></td><td><code>${esc(a)}</code></td>`
-        +`<td>${inputCurrent?'CURRENT':'HISTORICAL / STALE'}</td></tr>`).join('')
-      +`</tbody></table>`;
-  }
-
-  body+='</div>';
+  const inputCurrent=!l.hidStatusUnavailable&&RcSource.present(source).input==='Input live';
+  body+=liveAxisMonitor(st,inputCurrent)+'</div>';
   if(order){
     if(l.mappingEdgeTx) body+=notice('Applying the EdgeTX channel map…');
     if(mapped) body+=notice('EdgeTX map applied for this connection. CH1–16 feed the corresponding outputs. CH17 is monitor only.');
@@ -5930,7 +5947,7 @@ function liveSticksPanel(){
     let eb=`<table><thead><tr><th>OUTPUT 1–16</th><th>SOURCE</th><th>LATCHING</th><th>VALUE</th></tr></thead><tbody>${rows}</tbody></table>`;
     eb+=`<div class="toolbar" style="justify-content:flex-start;flex-wrap:wrap">`
       +`<button class="action" id="mapApply">APPLY MAP</button>`
-      +`<button class="secondary" id="mapVendor">FILL FROM AXES IN ORDER</button></div>`;
+      +(advancedOn()?`<button class="secondary" id="mapVendor">FILL FROM AXES IN ORDER</button>`:'')+'</div>';
     eb+=notice('Assign every channel. An unassigned channel refuses the stream rather than being centred, because centre is a real switch position and channel 5 is commonly ARM.');
     /* Was 452 characters. The jitter threshold and the reason LATCHING exists
        are design notes; what an operator needs is what each control does. */
@@ -5961,7 +5978,7 @@ function liveSticksPanel(){
       +st.mapping_revalidation.channels.map(r=>`<tr><td>${r.channel}</td><td>${esc(r.assigned?`${r.source} ${r.index??r.value??''}`:'Unassigned')}</td></tr>`).join('')+`</tbody></table></details>`;
   }
   body+='</div>';
-  if(!mapOk&&!order){
+  if(!mapOk&&!order&&advancedOn()){
     body+=notice('Assign every output channel before transmitting. Unassigned channels are never centred or zeroed: either can change a switch, including ARM. Filling from axes in order is an explicit camera/gimbal choice, never a default.','warn');
     body+=`<div class="toolbar" style="justify-content:flex-start"><button class="secondary" id="hidVendorMap">FILL FROM AXES IN ORDER (CAMERA / GIMBAL WORK ONLY)</button></div>`;
   }
@@ -5985,8 +6002,8 @@ function liveSticksPanel(){
     +`<button class="secondary" id="crsfStreamStop"${st?.running?'':' disabled'}>STOP TRANSMITTING</button></div>`;
   body+=notice('AC stops sending when input goes stale. Verify receiver failsafe behavior before use.','warn');
   if(!order) body+=noticeDetail('Input axes use their HID usage identities and normalized range 0–2048. EdgeTX input CH1–CH32 are separate from the 16 ASCENT/CRSF output slots. Output follows the explicit channel map; nothing is assigned or centred automatically.');
-  return panel(order||!hid?.running?'EDGETX ADVANCED':'CONTROLLER SETUP',body)
-    +'<div id="liveRcIdentity">'+rcIdentityPanel(l.hidStatusUnavailable?null:l.hidStream?.rc_source)+'</div>';
+  return panel(order||!source?.device_present?'EDGETX ADVANCED':'CONTROLLER SETUP',body)
+    +'<details><summary>Controller details</summary><div id="liveRcIdentity">'+rcIdentityPanel(l.hidStatusUnavailable?null:source)+'</div></details>';
 }
 
 function liveCrsfPanel(){
@@ -6050,15 +6067,16 @@ function renderLive(){
   out+='<div id="liveHidControls">'+liveSticksPanel()+'</div>';
   out+=liveResultPanel();
   out+=liveHeaderPanel();
-  out+=liveSelfTestPanel();
-  out+=liveReadPanel();
-  if(ok){ out+=liveOsdPanel();
-          const controls=liveKeysPanel()+liveChannelPanel()+livePowerPanel()+liveModePanel();
-          out+=l.doc.self_test?.verdict==='no_reply'
-            ?'<details><summary>REMOTE CONTROLS · NO REPLY</summary>'+notice('Commands can still affect the receiver. The displayed choices are defaults, not readbacks.','warn')+controls+'</details>'
-            :controls;
-          out+=liveCrsfPanel(); }
+  if(ok) out+=liveOsdPanel();
   else out+=notice('Receiver controls require a supported connection. You can still check radio input locally.','warn');
+  out+=liveSelfTestPanel()+liveReadPanel();
+  if(ok&&advancedOn()){
+    const controls=liveKeysPanel()+liveChannelPanel()+livePowerPanel()+liveModePanel();
+    out+=l.doc.self_test?.verdict==='no_reply'
+      ?'<details><summary>REMOTE CONTROLS · NO REPLY</summary>'+notice('Commands can still affect the receiver. The displayed choices are defaults, not readbacks.','warn')+controls+'</details>'
+      :controls;
+    out+=liveCrsfPanel();
+  }
   $('#content').innerHTML=out;
   l.hidControlsKey=liveHidControlsKey();
   bindLive();
@@ -6067,7 +6085,7 @@ function renderLive(){
 // Polling must not replace buttons, input drafts or their event handlers.
 function liveHidControlsKey(){
   const l=liveState(), st=l.hidStream?.stream;
-  return JSON.stringify([l.hidStream?.rc_source?.epoch,l.hid?.running,
+  return JSON.stringify([l.hidStream?.rc_source?.epoch,l.hidStream?.rc_source?.device_present,l.hid?.running,
     st?.calibrating,!!st?.calibration,st?.detecting,st?.map_complete,st?.map_profile,
     st?.edgetx_order&&[st.running,l.hidStream?.rc_source?.descriptor_id,l.hidStream?.rc_source?.receiver_token],
     (st?.channel_map||[]).map(r=>[r.source,r.index,r.value,r.mode,r.assigned])]);
@@ -6214,6 +6232,7 @@ function bindLive(){
     const h=hostChannel(); if(!h) return;
     h.postMessage({type:'video',action:'stop'});
   });
+  if(!advancedOn())return;
   $('#liveAckNonStock')?.addEventListener('change',ev=>{ l.ackNonStock=!!ev.target.checked; render(); });
   $$('[data-livekey]').forEach(b=>b.addEventListener('click',()=>act(()=>
     post('/api/cgc/key',{key:b.dataset.livekey,acknowledge_non_stock:l.ackNonStock}))));

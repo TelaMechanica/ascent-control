@@ -1,14 +1,14 @@
 /* Shared presentation only. Backend stream owns source identity and lifecycle. */
 const RcSource = (()=>{
   const approvedAssets=Object.freeze({
-    radiomaster_zorro:'assets/rc/png/radiomaster_zorro.png',
-    radiomaster_boxer:'assets/rc/png/radiomaster_boxer.png',
-    radiomaster_pocket:'assets/rc/png/radiomaster_pocket.png',
-    radiomaster_gx12:'assets/rc/png/radiomaster_gx12.png',
-    radiomaster_ax12:'assets/rc/png/radiomaster_ax12.png',
-    radiomaster_tx16s:'assets/rc/png/radiomaster_tx16s.png',
-    tbs_tango2:'assets/rc/png/tbs_tango_2.png',
-    rog_ally:'assets/rc/png/rog_ally.png'
+    radiomaster_zorro:'assets/rc/svg/radiomaster_zorro.svg',
+    radiomaster_boxer:'assets/rc/svg/radiomaster_boxer.svg',
+    radiomaster_pocket:'assets/rc/svg/radiomaster_pocket.svg',
+    radiomaster_gx12:'assets/rc/svg/radiomaster_gx12.svg',
+    radiomaster_ax12:'assets/rc/svg/radiomaster_ax12.svg',
+    radiomaster_tx16s:'assets/rc/svg/radiomaster_tx16s.svg',
+    tbs_tango2:'assets/rc/svg/tbs_tango_2.svg',
+    rog_ally:'assets/rc/svg/rog_ally.svg'
   }); // Operator-supplied originals; provenance is in assets/rc/PROVENANCE.json.
   function present(s,now=Date.now()){
     if(!s) return {name:'RC controller',detection:'Controller observation unavailable',profile:'Profile unknown',input:'Input unknown',mapping:'Mapping unknown',output:'Output unknown',features:[],graphic:'neutral'};

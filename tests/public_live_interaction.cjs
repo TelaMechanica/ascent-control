@@ -12,6 +12,14 @@ const {boot}=require('./public_ui_render_check.cjs');
  ui.state.mode='live';l.doc={eligibility:{eligible:true,profiles:{usbc:{rtsp_url:'rtsp://192.0.2.1/live.ch01'},rj45:{rtsp_url:'rtsp://192.0.2.2/live.ch01'}}}};
  l.hidStream=hid;ui.renderLive();
  const content=ctx.document.querySelector('#content');
+ const legacy=['REMOTE KEYS','liveChanApply','livePowerApply','liveModeApply','hidVendorMap'];
+ for(const enabled of [false,true,false]){
+   ctx.document.querySelector(enabled?'#liveAdvOn':'#liveAdvOff').onclick();
+   for(const id of legacy)assert.equal(content.innerHTML.includes(id),enabled,id);
+   for(const id of ['EDGETX ADVANCED','videoStart','crsfStreamStop',enabled?'LIVE CONTROL PLANE':'RECEIVER CONNECTION'])
+     assert.ok(content.innerHTML.includes(id),id);
+ }
+ assert.equal(sent.length,0);
  let contentWrites=0,html=content.innerHTML;
  Object.defineProperty(content,'innerHTML',{get:()=>html,set:v=>{contentWrites++;html=v;}});
  const button=ctx.document.querySelector('#videoStart');const listener=button.onclick;
@@ -40,6 +48,7 @@ const {boot}=require('./public_ui_render_check.cjs');
  // EdgeTX is usable locally before a receiver is selected. Applying never starts output.
  const requests=[];
  hid={rc_source:{epoch:'slider',descriptor_id:'layout',receiver_token:null,device_present:true,
+     model:'radiomaster_gx12',display_name:'RadioMaster GX12',axis_count:17,button_count:2,
      generated_at_ms:Date.now(),stale_after_ms:5000,input_age_ms:0,input_fresh:true,profile_kind:'edgetx_advanced_17'},
    stream:{axes:Array.from({length:17},(_,i)=>1700-i*100),edgetx_order:Array.from({length:17},(_,i)=>16-i),
      channel_map:[],running:false,map_complete:false}};
@@ -53,12 +62,25 @@ const {boot}=require('./public_ui_render_check.cjs');
  };
  ui.renderLive();
  assert.match(html,/EDGETX ADVANCED/);
- assert.match(html,/CH1<\/strong> <code>100<\/code>/);
- assert.match(html,/CH17<\/strong> <code>1700<\/code> · Monitor only/);
+ assert.ok(html.includes('assets/rc/svg/radiomaster_gx12.svg')&&html.includes('RadioMaster GX12'));
+ assert.ok(html.includes('CH1</strong><span>100</span>'));
+ assert.ok(html.includes('CH17</strong><span>1700</span>')&&html.includes('CH17 monitor only'));
+ const original=hid;
+ for(const count of [1,4,8,10,14,16,22,26]){
+   l.hidStream={rc_source:{...original.rc_source,profile_kind:'edgetx_variant',model:null,axis_count:count},
+     stream:{axes:Array.from({length:count},(_,i)=>[0,1024,2048][i%3]),channel_map:[]}};
+   ui.renderLive();
+   assert.equal((html.match(/class="rc-cell"/g)||[]).length,count);
+   assert.ok(!html.includes('gx12.svg')&&!html.includes('id="etxApply"'));
+   assert.ok(html.includes('height:0%')&&html.includes('IN1</strong><span>0</span>'));
+   if(count>=3)assert.ok(html.includes('height:50%')&&html.includes('height:100%'));
+ }
+ l.hidStream=original;ui.renderLive();
  const verify=ctx.document.querySelector('#etxVerified'), apply=ctx.document.querySelector('#etxApply');
  apply.onclick();assert.equal(requests.length,0);
  verify.checked=true;verify.onchange();assert.equal(apply.disabled,false);
  hid.rc_source.input_fresh=false;await poll();assert.equal(apply.disabled,true);
+ ui.renderLive();assert.equal((html.match(/CH[0-9]+<\/strong><span>—<\/span>/g)||[]).length,17);
  hid.rc_source.input_fresh=true;await poll();assert.equal(apply.disabled,false);
  apply.onclick();await new Promise(resolve=>setImmediate(resolve));
  assert.deepEqual(requests,[['/api/cgc/hid/map',{profile:'edgetx_advanced_17',verified:true,apply:true,

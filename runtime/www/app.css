@@ -276,3 +276,14 @@ a.nav[data-loaded-widget]{display:flex;align-items:center;text-decoration:none}
 @container(max-width:465px){
   .panel-stick-layout{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"up up" "stick stick" "left right" "center center" "down down"}
 }
+
+/* The input monitor always occupies one row. Only the bars scroll for oversized HID layouts. */
+.rc-identity .rc-art{width:104px;height:88px}
+.rc-monitor{container-type:inline-size;margin:12px 0}
+.rc-caption{font:var(--type-label);color:var(--muted);margin-bottom:8px}
+.rc-bars{display:grid;grid-template-columns:repeat(var(--axes),minmax(23px,1fr));overflow-x:auto;scrollbar-width:thin}
+.rc-cell{min-width:0;display:grid;justify-items:center;gap:2px;font:600 clamp(9px,calc(34cqi / var(--axes)),12px)/1.35 var(--mono);font-variant-numeric:tabular-nums}
+.rc-cell strong{color:var(--muted);font-size:.92em}
+.rc-track{position:relative;width:min(62%,24px);height:clamp(56px,9cqi,86px);background:var(--carbon);outline:1px solid var(--line);outline-offset:-1px;margin-bottom:4px}
+.rc-track>div{position:absolute;inset:auto 0 0;background:var(--lime)}
+.rc-track:after{content:"";position:absolute;top:50%;left:0;right:0;border-top:1px solid var(--line-strong)}

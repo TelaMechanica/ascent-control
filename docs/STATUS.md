@@ -2,7 +2,7 @@
 
 ## EdgeTX Advanced · local development
 
-Live leads radio setup with the 17-Slider profile. Use Advanced USB Joystick, circular cut and inversion off, CH1–17 set to Axis / Slider and remaining entries disabled. Compare all 17 readings with the active model before confirming. Map CH1–16 explicitly for the current connection. CH17 is for monitoring in this preset. AC uses its normal calibration and CRSF scaling. Check the active model again after changes, since identical USB layouts cannot distinguish models. Legacy receiver controls and manual mapping remain available. No automatic transmission. Host checks do not qualify installed or physical output.
+Live displays one meter per reported HID axis and uses the reported controller name to select available SVG artwork. Unidentified inputs show IN numbers until mapped. Values use the normalized 0–2048 range. The direct EdgeTX preset requires the tested 17-Slider layout. Use Advanced USB Joystick, circular cut and inversion off, CH1–17 set to Axis / Slider and remaining entries disabled. Compare all 17 readings with the active model before confirming. Map CH1–16 explicitly for the current connection. CH17 is for monitoring in this preset. AC uses its normal calibration and CRSF scaling. Check the active model again after changes, since identical USB layouts cannot distinguish models. Turn on Advanced for legacy CGC keys, channel and hop, power, passthrough and positional axis fill. Manual binding remains available in normal mode. No automatic transmission. Host checks do not qualify installed or physical output.
 
 ## Desktop night preview · local development
 
