@@ -86,7 +86,20 @@ Download the Windows x64 MSI from [Releases](https://github.com/TelaMechanica/as
 The installer includes its Python and media runtimes, native firmware tools,
 Z8/Z40/Hub camera support and HD Pro donor inspection. WSL and separate camera
 source images are unnecessary for the included donor-only builders. Supply your
-own exact normal 19.2.14 donor image. The app does not include that full image.
+own exact normal 19.2.14 donor image. ASCENT supplies the builder and does
+not distribute donor firmware or provide firmware updates on request.
+
+To request another donor, open **Firmware**, enable **Advanced** and choose
+the stock image and target under **Build a Product Variant**. Select **Check
+if it can be built**. No device, build or flash is required. Review the report
+and select **Save compatibility report**. Attach only `ascent-donor-report.json`
+to a [firmware donor compatibility request](https://github.com/TelaMechanica/ascent-control/issues/new?template=donor-compatibility.yml).
+
+The report includes version numbers, product and target, SHA-256 hashes and
+check results. A matching failed build can add its stage name. Paths, firmware
+contents, logs and device identifiers stay out of the report. Nothing uploads
+automatically. A report identifies a request for review. Support still requires
+verification against that exact image. Never attach firmware or raw build logs.
 
 HD Pro image building is withheld after confirmed CPU and boot defects in the
 earlier tester payload. Donor inspection remains available; corrected camera

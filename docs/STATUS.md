@@ -1,5 +1,9 @@
 # Current status
 
+## Local donor compatibility reports · Codex
+
+Firmware → Advanced → Build a Product Variant offers a reviewed JSON export after checking a stock image. Users supply their own firmware and can submit the report through the donor compatibility issue form. The export contains selected hashes, versions and check results. No automatic submission occurs. Z8 and Hub now check the same exact 19.2.14 base as their shared Gate 2. No new firmware version or hardware qualification is claimed.
+
 ## Z40 donor checks · issue #70 · local development
 
 Codex updated the variant planner and builder to check the stock Normal Sky 19.2.14 SHA-256. The planner reports 18.21.7 as unsupported even when the container round trip succeeds. The build checks the bytes again before running any stage. Synthetic host checks cover both donor decisions. The 18.21.7 application port, Gate 2 image verification for that base and physical camera tests remain open.

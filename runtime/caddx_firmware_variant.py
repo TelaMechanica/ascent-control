@@ -53,6 +53,7 @@ it agrees with the reference byte for byte on every authentic image this project
 from __future__ import annotations
 
 import hashlib
+import re
 import struct
 import zlib
 from pathlib import Path
@@ -510,13 +511,18 @@ def analyse(path: str | Path) -> dict:
     data = p.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     header = asw_header(data)
-    comps = components(data)
+    try:
+        comps = components(data)
 
-    wanted_usrdata = {APP_PATH, UPDATER_PATH, *HUB_PATHS, *Z_TUNING_PATHS}
-    rootfs = regular_files(ubi_volume0(comps[COMPONENT_ROOTFS]),
-                           want={APP_VERSION_PATH}) if COMPONENT_ROOTFS in comps else {}
-    usrdata = regular_files(ubi_volume0(comps[COMPONENT_USRDATA]),
-                            want=wanted_usrdata) if COMPONENT_USRDATA in comps else {}
+        wanted_usrdata = {APP_PATH, UPDATER_PATH, *HUB_PATHS, *Z_TUNING_PATHS}
+        rootfs = regular_files(ubi_volume0(comps[COMPONENT_ROOTFS]),
+                               want={APP_VERSION_PATH}) if COMPONENT_ROOTFS in comps else {}
+        usrdata = regular_files(ubi_volume0(comps[COMPONENT_USRDATA]),
+                                want=wanted_usrdata) if COMPONENT_USRDATA in comps else {}
+    except FirmwareVariantError as exc:
+        # Only a recognized ASW header can supply a partial compatibility report.
+        exc.detail.update(sha256=digest, container=header)
+        raise
 
     app_version = parse_app_version(rootfs.get(APP_VERSION_PATH, b""))
     app = usrdata.get(APP_PATH, b"")
@@ -534,6 +540,8 @@ def analyse(path: str | Path) -> dict:
         "file": p.name,
         "bytes": size,
         "sha256": digest,
+        "application_sha256": hashlib.sha256(app).hexdigest() if app else None,
+        "updater_sha256": hashlib.sha256(updater).hexdigest() if updater else None,
         "container": header,
         "app_version": app_version,
         "sensors": sensors,
@@ -682,11 +690,74 @@ def plan_variant_build(donor: str | Path, target: str) -> dict:
     are independent checks. A byte-identical rebuild proves only packing.
     """
     target = str(target or "").strip().lower()
+    import firmware_builder
+    if (target not in VARIANT_PAYLOAD and target not in ("sky", "hdpro")
+            and not firmware_builder.camera_port_blocker(target)):
+        raise FirmwareVariantError("TARGET_UNKNOWN", "Unknown product", {"known": sorted(VARIANT_PAYLOAD)})
+    try:
+        report = analyse(donor)
+    except FirmwareVariantError as exc:
+        if "container" not in exc.detail:
+            raise
+        report = exc.detail
+        plan = {"ok": True, "target": target, "donor": Path(donor).name,
+                "donor_product": "unknown", "donor_version": "", "payload_files": None,
+                "payload_adds": "Donor analysis incomplete", "buildable": False,
+                "outcome": "ANALYSIS_FAILED", "packer": {}, "cautions": [],
+                "blockers": [{"id": exc.code, "what": exc.message,
+                              "clears_when": "a complete supported stock image is selected"}]}
+    else:
+        plan = _plan_from_analysis(donor, target, report)
+    plan["compatibility_report"] = _compatibility_report(report, plan)
+    return plan
+
+
+def _compatibility_report(report, plan):
+    """Public preflight evidence. Never serialize a plan, verdict, error message or path."""
+    import firmware_builder
+
+    def digest(key):
+        value = report.get(key)
+        return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) else None
+
+    def version(value):
+        return value if isinstance(value, str) and re.fullmatch(r"[0-9]{1,3}(?:[.][0-9]{1,3}){2}", value) else None
+
+    product = plan["donor_product"]
+    if product not in ("normal", "hub", "z40", "z8", "inconsistent"):
+        product = "unknown"
+    allowed = {"DONOR_NOT_NORMAL", "DONOR_HASH_MISMATCH", "FILESYSTEM_TOOLCHAIN",
+               "FILESYSTEM_BUILDER", "PAYLOAD_NOT_HELD", "PAYLOAD_VERSION_MISMATCH",
+               "HDPRO_ASSET_INVALID", "HDPRO_BUILD_WITHHELD", "COMPONENT_OUT_OF_RANGE",
+               "HEADER_TRUNCATED", "UBI_BAD_EC_HEADER", "UBI_NO_VOLUME",
+               "TOO_MANY_FILES", "FILE_TOO_LARGE"}
+
+    def codes(rows):
+        return [row["id"] if row.get("id") in allowed else "OTHER" for row in rows]
+
+    round_trip = plan["packer"].get("donor_round_trips_byte_identical")
+    return {
+        "schema": "ascent.donor.v1",
+        "target": plan["target"],
+        "product": product,
+        "firmware_version": version(plan["donor_version"]),
+        "header_version": version(report.get("container", {}).get("header_version")),
+        "donor_sha256": digest("sha256"),
+        "application_sha256": digest("application_sha256"),
+        "updater_sha256": digest("updater_sha256"),
+        "stock_19_2_14_match": digest("sha256") == firmware_builder.SKY_DONOR_SHA256,
+        "preflight": plan["outcome"],
+        "failed_checks": codes(plan["blockers"]),
+        "cautions": codes(plan["cautions"]),
+        "container_round_trip": round_trip if isinstance(round_trip, bool) else None,
+    }
+
+
+def _plan_from_analysis(donor, target, report):
     # A camera being researched is selectable for planning, but never classified
     # as an existing firmware product or admitted to the Z8/Z40 transplant path.
     import firmware_builder
     if target == 'sky':
-        report = analyse(donor)
         exact = report.get('sha256') == firmware_builder.SKY_DONOR_SHA256
         blockers = [] if exact else [{'id':'DONOR_HASH_MISMATCH',
             'what':'Standard Sky LED options require the exact stock 19.2.14 image.'}]
@@ -698,9 +769,7 @@ def plan_variant_build(donor: str | Path, target: str) -> dict:
                 'authentic_payloads_held':[],'observations':[],'notes':[], 'cautions':[],
                 'packer':{},'hardware_qualified':False,'verdict':report['verdict']}
     if target == 'hdpro':
-        report = analyse(donor)
-        import hashlib
-        exact = hashlib.sha256(Path(donor).read_bytes()).hexdigest() == 'f166927ff1e0090666236f6003bdd306961304e7dec606d347a63d3894fbd7d0'
+        exact = report.get('sha256') == firmware_builder.SKY_DONOR_SHA256
         port = firmware_builder.camera_port_blocker(target)
         blockers = ([port] if port else []) + ([] if exact else [{'id':'DONOR_HASH_MISMATCH', 'what':'HD Pro requires the exact normal 19.2.14 donor.'}])
         try:
@@ -715,7 +784,6 @@ def plan_variant_build(donor: str | Path, target: str) -> dict:
                 'cautions':[], 'packer':{}, 'hardware_qualified':False, 'verdict':report['verdict']}
     port = firmware_builder.camera_port_blocker(target)
     if port:
-        report = analyse(donor)
         blockers = [port]
         if report["verdict"]["product"] != "normal":
             blockers.append({"id": "DONOR_NOT_NORMAL",
@@ -732,11 +800,6 @@ def plan_variant_build(donor: str | Path, target: str) -> dict:
                 "notes": ["An experimental CV610 port and isolated image passed offline checks; neither is an admitted AC build payload."],
                 "route": "The existing image builder was reused for offline experiments. Camera profile qualification and packaged pipeline admission remain pending.",
                 "camera_port": port, "verdict": report["verdict"]}
-    if target not in VARIANT_PAYLOAD:
-        raise FirmwareVariantError("TARGET_UNKNOWN",
-                                   f"{target!r} is not a product this builds",
-                                   {"known": sorted(VARIANT_PAYLOAD)})
-    report = analyse(donor)
     spec = VARIANT_PAYLOAD[target]
     donor_version = report["app_version"].get("APP_VERSION", "")
     donor_product = report["verdict"]["product"]
@@ -758,12 +821,12 @@ def plan_variant_build(donor: str | Path, target: str) -> dict:
                    "never built to coexist",
             "clears_when": "a normal G_Sky donor is selected",
         })
-    elif target == "z40" and report.get("sha256") != firmware_builder.SKY_DONOR_SHA256:
+    elif report.get("sha256") != firmware_builder.SKY_DONOR_SHA256:
         blockers.append({
             "id": "DONOR_HASH_MISMATCH",
             "what": (f"This Normal Sky {donor_version or '(unknown version)'} image is unsupported. "
-                     + firmware_builder.Z40_DONOR_REQUIREMENT),
-            "why": "Rebuilding the container unchanged does not verify the Z40 application patch sites.",
+                     + firmware_builder.CAMERA_DONOR_REQUIREMENT),
+            "why": f"Rebuilding the container unchanged does not verify the {target.upper()} application patch sites.",
             "clears_when": "the original Normal Sky 19.2.14 image is selected",
         })
 
@@ -890,9 +953,9 @@ def plan_variant_build(donor: str | Path, target: str) -> dict:
              f"donor. What no build can establish is that the camera starts; that is "
              f"a bench question and it stays one.")
 
-    if target == "z40" and donor_product == "normal":
-        route = (firmware_builder.Z40_DONOR_REQUIREMENT
-                 + " The Z40 payload comes from 17.5.8. Camera startup requires a bench test.")
+    if donor_product == "normal":
+        route = (firmware_builder.CAMERA_DONOR_REQUIREMENT
+                 + " Camera startup requires a bench test.")
 
     # "nothing to do" is not "yes you can do it". An operator who selected a Hub
     # donor and asked for a Hub must be told the file they already have IS the answer,

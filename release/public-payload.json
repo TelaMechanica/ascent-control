@@ -403,8 +403,8 @@
       "target": "runtime/caddx_firmware_upgrade.py"
     },
     {
-      "bytes": 45579,
-      "sha256": "9d9bf5bfd0aebc73732b2fa8ac4bf9cfc2cf1c7a0de91c82db4c312bbbc78d7e",
+      "bytes": 48476,
+      "sha256": "fda10168fb442d314b4cf43f330e375ed842d08e0921b660a633a4cfaaeecf87",
       "source": "runtime/caddx_firmware_variant.py",
       "target": "runtime/caddx_firmware_variant.py"
     },
@@ -505,8 +505,8 @@
       "target": "runtime/caddx_vendor_write.py"
     },
     {
-      "bytes": 496850,
-      "sha256": "989523d4b9b1007175fddde64dcecb1558729ad8d9d44452faf544dbce0038b8",
+      "bytes": 497615,
+      "sha256": "94594862d8106a8699a8c96d75b4a9ca2ea402559b71f606742297167fec012b",
       "source": "runtime/dev_harness.py",
       "target": "runtime/dev_harness.py"
     },
@@ -541,8 +541,8 @@
       "target": "runtime/experimental.py"
     },
     {
-      "bytes": 67239,
-      "sha256": "d772dc49eae13589d5b76fe031f0467cb56e3a2d7b5f004fbd992a0550224fb0",
+      "bytes": 67221,
+      "sha256": "52468940a5a505351fe798b74d5bfe067828569b2eb9a2087bc6336973c9dfcc",
       "source": "runtime/firmware_builder.py",
       "target": "runtime/firmware_builder.py"
     },
@@ -691,8 +691,8 @@
       "target": "runtime/www/app.css"
     },
     {
-      "bytes": 473176,
-      "sha256": "db567f5a391bec3b8e07d60322320157c92551e7d9572c93814fc1fa08715637",
+      "bytes": 475429,
+      "sha256": "a9802ba0726c69227ec82eaf1186a42b3bbcacb5347362bee8c83d7ed837928b",
       "source": "runtime/www/app.js",
       "target": "runtime/www/app.js"
     },
@@ -1512,6 +1512,7 @@
   "source_files": {
     ".config/dotnet-tools.json": "af573fc0b0f33af85fff921ae9f9697fbfe120bd02706331d3d0582b31b7fdb2",
     ".gitattributes": "42ff49e68707892d1eaa495347f8bc03e1555bbf3c037536a26b3139bad4d1bd",
+    ".github/ISSUE_TEMPLATE/donor-compatibility.yml": "7722549f549261c5c98220ae447809eb7e70dd70fcd28e4ca7b4499eb33d3575",
     ".github/ISSUE_TEMPLATE/task.yml": "0f5481014431e47898bb2011c031fb7b71f5f135aeec1c095e42d7ead775e114",
     ".github/pull_request_template.md": "daf7d4ab194d78ebb4e6f617cfc91a88e02785a2bd2cb16448eaa742578b22cc",
     ".github/workflows/contracts.yml": "4fe41bc29bc09b631403e0d2dfc1098a1ed98dfb652bc302ae3d16a83716d086",
@@ -1525,7 +1526,7 @@
     "FIRMWARE-LINKING-PERMISSION.txt": "4e36a241313818e923ab2f661141760b7397b449481294f9f9a1ae232ed8e943",
     "LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
     "PROJECT_LICENSE_SCOPE.json": "31ee1660007bcc31c0148e802b237231eecc8b229a7a38d6be0cd8486cde4523",
-    "README.md": "1afaf00147d7d6819c15621f10b4ae13c2c656d9e422071878f340d26dbb6c34",
+    "README.md": "c25911e54791c6e443d493eabaa159a2a0af6afe0f63fe775cfefbb691d1526c",
     "THIRD-PARTY-NOTICES.md": "ac6135111a101013434aacd9e763965ef4a15a40273ba0db62b995478a3cfc0f",
     "THIRD-PARTY-SOURCES.json": "3c3d43dd128bfe194a65b8360be6001fb4b25d5a5a00bd7b8f7118eba0c2b03c",
     "ascent_core/__init__.py": "b5e396cc9012ed81e60d6e2b4a0e72e995c46e5a73abde3ab3c973cf540c4cdc",
@@ -1610,7 +1611,7 @@
     "docs/SHARED_SOURCE_IMPORT.json": "76206d3ceab3302c76e17a3afd2531f6e06b41655c5c932dc7f1236793b993ee",
     "docs/SOURCE_REVIEW.md": "6f08de97f00d27fc1a8094d516cee51032bc696b671de1b930b6822c5fe9a731",
     "docs/STANDALONE_WIDGET_INVENTORY.md": "aacfd6823d1741077fa54a17a71c797ca9e6d7da3dfc8d1668aaf98fca8aba87",
-    "docs/STATUS.md": "a3ab55eafb2d367efd744ea900f70b4a9ae0618a838903fc27bb8e52a43a751c",
+    "docs/STATUS.md": "111b79f58496049e98cad375556fde66b44ce755347d018203b97523aa286107",
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "ac8da210f3047046df77b97d583212995eff87bd1202a0418fc05685b4acdb82",
     "docs/sdk/PUBLISHER_TRUST.md": "9387e1245cd4ce2fae4b57385ff7649d99287730867492ec63b19286498cc405",
@@ -1697,7 +1698,7 @@
     "runtime/caddx_display_profiles.py": "78027a6b6854ba9281a44dc9f38a15361da24e8e233509fbe27b4bddb5b26044",
     "runtime/caddx_fcc_unlock.py": "6cc9282658114fe779da3500cbd5b3653e26ad9d30b4a2ff6a0b38117cf9b78a",
     "runtime/caddx_firmware_upgrade.py": "37a895f1e8c2c5243ec7a58e2c02a48385e20bc90695234b39d7c3dd93e341ae",
-    "runtime/caddx_firmware_variant.py": "9d9bf5bfd0aebc73732b2fa8ac4bf9cfc2cf1c7a0de91c82db4c312bbbc78d7e",
+    "runtime/caddx_firmware_variant.py": "fda10168fb442d314b4cf43f330e375ed842d08e0921b660a633a4cfaaeecf87",
     "runtime/caddx_fw_version.py": "d85c61227e2543f4a5eafa55a1ed4d9461effa850185ec2bd58ca1a4563ec820",
     "runtime/caddx_hid.py": "93e520390a6d2e08ccb853db610ed25335bf34585cb167456659f6ce3ec4cc6c",
     "runtime/caddx_layout_store.py": "4f59ddde3474d68058ee2f1340a579eb77e317f374edd200ac84fc2da0684862",
@@ -1716,13 +1717,13 @@
     "runtime/caddx_tile_image.py": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
     "runtime/caddx_vendor_write.py": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
     "runtime/caddx_widget_config.py": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
-    "runtime/dev_harness.py": "989523d4b9b1007175fddde64dcecb1558729ad8d9d44452faf544dbce0038b8",
+    "runtime/dev_harness.py": "94594862d8106a8699a8c96d75b4a9ca2ea402559b71f606742297167fec012b",
     "runtime/device_capability.py": "4dee494d5f15e622fb1102dfd5e110a4966862c0e7eae9e892dc57dcc4f93315",
     "runtime/device_config_store.py": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
     "runtime/device_naming.py": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
     "runtime/device_session.py": "048aaeffc527bda07ab41a788e288831d5f2fb0981243e7ce45bb32eea506c46",
     "runtime/experimental.py": "dff62541dee4f57327ca1c7d50149b39a89b8ef336cadfdfe4820b3c8e41c16e",
-    "runtime/firmware_builder.py": "d772dc49eae13589d5b76fe031f0467cb56e3a2d7b5f004fbd992a0550224fb0",
+    "runtime/firmware_builder.py": "52468940a5a505351fe798b74d5bfe067828569b2eb9a2087bc6336973c9dfcc",
     "runtime/firmware_camera_support.py": "f138340e2c53567fa595f1849d4224900eb7d664973add75fdbb2115e9d5f4e4",
     "runtime/firmware_native_backend.py": "31d1eee7d268b7c88d197b53367c8420c643102773ab903a3b67c6908737539b",
     "runtime/first_access_tool.py": "d08009cd7a2df81067f6c79546f63c8ab2eebaf664294e6fc79ed662389a8e07",
@@ -1752,7 +1753,7 @@
     "runtime/windows_device_inventory.py": "2de7f8ab7904613aece0b9bec7c3021a2ead5fd8a71637f73235710b486d0f12",
     "runtime/windows_driver_repair.py": "4ae8a03dc9023b0136a3f57d8e991ac31d28b2fe6776739c23b403ee25f77ba3",
     "runtime/www/app.css": "71643897b511fa06268ff77acb838d3c17d13d577d5e863dc3a8756762acc551",
-    "runtime/www/app.js": "db567f5a391bec3b8e07d60322320157c92551e7d9572c93814fc1fa08715637",
+    "runtime/www/app.js": "a9802ba0726c69227ec82eaf1186a42b3bbcacb5347362bee8c83d7ed837928b",
     "runtime/www/assets/ascent_skull.png": "d79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02",
     "runtime/www/assets/c01-rest.png": "bf7d3b409ab27bb676ca0a4182196963cfe5f9a9679ae4a0909ea9021d9b2f48",
     "runtime/www/assets/devices/Ascent_CamHub.png": "d64ab39a6567f2bb6e948098f89a7b6970d8f9ea41c60e01778b5a0b5d735acf",
@@ -1830,10 +1831,11 @@
     "src/Ascent.Desktop/VideoWindow.xaml": "b1e84d373e8858c13f12fd51df6128c4a3d91f964ed7acafc0e6d92a2ee342bc",
     "src/Ascent.Desktop/VideoWindow.xaml.cs": "effad1fe56455d29b46175e10aabc34b03b28436c12b9e4c728e3e06b4810dab",
     "src/Ascent.Desktop/app.manifest": "ccf1b8cf234c9df0324a8166959149a4d2b245c3907fdc684e08b61b1cb355cb",
+    "tests/donor_report.cjs": "59b82ced0cae1680ad640dc616dd1fabd6c604fe2d8d5cf9551edbc6fd2703fd",
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "aac4a464a3439272eac7c558c92b3aaee413e64ea6b61da258ff364a95fbbf5f",
+    "tests/locked_ui.py": "587cb9c3c1f8470ba0bd80b4ba8fabbc1f86b21c0954d23ace23f0b0387f0923",
     "tests/max_ethernet_ui_check.cjs": "f7153ffcb040e932d5b50f40e074a62d725bca6ffc469b77d8bdbe4bb909668e",
     "tests/night_preview/NightPreviewChecks.csproj": "d54f34d18c57474078fe2c23193641595b9a452450cfd123bf950f62c6bbd6b5",
     "tests/night_preview/Player.cs": "48ac201a4a2aa2772dea815750cb3b7dc55cbf0112210b081cc9b64a44048d08",
@@ -1855,6 +1857,7 @@
     "tests/test_desktop_receiver_profile.py": "9b6426cb3872de9e7c75a55d6042b30283c25031ab5070e518bd4a2b93e79f14",
     "tests/test_device_config.py": "31d1c9e3d35f1bc3242566792cd9dc074e7a7d27cd1f691a07785199e6d950ea",
     "tests/test_device_session_integration.py": "e324e925939fe1946de1661834bb295b8a8bbb7abe59cbed59615f67ed3686e9",
+    "tests/test_donor_report.py": "15baa00531532063b09eb01ceed797eaa733a24178d5395a371728d25b5715c2",
     "tests/test_enrolled_receiver.py": "17cc3e00f0f768a7b0385f703e6ae328d6a30807f42c47d8170f83d9cd906718",
     "tests/test_firmware_upgrade.py": "6ae208e8f6468d4d4e821a0b83124be0d5ade14ff0bfa8052b16323a2062b134",
     "tests/test_framework_review_followup.py": "32ca385a2f3573f4fd8ebf60a603fb5ffdd2d9ea859da36d29f86301e96b1c39",

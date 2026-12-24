@@ -3475,6 +3475,18 @@ function fwActionPanel(){
   return panel('START UPGRADE', body);
 }
 
+function fwCompatibilityText(v){
+  const report = v.plan?.compatibility_report;
+  if (!report || report.target !== v.target) return '';
+  const job = v.job;
+  const stage = job?.result?.failed_stage;
+  // The desktop can restore an earlier build when this page opens.
+  const sameDonor = report.donor_sha256 && job?.donor_sha256 === report.donor_sha256;
+  const failure = sameDonor && job.target === report.target && !job.running &&
+    job.result?.ok === false && typeof stage === 'string' && Object.hasOwn(FW_VAR_STAGE_LABEL, stage);
+  return JSON.stringify(failure ? {...report, last_failed_stage:stage} : report, null, 2);
+}
+
 function fwVariantPanel(){
   const v = state.fwVariant || (state.fwVariant = {donor:null, target:'z40', plan:null,
                                                   features:null, busy:false, error:null});
@@ -3485,6 +3497,7 @@ function fwVariantPanel(){
   const feature = (v.features||[]).find(f=>f.feature==='firmware_variant_build');
 
   let b = notice('No Caddx release testing. Read risks below.', 'warn');
+  b += '<p class="muted">Supply your own stock donor image. Checks run locally. ASCENT does not supply donor firmware.</p>';
 
   // A BROWSE BUTTON, like the firmware lane above. Typing a full Windows path by
   // hand was the only way to choose a donor, which is a poor way to pick a file
@@ -3546,7 +3559,7 @@ function fwVariantPanel(){
                 + 'nothing to add. You can flash it as it is.');
     } else {
       b += kv('Can it be built now',
-              p.buildable ? 'YES'
+              p.buildable ? (fwVariantSources(v) ? 'YES' : 'NO — camera inputs required')
               : (blockers.length === 1 ? 'NO — one thing is in the way'
                  : blockers.length === 2 ? 'NO — two separate things are in the way'
                  : `NO — ${blockers.length} separate things are in the way`));
@@ -3573,6 +3586,15 @@ function fwVariantPanel(){
     (p.observations||[]).forEach(o => { b += `<p class="muted">${esc(o)}</p>`; });
     (p.notes||[]).forEach(n => { b += `<p class="muted">${esc(n)}</p>`; });
 
+    const reportText = fwCompatibilityText(v);
+    if (reportText){
+      b += '<div id="fwVarReport"><p>Request donor support with this compatibility report. '
+         + 'Review it before sharing. Attach only the report to a GitHub issue. Do not attach firmware or raw logs.</p>'
+         + '<details><summary>Review compatibility report</summary>'
+         + `<pre style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text">${esc(reportText)}</pre></details>`
+         + '<button type="button" class="secondary" id="fwVarExport">SAVE COMPATIBILITY REPORT</button>'
+         + '<span class="muted" id="fwVarExportStatus" role="status"></span></div>';
+    }
     if (p.route) b += notice(p.route);
 
     // The packer's capability, MEASURED on this donor just now rather than quoted
@@ -3823,6 +3845,7 @@ function bindFwVariant(){
   const path = $('#fwVarPath');
   if (path) path.addEventListener('input', e => {
     v.donor = e.target.value; v.plan=null; v.sources={};
+    const report=$('#fwVarReport'); if(report)report.hidden=true;
     const build=$('#fwVarBuild'); if(build)build.disabled=true;
   });
   $('#fwVarTarget')?.addEventListener('change', e => {
@@ -3846,6 +3869,25 @@ function bindFwVariant(){
     }
   });
   $('#fwVarPlan')?.addEventListener('click', fwVariantPlan);
+  $('#fwVarExport')?.addEventListener('click', () => {
+    const text = fwCompatibilityText(v);
+    if (!text) return;
+    const status = $('#fwVarExportStatus');
+    try {
+      const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));
+      try {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'ascent-donor-report.json';
+        link.click();
+        status.textContent = ' Download requested. Nothing was uploaded.';
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch {
+      status.textContent = ' Download unavailable. Copy the text under Review compatibility report.';
+    }
+  });
   $('#fwVarFolder')?.addEventListener('change', e => {
     v.folder = e.target.value.trim() || null; v.sources = {}; fwVariantPlan();
   });

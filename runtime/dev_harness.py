@@ -6070,6 +6070,7 @@ def _start_variant_job(target: str, body: dict, pre: dict) -> dict:
                 "message": "A build is already running. One at a time.",
                 "state": dict(_BUILDER_STATE)}
     _BUILDER_STATE.update({"running": True, "target": target, "stage": None,
+                           "donor_sha256": rep.get("sha256"),
                            "stages": [], "started": time.time(), "result": None,
                            "out_name": out_name, "work_dir": work_dir, "options": options})
 
@@ -6247,7 +6248,20 @@ def firmware_variant_plan(body: dict) -> dict:
     plan = caddx_firmware_variant.plan_variant_build(path.strip(),
                                                      str(body.get("target") or ""))
     plan["options"] = options
+    report = plan.get("compatibility_report")
+    if report:
+        report["app_version"] = APP_VERSION
+    if plan.get("outcome") == "ANALYSIS_FAILED":
+        return plan
     plan["stage1"] = _variant_stage1_slots(path.strip(), plan, body.get("folder"))
+    if report:
+        report["source_inputs_complete"] = plan["stage1"].get("complete") is True
+        if plan["stage1"].get("mode") == "support_unavailable":
+            report["failed_checks"].append("CAMERA_SUPPORT_UNAVAILABLE")
+        elif not report["source_inputs_complete"] and plan["outcome"] != "ALREADY_THIS_PRODUCT":
+            report["failed_checks"].append("SOURCE_INPUTS_INCOMPLETE")
+        if report["failed_checks"] and report["preflight"] == "BUILDABLE":
+            report["preflight"] = "INPUTS_REQUIRED"
     return plan
 
 def _variant_stage1_slots(donor: str, plan: dict, folder=None) -> dict:

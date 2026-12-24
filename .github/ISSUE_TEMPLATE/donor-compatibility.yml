@@ -1,0 +1,23 @@
+name: Firmware donor compatibility
+description: Request support for a stock donor you already have
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ASCENT provides the builder. You supply your own stock firmware and keep it locally.
+        In Firmware, enable Advanced and open Build a Product Variant. Choose the donor and target, then select **Check if it can be built** and **Save compatibility report**.
+        Review the JSON before sharing. Never attach firmware, extracted files, screenshots containing paths, raw logs, credentials or device identifiers.
+  - type: textarea
+    id: request
+    attributes:
+      label: Which target and donor version do you need, and why?
+      placeholder: Z40 on Normal Sky 18.21.7 for use with Ascent VRX Pro
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Compatibility report
+      description: Attach ascent-donor-report.json or paste its contents here. If the check could not produce a report, give the application version and sanitized error code.
+    validations:
+      required: true
