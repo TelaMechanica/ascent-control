@@ -13,7 +13,7 @@ from zipfile import ZipFile
 import pytest
 
 from ascent_core import mapster_lifecycle as life
-from ascent_core.receiver_ssh import ReadinessSsh
+from ascent_core.receiver_ssh import ReadinessSsh, _WidgetUpload
 from ascent_core.service_access import AccessDenied
 
 WF = dict(device_name='Ascent_VRX_max_WF', firmware='Ascent_VRX_Max_19_2_17')
@@ -229,7 +229,9 @@ def test_transport_allows_only_the_verified_engine_and_exact_load_command(monkey
     captured = []
 
     def capture(args, env, *, source, timeout):
-        captured.append(source.read())
+        assert isinstance(source, _WidgetUpload)
+        assert command.encode() in source.payload[:source.boundary]
+        captured.append(source.payload[source.boundary:])
         return 0, b'MAPSTER_LOADED\n\n__AC_WIDGET_RC__0\n'
 
     channel = ReadinessSsh(channel=None, capture=capture)

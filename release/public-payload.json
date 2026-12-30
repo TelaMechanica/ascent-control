@@ -1909,7 +1909,7 @@
     "tests/test_mapster_inventory.py": "2a678c2c3e1c1aba39d9fdda3cd0f0dd84248f5be43e4b6b2ed1f64018289483",
     "tests/test_mapster_launch.py": "1c0b9a2fb70777b80138f9153176213c313a699cc2ffa6ff6b138d1dbc6f2f62",
     "tests/test_mapster_layout_recovery.py": "d17dd86ee58ce3e3ebed32b155cd2d34cd8bb3e9d776bdd81c752bf6eebc84b2",
-    "tests/test_mapster_max_lifecycle.py": "4a5ea9447201f144fb3f3a03753a8743e1b3a78a4172823f9e692d570be100e1",
+    "tests/test_mapster_max_lifecycle.py": "aaf6988635865a36b8d49381668d19383688a673f70f987f6790c1bff1e54c59",
     "tests/test_mapster_rc_recovery.py": "700268c7d89d3e3361d7da3433de92ed456eea30e39f80e3e8ee22be6202655c",
     "tests/test_mapster_unified.py": "69706c8542b5429e1c89778698ba15450fd2423083a4f590e3de5f174d9317be",
     "tests/test_mapster_vrx_manager.py": "ec3f1443a6fee5f9d24e1778e524881ba50342f7d7f4e79d4533c5e4cf5d0504",
