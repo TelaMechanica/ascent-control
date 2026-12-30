@@ -4,6 +4,7 @@ import re
 
 from .mapster_inventory import RELEASES, STATUS_CLOCK, supported_versions
 from .service_access import AccessDenied
+from .max_repair import WRITE_GUARD
 from .widget_release import PairedRelease
 from .widget_sdk import MAX_ARCHIVE_BYTES, PackageInvalid, verify_release_payload
 
@@ -509,7 +510,7 @@ echo MAPSTER_PLATFORM_READY
 def _platform_command(boot_id):
     if not isinstance(boot_id, str) or not _BOOT.fullmatch(boot_id):
         raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
-    body = _EMPTY + _PROVISION
+    body = WRITE_GUARD + _EMPTY + _PROVISION
     for token, digest in [('PLATFORM', _PLATFORM_HASH), ('BRIDGE', _BRIDGE), ('OVERLAY', _OVERLAY),
                           ('START', _START), ('HOOK', _HOOK)]:
         body = body.replace('@' + token + '@', digest)
@@ -568,6 +569,8 @@ def _command(boot_id, action, *, version=VERSION, previous=None):
     # The deployed-file digests the receiver verifies come from the SELECTED release
     # (the bundled baseline, or a signed payload update carrying new engine bytes).
     _, _, _, receipt, _ = receiver_release(version)
+    if action != 'inventory':
+        check = WRITE_GUARD + check
     script = (check + body).replace("@RECEIPT@", release.digest)
     script = (script.replace('@ENGINE@', receipt['bin/ascent_map_engine'])
               .replace('@HOOK@', receipt['S99zascent']).replace('@START@', receipt['ascent-start.sh'])

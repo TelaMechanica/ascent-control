@@ -5,7 +5,8 @@ from hashlib import sha256
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
-from .legacy_max import WRITE_GUARD
+from .legacy_max import WRITE_GUARD as LAYOUT_GUARD
+from .max_repair import WRITE_GUARD as JOURNAL_GUARD
 from .widget_release import PairedRelease
 from .service_access import AccessDenied
 from .reviewed_receiver_program import ReceiverProgram, read_receiver_provider
@@ -289,7 +290,7 @@ def acquire_lock(token, loading):
     import re
     if not re.fullmatch('[0-9a-f]{32}', token):
         raise ValueError('Invalid operation identifier')
-    return WRITE_GUARD + _claim(token, loading) + 'printf "%s\\n" "$owner"\n'
+    return LAYOUT_GUARD + JOURNAL_GUARD + _claim(token, loading) + 'printf "%s\\n" "$owner"\n'
 
 
 def reconcile_claim(token, loading):
@@ -303,7 +304,7 @@ def reconcile_claim(token, loading):
     if not re.fullmatch('[0-9a-f]{32}', token):
         raise ValueError('Invalid operation identifier')
     create = 'mkdir -p "$root"' if loading else 'test -d "$root"'
-    return WRITE_GUARD + rf"""set -eu
+    return LAYOUT_GUARD + JOURNAL_GUARD + rf"""set -eu
 root={_LOCK_ROOT}
 test ! -L "$root"
 {create}
@@ -333,7 +334,7 @@ printf '%s\n' "$owner"
 
 def inline_claim():
     """Use the same receipt format for one-command writers without a provider."""
-    return _claim('$(cat /proc/sys/kernel/random/uuid | tr -d "-")', False) + """
+    return JOURNAL_GUARD + _claim('$(cat /proc/sys/kernel/random/uuid | tr -d "-")', False) + """
 unlock_picker() {
     rmdir "$lock/$owner" && rmdir "$lock"
 }
