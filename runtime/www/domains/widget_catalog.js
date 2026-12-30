@@ -37,6 +37,30 @@
        !lifecycle.widgets||typeof lifecycle.widgets!=='object'||Array.isArray(lifecycle.widgets))return null;
     return lifecycle.widgets;
   }
+  // Rebuild the downloadable document from fixed fields. Never serialize the
+  // receiver, its session or an arbitrary host diagnostic into a support report.
+  function legacyReview(report){
+    const source=report?.legacy_max;
+    if(source?.schema!=='ascent.legacy-max.v1'||source.recovery_allowed!==false||
+       !/^ascent_vrx_max_(wf|hf)$/i.test(report.receiver.device_name))return null;
+    const {state,reason}=source;
+    const reasons={legacy:'LEGACY_SHARED_LAYOUT',mixed:'UNVERIFIED_LAYOUT',unavailable:'INSPECTION_UNAVAILABLE'};
+    if(typeof state!=='string'||!Object.hasOwn(reasons,state)||reason!==reasons[state])return null;
+    const evidence={};
+    if(state!=='unavailable'){
+      for(const key of ['manifest_verified','startup_present','mirror_matches','independent_picker_present','mapster_receipt_present']){
+        const value=source.evidence?.[key];
+        if(typeof value!=='boolean')return null;
+        evidence[key]=value;
+      }
+      for(const key of ['engine','bridge','picker']){
+        const value=source.evidence?.[key];
+        if(!['legacy_path','absent','other','multiple'].includes(value))return null;
+        evidence[key]=value;
+      }
+    }
+    return {schema:'ascent.legacy-max.v1',state,reason,evidence,recovery_allowed:false};
+  }
   function compareVersions(a,b){
     const release=/^(\d+\.\d+\.\d+)(?:-([A-Za-z0-9.-]+))?$/;
     const left=release.exec(a.version),right=release.exec(b.version);
@@ -234,6 +258,69 @@
     const receiverNotice=node('p');
     const importedVersions=new Map(), desktopOnly=new Set(), observations=new Map(), incoming=new Map();
     let verifiedReport=null;
+    const recoveryBox=node('div');
+    let review=null;
+    function reviewing(id){
+      return (review?.state==='legacy'||review?.state==='mixed')&&(id==='picker'||id==='mapster');
+    }
+    function showRecovery(report){
+      review=legacyReview(report);
+      recoveryBox.replaceChildren();
+      recoveryBox.hidden=!review;
+      if(!review)return;
+      const summary={
+        legacy:'Mapster and Picker share an older installation. AC+ cannot verify the original release.',
+        mixed:'Mapster and Picker files do not match a single known installation.',
+        unavailable:'AC+ could not check for a shared Mapster and Picker installation.'
+      };
+      const message=node('p',summary[review.state],'notice warn');
+      message.setAttribute('role','status');
+      recoveryBox.appendChild(message);
+      const details=node('details');
+      details.appendChild(node('summary','Review Mapster and Picker recovery'));
+      details.appendChild(node('p',review.state==='unavailable'
+        ?'Check USB and Service Mode, then check again. If the problem persists, save the report for support.'
+        :'Save the report for support. Preserve the existing widgets, maps and settings before changing firmware. This version cannot migrate the shared files.'));
+      if(review.state!=='unavailable'){
+        const locations={legacy_path:'running from the shared folder',absent:'not running',
+          multiple:'multiple processes',other:'running from another location'};
+        const checks=node('ul');
+        for(const [name,key] of [['Mapster engine','engine'],['Runtime bridge','bridge'],['Picker overlay','picker']])
+          checks.appendChild(node('li',name+' · '+locations[review.evidence[key]]));
+        checks.appendChild(node('li',review.evidence.manifest_verified
+          ?'Five files match the local manifest.':'The five shared files could not be verified.'));
+        details.appendChild(checks);
+      }
+      details.appendChild(node('p','This diagnostic contains only installation checks. It omits device identifiers and cannot restore files.','muted'));
+      const text=JSON.stringify(review,null,2);
+      details.appendChild(node('pre',text));
+      recoveryBox.appendChild(details);
+      const bar=node('div',undefined,'toolbar');
+      const save=node('button','Save recovery report','secondary');
+      const retry=node('button','Check again','secondary');
+      const result=node('span');result.setAttribute('role','status');
+      const current=()=>!closed&&!receiverBusy&&verifiedReport===report;
+      save.type=retry.type='button';
+      retry.onclick=()=>{if(current())return refreshReceiver();};
+      save.onclick=()=>{
+        if(!current())return;
+        try{
+          const url=global.URL.createObjectURL(new global.Blob([text],{type:'application/json'}));
+          try{
+            const link=node('a');
+            link.href=url;
+            link.download='ascent-max-widget-recovery.json';
+            link.click();
+            result.textContent='Download requested. Nothing was uploaded.';
+          }finally{global.setTimeout(()=>global.URL.revokeObjectURL(url),1000);}
+        }catch{
+          details.open=true;
+          result.textContent='Download unavailable. Copy the report above.';
+        }
+      };
+      for(const item of [save,retry,result])bar.appendChild(item);
+      recoveryBox.appendChild(bar);
+    }
     function pendingUpgrade(id,observed){
       const pkg=incoming.get(id), report=verifiedReport;
       if(!pkg||!observed||!report||!sameReceiver(report.receiver,selectedTarget))return null;
@@ -275,7 +362,13 @@
       const showTracker=!['classic','pro'].includes(receiverFamily);
       const ids=new Set([...importedVersions.keys(),...observations.keys()]);
       if(!showTracker)ids.delete('tracker');
+      if(reviewing('mapster')){ids.add('mapster');ids.add('picker');}
       for(const id of [...ids].sort()){
+        if(reviewing(id)){
+          packageRow(titles[id],'—',review.state==='legacy'?'Legacy · Shared installation':'Unverified · Review required',
+            [],null,receiverRows,importedVersions.get(id)??'—');
+          continue;
+        }
         const observed=observations.get(id);
         if(observed?.importedOnly&&!importedVersions.has(id))continue;
         const fallback=desktopOnly.has(id)?'Desktop only':selectedTarget||connected?'Unknown':'Offline';
@@ -315,6 +408,7 @@
         ?'Receiver status is unavailable. Check the selected device and Service Mode.'
         :'Offline tools remain available in the sidebar. Connect a VRX to check installed widgets.';
       receiverBody.appendChild(receiverNotice);
+      receiverBody.appendChild(recoveryBox);
       const receiverTable=node('table');
       receiverTable.style.tableLayout='fixed';
       receiverTable.appendChild(packageHeader(true));
@@ -333,10 +427,10 @@
     }
     const labels={recover:'Resume',install:'Load',update:'Upgrade',rollback:'Roll back',unload:'Unload',show:'Show overlay',hide:'Hide overlay'};
     async function refreshReceiver(operation,afterImport){
-      if(!selectedTarget||closed||receiverBusy)return;
+      if(!selectedTarget||closed||receiverBusy||reviewing(operation?.widget_id))return;
       receiverBusy=true;
       const priorReport=verifiedReport;
-      verifiedReport=null;observations.clear();renderStatus();
+      verifiedReport=null;showRecovery(null);observations.clear();renderStatus();
       receiverNotice.textContent=operation?'Applying receiver widget change…':'Reading receiver widgets…';
       let actionProblem='',panelNotice='',restartRequired=false;
       try{
@@ -467,13 +561,13 @@
           actionProblem='The receiver restarted before the widget change could be verified.';
         onReceiverReport?.(report);
         const widgets=boundWidgets(report);
-        if(widgets)verifiedReport=report;
+        if(widgets){verifiedReport=report;showRecovery(report);}
         if(afterImport){
           const {id,version,original,report:prior}=afterImport;
           const row=widgets?.[id], update=row?.operations?.update;
           const offers=update?.available===true&&Array.isArray(update.offers)?update.offers.filter(
             entry=>entry?.receiver_payload_version===version&&typeof entry.release_id==='string'):[];
-          if(offers.length===1&&receiverBoot(prior)===bootId&&prior.receiver.device_id===report.receiver.device_id&&
+          if(!reviewing(id)&&offers.length===1&&receiverBoot(prior)===bootId&&prior.receiver.device_id===report.receiver.device_id&&
              Number.isSafeInteger(report.selection_epoch)&&report.selection_epoch===prior.selection_epoch&&
              row.receiver_state===original.receiver_state&&row.receiver_payload_version===original.receiver_payload_version){
             receiverBusy=false;
@@ -675,7 +769,7 @@
         }
         renderStatus();
         receiverNotice.textContent=[actionProblem,panelNotice].filter(Boolean).join(' ')||(restartRequired?'Restart the receiver to finish applying widget changes.':
-          mapsterNotice&&(!operation||operation.widget_id==='mapster')?mapsterNotice:
+          review?'':mapsterNotice&&(!operation||operation.widget_id==='mapster')?mapsterNotice:
           pickerState==='unknown'?'Picker status could not be verified.':
           operation?'Widget status verified.':receiverRows.children.length?'':'No receiver widgets found.');
       }catch(problem){

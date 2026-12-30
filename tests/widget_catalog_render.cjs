@@ -316,6 +316,73 @@ function mount(request, options={}){
  const receiver_session={receiver_id:'fixture-id',boot_id:bootId};
  const receiver={device_id:'fixture-id',device_name:'Ascent_VRX_max_WF',serial_number:'fixture',hardware:'fixture',firmware:'fixture'};
  {
+  const evidence={manifest_verified:true,startup_present:true,mirror_matches:true,
+    independent_picker_present:false,mapster_receipt_present:false,
+    engine:'legacy_path',bridge:'legacy_path',picker:'legacy_path'};
+  const shared={schema:'ascent.legacy-max.v1',state:'legacy',reason:'LEGACY_SHARED_LAYOUT',
+    recovery_allowed:false,evidence};
+  const response={ok:true,receiver,receiver_session,selection_epoch:3,installed_version:'2.10.20',
+    picker_inventory:{state:'Absent',load_available:true},
+    mapster_inventory:{ok:true,files_present:false,load_available:true}};
+  let report={...response,legacy_max:{...shared,debug:'private',evidence:{...evidence,serial:'private'}}};
+  const calls=[],files=[],revoked=[],clicks=[];
+  const view=mount(async(path,method)=>{calls.push([path,method]);return report;},
+    {advanced:false,selectedTarget:receiver,receiverFamily:'max'});
+  await flush();
+  assert(view.root.textContent.includes('Mapster and Picker share an older installation'));
+  assert.equal(walk(view.root).filter(n=>n.textContent==='Legacy · Shared installation').length,2);
+  assert(view.root.textContent.includes('2.10.20'));
+  assert(!view.root.textContent.includes('private'));
+  assert(!walk(view.root).some(n=>['Actions for Picker','Actions for Mapster'].includes(n.title)));
+  const save=button(view.root,'Save recovery report'),retry=button(view.root,'Check again');
+  assert(save&&retry);
+  save.onclick();
+  assert(view.root.textContent.includes('Download unavailable'));
+  const timeout=ctx.setTimeout;
+  ctx.setTimeout=fn=>fn();
+  ctx.Blob=Blob;
+  ctx.URL={createObjectURL:data=>{files.push(data);return 'blob:fixture';},
+           revokeObjectURL:url=>revoked.push(url)};
+  Element.prototype.click=function(){clicks.push([this.tagName,this.href,this.download]);};
+  save.onclick();
+  assert.deepEqual(clicks,[['a','blob:fixture','ascent-max-widget-recovery.json']]);
+  assert.deepEqual(revoked,['blob:fixture']);
+  assert.equal(files[0].type,'application/json');
+  assert.deepStrictEqual(JSON.parse(await files[0].text()),shared);
+  assert.equal(calls.length,1);
+  report={...response,legacy_max:{...shared,state:'mixed',reason:'UNVERIFIED_LAYOUT',
+    evidence:{...evidence,picker:'multiple',mirror_matches:false}}};
+  await retry.onclick();
+  assert(view.root.textContent.includes('Unverified · Review required'));
+  save.onclick();retry.onclick();
+  assert.equal(files.length,1);
+  assert.equal(calls.length,2);
+  report={...response,legacy_max:{...shared,state:'unavailable',reason:'INSPECTION_UNAVAILABLE',evidence:{}}};
+  await button(view.root,'Check again').onclick();
+  assert(view.root.textContent.includes('Check USB and Service Mode'));
+  const late=button(view.root,'Save recovery report');
+  view.page.close();
+  late.onclick();
+  assert.equal(files.length,1);
+  assert(calls.every(([path,method])=>path==='/api/widgets/manager/status'&&method==='GET'));
+  delete Element.prototype.click;delete ctx.Blob;delete ctx.URL;ctx.setTimeout=timeout;
+  for(const invalid of [
+   {legacy_max:{...shared,state:'clear',reason:'NO_LEGACY_EVIDENCE',evidence:{}}},
+   {legacy_max:{...shared,state:'mixed'}},
+   {legacy_max:{...shared,recovery_allowed:true}},
+   {legacy_max:{...shared,evidence:{...evidence,bridge:'private'}}},
+   {legacy_max:shared,receiver:{...receiver,serial_number:'different'}},
+   {legacy_max:shared,receiver_session:{...receiver_session,receiver_id:'different'}},
+   {legacy_max:shared,lifecycle:null}
+  ]){
+   const bad=mount(async()=>({...response,...invalid}),{advanced:false,selectedTarget:receiver});
+   await flush();
+   assert(!button(bad.root,'Save recovery report'));
+   bad.page.close();
+  }
+ }
+
+ {
   let reads=0;
   const view=mount(async(path,method)=>{
    assert.equal(method,'GET');
