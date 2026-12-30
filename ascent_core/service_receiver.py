@@ -2714,10 +2714,11 @@ fi""", 8)
             report['version'] = '1.2.0'
         return report
 
-    def _read_widget_session(self, enrollment, target, command, timeout, *, source_data=None):
+    def _read_widget_session(self, enrollment, target, command, timeout, *, source_data=None, limit=None):
         reply = self._transport._run_reviewed_widget_command(
             enrollment, command + '\nwidget_status_rc=$?; printf "BOOT_ID "; cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unavailable; exit "$widget_status_rc"',
-            timeout, **({'source_data': source_data} if source_data is not None else {}))
+            timeout, **({'source_data': source_data} if source_data is not None else {}),
+            **({'limit': limit} if limit is not None else {}))
         output = reply.get('stdout')
         boot = re.search(r'(?m)^BOOT_ID ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\n\Z',
                          output) if isinstance(output, str) else None

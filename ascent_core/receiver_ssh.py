@@ -1776,7 +1776,7 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
             raise AccessDenied('STREAM_STOCK_UNCONFIRMED')
         return data[:SIZE17], data[SIZE17:]
 
-    def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None):
+    def _run_reviewed_widget_command(self, enrollment, command, timeout, *, source_data=None, limit=None):
         """Execute one step already verified by the host-owned program registry.
 
         The reviewed command runs in a subshell whose exit status is emitted as a
@@ -1788,6 +1788,10 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
         sentinel), which is a genuine failure. A forking subshell ( ... ) is used so a
         command that `exec`s still returns to emit the sentinel.
         """
+        # Only bounded readback has an enlarged capture. Uploads keep their
+        # existing transfer rules and normal commands keep the 16 KiB ceiling.
+        if limit is not None and (type(limit) is not int or limit != 524288 or source_data is not None):
+            raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
         wrapped = ('( ' + command + '\n)\n__ac_rc=$?\n'
                    'printf "\\n%s%d\\n" ' + "'" + self._WIDGET_RC_SENTINEL + "'" + ' "$__ac_rc"\n')
         framed_upload = False
@@ -1833,7 +1837,7 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
                 if remaining <= 0:
                     raise AccessDenied('SSH_OBSERVATION_TIMEOUT')
                 code, output = self._capture([*args, delivery.launcher()], env, source=delivery,
-                                             timeout=remaining)
+                                             timeout=remaining, **({'limit': limit} if limit is not None else {}))
             if delivery.started:
                 break
             if code != 255 or output or attempt:
