@@ -1,5 +1,11 @@
 # Current status
 
+## AC+ 0.51.43 · local recovery review candidate
+
+Local scope on feature/max-legacy-recovery covers the MAX inventory and Widget Manager review (bef237e and dfb91cb), serial handback diagnostics (a58dbc1) and WebView2 GPU recovery (b448681). The legacy report exports only fixed categories. It cannot authorize removal, restore, installation or firmware changes. A shared layout requires separate ownership review and a tested rollback procedure before migration. The panel probe continues to withhold flash authorization when serial restoration is unverified. The desktop leaves the browser visible during WebView2 GPU recovery.
+
+The first host run encountered an unset ARM tool directory and outdated UI pins. Focused rechecks passed with the tool directory configured and the two reviewed changes pinned. Retain full test and installer results with the candidate. Hardware behavior, upgrade and rollback remain unqualified. Hold publication for operator acceptance.
+
 ## AC+ paired camera builds · 0.51.42 testing candidate
 
 The experimental workflow accepts separate camera and Normal Sky images for Z8, Z40 and Hub. The single-image workflow still requires the exact Normal Sky 19.2.14 base.
