@@ -82,6 +82,37 @@ static int upload(int action) {
   return action == LOAD || action == UPDATE || action == ROLLBACK;
 }
 
+static int display_ready(void) {
+  return !closing && strcmp(display_state(), "missing");
+}
+
+/* Resume may find either side of an interrupted exchange. Prefer the
+ * active copy. If it cannot start, the operator's request also identifies
+ * the only permitted fallback. Keep both until one is verified. */
+static int recover_pending(const struct request *r) {
+  if (r->current < 0)
+    return discard(STAGED, r->pending);
+  if (!display_ready())
+    return 0;
+  int selected = r->current, other = r->pending;
+  if (!inspect_worker()) {
+    if (!stop_worker() || !display_ready())
+      return 0;
+    if (!launch(selected)) {
+      if (!stop_worker() || !display_ready() ||
+          current_index(ACTIVE) != selected || current_index(STAGED) != other ||
+          !switch_worker(selected))
+        return 0;
+      selected = r->pending;
+      other = r->current;
+      if (!display_ready() || !launch(selected))
+        return 0;
+    }
+  }
+  return current_index(ACTIVE) == selected && running_release() == selected &&
+         inspect_worker() && display_ready() && discard(STAGED, other);
+}
+
 static int change(int fd, const struct request *r) {
   if (!check_store(0) || hidden() < 0 || current_index(ACTIVE) != r->current ||
       current_index(STAGED) != r->pending)
@@ -91,17 +122,8 @@ static int change(int fd, const struct request *r) {
     return 0;
   if (r->action == UNLOAD)
     return stop_worker() && discard(ACTIVE, r->current);
-  if (r->action == RECOVER && r->pending >= 0) {
-    /* A crash may have occurred on either side of the exchange. The
-     * pending file could be the last working release. Keep it until the
-     * current selection has actually started on a supported display. */
-    if (r->current >= 0 &&
-        (!strcmp(display_state(), "missing") ||
-         (!inspect_worker() && (!stop_worker() || !launch(r->current))) ||
-         !strcmp(display_state(), "missing")))
-      return 0;
-    return discard(STAGED, r->pending);
-  }
+  if (r->action == RECOVER && r->pending >= 0)
+    return recover_pending(r);
   if (!strcmp(display_state(), "missing"))
     return 0;
   if (r->action == HIDE || r->action == SHOW)

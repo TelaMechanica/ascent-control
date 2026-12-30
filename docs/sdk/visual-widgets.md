@@ -75,9 +75,13 @@ Hidden state survives replacement and unload.
 Uploads require unnamed temporary files, a same-filesystem link and atomic
 rename support in the widget store. The service verifies bytes before the
 first link. If those primitives are unavailable, loading fails and the active
-worker stays in place. Recovery after an interrupted replacement must check
-the selected worker before discarding the other copy. If neither can be
-verified, preserve both files for a reviewed repair. Shutdown signals only
+worker stays in place. Resume checks the active worker first. If it cannot
+start, the service can exchange it with the other reviewed copy identified
+in the request. Both files survive until a worker and the display are
+verified. If neither works, both copies remain available for repair.
+The reply and the fresh inventory must identify the same release.
+Resume discards a staged first install when there is no active release.
+Shutdown signals only
 the supervisor's own unreaped child, with a 500 ms grace period before
 forced termination and a second bounded wait for exit.
 

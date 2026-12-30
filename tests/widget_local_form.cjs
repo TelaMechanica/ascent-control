@@ -97,8 +97,30 @@ async function run(){
     assert.equal(controls('output')[0].textContent,'0%');
     assert.equal(toggle.checked,false);
     assert.equal(choice.value,'Unset');
+    // Commit a second set of values but lose the HTTP reply. A failed
+    // request must never be replayed with the old revision.
+    ctx.fetch=async(path,options)=>{
+      await local(path,options);
+      throw Error('lost acknowledgement');
+    };
+    await save.onclick();
+    assert(save.disabled);
+    assert(controls('p').some(el=>el.textContent.includes('discards unsaved changes')));
+    ctx.fetch=local;
+    ui.render();
+    controls('button').find(el=>el.textContent==='Reload saved settings').onclick();
+    await wait(()=>controls('input').length===2&&controls('input')[0]!==slider);
+    const [updated,enabled]=controls('input'),[selected]=controls('select');
+    assert.equal(updated.value,'0');
+    assert.equal(enabled.checked,false);
+    assert.equal(selected.value,'Unset');
+    updated.value='37';updated.oninput();
+    enabled.checked=true;enabled.onchange();
+    selected.value='B';selected.onchange();
+    await controls('button').find(el=>el.textContent==='Save simulation settings').onclick();
+    assert(controls('p').some(el=>el.textContent.startsWith('Saved on this computer')));
     assert.deepEqual(calls.filter(c=>c.path===paths+'simulation')
-      .map(c=>JSON.parse(c.body).action),['read','save']);
+      .map(c=>JSON.parse(c.body).action),['read','save','save','read','save']);
     return;
   }
   await open();

@@ -274,23 +274,87 @@ def test_publication_pressure_keeps_single_worker(host, continuous_display):
         host.call('unload','0.1.0','0.1.0')
 
 
-def test_interrupted_exchange_does_not_discard_last_working_payload(host):
-    one, _, unusable = host.payloads
+def interrupted_store(host, current, saved):
     with host.running():
         host.call()
         host.tick()
-        host.call('install','0.1.0',data=one)
+        host.call('install','0.1.0',data=host.payloads[0])
     pending, active = host.store/'transition', host.store/'worker'
-    active.rename(pending)
-    active.write_bytes(unusable)
-    active.chmod(0o500)
+    active.unlink()
+    for path, data in [(active, current), (pending, saved)]:
+        path.write_bytes(data)
+        path.chmod(0o500)
+    return active, pending
+
+
+def test_interrupted_first_install_is_discarded_without_running(host):
+    one, two, _ = host.payloads
+    active, pending = interrupted_store(host, two, one)
+    active.unlink()
+    with host.running():
+        assert host.call()[3:7] == ['interrupted','-',sha256(one).hexdigest(),'missing']
+        assert host.call('recover','0.1.0','-','0.1.0')[3:7] == ['absent','-','-','missing']
+        assert not active.exists() and not pending.exists() and not host.lease.exists()
+
+
+def test_interrupted_exchange_restores_only_verified_fallback(host, continuous_display):
+    one, _, unusable = host.payloads
+    active, pending = interrupted_store(host, unusable, one)
     with host.running():
         assert host.call()[3] == 'interrupted'
-        host.tick()
         host.call('recover','0.1.0','0.3.0','0.1.0',check=False)
         assert pending.read_bytes() == one
         assert active.read_bytes() == unusable
+        continuous_display()
+        recovered = host.call('recover','0.1.0','0.3.0','0.1.0')
+        assert recovered[3:7] == ['running',sha256(one).hexdigest(),'-','ready']
+        assert active.read_bytes() == one and not pending.exists()
+        host.call('unload','0.1.0','0.1.0')
+
+
+@pytest.mark.parametrize('lose_display', [False, True])
+def test_recovery_retains_both_on_failure_or_display_loss(host, continuous_display, lose_display):
+    one, two, _ = host.payloads
+    active, pending = interrupted_store(host, two, one)
+    with host.running():
         assert host.call()[3] == 'interrupted'
+        if lose_display:
+            host.tick()
+        else:
+            continuous_display()
+        (host.runtime/'stalled').touch()
+        host.call('recover','0.1.0','0.2.0','0.1.0',check=False)
+        assert (active.read_bytes(), pending.read_bytes()) == ((two, one) if lose_display else (one, two))
+        assert host.call()[3] == 'interrupted'
+        assert not host.lease.exists()
+
+
+def test_restart_during_fallback_rechecks_both_files(host, continuous_display):
+    one, _, bad = host.payloads
+    active, pending = interrupted_store(host, bad, one)
+    with subprocess.Popen([host.manager, 'serve', PROFILE], cwd=host.root) as daemon:
+        try:
+            until(lambda: (host.root/'run/manager.sock').is_socket())
+            assert host.call()[3] == 'interrupted'
+            continuous_display()
+            (host.runtime/'stalled').touch()
+            with subprocess.Popen([host.manager, 'outline', PROFILE, 'recover', '0.1.0', '0.3.0', '0.1.0'],
+                                  cwd=host.root, stdin=subprocess.DEVNULL) as job:
+                until(lambda: active.read_bytes() == one)
+                assert pending.read_bytes() == bad
+                daemon.kill()
+                daemon.wait(timeout=4)
+                assert job.wait(timeout=4)
+        finally:
+            if daemon.poll() is None:
+                daemon.kill()
+    (host.root/'run/manager.sock').unlink()
+    (host.runtime/'stalled').unlink()
+    with host.running():
+        assert host.call()[3] == 'interrupted'
+        until(host.ack.exists)
+        assert host.call('recover','0.3.0','0.1.0','0.3.0')[3] == 'running'
+        assert active.read_bytes() == one and not pending.exists()
 
 
 def test_stubborn_worker_recovers_after_stall(host, continuous_display):

@@ -117,6 +117,35 @@ function mount(request, options={}){
   }
   process.stdout.write('verified');return;
  }
+ if(process.argv[2]==='--vision-recover'){
+  const scenarios=JSON.parse(fs.readFileSync(0,'utf8')),actions=[];
+  for(const [before,after,expected,valid] of scenarios){
+    const writes=[];
+    const view=mount(async(path,method,body)=>{
+      if(path.endsWith('/manager/action')){
+        assert.equal(method,'POST');writes.push(body);return {ok:true};
+      }
+      assert.equal(path,'/api/widgets/manager/status');
+      return writes.length?after:before;
+    },{advanced:false,selectedTarget:before.receiver});
+    await flush();
+    const resume=button(view.root,'Resume '+expected);
+    assert(resume,view.root.textContent);
+    assert(!button(view.root,'Show overlay')&&!button(view.root,'Hide overlay'));
+    if(before.lifecycle.widgets.outline.receiver_state==='interrupted'){
+      assert(!button(view.root,'Unload'));
+    }
+    await resume.onclick();await flush();
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].action,'recover');
+    assert(view.root.textContent.includes(valid?'Widget status verified.':
+      'The receiver did not confirm the requested visual service state.'),view.root.textContent);
+    actions.push(writes[0]);
+    view.page.close();
+  }
+  process.stdout.write(JSON.stringify(actions));
+  return;
+ }
  if(process.argv[2]==='--vision-host'){
   const snapshots=JSON.parse(fs.readFileSync(0,'utf8')),actions=[];
   const view=mount(async(path,method,body)=>{

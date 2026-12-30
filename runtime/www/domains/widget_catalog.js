@@ -53,7 +53,9 @@
     const v=row?.vision;
     if(!v||row.receiver_state!==v.state)return 'Status unverified';
     if(v.state==='unknown')return visionReasons[v.reason]||'Status unverified';
-    if(v.state==='interrupted')return 'Interrupted · Resume to verify the active release';
+    if(v.state==='interrupted')return v.version?
+      'Interrupted · Resume tries the active release first, then the saved copy':
+      'Interrupted · Resume discards the incomplete installation';
     const display=({ready:'Renderer ready',submitted:'Outline submitted',hidden:'Overlay hidden',
       missing:'Display host unavailable'})[v.display];
     if(!display)return 'Status unverified';
@@ -532,7 +534,9 @@
             const verified=operation.action==='unload'?row?.receiver_state==='absent':
               operation.action==='recover'&&before.receiver_state==='interrupted'?
                 row?.receiver_state===(before.receiver_payload_version?'running':'absent')&&
-                  row.receiver_payload_version===before.receiver_payload_version&&
+                  (row.receiver_payload_version===before.receiver_payload_version||
+                    (before.receiver_payload_version&&row.receiver_payload_version===before.vision.pending&&
+                      before.vision.pending===operation.version))&&
                   (!before.receiver_payload_version||['ready','submitted','hidden'].includes(row.vision?.display)):
               row?.receiver_state==='running'&&row.receiver_payload_version===operation.version&&
                 (operation.action!=='hide'||row.vision?.display==='hidden')&&

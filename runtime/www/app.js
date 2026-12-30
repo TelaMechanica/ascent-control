@@ -851,6 +851,14 @@ function visualSimulationPanel(view){
   status.setAttribute('role','status');status.textContent='Reading saved settings…';
   section.appendChild(title);section.appendChild(note);section.appendChild(status);
   const fields=view.vision.simulation;
+  const reloadButton=label=>{
+    const retry=document.createElement('button');
+    retry.type='button';retry.className='secondary';retry.textContent=label;
+    retry.onclick=()=>{
+      if(section.isConnected)section.replaceWith(visualSimulationPanel(view));
+    };
+    section.appendChild(retry);
+  };
   const request=async(action,extra={})=>{
     const body={action,id:view.id,sha256:view.digest,...extra};
     try{return await fetchJson('/api/widgets/packages/simulation',true,12000,'Settings unavailable.',{
@@ -860,12 +868,7 @@ function visualSimulationPanel(view){
   void request('read').then(result=>{
     if(!result?.ok||!result.values){
       status.textContent='Cannot verify the saved profile.';
-      const retry=document.createElement('button');
-      retry.type='button';retry.className='secondary';retry.textContent='Retry settings';
-      retry.onclick=()=>{
-        if(section.isConnected)section.replaceWith(visualSimulationPanel(view));
-      };
-      section.appendChild(retry);
+      reloadButton('Retry settings');
       return;
     }
     let revision=result.revision;
@@ -923,7 +926,11 @@ function visualSimulationPanel(view){
       if(saved?.ok&&saved.revision){
         revision=saved.revision;
         status.textContent='Saved on this computer for simulation.';
-      }else status.textContent='Could not save. Reopen the widget to check for changes.';
+      }else{
+        status.textContent='Save unconfirmed. Reloading discards unsaved changes and reads the saved settings.';
+        reloadButton('Reload saved settings');
+        return;
+      }
       setBusy(false);
     };
     const actions=document.createElement('div');actions.className='toolbar';

@@ -166,9 +166,10 @@ def _verified_result(before, after, action, wanted):
     if action == 'unload':
         return after['state'] == 'absent'
     if action == 'recover' and before.get('pending'):
-        return (after['version'] == before['version'] and
-                (after['state'] == 'absent' if not before['version'] else
-                 after['state'] == 'running' and after.get('display') in DISPLAYS))
+        if not before['version']:
+            return after['state'] == 'absent' and after['version'] is None
+        return (after['state'] == 'running' and after.get('display') in DISPLAYS
+                and after['version'] in (before['version'], before['pending']))
     return (after['state'] == 'running' and after['version'] == wanted.version
             and after['display'] in DISPLAYS
             and (action not in ('show', 'hide') or
@@ -229,7 +230,8 @@ def manage(service, target, reviewed_target, boot, widget, action, release_id, l
         # Never replay a mutation on an ambiguous reply. Evidence comes from
         # another inventory reading in the same enrollment and boot.
         after = invoke(status)
-        if not all(_verified_result(before, item, action, wanted) for item in (applied, after)):
+        if (applied.get('version') != after.get('version')
+                or not all(_verified_result(before, item, action, wanted) for item in (applied, after))):
             raise AccessDenied('VISION_CHANGE_UNVERIFIED')
         return after
 

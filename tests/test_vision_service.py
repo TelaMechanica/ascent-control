@@ -209,9 +209,42 @@ def test_install_update_rollback_interruption_and_missing_display(tmp_path, monk
     interrupted = f'interrupted {old.worker_sha256} {new.worker_sha256} ready - 0 0'
     s.replies.extend([interrupted, s.running, s.running])
     assert s.call('recover', release_id=new.release_id(WF))['version'] == old.version
+    s.replies.extend([interrupted, live, live])
+    assert s.call('recover', release_id=new.release_id(WF))['version'] == new.version
+    s.replies.extend([interrupted, live, s.running])
+    with pytest.raises(AccessDenied, match='VISION_CHANGE_UNVERIFIED'):
+        s.call('recover', release_id=new.release_id(WF))
     lost = f'runtime_unavailable {old.worker_sha256} - missing - 0 0'
     s.replies.extend([lost, MISSING, MISSING])
     assert s.call('unload')['state'] == 'absent'
+
+
+def test_browser_resume_interrupted_or_stopped_visual_worker(monkeypatch, tmp_path):
+    from runtime import dev_harness as host
+    a, b = sample(), sample(version='0.2.0', worker=HEADER + b'b')
+    s = Station(monkeypatch, tmp_path, a, b)
+    old, new = a[0], b[0]
+    interrupted = f'interrupted {new.worker_sha256} {old.worker_sha256} ready - 0 0'
+    pending = f'interrupted - {old.worker_sha256} ready - 0 0'
+    stopped = f'runtime_unavailable {old.worker_sha256} - ready - 0 0'
+    other = s.running.replace(old.worker_sha256, new.worker_sha256)
+    scenarios = [(interrupted, s.running, True), (interrupted, other, True),
+                 (pending, ABSENT, True), (stopped, s.running, True),
+                 (interrupted, ABSENT, False), (stopped, other, False)]
+    result = subprocess.run(['node', 'tests/widget_catalog_render.cjs', '--vision-recover'],
+                            input=json.dumps([(s.report(x), s.report(y), old.version, ok)
+                                              for x, y, ok in scenarios]),
+                            cwd=ROOT, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    monkeypatch.setattr(host, '_receiver_service', lambda: s.service)
+    monkeypatch.setattr(host.local_settings, 'widget_library_root', lambda: s.folder)
+    monkeypatch.setattr(s.service, 'widget_manager_session', lambda **_: (s.binding, s.session))
+    for (before, after, ok), body in zip(scenarios, json.loads(result.stdout), strict=True):
+        assert body['widget_id'] == 'outline' and body['release_id'] == old.release_id(WF)
+        assert body['action'] == 'recover' and body['confirm'] is True
+        s.replies.extend([before, after, after])
+        assert host.netrunner_widget_action(body)['ok'] is ok
+    assert not s.replies and all(data is None for _, data in s.calls)
 
 
 def test_runtime_capabilities_and_missing_renderer(station):
