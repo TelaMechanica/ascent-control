@@ -207,7 +207,8 @@ def _inspect_archive(source, *, include_view=False):
                 raise PackageInvalid('Unsupported SDK/schema')
             if not isinstance(manifest['id'], str) or not re.fullmatch(r'[a-z][a-z0-9-]{2,63}', manifest['id']):
                 raise PackageInvalid('Invalid widget identity')
-            if manifest['id'] in {'tracker', 'mapster', 'picker', 'netrunner'}:
+            from .vision_widget import FAMILIES
+            if manifest['id'] in {'tracker', 'mapster', 'picker', 'netrunner', *FAMILIES}:
                 raise PackageInvalid('Reserved built-in widget identity')
             if not valid_release_version(manifest['version']):
                 raise PackageInvalid('Expected a numeric major.minor.patch release')

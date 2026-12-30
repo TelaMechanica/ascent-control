@@ -2709,8 +2709,9 @@ fi""", 8)
         return report
 
     def _read_widget_session(self, enrollment, target, command, timeout, *, source_data=None):
+        from .receiver_ssh import widget_session_command
         reply = self._transport._run_reviewed_widget_command(
-            enrollment, command + '\nwidget_status_rc=$?; printf "BOOT_ID "; cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unavailable; exit "$widget_status_rc"',
+            enrollment, widget_session_command(command),
             timeout, **({'source_data': source_data} if source_data is not None else {}))
         output = reply.get('stdout')
         boot = re.search(r'(?m)^BOOT_ID ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\n\Z',
@@ -4360,6 +4361,17 @@ echo NETRUNNER_STARTUP_SAVED
         if target.binding != self._selector.capture().binding:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         return _max_storage_report(reply)
+
+    def vision_widget_operation(self, *, reviewed_target, boot_id, widget_id,
+                                action='status', release_id=None, library=None):
+        """A bound, explicit operation on a previously provisioned visual host."""
+        from . import vision_service
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return vision_service.manage(self, target, reviewed_target, boot_id, widget_id,
+                                     action, release_id, library)
 
     def tracker_inventory(self, *, reviewed_target, boot_id):
         """Bind a release observation to the selected generation and receiver boot."""

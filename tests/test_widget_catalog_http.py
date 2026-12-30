@@ -835,9 +835,10 @@ def test_automatic_imports_only_newest_verified_download_without_conflicts():
             for row in json.loads(bench.station_catalog())['releases']]
     newest = {widget: max((r for r in rows if r['id'] == widget),
                           key=lambda r: bench.station_version_key(r['version']))
-              for widget in ('picker', 'tracker', 'mapster', 'netrunner')}
+              for widget in bench.widget_release_catalog.WIDGETS}
     plan = bench.automatic_imports(rows[::-1] + rows, [])
-    assert len(plan) == 4
+    assert {'picker', 'tracker', 'mapster', 'netrunner'} <= newest.keys()
+    assert len(plan) == len(newest)
     assert {r['name'] for r in plan} == {r['name'] for r in newest.values()}
     for row in newest.values():
         assert {k: row[k] for k in ('name', 'source', 'sha256')} in plan

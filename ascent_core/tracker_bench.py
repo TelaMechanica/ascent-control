@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
-from . import reviewed_views, widget_release_catalog
+from . import reviewed_views, vision_registry, vision_widget, widget_release_catalog
 from .receiver_profiles import resolve_receiver_profile
 from .widget_catalog_io import open_folder
 from .widget_catalog import _inspect, _safe_name
@@ -30,7 +30,8 @@ OPTIONAL_VERSION = '0.2.2'
 OPTIONAL_PACKAGE = f'ascent-tracker-{OPTIONAL_VERSION}.zip'
 DUAL_VERSION = '0.2.1'
 DUAL_PACKAGE = f'ascent-tracker-{DUAL_VERSION}.zip'
-STATION_CATALOG_SHA256 = 'd0d28380577552823ef7696155506cc6be6116effb5f95e7ca0c23fb2c2609af'
+STATION_CATALOG_SHA256 = (vision_registry.CATALOG_SHA256 or
+                          'd0d28380577552823ef7696155506cc6be6116effb5f95e7ca0c23fb2c2609af')
 STATUS_DESKTOP_BUNDLES = (STATUS_DESKTOP_BUNDLE, PREVIOUS_STATUS_BUNDLE)
 HOME_PROVIDERS = (*STATUS_DESKTOP_BUNDLES, STATION_PACKAGE, DUAL_PACKAGE, OPTIONAL_PACKAGE, FIELD_PACKAGE)
 HOME_DESKTOP_BUNDLE = 'ascent-tracker-home-view-d6d41a0.zip'
@@ -152,6 +153,9 @@ def manager_release_supported(widget, action, release_id):
     A catalog entry alone does not add a transport, platform variant or grant.
     Retained pre-catalog generations have explicitly bounded recovery operations.
     """
+    if isinstance(widget, str) and widget in vision_widget.FAMILIES:
+        from . import vision_service
+        return vision_service.supported(widget, action, release_id)
     if widget == 'mapster' and isinstance(release_id, str):
         from .mapster_status import CLASSIC_RELEASES, INDUSTRIAL_PACKAGE, INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE
         if release_id in (INDUSTRIAL_START, INDUSTRIAL_RELEASE, SHARED_RELEASE):
@@ -625,6 +629,9 @@ def _unified_widget(data, name, pins, *, prepare_netrunner=None):
 def _package(folder, name, pins, budget, *, prepare_netrunner=None):
     if not isinstance(name, str) or not _safe_name(name) or not name.lower().endswith('.zip'):
         raise ValueError('Invalid widget ZIP name')
+    if name in vision_widget.RELEASES:
+        data = folder.read(name, folder.stat(name), min(MAX_CONSOLIDATED_BYTES, budget))
+        return data, vision_widget.describe(data, name), None
     release = pins.get(name[:-4])
     monitor = reviewed_views.REVIEWS.get(name)
     pin = BUNDLES.get(name)
@@ -751,6 +758,8 @@ def receiver_lifecycle(report, packages):
              and isinstance(unit, str) and bool(unit.strip()) and unit == receiver.get('device_id'))
     profile = resolve_receiver_profile(receiver.get('device_name'), receiver.get('firmware')) if bound else {}
     family = profile.get('family')
+    from . import vision_service
+    vision_service.lifecycle(widget, widgets, report, packages, bound)
     installed = report.get('installed_version')
     netrunner_state = 'unknown'
     valid_observation = bound and family in ('classic', 'max', 'pro')
@@ -1057,6 +1066,8 @@ def discover(roots, pins, *, rejected=None):
         return _netrunner_flat_archives(bundle, pins)
 
     def package_versions():
+        for release in vision_widget.RELEASES.values():
+            yield release.name, release.widget, release.version
         specs = ((name, spec[0], spec[1]) for name, spec in UNIFIED_WIDGET_SPECS.items())
         yield from specs
         for name, (version, _) in BUNDLES.items():
@@ -1070,6 +1081,7 @@ def discover(roots, pins, *, rejected=None):
         families.setdefault(widget, []).append((tuple(map(int, version.split('.'))), name))
     rows = []
     reviewed = set(BUNDLES) | set(RECEIVER_BUNDLES) | UNIFIED_WIDGETS | set(reviewed_views.REVIEWS) | {key + '.zip' for key in pins}
+    reviewed.update(vision_widget.RELEASES)
     for source, path in roots.items():
         try:
             with open_folder(path) as folder, folder.entries() as entries:
@@ -1111,7 +1123,11 @@ def discover(roots, pins, *, rejected=None):
                     except (ValueError, PackageInvalid):
                         # Keep invalid packages out of the sidebar and all executable offers.
                         # Report only filenames from the fixed host release catalog.
-                        if rejected is not None and name in STATION_PACKAGES.values():
+                        if rejected is not None and name in vision_widget.RELEASES:
+                            release = vision_widget.RELEASES[name]
+                            rejected.append(dict(id=release.widget, name=name, version=release.version,
+                                                 source=source, reason='package_verification_failed'))
+                        elif rejected is not None and name in STATION_PACKAGES.values():
                             rejected.append(dict(id='tracker', name=name, version=BUNDLES[name][0],
                                                  source=source, reason='package_verification_failed'))
                         elif rejected is not None and name in UNIFIED_WIDGET_SPECS:
@@ -1454,7 +1470,10 @@ def import_candidate(roots, library, source, name, pins, *, expected_sha256=None
 def import_retained(store, library, name, expected_sha256, pins):
     """Restore through the same adapter and component checks as a local import."""
     _, data = store.snapshot(name, expected_sha256)
-    if name in STATION_PACKAGES.values():
+    if name in vision_widget.RELEASES:
+        vision_widget.verify(data, name)
+        derived = None
+    elif name in STATION_PACKAGES.values():
         _station_home(data, name)
         derived = None
     elif name in UNIFIED_WIDGETS:

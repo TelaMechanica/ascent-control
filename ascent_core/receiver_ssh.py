@@ -180,6 +180,12 @@ def netrunner_writer_guard(root):
     return f'test "$(readlink -f {parent})" = {parent}; exec 9<{parent}; flock -n 9'
 
 
+def widget_session_command(command):
+    """Use identical framing for receiver session replies and upload admission."""
+    return (command + '\nwidget_status_rc=$?; printf "BOOT_ID "; cat /proc/sys/kernel/random/boot_id '
+            '2>/dev/null || echo unavailable; exit "$widget_status_rc"')
+
+
 def netrunner_boot_guard(expected_boot_id):
     """Check the boot inside each SSH command before its first side effect."""
     if expected_boot_id is None:
@@ -1795,6 +1801,7 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
             from .netrunner_card import verified_upload
             from .netrunner_usb import verified_upload as verified_usb_upload
             from .panel_status import verified_upload as verified_panel_upload
+            from .vision_service import verified_upload as verified_visual_upload
             from .service_dependencies import verified_mirror
             from .mapster_lifecycle import verified_engine_transfer, verified_platform_transfer
             from .mapster_shared import verified_engine_transfer as verified_shared_transfer, verified_upgrade
@@ -1806,6 +1813,7 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
                              or verified_platform_transfer(command, source_data) or verified_upgrade(command, source_data)
                              or verified_upload(command, source_data)
                              or verified_usb_upload(command, source_data)
+                             or verified_visual_upload(command, source_data)
                              or verified_panel_upload(command, source_data))
             if (len(source_data) > 8192 and not framed_upload and not verified_mirror(source_data)
                     and not verified_engine_transfer(command, source_data)

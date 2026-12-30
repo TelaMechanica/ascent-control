@@ -1,0 +1,33 @@
+#ifndef ASCENT_VISION_SERVICE_H
+#define ASCENT_VISION_SERVICE_H
+#include "paths.h"
+#include <stddef.h>
+#define ACTIVE VISION_STORE "/worker"
+#define STAGED VISION_STORE "/transition"
+#define MAX_WORKER (2 * 1024 * 1024)
+#define MAX_REPLY 256
+
+/* Ordered by release version. Each executable digest identifies exactly one
+ * release. The host bundle checks these pins against the desktop registry. */
+struct release {
+  const char *version;
+  size_t bytes;
+  const char *sha;
+};
+extern const struct release releases[];
+extern const size_t release_count;
+/* An index is nonnegative, -1 is absent, -2 is invalid. */
+int release_index(const char *version);
+int current_index(const char *path);
+int check_store(int create);
+int stage(int fd, int wanted);
+int switch_worker(int current);
+int discard(const char *path, int expected);
+int write_all(int fd, const void *data, size_t size);
+int launch(int expected);
+int stop_worker(void);
+int inspect_worker(void);
+int running_release(void);
+const char *display_state(void);
+int report(char *line, const char *profile);
+#endif

@@ -1,0 +1,283 @@
+"""First-party receiver visual service. No desktop program from a package runs here."""
+from hashlib import sha256
+import re
+
+from . import vision_registry, vision_widget
+from .receiver_profiles import MAX_HF_NORMAL, MAX_WF_NORMAL, widget_dependency_plan
+from .receiver_ssh import check_netrunner_boot_reply, netrunner_boot_guard, widget_session_command
+from .service_access import AccessDenied
+
+
+HOST = '/usrdata/ascent/runtime/vision-v1/visionctl'
+HOST_SHA256 = vision_registry.SERVICE_SHA256
+UPLOAD = ('install', 'update', 'rollback')
+ACTIONS = (*UPLOAD, 'unload', 'recover')
+_FIRMWARE = ('Ascent_VRX_Max_19_2_14', 'Ascent_VRX_Max_19_2_17')
+_STATUS = re.compile(
+    r'vision-v1 ([a-z][a-z0-9-]{2,31}) (vrx\.max\.(?:wf|hf)) (absent|running|runtime_unavailable|interrupted) '
+    r'([0-9a-f]{64}|-) ([0-9a-f]{64}|-) (missing|ready|submitted) '
+    r'(waiting|paused|unsupported|stale|searching|offset|centered|-) '
+    r'(0|[1-9][0-9]{0,19}) (0|[1-9][0-9]{0,19})\n')
+
+
+def profile(receiver):
+    name, hardware = receiver.get('device_name'), receiver.get('hardware')
+    serial, firmware = receiver.get('serial_number'), receiver.get('firmware')
+    if (not isinstance(serial, str) or not serial.strip() or not isinstance(name, str)
+            or not name.isascii() or firmware not in _FIRMWARE):
+        return None
+    for model, board in (MAX_WF_NORMAL, MAX_HF_NORMAL):
+        if (name.lower(), hardware) == (model.lower(), board):
+            return (widget_dependency_plan(model, hardware, firmware) or {}).get('definition_id')
+    return None
+
+
+def registered(widget):
+    """Both the installed adapter and the authenticated catalog must agree."""
+    from . import tracker_bench
+    rows = tracker_bench._catalog_rows(tracker_bench.manager_catalog())
+    return {r.version: r for r in vision_widget.RELEASES.values()
+            if r.widget == widget and any(r.matches(row) for row in rows)}
+
+
+def _rank(release):
+    return tuple(map(int, release.version.split('.')))
+
+
+def _transition(action, wanted, current, pending):
+    if action == 'status':
+        return wanted is current is pending is None
+    if not wanted:
+        return False
+    if action == 'recover':
+        return wanted == (pending or current)
+    if pending:
+        return False
+    if action == 'install':
+        return current is None
+    if not current:
+        return False
+    return ((action == 'update' and _rank(wanted) > _rank(current))
+            or (action == 'rollback' and _rank(wanted) < _rank(current))
+            or (action == 'unload' and wanted == current))
+
+
+def supported(widget, action, release_id):
+    if action not in ACTIONS or not isinstance(release_id, str):
+        return False
+    choices = tuple(registered(widget).values())
+    return any(release_id == item.release_id(target)
+               and any(_transition(action, item, current, None) for current in (None, *choices))
+               for item in choices for target in vision_widget.PROFILES)
+
+
+def command(boot, widget, target, action='status', wanted=None, current=None, pending=None):
+    """Construct from typed host choices only. The service owns all receiver paths."""
+    if (not boot or not HOST_SHA256 or widget not in vision_widget.FAMILIES
+            or target not in vision_widget.PROFILES
+            or any(r is not None and (r.widget != widget or vision_widget.RELEASES.get(r.name) != r)
+                   for r in (wanted, current, pending))
+            or not _transition(action, wanted, current, pending)):
+        raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
+    versions = ' '.join(r.version if r else '-' for r in (wanted, current, pending))
+    return netrunner_boot_guard(boot) + f"""(
+tool={HOST}
+if [ ! -e "$tool" ] && [ ! -L "$tool" ]; then
+    echo vision-host-unavailable
+    exit 0
+fi
+test -f "$tool" && test -x "$tool" && test "$(readlink -f "$tool")" = "$tool" || exit 5
+sum=$(sha256sum "$tool") || exit 5
+test "${{sum%% *}}" = {HOST_SHA256} || exit 5
+"$tool" {widget} {target} {action} {versions}
+)"""
+
+
+def verified_upload(script, data):
+    """The SSH large-input exception accepts one exact job and its expected worker."""
+    if not isinstance(data, bytes) or not isinstance(script, str) or HOST not in script:
+        return False
+    match = re.search(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', script)
+    if not match:
+        return False
+    for widget in vision_widget.FAMILIES:
+        choices = tuple(registered(widget).values())
+        for wanted in choices:
+            if len(data) != wanted.worker_bytes or sha256(data).hexdigest() != wanted.worker_sha256:
+                continue
+            for target in vision_widget.PROFILES:
+                for action in UPLOAD:
+                    for prior in (None, *choices):
+                        if _transition(action, wanted, prior, None) and script == widget_session_command(
+                                command(match[0], widget, target, action, wanted, prior)):
+                            return True
+    return False
+
+
+def _parse(text, widget, target):
+    if text == 'vision-host-unavailable\n':
+        return {'profile': target, 'state': 'unknown', 'reason': 'vision_host_unavailable'}
+    match = _STATUS.fullmatch(text) if isinstance(text, str) else None
+    if not match or match[1] != widget or match[2] != target:
+        raise AccessDenied('VISION_STATUS_UNVERIFIED')
+    state, active, pending, display, worker, samples, outlines = match.groups()[2:]
+    samples, outlines = int(samples), int(outlines)
+    known = {r.worker_sha256: r.version for r in registered(widget).values()}
+    known['-'] = None
+    if (active not in known or pending not in known
+            or (state == 'interrupted') != (pending != '-')
+            or (state in ('running', 'runtime_unavailable') and active == '-')
+            or (state == 'absent' and active != '-')
+            or (state == 'running' and worker == '-')
+            or (worker != '-' and (active == '-' or state == 'runtime_unavailable'))
+            or (worker == '-' and (samples or outlines or display == 'submitted'))
+            or (worker in ('centered', 'offset') and not outlines)
+            or outlines > samples or samples >= 2**64):
+        raise AccessDenied('VISION_STATUS_UNVERIFIED')
+    return dict(profile=target, state=state, version=known[active], pending=known[pending],
+                worker=None if worker == '-' else worker, display=display,
+                samples=samples, outlines=outlines)
+
+
+def _permitted(observation, action, wanted):
+    state = observation['state']
+    if state == 'unknown':
+        return False
+    if state == 'interrupted':
+        return action == 'recover' and wanted.version == observation['pending']
+    if action == 'unload':
+        return state in ('running', 'runtime_unavailable') and wanted.version == observation['version']
+    if observation.get('display') not in ('ready', 'submitted'):
+        return False
+    if action == 'recover':
+        return state == 'runtime_unavailable' and wanted.version == observation['version']
+    return ((action == 'install' and state == 'absent') or
+            (action in ('update', 'rollback') and state == 'running'))
+
+
+def _verified_result(before, after, action, wanted):
+    if after['state'] in ('unknown', 'interrupted'):
+        return False
+    if action == 'unload':
+        return after['state'] == 'absent'
+    if action == 'recover' and before.get('pending'):
+        return after['version'] == before['version']
+    return (after['state'] == 'running' and after['version'] == wanted.version
+            and after['display'] in ('ready', 'submitted'))
+
+
+def manage(service, target, reviewed_target, boot, widget, action, release_id, library):
+    """Revalidate the requested transition inside the selected enrollment and read back."""
+    binding, receiver = reviewed_target
+    model = profile(receiver)
+    if widget not in vision_widget.FAMILIES or model not in vision_widget.PROFILES:
+        raise AccessDenied('VISION_PROFILE_UNSUPPORTED')
+    if not boot:
+        raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+    choices = registered(widget)
+    wanted = next((r for r in choices.values() if r.release_id(model) == release_id), None)
+    if ((action == 'status' and release_id is not None)
+            or (action != 'status' and (not wanted or not supported(widget, action, release_id)))):
+        raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
+
+    def check():
+        service._require()
+        enrollment.check()
+        selected = service._selector.capture()
+        if (selected.binding, service._widget_target_document(selected)) != reviewed_target:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+
+    def invoke(script, data=None):
+        check()
+        reply, observed = service._read_widget_session(
+            enrollment, target, script, 20 if data else 12, source_data=data)
+        check()
+        check_netrunner_boot_reply(reply.get('stdout'))
+        if observed.get('boot_id') != boot:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if observed.get('receiver_id') != binding.receiver_identity:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if reply.get('rc') != 0:
+            raise AccessDenied('VISION_STATUS_UNVERIFIED')
+        return _parse(reply.get('stdout'), widget, model)
+
+    with service.enrolled(target, key_type=None) as enrollment:
+        status = command(boot, widget, model)
+        before = invoke(status)
+        if action == 'status':
+            return before
+        current, pending = choices.get(before.get('version')), choices.get(before.get('pending'))
+        if (not _permitted(before, action, wanted)
+                or not _transition(action, wanted, current, pending)):
+            raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
+        data = None
+        if action in UPLOAD:
+            if library is None:
+                raise AccessDenied('VISION_PACKAGE_REQUIRED')
+            data = vision_widget.read_worker(library, wanted, model)
+        script = command(boot, widget, model, action, wanted, current, pending)
+        applied = invoke(script, data)
+        # Never replay a mutation on an ambiguous reply. Evidence comes from
+        # another inventory reading in the same enrollment and boot.
+        after = invoke(status)
+        if not all(_verified_result(before, item, action, wanted) for item in (applied, after)):
+            raise AccessDenied('VISION_CHANGE_UNVERIFIED')
+        return after
+
+
+def lifecycle(add, widgets, report, packages, bound):
+    """Project fixed release offers. Recheck every condition again when clicked."""
+    from .widget_sdk import PackageInvalid
+    session = report.get('receiver_session')
+    model = profile(report['receiver']) if bound else None
+    for name in vision_widget.FAMILIES:
+        rows = [p for p in packages if p.get('id') == name and p.get('kind') == 'unified'
+                and p.get('source') == 'library']
+        obs = (report.get('vision_inventory') or {}).get(name)
+        if not isinstance(obs, dict):
+            obs = {}
+        if not rows and not obs.get('version') and not obs.get('pending'):
+            continue
+        if (not bound or model not in vision_widget.PROFILES or obs.get('profile') != model
+                or obs.get('state') not in ('running', 'absent', 'runtime_unavailable', 'interrupted')):
+            reason = ('receiver_state_unverified' if not bound else
+                      'vision_profile_unsupported' if not model else obs.get('reason', 'vision_status_unverified'))
+            obs = {'state': 'unknown', 'reason': reason}
+        try:
+            choices = registered(name)
+        except (OSError, PackageInvalid):
+            choices = {}
+            obs = {'state': 'unknown', 'reason': 'vision_catalog_unavailable'}
+        offers, importable = [], []
+        current, pending = choices.get(obs.get('version')), choices.get(obs.get('pending'))
+        for release in sorted(choices.values(), key=_rank, reverse=True):
+            available = any(p.get('name') == release.name and p.get('sha256') == release.package_sha256
+                            and p.get('version') == release.version for p in rows)
+            for action in ACTIONS:
+                if not (_permitted(obs, action, release) and _transition(action, release, current, pending)):
+                    continue
+                if action in UPLOAD and not available:
+                    if action == 'update':
+                        importable.append(release.version)
+                    continue
+                offers.append(dict(action=action, version=release.version, id=release.release_id(model)))
+        add(name, obs['state'], obs.get('version'), offers, extra_actions=('recover',))
+        item = widgets[name]
+        item['vision'] = obs
+        if importable:
+            item['importable_upgrades'] = importable
+        live = None
+        if (bound and type(session.get('observed_at_unix_ms')) is int
+                and session['observed_at_unix_ms'] >= 0):
+            live = session
+        operations = {}
+        for key, action in item['operations'].items():
+            allowed = bool(live and action['available'])
+            if not allowed:
+                reason = 'receiver_state_unverified' if not live else obs.get('reason', action['reason'])
+                if live and obs.get('display') == 'missing' and key in ('load', 'update', 'rollback'):
+                    reason = 'vision_renderer_unavailable'
+                action.update(available=False, offers=[], reason=reason)
+            operations['vision.' + key] = {'available': allowed, 'reason': action['reason']}
+        item['runtime_capabilities'] = {'schema': 'ascent.widget.runtime-capabilities.v1',
+                                        'receiver_session': live, 'operations': operations}

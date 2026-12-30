@@ -1,0 +1,259 @@
+/* Max receiver management endpoint for a reviewed shared host build.
+ * Both ends run this same pinned program. The worker never handles credentials
+ * or commands. Only the local endpoint accepts the six fixed request fields.
+ */
+#define _GNU_SOURCE
+#include "service.h"
+#include <errno.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
+
+static volatile sig_atomic_t closing;
+static const struct sockaddr_un address = {.sun_family = AF_UNIX,
+                                           .sun_path = VISION_SOCKET};
+static void stop(int sig) {
+  (void)sig;
+  closing = 1;
+}
+
+enum action { STATUS, LOAD, UPDATE, ROLLBACK, UNLOAD, RECOVER };
+static const char *const actions[] = {"status",   "install", "update",
+                                      "rollback", "unload",  "recover"};
+
+struct request {
+  int32_t v, profile, action, wanted, current, pending;
+};
+_Static_assert(sizeof(struct request) == 24, "local request layout");
+
+static int target(const char *profile) {
+  return !strcmp(profile, "vrx.max.wf")   ? 1
+         : !strcmp(profile, "vrx.max.hf") ? 2
+                                          : 0;
+}
+
+static int valid(const struct request *r) {
+  if (r->v != 1 || (r->profile != 1 && r->profile != 2) || r->wanted < -1 ||
+      r->current < -1 || r->pending < -1 || r->wanted >= (int)release_count ||
+      r->current >= (int)release_count || r->pending >= (int)release_count)
+    return 0;
+  if (r->action == STATUS)
+    return r->wanted == -1 && r->current == -1 && r->pending == -1;
+  if (r->wanted < 0)
+    return 0;
+  if (r->action == RECOVER)
+    return r->wanted == (r->pending >= 0 ? r->pending : r->current);
+  if (r->pending != -1)
+    return 0;
+  if (r->action == LOAD)
+    return r->current == -1;
+  if (r->current < 0)
+    return 0;
+  return (r->action == UPDATE && r->wanted > r->current) ||
+         (r->action == ROLLBACK && r->wanted < r->current) ||
+         (r->action == UNLOAD && r->wanted == r->current);
+}
+
+/* SO_PEERCRED captures PID/UID at connection. Never trust a pathname alone. */
+static int peer(int fd) {
+  struct ucred cred;
+  socklen_t size = sizeof cred;
+  struct timeval timeout = {.tv_sec = 10};
+  char exe[64];
+  struct stat local, remote;
+  if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &size) ||
+      size != sizeof cred || cred.uid != geteuid() || cred.pid < 1 ||
+      setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) ||
+      setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout))
+    return 0;
+  snprintf(exe, sizeof exe, "/proc/%ld/exe", (long)cred.pid);
+  return !stat("/proc/self/exe", &local) && !stat(exe, &remote) &&
+         local.st_dev == remote.st_dev && local.st_ino == remote.st_ino;
+}
+
+static int upload(int action) {
+  return action == LOAD || action == UPDATE || action == ROLLBACK;
+}
+
+static int change(int fd, const struct request *r) {
+  if (!check_store(0) || current_index(ACTIVE) != r->current ||
+      current_index(STAGED) != r->pending)
+    return 0;
+  int live = running_release();
+  if (live >= 0 && live != r->current)
+    return 0;
+  if (r->action == UNLOAD)
+    return stop_worker() && discard(ACTIVE, r->current);
+  if (r->action == RECOVER && r->pending >= 0)
+    return discard(STAGED, r->pending);
+  if (!strcmp(display_state(), "missing"))
+    return 0;
+  if (r->action == RECOVER)
+    return !inspect_worker() && stop_worker() && launch(r->current);
+  if (!upload(r->action) || !stage(fd, r->wanted))
+    return 0;
+  if (closing || !strcmp(display_state(), "missing") ||
+      current_index(ACTIVE) != r->current || !stop_worker()) {
+    discard(STAGED, r->wanted);
+    return 0;
+  }
+  if (!switch_worker(r->current)) {
+    /* A failed sync can leave a completed exchange. Inventory must identify
+     * which release is active before taking any recovery action. */
+    if (current_index(ACTIVE) == r->current && discard(STAGED, r->wanted) &&
+        r->current >= 0)
+      launch(r->current);
+    return 0;
+  }
+  if (launch(r->wanted) && strcmp(display_state(), "missing"))
+    return r->current < 0 || discard(STAGED, r->current);
+  if (!stop_worker())
+    return 0;
+  if (r->current == -1)
+    discard(ACTIVE, r->wanted);
+  else if (current_index(STAGED) == r->current &&
+           current_index(ACTIVE) == r->wanted && switch_worker(r->wanted) &&
+           launch(r->current))
+    discard(STAGED, r->wanted);
+  return 0;
+}
+
+static void handle(int fd, const char *profile) {
+  struct request r;
+  char response[MAX_REPLY], extra;
+  if (!peer(fd) || recv(fd, &r, sizeof r, MSG_WAITALL) != sizeof r ||
+      !valid(&r) || r.profile != target(profile) ||
+      (!upload(r.action) && read(fd, &extra, 1) != 0) ||
+      (r.action != STATUS && !change(fd, &r)) || !report(response, profile))
+    return;
+  write_all(fd, response, strlen(response));
+}
+
+static int prepare(const char *dir) {
+  return (!mkdir(dir, 0700) || errno == EEXIST) && private_directory(dir);
+}
+
+/* Registered by the shared runtime, independent of desktop connections and
+ * other widgets. VISION_STORE is only created by an explicit Load. */
+static int serve(int listener, const char *profile) {
+  if (!prepare(VISION_BASE) || !prepare(VISION_RUNTIME))
+    return 1;
+  int lock = open(VISION_BASE "/lock",
+                  O_CLOEXEC | O_CREAT | O_NOFOLLOW | O_RDWR, 0600);
+  if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB))
+    return 1;
+  struct sigaction sa = {.sa_handler = stop};
+  if (sigaction(SIGTERM, &sa, NULL) || sigaction(SIGINT, &sa, NULL))
+    return 1;
+  struct stat st;
+  if (!lstat(VISION_SOCKET, &st) &&
+      (!S_ISSOCK(st.st_mode) || st.st_uid != geteuid() ||
+       unlink(VISION_SOCKET)))
+    return 1;
+  if (bind(listener, (const struct sockaddr *)&address, sizeof address) ||
+      listen(listener, 4))
+    return 1;
+  unlink(VISION_LEASE);
+  unlink(VISION_ACK);
+  int selected = check_store(0) && current_index(STAGED) == -1
+                     ? current_index(ACTIVE)
+                     : -1;
+  struct pollfd event = {.fd = listener, .events = POLLIN};
+  int rc = 0;
+  while (!closing) {
+    int enabled = strcmp(display_state(), "missing") != 0;
+    if (selected >= 0 && enabled) {
+      if (check_store(0) && current_index(STAGED) == -1)
+        launch(selected);
+      selected = -1;
+    }
+    if (running_release() >= 0 && (!enabled || !inspect_worker()))
+      stop_worker();
+    int ready = poll(&event, 1, 200);
+    if (!ready || (ready < 0 && errno == EINTR))
+      continue;
+    if (ready < 0 || !(event.revents & POLLIN)) {
+      rc = 1;
+      break;
+    }
+    int fd = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
+    if (fd < 0) {
+      if (errno == EINTR)
+        continue;
+      rc = 1;
+      break;
+    }
+    if (!closing)
+      handle(fd, profile);
+    close(fd);
+  }
+  if (!stop_worker())
+    rc = 1;
+  unlink(VISION_SOCKET);
+  unlink(VISION_ACK);
+  close(lock);
+  return rc;
+}
+
+static int call(int fd, const struct request *r) {
+  if (!valid(r) || !private_directory(VISION_BASE) ||
+      connect(fd, (const struct sockaddr *)&address, sizeof address) ||
+      !peer(fd) || !write_all(fd, r, sizeof *r))
+    return 1;
+  if (upload(r->action)) {
+    size_t left = releases[r->wanted].bytes;
+    char buf[8192];
+    while (left) {
+      ssize_t n =
+          read(STDIN_FILENO, buf, left < sizeof buf ? left : sizeof buf);
+      if (n < 0 && errno == EINTR)
+        continue;
+      if (n <= 0 || !write_all(fd, buf, (size_t)n))
+        return 1;
+      left -= (size_t)n;
+    }
+    /* A short read, trailing data or a lost caller cannot commit a transfer. */
+    if (read(STDIN_FILENO, buf, 1) != 0 || !write_all(fd, "K", 1))
+      return 1;
+  }
+  if (shutdown(fd, SHUT_WR))
+    return 1;
+  char response[MAX_REPLY];
+  ssize_t n = recv(fd, response, sizeof response, MSG_WAITALL);
+  return !(n > 0 && n < MAX_REPLY && response[n - 1] == '\n' &&
+           write_all(STDOUT_FILENO, response, (size_t)n));
+}
+
+int main(int argc, char **argv) {
+  umask(077);
+  signal(SIGPIPE, SIG_IGN);
+  if (!(argc == 3 || argc == 7) || !target(argv[2]))
+    return 2;
+  int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  if (fd < 0)
+    return 1;
+  int result = 2;
+  if (argc == 3 && !strcmp(argv[1], "serve"))
+    result = serve(fd, argv[2]);
+  if (argc == 7 && !strcmp(argv[1], VISION_WIDGET)) {
+    for (size_t i = 0; i < sizeof actions / sizeof *actions; ++i)
+      if (!strcmp(actions[i], argv[3])) {
+        struct request r = {1,
+                            target(argv[2]),
+                            (int)i,
+                            release_index(argv[4]),
+                            release_index(argv[5]),
+                            release_index(argv[6])};
+        result = call(fd, &r);
+        break;
+      }
+  }
+  close(fd);
+  return result;
+}

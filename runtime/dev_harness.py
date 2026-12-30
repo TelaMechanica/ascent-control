@@ -1141,7 +1141,15 @@ def netrunner_widget_status(*, include_panel=True):
                     local_settings.widget_library_root(), local_settings.config_root())
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['tracker_inventory'] = {'state': 'unknown'}
-        from ascent_core import tracker_bench
+        from ascent_core import tracker_bench, vision_service, vision_widget
+        if family == 'max' and vision_service.profile(target) in vision_widget.PROFILES:
+            report['vision_inventory'] = {}
+            for widget_id in vision_widget.FAMILIES:
+                try:
+                    report['vision_inventory'][widget_id] = service.vision_widget_operation(
+                        reviewed_target=(binding, target), boot_id=initial_session['boot_id'], widget_id=widget_id)
+                except (AccessDenied, CredentialError, OSError, ValueError, subprocess.TimeoutExpired):
+                    report['vision_inventory'][widget_id] = {'state': 'unknown', 'reason': 'vision_status_unverified'}
         if family in ('classic', 'max'):
             try:
                 report['mapster_inventory'] = _mapster_live_inventory(
@@ -1168,6 +1176,7 @@ def netrunner_widget_status(*, include_panel=True):
 
 
 def netrunner_widget_action(body):
+    from ascent_core import vision_widget
     from ascent_core.service_access import AccessDenied
     from ascent_core.widget_sdk import PackageInvalid
 
@@ -1175,7 +1184,8 @@ def netrunner_widget_action(body):
     fields.add('expected_selection_epoch')
     if (not isinstance(body, dict) or type(body.get('expected_selection_epoch')) is not int
             or not fields <= set(body) <= fields | {'release_id'}
-            or body['widget_id'] not in ('netrunner', 'picker', 'mapster', 'tracker') or body['confirm'] is not True
+            or body['widget_id'] not in ('netrunner', 'picker', 'mapster', 'tracker', *vision_widget.FAMILIES)
+            or body['confirm'] is not True
             or body['action'] not in ('install', 'update', 'rollback', 'unload', 'recover', 'show', 'hide')
             or not isinstance(body['expected_target'], dict)
             or not isinstance(body['expected_boot_id'], str)
@@ -1201,6 +1211,12 @@ def netrunner_widget_action(body):
             raise AccessDenied('WIDGET_BOOT_CHANGED')
         if body['expected_selection_epoch'] != binding.selection_epoch:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if body['widget_id'] in vision_widget.FAMILIES:
+            result = service.vision_widget_operation(
+                reviewed_target=(binding, body['expected_target']), boot_id=session['boot_id'],
+                widget_id=body['widget_id'], action=body['action'], release_id=body['release_id'],
+                library=local_settings.widget_library_root())
+            return {'ok': True, 'widget_id': body['widget_id'], 'action': body['action'], 'vision': result}
         if body['widget_id'] == 'tracker':
             from ascent_core import tracker_station
             args = (service, (binding, body['expected_target']), session['boot_id'],

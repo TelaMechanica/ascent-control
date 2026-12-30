@@ -19,6 +19,8 @@ def _service(n, p, t, m, *, session2=None):
     s1 = (binding, {'boot_id': BOOT, 'receiver_id': UNIT})
     s2 = session2 if session2 is not None else s1
     svc = Mock()
+    svc.vision_widget_operation.return_value = {
+        'profile': 'vrx.max.wf', 'state': 'unknown', 'reason': 'vision_host_unavailable'}
     svc.widget_manager_session.side_effect = [s1, s2]
     svc.netrunner_widget_status.return_value = {
         'receiver': dict(RECEIVER),
