@@ -143,6 +143,39 @@ static int sync_store(void) {
   return !close(fd) && ok;
 }
 
+/* The display preference is outside the removable executable inventory. */
+int hidden(void) {
+  struct stat st;
+  if (lstat(VISION_HIDDEN, &st))
+    return errno == ENOENT ? 0 : -1;
+  return S_ISREG(st.st_mode) && st.st_uid == geteuid() && st.st_nlink == 1 &&
+                 (st.st_mode & 07777) == 0600 && !st.st_size
+             ? 1
+             : -1;
+}
+
+int set_hidden(int hide) {
+  if (!check_store(0) || hidden() != !hide)
+    return 0;
+  if (hide) {
+    int fd = open(VISION_HIDDEN,
+                  O_WRONLY | O_EXCL | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0)
+      return 0;
+    int ok = !fsync(fd);
+    unlink(VISION_LEASE);
+    if (close(fd) || !ok)
+      return 0;
+  } else if (unlink(VISION_HIDDEN))
+    return 0;
+  int dir = open(VISION_ROOT,
+                 O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+  if (dir < 0)
+    return 0;
+  int ok = !fsync(dir);
+  return !close(dir) && ok && hidden() == hide;
+}
+
 int stage(int fd, int wanted) {
   if (wanted < 0 || (size_t)wanted >= release_count || !check_store(1))
     return 0;

@@ -20,6 +20,8 @@ extern const size_t release_count;
 int release_index(const char *version);
 int current_index(const char *path);
 int check_store(int create);
+int hidden(void);
+int set_hidden(int hide);
 int stage(int fd, int wanted);
 int switch_worker(int current);
 int discard(const char *path, int expected);

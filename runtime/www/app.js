@@ -318,7 +318,8 @@ function widgetSelectionKey(active){
 }
 function acceptWidgetReceiverReport(report){
   const key=widgetReceiverKey(selectedWidgetTarget());
-  const wasOpen=['loaded-widget:netrunner','loaded-widget:picker','loaded-widget:mapster'].includes(state.view)||
+  const wasOpen=!!loadedWidgetPages.get(state.view)?.vision||
+    ['loaded-widget:netrunner','loaded-widget:picker','loaded-widget:mapster'].includes(state.view)||
     (state.app?.edition==='acplus'&&state.view==='loaded-widget:tracker');
   widgetReceiverGeneration++;
   widgetReceiverReport=key&&widgetReceiverKey(report?.receiver)===key&&
@@ -380,6 +381,15 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const monitorNames={picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
   const receiverReport=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key?widgetReceiverReport:null;
   const widgets=receiverReport?.lifecycle.widgets;
+  const visual=(Array.isArray(packages)?packages:[]).filter(item=>item?.source==='library'&&
+    globalThis.AscentWidgetCatalog?.visualPackage?.(item)).sort(compareTrackerVersions);
+  for(const item of visual){
+    const page='loaded-widget:'+item.id;
+    if(!loadedWidgetPages.has(page))loadedWidgetPages.set(page,{
+      id:item.id,name:item.vision.display_name,vision:item.vision,version:item.version,
+      digest:item.sha256,receiver:widgets?.[item.id],observed:receiverReport?.receiver_session?.observed_at_unix_ms
+    });
+  }
   const netrunnerInstalled=widgets?.netrunner?.receiver_state==='present';
   // Keep the receipt authoritative. The host may also admit a read-only
   // view of an identical card bundle using the newly imported desktop.
@@ -828,7 +838,131 @@ function renderTrackerPage(view){
     await refreshWidgetReceiverReport();
   };
 }
+function visualSimulationPanel(view){
+  const section=document.createElement('div');
+  section.className='panel panel-body';
+  section.dataset.visualPrefs=view.digest;
+  const title=document.createElement('h3');
+  title.textContent='SIMULATION ONLY';
+  const note=document.createElement('p');
+  note.className='muted';
+  note.textContent='These settings stay on this computer. They cannot change live controls or the receiver overlay.';
+  const status=document.createElement('p');
+  status.setAttribute('role','status');status.textContent='Reading saved settings…';
+  section.appendChild(title);section.appendChild(note);section.appendChild(status);
+  const fields=view.vision.simulation;
+  const request=async(action,extra={})=>{
+    const body={action,id:view.id,sha256:view.digest,...extra};
+    try{return await fetchJson('/api/widgets/packages/simulation',true,12000,'Settings unavailable.',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
+    catch{return null;}
+  };
+  void request('read').then(result=>{
+    if(!result?.ok||!result.values){status.textContent='Cannot verify the saved profile. Rescan the widget library.';return;}
+    let revision=result.revision;
+    const inputs=new Map();
+    const change=()=>{status.textContent='Unsaved simulation settings';};
+    for(const field of fields){
+      const row=document.createElement('label');
+      row.className='toolbar';
+      const span=document.createElement('span');span.textContent=field.label;
+      row.appendChild(span);
+      const input=document.createElement(field.type==='select'?'select':'input');
+      input.setAttribute('aria-label',field.label);
+      input.onchange=change;
+      const value=result.values[field.key];
+      if(field.type==='select'){
+        for(const choice of field.choices){
+          const option=document.createElement('option');
+          option.value=choice;option.textContent=choice;input.appendChild(option);
+        }
+        input.value=value;
+      }else if(field.type==='percentage'){
+        input.type='range';input.min='0';input.max='100';input.step='1';
+        input.value=String(value);
+        const percent=document.createElement('output');percent.textContent=value+'%';
+        input.oninput=()=>{percent.textContent=input.value+'%';change();};
+        row.appendChild(percent);
+      }else{
+        input.type='checkbox';input.checked=value===true;
+      }
+      inputs.set(field.key,input);row.appendChild(input);section.appendChild(row);
+    }
+    const save=document.createElement('button');
+    save.type='button';save.textContent='Save simulation settings';
+    const reset=document.createElement('button');
+    reset.type='button';reset.className='secondary';reset.textContent='Restore defaults';
+    reset.onclick=()=>{
+      for(const field of fields){
+        const input=inputs.get(field.key);
+        if(field.type==='toggle')input.checked=field.default;
+        else input.value=String(field.default);
+        input.oninput?.();
+      }
+      change();
+    };
+    save.onclick=async()=>{
+      if(save.disabled)return;
+      const values=Object.create(null);
+      for(const field of fields){
+        const input=inputs.get(field.key);
+        values[field.key]=field.type==='toggle'?input.checked:field.type==='percentage'?Number(input.value):input.value;
+      }
+      const setBusy=on=>{for(const input of [save,reset,...inputs.values()])input.disabled=on;};
+      setBusy(true);status.textContent='Saving…';
+      const saved=await request('save',{values,revision});
+      if(saved?.ok&&saved.revision){
+        revision=saved.revision;
+        status.textContent='Saved on this computer for simulation.';
+      }else status.textContent='Could not save. Reopen the widget to check for changes.';
+      setBusy(false);
+    };
+    const actions=document.createElement('div');actions.className='toolbar';
+    actions.appendChild(save);actions.appendChild(reset);section.appendChild(actions);
+    status.textContent=revision?'Saved on this computer for simulation.':'Using defaults';
+  });
+  return section;
+}
+function renderVisualWidget(view,content){
+  const heading=document.createElement('h2');
+  heading.className='page-head';heading.textContent=view.name.toUpperCase();
+  const panel=document.createElement('div');
+  panel.className='panel panel-body';
+  function line(text,style){
+    const el=document.createElement('p');
+    el.textContent=text;
+    if(style)el.className=style;
+    panel.appendChild(el);
+  }
+  line(view.vision.summary);
+  line('Imported '+view.version+' · '+view.digest.slice(0,10),'muted');
+  const selected=selectedWidgetTarget();
+  const row=selected?view.receiver:null;
+  if(row){
+    const status=globalThis.AscentWidgetCatalog.visionStatus(row);
+    line((row.receiver_payload_version?'VRX '+row.receiver_payload_version+' · ':'')+status);
+    if(row.receiver_state==='running'&&Number.isSafeInteger(row.vision?.samples)&&Number.isSafeInteger(row.vision.outlines))
+      line(row.vision.samples+' images checked · '+row.vision.outlines+' outlines produced');
+    if(Number.isSafeInteger(view.observed))
+      line('Last receiver check '+new Date(view.observed).toLocaleTimeString(),'muted');
+  }else line(selected?'Refresh to check the receiver.':'Offline · Receiver status unavailable');
+  if(selected){
+    const refresh=document.createElement('button');
+    refresh.className='secondary';refresh.textContent='Refresh receiver status';
+    refresh.onclick=async()=>{
+      refresh.disabled=true;
+      try{await refreshWidgetReceiverReport();}finally{refresh.disabled=false;}
+    };
+    panel.appendChild(refresh);
+    line('Use Widget Manager to load, hide or unload this widget.','muted');
+  }
+  const existing=content.querySelector('[data-visual-prefs]');
+  const form=Array.isArray(view.vision.simulation)&&view.vision.simulation.length?
+    (existing?.dataset.visualPrefs===view.digest?existing:visualSimulationPanel(view)):null;
+  content.replaceChildren(heading,panel,...(form?[form]:[]));
+}
 function renderLoadedWidget(view,content=$('#content')){
+  if(view.vision){renderVisualWidget(view,content);return;}
   if(view.embedded&&view.url){
     const existing=content.querySelector('iframe[data-widget-frame]');
     if(existing?.getAttribute('src')===view.url){syncEmbeddedWidgetPresentation(existing,view);return;}

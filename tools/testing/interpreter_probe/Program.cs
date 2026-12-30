@@ -75,6 +75,7 @@ if (args.Length == 1 && args[0] == "token-policy")
         ("GET", "/api/widgets/layout/discovery"),
         ("POST", "/api/widgets/layout/apply"),
         ("POST", "/api/widgets/tracker/home"), ("POST", "/api/widgets/packages/profile"),
+        ("POST", "/api/widgets/packages/simulation"),
         ("POST", "/api/widgets/packages/load"), ("POST", "/api/widgets/packages/unload"),
         ("GET", "/api/vtx-recovery"), ("POST", "/api/vtx-recovery/action"),
         ("POST", "/api/service-mode/local/enabled"),

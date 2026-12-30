@@ -1,4 +1,4 @@
-/* Receiver SDK for the owner of a freshly initialized, opaque ARGB surface.
+/* Receiver SDK for an owner of a video surface or separate transparent layer.
  * There is no display discovery, UI interception or video output in this API.
  * The caller owns presentation and reports success only after submitting it. */
 #ifndef ASCENT_VISION_H
@@ -20,6 +20,13 @@ typedef struct {
 int ascent_vision_compose(ascent_vision *ctx, uint32_t *base, size_t bytes,
                           unsigned width, unsigned height, unsigned stride,
                           int video_visible);
+/* Dedicated straight ARGB layer for an existing renderer. The entire active
+ * region is replaced on each valid call, even on loss of source or lease.
+ * Caller owns the output buffer, which must not overlap the context. A zero
+ * return requires presenting the clear layer or hiding the prior one. */
+int ascent_vision_layer(ascent_vision *ctx, uint32_t *output, size_t bytes,
+                        unsigned width, unsigned height, unsigned stride,
+                        int video_visible);
 /* Commit or cancel the preceding composition. Acknowledges submission to
  * the owning renderer only. It cannot attest to a particular video output. */
 int ascent_vision_present(ascent_vision *ctx, int submitted);

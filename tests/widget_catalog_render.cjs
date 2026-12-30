@@ -117,6 +117,29 @@ function mount(request, options={}){
   }
   process.stdout.write('verified');return;
  }
+ if(process.argv[2]==='--vision-host'){
+  const snapshots=JSON.parse(fs.readFileSync(0,'utf8')),actions=[];
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    assert.equal(method,'POST');actions.push(body);return {ok:true};
+   }
+   assert.equal(path,'/api/widgets/manager/status');
+   return snapshots[actions.length];
+  },{advanced:false,selectedTarget:snapshots[0].receiver});
+  await flush();
+  for(const label of ['Load 0.1.0','Hide overlay','Show overlay','Unload']){
+   assert(view.root.textContent.includes('OUTLINE'),view.root.textContent);
+   const control=button(view.root,label);
+   assert(control,'Missing visual widget offer '+label+': '+view.root.textContent);
+   assert.equal(button(view.root,label==='Show overlay'?'Hide overlay':'Show overlay'),undefined);
+   await control.onclick();await flush();
+   assert(view.root.textContent.includes('Widget status verified.'),view.root.textContent);
+  }
+  assert(button(view.root,'Load 0.1.0'));
+  view.page.close();
+  process.stdout.write(JSON.stringify(actions));
+  return;
+ }
  if(process.argv[2]==='--mapster-host'){
   const snapshots=JSON.parse(fs.readFileSync(0,'utf8')),actions=[];
   const version=snapshots[1].lifecycle.widgets.mapster.receiver_payload_version;

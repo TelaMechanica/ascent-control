@@ -78,6 +78,24 @@ def test_independent_lifecycle(host):
         assert (host.store.parent / 'settings').read_bytes() == b'keep'
 
 
+def test_visibility_is_independent_and_survives_unload(host):
+    with host.running():
+        host.call()
+        host.tick()
+        host.call('install', '0.1.0', data=host.payloads[0])
+        assert host.lease.exists()
+        assert host.call('hide','0.1.0','0.1.0')[6:8] == ['hidden','centered']
+        assert not host.lease.exists()
+        host.call('hide','0.1.0','0.1.0', check=False)
+        host.call('unload','0.1.0','0.1.0')
+        host.tick()
+        assert host.call('install','0.1.0',data=host.payloads[0])[6] == 'hidden'
+        assert not host.lease.exists()
+        assert host.call('show','0.1.0','0.1.0')[6:8] == ['ready','centered']
+        assert host.lease.exists()
+        host.call('unload','0.1.0','0.1.0')
+
+
 def test_recovery_requires_exact_bytes_and_observation(host):
     one, two, _ = host.payloads
     with host.running():
@@ -174,6 +192,34 @@ def test_surface_geometry_and_ack(host):
     assert host.ack.read_text().split()[2:] == ['0','0','0']
 
 
+@pytest.mark.parametrize('scale', [1, 2, 3, 4, 5, 6])
+def test_dedicated_transparent_layer_clears_without_erasing_padding(host, scale):
+    import ctypes as ct
+    setup_channel(host)
+    width, height = 320 * scale, 180 * scale
+    pitch = width + 1
+    surface = (ct.c_uint32 * (pitch * height))()
+    ct.memset(surface, 0x77, ct.sizeof(surface))
+
+    def layer(visible=True):
+        return host.surface.ascent_vision_layer(ct.byref(host.context), surface, ct.sizeof(surface),
+                                                width, height, 4 * pitch, visible)
+
+    host.publish(color=0x80FF0000)
+    assert layer() == 1
+    assert surface[0] == surface[(scale-1)*pitch+scale-1] == 0x80FF0000
+    assert not surface[scale] and not surface[pitch*scale] and not surface[-2]
+    assert host.present()
+    assert layer(False) == 0 and not surface[0] and host.present()
+    host.publish(sequence=2)
+    assert layer() == 1 and surface[0]
+    host.lease.unlink()
+    assert not host.present() and not host.ack.exists()
+    assert layer() == 0 and not surface[0] and host.present()
+    assert all(surface[y * pitch + width] == 0x77777777 for y in range(height))
+    assert bytes(surface) == (bytes(4*width) + b'\x77'*4) * height
+
+
 def test_stale_replacements_and_restarts(host):
     setup_channel(host)
     for stamp in (0, ms()-81, ms()+10000):
@@ -191,6 +237,7 @@ def test_stale_replacements_and_restarts(host):
     assert host.compose() == 1
     host.lease.unlink()
     assert host.compose() == 0
+    host.lease.write_bytes(struct.pack('<Q',2000))
     host.channel.write_bytes(b'x')
     assert host.compose() == 0
     host.channel.unlink()

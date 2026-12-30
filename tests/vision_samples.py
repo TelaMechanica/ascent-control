@@ -27,12 +27,14 @@ def archive(entries):
 HEADER = b'\x7fELF\x02\x01\x01' + bytes(9) + b'\x02\0\xb7\0' + bytes(44)
 
 
-def sample(*, version='0.1.0', fault='', worker=HEADER):
+def sample(*, version='0.1.0', fault='', worker=HEADER, simulation=None):
     widget = 'outline'
     revision = 'a' * 40
     provider = f'ascent-outline-bench-{revision[:7]}.zip'
     bundle = f'ascent-outline-{version}-bundle.zip'
     view = dict(schema='ascent.vision.view.v1', display_name='OUTLINE', summary='Outline only')
+    if simulation is not None:
+        view['simulation'] = simulation
     if fault == 'view_operation':
         view.update(action='evaluate')
     if fault == 'long':

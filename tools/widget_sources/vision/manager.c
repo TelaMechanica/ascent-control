@@ -23,9 +23,9 @@ static void stop(int sig) {
   closing = 1;
 }
 
-enum action { STATUS, LOAD, UPDATE, ROLLBACK, UNLOAD, RECOVER };
-static const char *const actions[] = {"status",   "install", "update",
-                                      "rollback", "unload",  "recover"};
+enum action { STATUS, LOAD, UPDATE, ROLLBACK, UNLOAD, RECOVER, SHOW, HIDE };
+static const char *const actions[] = {"status", "install", "update", "rollback",
+                                      "unload", "recover", "show",   "hide"};
 
 struct request {
   int32_t v, profile, action, wanted, current, pending;
@@ -57,7 +57,8 @@ static int valid(const struct request *r) {
     return 0;
   return (r->action == UPDATE && r->wanted > r->current) ||
          (r->action == ROLLBACK && r->wanted < r->current) ||
-         (r->action == UNLOAD && r->wanted == r->current);
+         ((r->action == UNLOAD || r->action == SHOW || r->action == HIDE) &&
+          r->wanted == r->current);
 }
 
 /* SO_PEERCRED captures PID/UID at connection. Never trust a pathname alone. */
@@ -82,7 +83,7 @@ static int upload(int action) {
 }
 
 static int change(int fd, const struct request *r) {
-  if (!check_store(0) || current_index(ACTIVE) != r->current ||
+  if (!check_store(0) || hidden() < 0 || current_index(ACTIVE) != r->current ||
       current_index(STAGED) != r->pending)
     return 0;
   int live = running_release();
@@ -94,6 +95,8 @@ static int change(int fd, const struct request *r) {
     return discard(STAGED, r->pending);
   if (!strcmp(display_state(), "missing"))
     return 0;
+  if (r->action == HIDE || r->action == SHOW)
+    return inspect_worker() && set_hidden(r->action == HIDE);
   if (r->action == RECOVER)
     return !inspect_worker() && stop_worker() && launch(r->current);
   if (!upload(r->action) || !stage(fd, r->wanted))

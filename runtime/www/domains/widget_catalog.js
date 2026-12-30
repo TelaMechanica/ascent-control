@@ -37,6 +37,36 @@
        !lifecycle.widgets||typeof lifecycle.widgets!=='object'||Array.isArray(lifecycle.widgets))return null;
     return lifecycle.widgets;
   }
+  const visionReasons=Object.freeze({
+    vision_profile_unsupported:'Unsupported receiver or firmware',
+    vision_host_unavailable:'Requires a compatible receiver display host',
+    vision_catalog_unavailable:'Visual release catalog unavailable',
+    vision_status_unverified:'Visual service could not be verified',
+    receiver_state_unverified:'Refresh receiver status'
+  });
+  const visionWorkers=Object.freeze({
+    waiting:'Waiting for video', paused:'Camera suspended', unsupported:'Unsupported video',
+    stale:'Stale image', searching:'Searching', offset:'Off-center outline', centered:'Centered outline',
+    partial:'Partial outline'
+  });
+  function visionStatus(row){
+    const v=row?.vision;
+    if(!v||row.receiver_state!==v.state)return 'Status unverified';
+    if(v.state==='unknown')return visionReasons[v.reason]||'Status unverified';
+    if(v.state==='interrupted')return 'Interrupted · Resume to verify the active release';
+    const display=({ready:'Renderer ready',submitted:'Outline submitted',hidden:'Overlay hidden',
+      missing:'Display host unavailable'})[v.display];
+    if(!display)return 'Status unverified';
+    if(v.state==='absent')return 'Unloaded · '+display;
+    if(v.state==='runtime_unavailable')return 'Worker stopped · '+display;
+    if(v.state!=='running'||!Object.hasOwn(visionWorkers,v.worker))return 'Status unverified';
+    return 'Loaded · '+visionWorkers[v.worker]+' · '+display;
+  }
+  function visualPackage(item){
+    return item?.kind==='unified'&&item.vision?.schema==='ascent.vision.view.v1'&&
+      typeof item.vision.display_name==='string'&&typeof item.vision.summary==='string'&&
+      /^[a-z][a-z0-9-]{2,31}$/.test(item.id)&&/^[a-f0-9]{64}$/.test(item.sha256);
+  }
   function compareVersions(a,b){
     const release=/^(\d+\.\d+\.\d+)(?:-([A-Za-z0-9.-]+))?$/;
     const left=release.exec(a.version),right=release.exec(b.version);
@@ -188,7 +218,7 @@
     body.appendChild(node('p','Publisher identity and receiver installation have not been verified.','notice'));
     const sources={library:'Widgets library', downloads:'Downloads',
       application:'AC / AC+ folder',application_widgets:'AC / AC+ Widgets folder'};
-    const titles={tracker:'Tracker',picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
+    const titles=Object.assign(Object.create(null),{tracker:'Tracker',picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'});
     function packageRow(name, build, state, entries, filename, destination=packageRows, location,tone){
       const row=node('tr');
       if(destination===packageRows&&filename)row.title=filename;
@@ -349,7 +379,10 @@
              reply?.ok===true&&reply.warning==='TRACKER_UNLOADED_PANEL_UNCONFIRMED')
             panelNotice='Front panel status could not be confirmed. Check the display before any further panel operation.';
           else if(reply?.ok!==true){
-            if(operation.widget_id==='mapster'&&['MAPSTER_REVIEWED_PACKAGE_REQUIRED','WIDGET_PROVIDER_ARCHIVE_UNVERIFIED','WIDGET_ARCHIVE_INVALID'].includes(reply?.error))
+            if(priorReport?.lifecycle?.widgets?.[operation.widget_id]?.vision)
+              actionProblem=reply?.error==='WIDGET_ARCHIVE_INVALID'?'Import the verified visual package before loading.':
+                'The visual service could not confirm this change. Check the refreshed status before retrying.';
+            else if(operation.widget_id==='mapster'&&['MAPSTER_REVIEWED_PACKAGE_REQUIRED','WIDGET_PROVIDER_ARCHIVE_UNVERIFIED','WIDGET_ARCHIVE_INVALID'].includes(reply?.error))
               actionProblem='Import the verified Mapster ZIP and retry.';
             else if(reply?.error==='TRACKER_PACKAGE_REQUIRED')
               actionProblem='Import the reviewed Tracker package before unloading.';
@@ -493,7 +526,18 @@
         const pickerVersion=receiverPicker&&typeof picker.receiver_payload_version==='string'?picker.receiver_payload_version:null;
         if(lastPickerUnload&&(lastPickerUnload.bootId!==bootId||pickerState!=='absent'))lastPickerUnload=null;
         if(operation&&!actionProblem){
-          if(operation.widget_id==='tracker'){
+          if(priorReport?.lifecycle?.widgets?.[operation.widget_id]?.vision){
+            const row=widgets?.[operation.widget_id];
+            const before=priorReport.lifecycle.widgets[operation.widget_id];
+            const verified=operation.action==='unload'?row?.receiver_state==='absent':
+              operation.action==='recover'&&before.receiver_state==='interrupted'?
+                ['absent','running','runtime_unavailable'].includes(row?.receiver_state)&&
+                  row.receiver_payload_version===before.receiver_payload_version:
+              row?.receiver_state==='running'&&row.receiver_payload_version===operation.version&&
+                (operation.action!=='hide'||row.vision?.display==='hidden')&&
+                (operation.action!=='show'||['ready','submitted'].includes(row.vision?.display));
+            if(!verified)actionProblem='The receiver did not confirm the requested visual service state.';
+          }else if(operation.widget_id==='tracker'){
             const state=widgets?.tracker;
             if(operation.action==='unload'){
               if(state?.receiver_state!=='absent'||report.tracker_inventory?.station_action!=='install')
@@ -538,6 +582,9 @@
           if(widgetId==='picker'&&pickerState==='running'){
             actions.unshift(['show','show'],['hide','hide']);
           }
+          if(widgets?.[widgetId]?.vision&&widgets[widgetId].receiver_state!=='interrupted'){
+            actions.unshift(['show','show'],['hide','hide'],['recover','recover']);
+          }
           return actions.flatMap(([name,action])=>{
             const entry=operations?.[name];
             if(entry?.available!==true||!Array.isArray(entry.offers))return [];
@@ -550,6 +597,12 @@
                   release_id:offer.release_id,version:offer.receiver_payload_version})
               }));
           });
+        }
+        for(const [id,row] of Object.entries(widgets||{})){
+          if(!row?.vision||typeof row.display_name!=='string')continue;
+          titles[id]=row.display_name;
+          const entries=Number.isSafeInteger(report.selection_epoch)?lifecycleActions(id):[];
+          observe(id,row.receiver_payload_version||'—',visionStatus(row),entries);
         }
         const archives=Array.isArray(report.release_archives)?report.release_archives:[];
         const imported=archives.find(item=>item?.state==='verified'&&typeof item.version==='string');
@@ -694,6 +747,7 @@
       const copies=new Map(), versions=new Map(), prefixes=new Map();
       for(const item of items){
         if(!item||typeof item.name!=='string'||typeof item.id!=='string'||!Object.hasOwn(sources,item.source))continue;
+        if(visualPackage(item))titles[item.id]=item.vision.display_name;
         const digest=/^[a-f0-9]{64}$/.test(item.sha256)?item.sha256:null;
         const versionKey=JSON.stringify([item.id,item.kind,item.version,item.variant]);
         const key=JSON.stringify([versionKey,digest||item.name]);
@@ -926,5 +980,6 @@
     refreshReceiver();
     return {close(){closed=true;epoch++;finishWait?.();clearTimer();}};
   }
-  global.AscentWidgetCatalog=Object.freeze({mount,storageRows,boundWidgets,compareVersions,syncDownloads});
+  global.AscentWidgetCatalog=Object.freeze({mount,storageRows,boundWidgets,compareVersions,syncDownloads,
+    visualPackage,visionStatus});
 })(globalThis);

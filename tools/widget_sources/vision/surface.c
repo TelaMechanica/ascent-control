@@ -84,16 +84,19 @@ static uint32_t over(uint32_t src, uint32_t dst) {
   return out;
 }
 
-int ascent_vision_compose(ascent_vision *v, uint32_t *base, size_t bytes,
-                          unsigned w, unsigned h, unsigned stride,
-                          int video_visible) {
+static int draw(ascent_vision *v, uint32_t *base, size_t bytes, unsigned w,
+                unsigned h, unsigned stride, int video_visible, int layer) {
   if (!v)
     return -1;
   v->pending = v->outlined = 0;
-  if (!base || w < VISION_W || w > 1920 || w % VISION_W ||
+  if (!base || ((uintptr_t)base % _Alignof(uint32_t)) ||
+      w < VISION_W || w > 1920 || w % VISION_W ||
       h != (w / VISION_W) * VISION_H || stride < 4 * w || stride % 4 ||
       stride > 16384 || (size_t)h * stride > bytes)
     return -1;
+  if (layer)
+    for (unsigned y = 0; y < h; ++y)
+      memset(base + y * (stride / 4), 0, w * 4);
   v->pending = 1;
   if (!video_visible || !snapshot(v))
     return 0;
@@ -107,11 +110,23 @@ int ascent_vision_compose(ascent_vision *v, uint32_t *base, size_t bytes,
       for (unsigned i = 0; i < scale; ++i) {
         uint32_t *p = base + (row * scale + i) * (stride / 4) + col * scale;
         for (unsigned j = 0; j < scale; ++j)
-          p[j] = over(value, p[j]);
+          p[j] = layer ? value : over(value, p[j]);
       }
     }
   }
   return v->outlined;
+}
+
+int ascent_vision_compose(ascent_vision *v, uint32_t *base, size_t bytes,
+                          unsigned w, unsigned h, unsigned stride,
+                          int video_visible) {
+  return draw(v, base, bytes, w, h, stride, video_visible, 0);
+}
+
+int ascent_vision_layer(ascent_vision *v, uint32_t *output, size_t bytes,
+                        unsigned w, unsigned h, unsigned stride,
+                        int video_visible) {
+  return draw(v, output, bytes, w, h, stride, video_visible, 1);
 }
 
 int ascent_vision_present(ascent_vision *v, int submitted) {
@@ -121,7 +136,8 @@ int ascent_vision_present(ascent_vision *v, int submitted) {
   if (!private_directory(VISION_BASE))
     return 0;
   uint64_t now = vision_ms();
-  if (!submitted || !now || (v->outlined && !fresh(v->sample_ms, now))) {
+  if (!submitted || !now ||
+      (v->outlined && (!fresh(v->sample_ms, now) || lease() != v->instance))) {
     unlink(VISION_ACK);
     return 0;
   }

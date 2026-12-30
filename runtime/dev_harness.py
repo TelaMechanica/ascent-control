@@ -1194,7 +1194,7 @@ def netrunner_widget_action(body):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     from ascent_core import tracker_bench
     try:
-        if ((body['widget_id'] != 'picker' and body['action'] in ('show', 'hide'))
+        if ((body['widget_id'] not in ('picker', *vision_widget.FAMILIES) and body['action'] in ('show', 'hide'))
                 or not tracker_bench.manager_release_supported(
                     body['widget_id'], body['action'], body.get('release_id'))):
             return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
@@ -7286,6 +7286,9 @@ class Handler(SimpleHTTPRequestHandler):
                 or not 0 < int(lengths[0]) <= 1024):
             raise ValueError('Invalid widget package request')
         body = self._read_json_body()
+        if action == 'simulation':
+            from ascent_core.vision_widget import simulation_profile
+            return simulation_profile(library, local_settings.config_root(), body)
         if action in ('review-update', 'approve-update'):
             from ascent_core.widget_update_review import review
             return review(local_settings.config_root() / 'OfficialWidgetUpdates',
@@ -8087,6 +8090,7 @@ class Handler(SimpleHTTPRequestHandler):
             self._local_widget_profile()
             return
         if p in ('/api/widgets/packages/import', '/api/widgets/packages/load', '/api/widgets/packages/unload',
+                 '/api/widgets/packages/simulation',
                  '/api/widgets/packages/review-update', '/api/widgets/packages/approve-update'):
             self._local_widget_package_reply(p.rsplit('/', 1)[1])
             return

@@ -11,12 +11,13 @@ from .service_access import AccessDenied
 HOST = '/usrdata/ascent/runtime/vision-v1/visionctl'
 HOST_SHA256 = vision_registry.SERVICE_SHA256
 UPLOAD = ('install', 'update', 'rollback')
-ACTIONS = (*UPLOAD, 'unload', 'recover')
+ACTIONS = (*UPLOAD, 'unload', 'recover', 'show', 'hide')
+DISPLAYS = ('ready', 'submitted', 'hidden')
 _FIRMWARE = ('Ascent_VRX_Max_19_2_14', 'Ascent_VRX_Max_19_2_17')
 _STATUS = re.compile(
     r'vision-v1 ([a-z][a-z0-9-]{2,31}) (vrx\.max\.(?:wf|hf)) (absent|running|runtime_unavailable|interrupted) '
-    r'([0-9a-f]{64}|-) ([0-9a-f]{64}|-) (missing|ready|submitted) '
-    r'(waiting|paused|unsupported|stale|searching|offset|centered|-) '
+    r'([0-9a-f]{64}|-) ([0-9a-f]{64}|-) (missing|ready|submitted|hidden) '
+    r'(waiting|paused|unsupported|stale|searching|offset|centered|partial|-) '
     r'(0|[1-9][0-9]{0,19}) (0|[1-9][0-9]{0,19})\n')
 
 
@@ -59,7 +60,7 @@ def _transition(action, wanted, current, pending):
         return False
     return ((action == 'update' and _rank(wanted) > _rank(current))
             or (action == 'rollback' and _rank(wanted) < _rank(current))
-            or (action == 'unload' and wanted == current))
+            or (action in ('unload', 'show', 'hide') and wanted == current))
 
 
 def supported(widget, action, release_id):
@@ -131,7 +132,7 @@ def _parse(text, widget, target):
             or (state == 'running' and worker == '-')
             or (worker != '-' and (active == '-' or state == 'runtime_unavailable'))
             or (worker == '-' and (samples or outlines or display == 'submitted'))
-            or (worker in ('centered', 'offset') and not outlines)
+            or (worker in ('centered', 'offset', 'partial') and not outlines)
             or outlines > samples or samples >= 2**64):
         raise AccessDenied('VISION_STATUS_UNVERIFIED')
     return dict(profile=target, state=state, version=known[active], pending=known[pending],
@@ -147,8 +148,11 @@ def _permitted(observation, action, wanted):
         return action == 'recover' and wanted.version == observation['pending']
     if action == 'unload':
         return state in ('running', 'runtime_unavailable') and wanted.version == observation['version']
-    if observation.get('display') not in ('ready', 'submitted'):
+    if observation.get('display') not in DISPLAYS:
         return False
+    if action in ('show', 'hide'):
+        return (state == 'running' and wanted.version == observation['version']
+                and (action == 'show') == (observation['display'] == 'hidden'))
     if action == 'recover':
         return state == 'runtime_unavailable' and wanted.version == observation['version']
     return ((action == 'install' and state == 'absent') or
@@ -163,7 +167,9 @@ def _verified_result(before, after, action, wanted):
     if action == 'recover' and before.get('pending'):
         return after['version'] == before['version']
     return (after['state'] == 'running' and after['version'] == wanted.version
-            and after['display'] in ('ready', 'submitted'))
+            and after['display'] in DISPLAYS
+            and (action not in ('show', 'hide') or
+                 (after['display'] == 'hidden') == (action == 'hide')))
 
 
 def manage(service, target, reviewed_target, boot, widget, action, release_id, library):
@@ -261,8 +267,9 @@ def lifecycle(add, widgets, report, packages, bound):
                         importable.append(release.version)
                     continue
                 offers.append(dict(action=action, version=release.version, id=release.release_id(model)))
-        add(name, obs['state'], obs.get('version'), offers, extra_actions=('recover',))
+        add(name, obs['state'], obs.get('version'), offers, extra_actions=('recover', 'show', 'hide'))
         item = widgets[name]
+        item['display_name'] = vision_widget.FAMILIES[name].label
         item['vision'] = obs
         if importable:
             item['importable_upgrades'] = importable

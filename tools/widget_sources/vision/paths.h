@@ -15,7 +15,9 @@
 #define VISION_ACK VISION_BASE "/presentation"
 #define VISION_LEASE VISION_BASE "/instance"
 #define VISION_SOCKET VISION_BASE "/manager.sock"
-#define VISION_STORE "/usrdata/ascent/widgets/" VISION_WIDGET "/vision-v1"
+#define VISION_ROOT "/usrdata/ascent/widgets/" VISION_WIDGET
+#define VISION_STORE VISION_ROOT "/vision-v1"
+#define VISION_HIDDEN VISION_ROOT "/vision-hidden-v1"
 
 static inline uint64_t vision_ms(void) {
   struct timespec ts;

@@ -45,6 +45,8 @@ const char *display_state(void) {
       ((!seq || !sample || !instance) && (seq || sample || instance)) ||
       (sample && !recent(stamp, sample, VISION_FRESH_MS)))
     return "missing";
+  if (hidden())
+    return "hidden";
   if (child.pid && child.instance && instance == child.instance && seq &&
       recent(now, sample, VISION_FRESH_MS))
     return "submitted";
@@ -54,7 +56,7 @@ const char *display_state(void) {
 static int valid_state(const char *s) {
   static const char *const names[] = {"waiting", "paused",    "unsupported",
                                       "stale",   "searching", "offset",
-                                      "centered"};
+                                      "centered", "partial"};
   for (size_t i = 0; i < sizeof names / sizeof *names; ++i)
     if (!strcmp(s, names[i]))
       return 1;
@@ -103,11 +105,14 @@ int inspect_worker(void) {
       (child.instance && child.instance != instance) || !valid_state(state) ||
       samples < child.samples || outlines < child.outlines ||
       outlines > samples ||
-      ((!strcmp(state, "centered") || !strcmp(state, "offset")) && !outlines)) {
+      ((!strcmp(state, "centered") || !strcmp(state, "offset") ||
+        !strcmp(state, "partial")) && !outlines)) {
     unlink(VISION_LEASE);
     return 0;
   }
-  if (!child.instance || access(VISION_LEASE, F_OK)) {
+  if (hidden()) {
+    unlink(VISION_LEASE);
+  } else if (!child.instance || access(VISION_LEASE, F_OK)) {
     int fd = open(VISION_LEASE,
                   O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_EXCL | O_CREAT, 0600);
     if (fd < 0)
@@ -167,7 +172,7 @@ int launch(int expected) {
 
 /* Neither the desktop package nor a live PID alone can set "running". */
 int report(char *line, const char *profile) {
-  if (!check_store(0))
+  if (!check_store(0) || hidden() < 0)
     return 0;
   int current = current_index(ACTIVE), pending = current_index(STAGED);
   if (current < -1 || pending < -1 ||

@@ -70,6 +70,7 @@ class Host:
         self.surface = ct.CDLL(str(compiled / 'surface.so'))
         self.surface.ascent_vision_compose.argtypes = (ct.POINTER(Context), ct.POINTER(Pixel),
             ct.c_size_t, ct.c_uint, ct.c_uint, ct.c_uint, ct.c_int)
+        self.surface.ascent_vision_layer.argtypes = self.surface.ascent_vision_compose.argtypes
         self.surface.ascent_vision_present.argtypes = (ct.POINTER(Context), ct.c_int)
         self.context = Context()
         self.runtime = root / 'run/outline'

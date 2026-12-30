@@ -6,6 +6,12 @@ text. Neither discovery nor import extracts a program into the desktop library.
 from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
+import json
+import os
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+from threading import Lock
 from zipfile import ZipFile
 
 from . import vision_registry
@@ -58,6 +64,38 @@ def _members(archive, expected, limit):
         x.orig_filename == x.filename and x.file_size > 0 for x in archive.infolist()))
 
 
+def _valid_value(field, value):
+    if field['type'] == 'percentage':
+        return type(value) is int and 0 <= value <= 100
+    if field['type'] == 'toggle':
+        return type(value) is bool
+    return type(value) is str and value in field['choices']
+
+
+def _text(value, limit):
+    return (isinstance(value, str) and 0 < len(value) <= limit
+            and value.isprintable() and value.strip() == value)
+
+
+def _simulation(fields):
+    """Fixed local data controls, with no URLs, callbacks or package commands."""
+    _require(isinstance(fields, list) and 1 <= len(fields) <= 8)
+    seen = set()
+    for field in fields:
+        _require(isinstance(field, dict) and field.get('type') in ('percentage', 'toggle', 'select'))
+        keys = {'key', 'type', 'label', 'default'}
+        if field['type'] == 'select':
+            keys.add('choices')
+            choices = field.get('choices')
+            _require(isinstance(choices, list) and 2 <= len(choices) <= 16
+                     and all(_text(v, 32) for v in choices) and len(set(choices)) == len(choices))
+        _require(field.keys() == keys and _text(field['label'], 48)
+                 and isinstance(field['key'], str) and re.fullmatch('[a-z][a-z0-9_]{0,23}', field['key'])
+                 and field['key'] not in seen and _valid_value(field, field['default']))
+        seen.add(field['key'])
+    return fields
+
+
 def _view(archive, entry, manifest, name):
     _members(archive, {name, 'view.json'}, 8192)
     raw = archive.read('view.json')
@@ -67,11 +105,13 @@ def _view(archive, entry, manifest, name):
         'source_commit': entry['provider']['revision'], 'files': {'view.json': sha256(raw).hexdigest()}
     })
     view = _json(raw)
-    _require(isinstance(view, dict) and view.keys() == {'schema', 'display_name', 'summary'}
+    required = {'schema', 'display_name', 'summary'}
+    _require(isinstance(view, dict) and required <= view.keys() <= required | {'simulation'}
              and view['schema'] == 'ascent.vision.view.v1'
              and view['display_name'] == FAMILIES[widget].label
-             and isinstance(view['summary'], str) and 0 < len(view['summary']) <= 200
-             and view['summary'].isprintable() and view['summary'].strip() == view['summary'])
+             and _text(view['summary'], 200))
+    if 'simulation' in view:
+        _simulation(view['simulation'])
     return view
 
 
@@ -122,11 +162,72 @@ def describe(data, name):
             'sha256': entry['package']['sha256'], 'vision': view}
 
 
+def _snapshot(library, release):
+    _require(RELEASES.get(release.name) == release)
+    with open_folder(library) as folder:
+        return folder.read(release.name, folder.stat(release.name), 10 * 1024 * 1024)
+
+
 def read_worker(library, release, profile):
     """Reopen the exact imported snapshot and check all profiles before selecting one."""
-    _require(profile in PROFILES and RELEASES.get(release.name) == release)
-    with open_folder(library) as folder:
-        data = folder.read(release.name, folder.stat(release.name), 10 * 1024 * 1024)
+    _require(profile in PROFILES)
+    data = _snapshot(library, release)
     entry = verify(data, release.name)
     with ZipFile(BytesIO(data)) as outer, ZipFile(BytesIO(outer.read(entry['bundle']['name']))) as bundle:
         return _variant(bundle.read(f'variants/{profile}.zip'), release, profile)
+
+
+_SIMULATION_LOCK = Lock()
+
+
+def simulation_profile(library, config, body):
+    """Read/save one package's local simulation settings. Never open a receiver session."""
+    _require(isinstance(body, dict) and body.get('action') in ('read', 'save'))
+    save = body['action'] == 'save'
+    _require(body.keys() == {'action', 'id', 'sha256'} | ({'values', 'revision'} if save else set()))
+    release = next((r for r in RELEASES.values()
+                    if (r.widget, r.package_sha256) == (body['id'], body['sha256'])), None)
+    _require(release is not None)
+    view = describe(_snapshot(library, release), release.name)['vision']
+    fields = _simulation(view.get('simulation'))
+    defaults = {f['key']: f['default'] for f in fields}
+    identity = dict(schema='ascent.vision.simulation.v1', id=release.widget,
+                    version=release.version, sha256=release.package_sha256)
+    folder = Path(config) / 'VisionSimulation'
+    name = release.package_sha256 + '.json'
+
+    def checked(values):
+        _require(isinstance(values, dict) and values.keys() == defaults.keys()
+                 and all(_valid_value(f, values[f['key']]) for f in fields))
+        return values
+
+    with _SIMULATION_LOCK:
+        try:
+            with open_folder(folder) as opened:
+                prior = opened.read(name, opened.stat(name), 4096)
+        except FileNotFoundError:
+            prior = None
+        revision = None if prior is None else sha256(prior).hexdigest()
+        values = defaults
+        if prior is not None:
+            doc = _json(prior)
+            _require(isinstance(doc, dict) and doc == dict(identity, values=doc.get('values')))
+            values = checked(doc['values'])
+        if save:
+            _require(body['revision'] == revision)
+            values = checked(body['values'])
+            raw = (json.dumps(dict(identity, values=values), sort_keys=True) + '\n').encode('ascii')
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with open_folder(folder):
+                with NamedTemporaryFile(dir=folder, delete=False) as output:
+                    tmp = Path(output.name)
+                    try:
+                        output.write(raw)
+                        output.flush()
+                        os.fsync(output.fileno())
+                        output.close()
+                        os.replace(tmp, folder / name)
+                    finally:
+                        tmp.unlink(missing_ok=True)
+            revision = sha256(raw).hexdigest()
+        return dict(ok=True, values=values, revision=revision)
