@@ -67,8 +67,19 @@ publication sequence, geometry and monotonic time. The 80 ms limit starts
 at the producer's observation stamp. It excludes camera and transport delay
 before observation. Missing, expired and withdrawn frames leave no ink.
 A missing display acknowledgement blocks new loads. Acknowledgements expire
-after 750 ms. An unverified worker heartbeat or missing display stops
-presentation. Hidden state survives replacement and unload.
+after 750 ms. A missed publication cannot extend that deadline or prove an
+outline was submitted. A missed worker heartbeat withdraws the drawing lease.
+The worker has up to one second from its last verified heartbeat to recover.
+Hidden state survives replacement and unload.
+
+Uploads require unnamed temporary files, a same-filesystem link and atomic
+rename support in the widget store. The service verifies bytes before the
+first link. If those primitives are unavailable, loading fails and the active
+worker stays in place. Recovery after an interrupted replacement must check
+the selected worker before discarding the other copy. If neither can be
+verified, preserve both files for a reviewed repair. Shutdown signals only
+the supervisor's own unreaped child, with a 500 ms grace period before
+forced termination and a second bounded wait for exit.
 
 ## Widget Manager
 

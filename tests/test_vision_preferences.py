@@ -51,6 +51,37 @@ def test_sidebar_uses_real_local_http_without_receiver(server, library, tmp_path
                                                      schema='ascent.vision.simulation.v1')
 
 
+def test_largest_valid_controls_roundtrip_without_expanding_other_routes(server, library, tmp_path, monkeypatch):
+    folder, _ = library
+    choices = ['Unset', '\U0001f7e6' * 32]
+    fields = [dict(key='option' + str(i).zfill(18), type='select', choices=choices, label='Choice',
+                   default=choices[0]) for i in range(8)]
+    record = sample(simulation=fields)
+    release, _, data = record
+    admit(monkeypatch, record)
+    (folder/release.name).write_bytes(data)
+    values = {field['key']: choices[1] for field in fields}
+    body = dict(action='save', id=release.widget, sha256=release.package_sha256, values=values, revision=None)
+    for _ in range(2):
+        assert 1024 < len(json.dumps(body).encode()) <= 4096
+        code, doc = request(server,'POST',ROUTE,body=body,token=TOKEN)
+        assert code == 200 and doc['values'] == values
+        body['revision'] = doc['revision']
+    identity = dict(action='read',id=release.widget,sha256=release.package_sha256)
+    assert request(server,'POST',ROUTE,body=identity,token=TOKEN) == (200,doc)
+    assert len(next((tmp_path/'config'/'VisionSimulation').iterdir()).read_bytes()) <= 4096
+    from http.client import HTTPConnection
+    for route,limit in ((ROUTE,4096),('/api/widgets/packages/load',1024)):
+        text = json.dumps(identity)
+        wire = text.ljust(limit+1)
+        conn = HTTPConnection('127.0.0.1',server.server_address[1],timeout=5)
+        try:
+            conn.request('POST',route,wire,{'X-Ascent-Host-Token': TOKEN, 'Content-Type': 'application/json'})
+            assert conn.getresponse().status == 409
+        finally:
+            conn.close()
+
+
 def test_host_auth_revision_and_revalidation(server, library, tmp_path):
     lib, identity = library
 

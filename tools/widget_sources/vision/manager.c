@@ -91,8 +91,17 @@ static int change(int fd, const struct request *r) {
     return 0;
   if (r->action == UNLOAD)
     return stop_worker() && discard(ACTIVE, r->current);
-  if (r->action == RECOVER && r->pending >= 0)
+  if (r->action == RECOVER && r->pending >= 0) {
+    /* A crash may have occurred on either side of the exchange. The
+     * pending file could be the last working release. Keep it until the
+     * current selection has actually started on a supported display. */
+    if (r->current >= 0 &&
+        (!strcmp(display_state(), "missing") ||
+         (!inspect_worker() && (!stop_worker() || !launch(r->current))) ||
+         !strcmp(display_state(), "missing")))
+      return 0;
     return discard(STAGED, r->pending);
+  }
   if (!strcmp(display_state(), "missing"))
     return 0;
   if (r->action == HIDE || r->action == SHOW)

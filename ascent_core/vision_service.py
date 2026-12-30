@@ -145,7 +145,8 @@ def _permitted(observation, action, wanted):
     if state == 'unknown':
         return False
     if state == 'interrupted':
-        return action == 'recover' and wanted.version == observation['pending']
+        return (action == 'recover' and wanted.version == observation['pending']
+                and (not observation.get('version') or observation.get('display') in DISPLAYS))
     if action == 'unload':
         return state in ('running', 'runtime_unavailable') and wanted.version == observation['version']
     if observation.get('display') not in DISPLAYS:
@@ -165,7 +166,9 @@ def _verified_result(before, after, action, wanted):
     if action == 'unload':
         return after['state'] == 'absent'
     if action == 'recover' and before.get('pending'):
-        return after['version'] == before['version']
+        return (after['version'] == before['version'] and
+                (after['state'] == 'absent' if not before['version'] else
+                 after['state'] == 'running' and after.get('display') in DISPLAYS))
     return (after['state'] == 'running' and after['version'] == wanted.version
             and after['display'] in DISPLAYS
             and (action not in ('show', 'hide') or

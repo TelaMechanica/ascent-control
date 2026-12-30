@@ -7281,9 +7281,10 @@ class Handler(SimpleHTTPRequestHandler):
                     'declarative': self.server.declarative_widget_views.status(selection=SESSION.generation)}
         target = urlparse(self.path)
         lengths = self.headers.get_all('Content-Length', [])
+        limit = 4096 if action == 'simulation' else 1024
         if (target.params or target.query or target.fragment or len(lengths) != 1
                 or self.headers.get_all('Transfer-Encoding', [])
-                or not 0 < int(lengths[0]) <= 1024):
+                or not 0 < int(lengths[0]) <= limit):
             raise ValueError('Invalid widget package request')
         body = self._read_json_body()
         if action == 'simulation':

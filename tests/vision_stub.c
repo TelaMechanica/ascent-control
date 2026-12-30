@@ -21,6 +21,13 @@ int main(int n, char **args) {
   long long instance = ms() * 1000;
   signal(SIGTERM, finish);
   struct timespec delay = {0, 20000000};
+  if (!access("stubborn", F_OK))
+    signal(SIGTERM, SIG_IGN);
+  if (!unlink("fail-once")) {
+    signal(SIGTERM, SIG_IGN);
+    for (;;)
+      pause();
+  }
   while (!stopped) {
     if (access("stalled", F_OK)) {
       FILE *fp = fopen("new", "w");

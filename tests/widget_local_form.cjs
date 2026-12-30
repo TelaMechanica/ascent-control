@@ -44,6 +44,10 @@ async function run(){
     node.isConnected=true;
     node.children=[];
     node.appendChild=child=>node.children.push(child);
+    node.replaceWith=other=>{
+      const i=content.children.indexOf(node);
+      assert(i>=0);content.children[i]=other;node.isConnected=false;
+    };
     return node;
   };
   ctx.fetch=local;
@@ -61,7 +65,16 @@ async function run(){
   if(vision){
     assert.equal(items.length,1);
     assert.equal(items[0].textContent,'OUTLINE');
+    let failures=0;
+    ctx.fetch=async(path,options)=>{
+      if(path===paths+'simulation'&&!failures++){
+        throw Error('test read interrupted');
+      }
+      return local(path,options);
+    };
     items[0].onclick();
+    await wait(()=>controls('button').some(n=>n.textContent==='Retry settings'));
+    controls('button').find(n=>n.textContent==='Retry settings').onclick();
     await wait(()=>controls('input').length===2);
     assert.equal(ui.state.view,'loaded-widget:outline');
     assert.equal(controls('h3')[0].textContent,'SIMULATION ONLY');

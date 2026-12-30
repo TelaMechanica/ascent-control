@@ -168,8 +168,7 @@ int set_hidden(int hide) {
       return 0;
   } else if (unlink(VISION_HIDDEN))
     return 0;
-  int dir = open(VISION_ROOT,
-                 O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+  int dir = open(VISION_ROOT, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
   if (dir < 0)
     return 0;
   int ok = !fsync(dir);
@@ -179,8 +178,11 @@ int set_hidden(int hide) {
 int stage(int fd, int wanted) {
   if (wanted < 0 || (size_t)wanted >= release_count || !check_store(1))
     return 0;
+  /* Until every byte and the sender's terminal marker have been verified,
+   * the file has no name. A service crash must not leave an unknown partial
+   * "transition" that prevents inventory or restart of the old release. */
   int out =
-      open(STAGED, O_CLOEXEC | O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+      open(VISION_STORE, O_TMPFILE | O_CLOEXEC | O_RDWR | O_NOFOLLOW, 0600);
   if (out < 0)
     return 0;
   char buf[8192];
@@ -193,15 +195,17 @@ int stage(int fd, int wanted) {
       break;
     left -= (size_t)n;
   }
-  int complete = !left && read(fd, buf, 1) == 1 && buf[0] == 'K' &&
-                 read(fd, buf, 1) == 0 && !fchmod(out, 0500) && !fsync(out);
-  if (close(out) || !complete || current_index(STAGED) != wanted ||
-      !sync_store()) {
-    /* Only the O_EXCL file created by this transaction is disposable here. */
-    unlink(STAGED);
-    return 0;
-  }
-  return 1;
+  char digest[65], source[64];
+  snprintf(source, sizeof source, "/proc/self/fd/%d", out);
+  int linked = !left && read(fd, buf, 1) == 1 && buf[0] == 'K' &&
+               read(fd, buf, 1) == 0 && lseek(out, 0, SEEK_SET) == 0 &&
+               hash(out, digest) && !strcmp(digest, releases[wanted].sha) &&
+               !fchmod(out, 0500) && !fsync(out) &&
+               !linkat(AT_FDCWD, source, AT_FDCWD, STAGED, AT_SYMLINK_FOLLOW);
+  /* linkat never replaces another writer's file. If the link succeeded
+   * but a later check fails, preserve the verified bytes for recovery. */
+  return !close(out) && linked && current_index(STAGED) == wanted &&
+         sync_store();
 }
 
 int switch_worker(int current) {

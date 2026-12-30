@@ -858,7 +858,16 @@ function visualSimulationPanel(view){
     catch{return null;}
   };
   void request('read').then(result=>{
-    if(!result?.ok||!result.values){status.textContent='Cannot verify the saved profile. Rescan the widget library.';return;}
+    if(!result?.ok||!result.values){
+      status.textContent='Cannot verify the saved profile.';
+      const retry=document.createElement('button');
+      retry.type='button';retry.className='secondary';retry.textContent='Retry settings';
+      retry.onclick=()=>{
+        if(section.isConnected)section.replaceWith(visualSimulationPanel(view));
+      };
+      section.appendChild(retry);
+      return;
+    }
     let revision=result.revision;
     const inputs=new Map();
     const change=()=>{status.textContent='Unsaved simulation settings';};

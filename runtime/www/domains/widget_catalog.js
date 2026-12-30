@@ -531,8 +531,9 @@
             const before=priorReport.lifecycle.widgets[operation.widget_id];
             const verified=operation.action==='unload'?row?.receiver_state==='absent':
               operation.action==='recover'&&before.receiver_state==='interrupted'?
-                ['absent','running','runtime_unavailable'].includes(row?.receiver_state)&&
-                  row.receiver_payload_version===before.receiver_payload_version:
+                row?.receiver_state===(before.receiver_payload_version?'running':'absent')&&
+                  row.receiver_payload_version===before.receiver_payload_version&&
+                  (!before.receiver_payload_version||['ready','submitted','hidden'].includes(row.vision?.display)):
               row?.receiver_state==='running'&&row.receiver_payload_version===operation.version&&
                 (operation.action!=='hide'||row.vision?.display==='hidden')&&
                 (operation.action!=='show'||['ready','submitted'].includes(row.vision?.display));

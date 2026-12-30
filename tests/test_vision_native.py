@@ -1,5 +1,8 @@
 """Exercise the compiled display consumer and the restricted local endpoint."""
 from hashlib import sha256
+import os
+import select
+from threading import Event, Thread
 from pathlib import Path
 import shutil
 import struct
@@ -28,6 +31,10 @@ def host(compiled, tmp_path, monkeypatch):
 def test_empty_registry_cannot_build_a_host():
     with pytest.raises(ValueError):
         build.header([])
+
+
+def test_atomic_replacement_during_read_and_liveness_deadline(compiled, tmp_path):
+    subprocess.run([compiled[0]/'publication'],cwd=tmp_path,timeout=5,check=True)
 
 
 def test_independent_lifecycle(host):
@@ -96,6 +103,38 @@ def test_visibility_is_independent_and_survives_unload(host):
         host.call('unload','0.1.0','0.1.0')
 
 
+def test_service_interruption_before_upload_completion(host):
+    """No unreviewed partial file may strand this widget on the next boot."""
+    with subprocess.Popen([host.manager, 'serve', PROFILE], cwd=host.root,
+                          stdin=subprocess.DEVNULL) as daemon:
+        try:
+            until(lambda: (host.root / 'run/manager.sock').exists())
+            host.tick()
+            with subprocess.Popen([host.manager, 'outline', PROFILE, 'install', '0.1.0', '-', '-'],
+                                  cwd=host.root, stdin=subprocess.PIPE) as job:
+                try:
+                    job.stdin.write(host.payloads[0][:128])
+                    job.stdin.flush()
+                    # Reaching the store proves the manager accepted this request.
+                    until(lambda: host.store.is_dir())
+                    assert job.poll() is None
+                    daemon.kill()
+                    daemon.wait(timeout=4)
+                finally:
+                    job.stdin.close()
+                assert job.wait(timeout=4)
+        finally:
+            if daemon.poll() is None:
+                daemon.kill()
+                daemon.wait(timeout=4)
+    assert list(host.store.iterdir()) == []
+    with host.running():
+        assert host.call()[3] == 'absent'
+        host.tick()
+        assert host.call('install','0.1.0',data=host.payloads[0])[3] == 'running'
+        host.call('unload','0.1.0','0.1.0')
+
+
 def test_recovery_requires_exact_bytes_and_observation(host):
     one, two, _ = host.payloads
     with host.running():
@@ -141,6 +180,158 @@ def test_lost_renderer_and_failed_heartbeat(host):
         assert not host.lease.exists()
         assert host.call()[3] == 'runtime_unavailable'
         assert host.call('unload','0.1.0','0.1.0')[3] == 'absent'
+
+
+def worker_id(host):
+    return int((host.runtime / 'status').read_text().split()[1])
+
+
+def test_transient_missing_evidence_does_not_stop_or_reuse_pixels(host):
+    with host.running():
+        host.tick()
+        host.call('install','0.1.0',data=host.payloads[0])
+        pid = worker_id(host)
+        instance, = struct.unpack('<Q',host.lease.read_bytes())
+        host.publish(instance=instance)
+        assert host.compose() == 1
+        ack = host.ack.read_bytes()
+        time.sleep(.09)
+        assert not host.present() and host.ack.read_bytes() == ack
+        assert host.call()[3:7:3] == ['running','ready']
+        host.publish(instance=instance,sequence=2)
+        assert host.compose() == 1
+        assert host.call('hide','0.1.0','0.1.0')[6] == 'hidden'
+        assert not host.present()
+        assert host.call()[3:7:3] == ['running','hidden']
+        host.call('show','0.1.0','0.1.0')
+        host.ack.unlink()
+        assert host.call()[3:7:3] == ['running','ready']
+        host.tick()
+        pause = host.runtime / 'stalled'
+        pause.touch()
+        time.sleep(.06)
+        (host.runtime / 'status').unlink()
+        assert host.call()[3] == 'running'
+        assert not host.lease.exists() and host.compose() == 0
+        pause.unlink()
+        until(lambda: host.lease.exists())
+        assert worker_id(host) == pid
+        host.call('unload','0.1.0','0.1.0')
+
+
+@pytest.fixture
+def continuous_display(host):
+    done, failed = Event(), []
+
+    def present():
+        try:
+            while not done.is_set():
+                host.tick()
+                done.wait(.01)
+        except BaseException as exc:
+            failed.append(exc)
+
+    def start():
+        thread = Thread(target=present)
+        thread.start()
+        until(host.ack.exists)
+        return thread
+
+    active = []
+    try:
+        yield lambda: active.append(start())
+    finally:
+        done.set()
+        for thread in active:
+            thread.join(timeout=3)
+            assert not thread.is_alive()
+        assert not failed
+
+
+def test_stubborn_worker_update_restores_previous_release(host, continuous_display):
+    one, two, _ = host.payloads
+    with host.running():
+        continuous_display()
+        (host.runtime/'stubborn').touch()
+        host.call('install','0.1.0',data=one)
+        pid = worker_id(host)
+        (host.runtime/'fail-once').touch()
+        host.call('update','0.2.0','0.1.0',data=two,check=False)
+        assert host.call()[3:7] == ['running',sha256(one).hexdigest(),'-','ready']
+        assert worker_id(host) != pid and not (host.store/'transition').exists()
+        host.call('unload','0.1.0','0.1.0')
+        assert not host.lease.exists()
+
+
+def test_publication_pressure_keeps_single_worker(host, continuous_display):
+    with host.running():
+        continuous_display()
+        host.call('install','0.1.0',data=host.payloads[0])
+        initial = worker_id(host)
+        for _ in range(60):
+            assert host.call()[3] == 'running'
+            assert worker_id(host) == initial
+        host.call('unload','0.1.0','0.1.0')
+
+
+def test_interrupted_exchange_does_not_discard_last_working_payload(host):
+    one, _, unusable = host.payloads
+    with host.running():
+        host.call()
+        host.tick()
+        host.call('install','0.1.0',data=one)
+    pending, active = host.store/'transition', host.store/'worker'
+    active.rename(pending)
+    active.write_bytes(unusable)
+    active.chmod(0o500)
+    with host.running():
+        assert host.call()[3] == 'interrupted'
+        host.tick()
+        host.call('recover','0.1.0','0.3.0','0.1.0',check=False)
+        assert pending.read_bytes() == one
+        assert active.read_bytes() == unusable
+        assert host.call()[3] == 'interrupted'
+
+
+def test_stubborn_worker_recovers_after_stall(host, continuous_display):
+    with host.running():
+        continuous_display()
+        (host.runtime/'stubborn').touch()
+        host.call('install','0.1.0',data=host.payloads[0])
+        pid = worker_id(host)
+        stalled = host.runtime/'stalled'
+        stalled.touch()
+        until(lambda: host.call()[3] == 'runtime_unavailable')
+        stalled.unlink()
+        host.call('recover','0.1.0','0.1.0')
+        assert worker_id(host) != pid
+    assert not host.lease.exists()
+
+
+def test_parent_death_stops_stubborn_child(host):
+    if not hasattr(os,'pidfd_open'):
+        pytest.skip('Linux PID handles required')
+    with subprocess.Popen([host.manager,'serve',PROFILE], cwd=host.root,
+                          stdin=subprocess.DEVNULL) as daemon:
+        try:
+            until(lambda: (host.root/'run/manager.sock').is_socket())
+            (host.runtime/'stubborn').touch()
+            host.tick()
+            host.call('install','0.1.0',data=host.payloads[0])
+            handle = os.pidfd_open(worker_id(host))
+            try:
+                events = select.poll()
+                events.register(handle,select.POLLIN)
+                assert not events.poll(0)
+                daemon.kill()
+                daemon.wait(timeout=4)
+                assert events.poll(2000)
+            finally:
+                os.close(handle)
+        finally:
+            if daemon.poll() is None:
+                daemon.kill()
+                daemon.wait(timeout=4)
 
 
 def test_owner_and_peer_identity(host):
@@ -213,8 +404,9 @@ def test_dedicated_transparent_layer_clears_without_erasing_padding(host, scale)
     assert layer(False) == 0 and not surface[0] and host.present()
     host.publish(sequence=2)
     assert layer() == 1 and surface[0]
+    ack = host.ack.read_bytes()
     host.lease.unlink()
-    assert not host.present() and not host.ack.exists()
+    assert not host.present() and host.ack.read_bytes() == ack
     assert layer() == 0 and not surface[0] and host.present()
     assert all(surface[y * pitch + width] == 0x77777777 for y in range(height))
     assert bytes(surface) == (bytes(4*width) + b'\x77'*4) * height

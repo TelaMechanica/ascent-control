@@ -89,10 +89,10 @@ static int draw(ascent_vision *v, uint32_t *base, size_t bytes, unsigned w,
   if (!v)
     return -1;
   v->pending = v->outlined = 0;
-  if (!base || ((uintptr_t)base % _Alignof(uint32_t)) ||
-      w < VISION_W || w > 1920 || w % VISION_W ||
-      h != (w / VISION_W) * VISION_H || stride < 4 * w || stride % 4 ||
-      stride > 16384 || (size_t)h * stride > bytes)
+  if (!base || ((uintptr_t)base % _Alignof(uint32_t)) || w < VISION_W ||
+      w > 1920 || w % VISION_W || h != (w / VISION_W) * VISION_H ||
+      stride < 4 * w || stride % 4 || stride > 16384 ||
+      (size_t)h * stride > bytes)
     return -1;
   if (layer)
     for (unsigned y = 0; y < h; ++y)
@@ -136,11 +136,15 @@ int ascent_vision_present(ascent_vision *v, int submitted) {
   if (!private_directory(VISION_BASE))
     return 0;
   uint64_t now = vision_ms();
-  if (!submitted || !now ||
-      (v->outlined && (!fresh(v->sample_ms, now) || lease() != v->instance))) {
+  if (!submitted || !now) {
     unlink(VISION_ACK);
     return 0;
   }
+  /* Frame validity and renderer liveness are independent. The caller
+   * must clear a late or withdrawn frame. It does not invalidate the
+   * renderer's last successful submission or extend its timestamp. */
+  if (v->outlined && (!fresh(v->sample_ms, now) || lease() != v->instance))
+    return 0;
   char temp[] = VISION_ACK ".XXXXXX";
   int fd = mkstemp(temp);
   if (fd < 0)

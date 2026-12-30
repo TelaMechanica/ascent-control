@@ -19,6 +19,12 @@ digests remain pinned to their released inputs.
 The shared Max renderer still needs to consume the layer in a supported
 host build. No hardware qualification or change to a shipping installer.
 
+Review of `9ef81ad` identified a display acknowledgement race, an unresponsive
+worker shutdown failure and two local settings defects. A separate interrupted
+upload test reproduced an orphaned partial file. The follow-up covers
+concurrent publication, expiry, service death, failed replacement, local
+settings size and retry. Tests use isolated processes and generated data.
+
 ## AC+ paired camera builds · 0.51.42 testing candidate
 
 The experimental workflow accepts separate camera and Normal Sky images for Z8, Z40 and Hub. The single-image workflow still requires the exact Normal Sky 19.2.14 base.

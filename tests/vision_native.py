@@ -51,6 +51,8 @@ def compile_host(root, *, worker=None):
     rows = [Release('outline', f'0.{i+1}.0', 'a'*64, sha256(d).hexdigest(), len(d))
             for i, d in enumerate(payloads)]
     (root / 'approved.h').write_text(header(rows))
+    shutil.copyfile(Path(__file__).with_name('vision_publication.c'),root/'publication.c')
+    subprocess.run([*flags,'publication.c','storage.c','-o','publication'],cwd=root,check=True)
     subprocess.run([*flags, 'manager.c', 'storage.c', 'supervisor.c', '-o', 'manager'],
                    cwd=root, check=True)
     subprocess.run([*flags, '-shared', '-fPIC', 'surface.c', '-o', 'surface.so'], cwd=root, check=True)

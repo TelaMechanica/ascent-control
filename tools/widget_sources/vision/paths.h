@@ -33,15 +33,23 @@ static inline int private_directory(const char *path) {
 }
 
 static inline int private_file(const char *path, off_t limit) {
-  int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
-  struct stat st;
-  if (fd >= 0 &&
-      (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
-       st.st_nlink != 1 || (st.st_mode & 0022) || st.st_size < 1 ||
-       st.st_size > limit)) {
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
+    if (fd < 0)
+      return -1;
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
+        st.st_nlink > 1 || (st.st_mode & 0022) || st.st_size < 1 ||
+        st.st_size > limit) {
+      close(fd);
+      return -1;
+    }
+    if (st.st_nlink == 1)
+      return fd;
+    /* Atomic publication replaced our open inode. Never consume an
+     * unlinked descriptor. A bounded retry reads the new generation. */
     close(fd);
-    return -1;
   }
-  return fd;
+  return -1;
 }
 #endif

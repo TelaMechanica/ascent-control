@@ -14,7 +14,7 @@
 static struct {
   pid_t pid;
   int release;
-  uint64_t start, instance, samples, outlines;
+  uint64_t start, instance, samples, outlines, heartbeat;
   char state[20];
 } child;
 
@@ -35,27 +35,37 @@ static int record(const char *path, char *out) {
 }
 
 const char *display_state(void) {
+  static uint64_t last_present;
   char line[192], tail;
-  uint64_t now = vision_ms(), stamp, instance, seq, sample;
-  if (!record(VISION_ACK, line) ||
+  uint64_t stamp, instance, seq, sample;
+  int read_ok =
+      record(VISION_ACK, line) &&
       sscanf(line,
              "present-v1 %" SCNu64 " %" SCNu64 " %" SCNu64 " %" SCNu64 "%c",
-             &stamp, &instance, &seq, &sample, &tail) != 4 ||
-      !recent(now, stamp, 750) ||
-      ((!seq || !sample || !instance) && (seq || sample || instance)) ||
-      (sample && !recent(stamp, sample, VISION_FRESH_MS)))
+             &stamp, &instance, &seq, &sample, &tail) == 4;
+  uint64_t now = vision_ms();
+  int valid =
+      read_ok && recent(now, stamp, 750) && stamp >= last_present &&
+      ((!seq && !sample && !instance) ||
+       (seq && sample && instance && recent(stamp, sample, VISION_FRESH_MS)));
+  if (valid)
+    last_present = stamp;
+  /* A missed read may retain only recent renderer liveness. Never claim
+   * that a particular frame was submitted based on cached evidence. */
+  if (!recent(now, last_present, 750))
     return "missing";
   if (hidden())
     return "hidden";
-  if (child.pid && child.instance && instance == child.instance && seq &&
-      recent(now, sample, VISION_FRESH_MS))
+  if (valid && child.pid && child.instance && instance == child.instance &&
+      seq && recent(now, sample, VISION_FRESH_MS) &&
+      !access(VISION_LEASE, F_OK))
     return "submitted";
   return "ready";
 }
 
 static int valid_state(const char *s) {
-  static const char *const names[] = {"waiting", "paused",    "unsupported",
-                                      "stale",   "searching", "offset",
+  static const char *const names[] = {"waiting",  "paused",    "unsupported",
+                                      "stale",    "searching", "offset",
                                       "centered", "partial"};
   for (size_t i = 0; i < sizeof names / sizeof *names; ++i)
     if (!strcmp(s, names[i]))
@@ -84,7 +94,16 @@ int stop_worker(void) {
     return 1;
   if (kill(child.pid, SIGTERM) && errno != ESRCH)
     return 0;
-  for (int i = 0; i < 100 && !exited(); ++i)
+  for (int i = 0; i < 25 && !exited(); ++i)
+    usleep(20000);
+  if (exited())
+    return 1;
+  /* The only signal target is our own still-unreaped child. Keep both
+   * waits bounded so a failed replacement can restore the previous worker
+   * within the local client's transaction timeout. */
+  if (kill(child.pid, SIGKILL) && errno != ESRCH)
+    return 0;
+  for (int i = 0; i < 25 && !exited(); ++i)
     usleep(20000);
   return exited();
 }
@@ -102,13 +121,17 @@ int inspect_worker(void) {
              &pid, &instance, &stamp, state, &samples, &outlines, &tail) != 6 ||
       pid != child.pid || !instance || instance / 1000 < child.start ||
       instance / 1000 > stamp || !recent(vision_ms(), stamp, 1000) ||
+      stamp < child.heartbeat ||
       (child.instance && child.instance != instance) || !valid_state(state) ||
       samples < child.samples || outlines < child.outlines ||
       outlines > samples ||
       ((!strcmp(state, "centered") || !strcmp(state, "offset") ||
-        !strcmp(state, "partial")) && !outlines)) {
+        !strcmp(state, "partial")) &&
+       !outlines)) {
     unlink(VISION_LEASE);
-    return 0;
+    /* Withdraw drawing immediately. One missed heartbeat does not erase
+     * the prior proof of life or extend its original expiry time. */
+    return recent(vision_ms(), child.heartbeat, 1000);
   }
   if (hidden()) {
     unlink(VISION_LEASE);
@@ -125,6 +148,7 @@ int inspect_worker(void) {
   }
   child.instance = instance;
   child.samples = samples;
+  child.heartbeat = stamp;
   child.outlines = outlines;
   strcpy(child.state, state);
   return 1;
@@ -150,7 +174,7 @@ int launch(int expected) {
   if (!pid) {
     char *argv[] = {"worker", "observe", NULL};
     char *env[] = {"LC_ALL=C", NULL};
-    if (prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != parent ||
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent ||
         chdir(VISION_RUNTIME))
       _exit(2);
     fexecve(fd, argv, env);
