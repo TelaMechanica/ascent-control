@@ -189,7 +189,7 @@ def test_status_requires_coherent_evidence(station):
     for raw in (s.running.replace(active, '9'*64), ABSENT.replace('ready', 'submitted'),
                 s.running.replace('searching', 'partial'),
                 s.running.replace('searching', 'centered'), s.running.replace('searching', '-'),
-                s.submitted.replace('9 1', '0 2'), s.running.replace('7 0', '18446744073709551616 0'),
+                s.submitted.replace('9 1', '0 2'), s.running.replace('7 0', f'{2**64} 0'),
                 s.hidden + '\n', s.running.replace(' - ', ' ' + active + ' '), s.running + ' extra'):
         with pytest.raises(AccessDenied):
             visual._parse(f'vision-v1 outline {WF} {raw}\n', 'outline', WF)
