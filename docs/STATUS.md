@@ -1,5 +1,9 @@
 # Current status
 
+## AC+ 0.51.45 · MAX widget repair
+
+Repair verifies the backup, disables shared startup and requests a receiver restart. The open manager can resume once the same transaction reports a fresh boot within five minutes. Completed cleanup returns Mapster and Picker to their normal menus, including upgrades from the 0.51.44 installation stage. Loading remains a separate operator action. Hardware validation is pending.
+
 ## AC+ 0.51.44 · guided MAX repair candidate
 
 The shared installation has an explicit Repair action (0f8d28d). The host verifies nine program and startup files under enrollment, binds the backup to the receiver and validates the stored copy (edffe2a). The receiver journal retains the disabled startup, shared tree and mirror for rollback until the operator releases the installation paths (b3b2fe4). Requests require an active Service Mode session, an exact receiver selection and explicit confirmation for the displayed step (1b97980).

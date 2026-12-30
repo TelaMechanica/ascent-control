@@ -121,3 +121,44 @@ def test_failed_backup_never_disables(bound, monkeypatch, tmp_path):
     with pytest.raises(AccessDenied,match='MAX_BACKUP_UNVERIFIED'):
         flow.apply(bound,(object(),TARGET),BOOT,tmp_path,tmp_path,'retire','original')
     assert not run.called
+
+
+def test_one_touch_restart_and_resume(bound, tmp_path, monkeypatch):
+    monkeypatch.setattr(flow, '_pending', None)
+    state = 'restart_required'
+    evidence = dict(transaction_id='a'*64, snapshot={})
+    monkeypatch.setattr(flow, '_inspect', lambda *a: (flow.summary(state, True), evidence))
+    monkeypatch.setattr(flow, '_packages', lambda *a: None)
+    execute = Mock(return_value=dict(rc=0, stdout='REBOOTING\n'))
+    monkeypatch.setattr(flow, '_commands', lambda *a: nullcontext(execute))
+    assert not flow.status(bound, TARGET, BOOT, tmp_path, {}).get('automatic')
+    body = dict(BODY, action='repair', expected_state=state)
+    assert app.max_widget_repair(body)['automatic']
+    bound.widget_manager_session.assert_called_once()
+    assert not app.max_widget_repair(body)['ok']
+    execute.assert_called_once_with(flow._RESTART, 15)
+    state = 'ready'
+    fresh = 'a' + BOOT[1:]
+    assert not flow.status(bound, TARGET, BOOT, tmp_path, {})['automatic']
+    evidence['transaction_id'] = 'b'*64
+    assert not flow.status(bound, TARGET, fresh, tmp_path, {}).get('automatic')
+    evidence['transaction_id'] = 'a'*64
+    assert flow.status(bound, TARGET, fresh, tmp_path, {})['automatic']
+    bound.picker_max_inventory.return_value = dict(state='Absent')
+    bound.mapster_max_operation.return_value = dict(ok=True, platform_required=True)
+    def run(execute, action, **kwargs):
+        nonlocal state
+        state = {'quarantine':'quarantined', 'commit':'install'}[action]
+        return dict(state=state)
+    monkeypatch.setattr(flow.max_repair, 'run', run)
+    assert flow.apply(bound, (object(), TARGET), fresh, tmp_path, tmp_path, 'repair', state)['state'] == 'install'
+    assert flow._pending is None
+
+
+def test_committed_repair_returns_normal_controls(bound, tmp_path, monkeypatch):
+    monkeypatch.setattr(flow, '_commands', lambda *a: nullcontext(None))
+    monkeypatch.setattr(flow.max_repair, 'journal_state', lambda execute: 'install')
+    backup = Mock()
+    monkeypatch.setattr(flow.max_backup, 'backup_status', backup)
+    assert flow.status(bound, TARGET, BOOT, tmp_path, {}) is None
+    backup.assert_not_called()

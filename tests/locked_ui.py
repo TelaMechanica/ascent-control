@@ -3,7 +3,7 @@
 from pathlib import Path
 import hashlib
 ROOT=Path(__file__).resolve().parents[1]/"runtime/www"
-LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': '71643897b511fa06268ff77acb838d3c17d13d577d5e863dc3a8756762acc551', 'app.js': 'a458b1717c4b8b2bd33522e5de2ac4d2b17c23ba4b5d4479a03f8ba91134a946', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'f4d3ec37640d131369a37197f5ca28a3110410ba09c27d836a0c84d91e4fda1d', 'domains/widget_catalog.js': '269325da5d768c2fbdab8c84b1ae6e61fa609f787811cddac3c037471ab541a0'}
+LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': '71507f6930aa28163b20dc162772392878434d5ad77c108730998b187ff205f6', 'app.js': 'a458b1717c4b8b2bd33522e5de2ac4d2b17c23ba4b5d4479a03f8ba91134a946', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'f4d3ec37640d131369a37197f5ca28a3110410ba09c27d836a0c84d91e4fda1d', 'domains/widget_catalog.js': '98a9b9c5bb97d037da78fa91c495443c9618fcc2d591723f2043bac32c0a2821'}
 # 2026-12-15: retry busy status reads only and distinguish session failures.
 # 2026-12-15: remove the clock row and explain widget status and panel ownership.
 # 2026-12-15: gate optional Tracker controls on the active receiver.
@@ -364,3 +364,5 @@ PREVIOUS_PINS.append(('domains/widget_catalog.js', '8e73bb75a90f6b3845c623530b3f
 # 0.51.44 MAX repair, restart and rollback controls.
 PREVIOUS_PINS.append(('app.js', 'df86b9397300c454f096b05163a0f9b7d7a06cb1b38e68ca88f21addcdcd73aa'))
 PREVIOUS_PINS.append(('domains/widget_catalog.js', 'feb9047e2a261020fb078a18d9a406bdbb57b0d86489c4416b6ac29e666ce846'))
+PREVIOUS_PINS.append(('app.css', '71643897b511fa06268ff77acb838d3c17d13d577d5e863dc3a8756762acc551'))
+PREVIOUS_PINS.append(('domains/widget_catalog.js', '269325da5d768c2fbdab8c84b1ae6e61fa609f787811cddac3c037471ab541a0'))

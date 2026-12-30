@@ -1,6 +1,7 @@
 """Coordinate the MAX repair steps. The browser never supplies paths or commands."""
 from contextlib import contextmanager
 import re
+import time
 
 from . import max_backup, max_repair
 from .mapster_inventory import supported_versions
@@ -60,7 +61,9 @@ def _inspect(service, target, boot, root, legacy=None):
         if (legacy or {}).get('state') == 'legacy':
             return summary('original'), None
         return None, None
-    if journal not in ('active', 'install'):
+    if journal == 'install':
+        return None, None
+    if journal != 'active':
         raise AccessDenied('MAX_REPAIR_CONFLICT')
     params = dict(reviewed_target=target, root=root)
     backup = max_backup.backup_status(service, **params, boot_id=boot)
@@ -79,15 +82,52 @@ def status(service, target, boot, root, report):
     # always create a local backup before the first receiver-side operation.
     if not root.exists() and (report.get('legacy_max') or {}).get('state') != 'legacy':
         return None
-    info, _ = _inspect(service, target, boot, root, report.get('legacy_max'))
-    if (info and info['state'] == 'install' and
-            (report.get('picker_inventory') or {}).get('state') == 'Loaded' and
-            (report.get('mapster_inventory') or {}).get('runtime_verified') is True):
-        return summary('complete', True)
+    info, evidence = _inspect(service, target, boot, root, report.get('legacy_max'))
+    if info and evidence and _pending:
+        tx, old_boot, deadline = _pending
+        if tx == evidence['transaction_id'] and time.monotonic() < deadline:
+            info['automatic'] = info['state'] == (
+                'restart_required' if boot == old_boot else 'ready')
     return info
 
 
+# Serialized by DEVICE_MUTATION_LOCK. Never persist permission across app exits.
+_pending = None
+_RESTART = """sync || exit 1
+( sleep 2; /etc/sys_reboot.sh 2>/dev/null || reboot ) </dev/null >/dev/null 2>&1 &
+echo REBOOTING"""
+
+
+def _repair(service, target, boot, root, library, expected):
+    global _pending
+    args = service, target, boot, root, library
+    if expected == 'original':
+        expected = apply(*args, 'retire', expected)['state']
+    if expected == 'restart_required':
+        current, evidence = _inspect(service, target, boot, root)
+        if not evidence or not current or current['state'] != expected:
+            raise AccessDenied('MAX_REPAIR_CONFLICT')
+        _packages(library)
+        tx = evidence['transaction_id']
+        if _pending and _pending[:2] == (tx, boot) and time.monotonic() < _pending[2]:
+            raise AccessDenied('MAX_REPAIR_CONFLICT')
+        with _commands(service, target, boot) as execute:
+            reply = execute(_RESTART, 15)
+            if reply.get('rc') != 0 or reply.get('stdout', '').strip() != 'REBOOTING':
+                raise AccessDenied('MAX_REPAIR_CONFLICT')
+        _pending = tx, boot, time.monotonic() + 300
+        return dict(current, automatic=True)
+    _pending = None
+    if expected in ('ready', 'partial'):
+        expected = apply(*args, 'continue', expected)['state']
+    if expected != 'quarantined':
+        raise AccessDenied('MAX_REPAIR_CONFLICT')
+    return apply(*args, 'continue', expected)
+
+
 def apply(service, target, boot, root, library, action, expected):
+    if action == 'repair':
+        return _repair(service, target, boot, root, library, expected)
     params = dict(reviewed_target=target, boot_id=boot)
     legacy = service.legacy_max_inventory(**params) if action == 'retire' else None
     current, evidence = _inspect(service, target, boot, root, legacy)

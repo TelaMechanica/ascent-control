@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.44'
+APP_VERSION = '0.51.45'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -1208,7 +1208,7 @@ def max_widget_repair(body):
             or not isinstance(body['expected_target'], dict)
             or not isinstance(body['expected_boot_id'], str)
             or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', body['expected_boot_id'])
-            or body['action'] not in ('retire', 'continue', 'rollback')
+            or body['action'] not in ('repair', 'retire', 'continue', 'rollback')
             or body['expected_state'] not in ('original', 'restart_required', 'ready', 'partial',
                                               'quarantined', 'restoring')):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
@@ -1229,6 +1229,8 @@ def max_widget_repair(body):
                                     local_settings.config_root() / 'max-recovery',
                                     local_settings.widget_library_root(),
                                     body['action'], body['expected_state'])
+        if body['action'] == 'repair' and result.get('automatic') and result.get('reboot_required'):
+            return dict(ok=True, **result)
         after, observed = service.widget_manager_session(reviewed_target=target)
         if binding != after:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
