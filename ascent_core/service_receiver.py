@@ -1904,6 +1904,10 @@ test "$(sha256sum "$root/python/bin/python3.11" | cut -d' ' -f1)" = 304aa87a76eb
             enrollment.check()
         output = reply.get('stdout') or ''
         if probe_only:
+            # RELEASE_UNKNOWN covers termios, cleanup and display handback.
+            # An answer without a verified release must never authorize transfer.
+            if reply.get('rc') == 0 and re.fullmatch(r'VERSION [45]\nRELEASE_UNKNOWN\n?', output):
+                raise AccessDenied('PANEL_UART_RELEASE_UNVERIFIED')
             version = re.fullmatch(r'VERSION ([45])\nRELEASED\n?', output)
             if reply.get('rc') == 0 and version:
                 return {'ok': True, 'factory_version': '1.18.' + version[1]}

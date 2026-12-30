@@ -8639,8 +8639,11 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError:
                 response, status = {"ok": False, "error": "PANEL_CONFIRMATION_REQUIRED"}, 400
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired) as error:
-                code = str(error) if str(error) in ('PANEL_FACTORY_NOT_FOUND', 'PANEL_UART_UNAVAILABLE',
-                        'PANEL_TRACKER_STARTUP', 'DEVICE_BUSY', 'WIDGET_BOOT_CHANGED') else 'PANEL_FACTORY_UNVERIFIED'
+                allowed = ('PANEL_FACTORY_NOT_FOUND', 'PANEL_UART_UNAVAILABLE',
+                           'PANEL_TRACKER_STARTUP', 'DEVICE_BUSY', 'WIDGET_BOOT_CHANGED')
+                if probe:
+                    allowed += ('PANEL_UART_RELEASE_UNVERIFIED',)
+                code = str(error) if str(error) in allowed else 'PANEL_FACTORY_UNVERIFIED'
                 response, status = {"ok": False, "error": code}, 409
             finally:
                 DEVICE_MUTATION_LOCK.release()

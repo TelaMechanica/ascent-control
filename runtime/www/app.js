@@ -1837,6 +1837,10 @@ function renderFrontPanel(){
     try{
       const {ok,data}=await rfPost('/api/front-panel/probe',{receiver:report.receiver,
         boot_id:report.receiver_session.boot_id,confirmed:true});
+      if(!ok&&data?.error==='PANEL_UART_RELEASE_UNVERIFIED'){
+        if(note.dataset.identity===identity)note.textContent='Factory firmware answered. AC+ could not verify that the serial port was restored and returned to the display. Flashing remains blocked.';
+        return;
+      }
       if(!ok||!data?.ok||!['1.18.4','1.18.5'].includes(data.factory_version))throw new Error();
       if(note.dataset.identity===identity)note.dataset.version=data.factory_version;
       if(note.dataset.identity===identity)note.textContent='Factory '+data.factory_version+' answered at last check. No firmware was written.';
