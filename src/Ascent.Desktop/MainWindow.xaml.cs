@@ -131,6 +131,11 @@ public partial class MainWindow : Window
         Browser.CoreWebView2.ProcessFailed += (_, args) =>
         {
             _log?.WriteLine($"[webview2] process failed: {args.ProcessFailedKind} {args.Reason}");
+            // WebView2 restarts its GPU process. Hiding the browser here would
+            // leave a recovered session behind the permanent startup overlay.
+            if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.GpuProcessExited)
+                return;
+
             ShowStartupError(
                 "The Ascent Control interface process stopped.",
                 $"{args.ProcessFailedKind} / {args.Reason}");
