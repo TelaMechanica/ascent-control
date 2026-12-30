@@ -2,9 +2,10 @@
 
 ## Current continuation
 
-- Receiver graphics review. Check the [visual host contract](sdk/visual-widgets.md),
-  integrate the transparent layer into the shared Max renderer, and verify
-  startup, independent unload, display loss and recovery on each approved
+- Receiver graphics review. Follow the [visual host contract](sdk/visual-widgets.md).
+  Check the optional Max display build against the supported startup
+  owner before proposing any change to the shipping platform digests.
+  Verify startup, independent unload, display loss and recovery on each
   profile. Record HDMI and each stream separately. Keep the public worker
   registry empty until an individual release is reviewed.
 

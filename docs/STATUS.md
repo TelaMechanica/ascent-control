@@ -16,8 +16,13 @@ disposition. Change `5ae9490` generates the reserved values in the panel
 source and preserves their rejection. Existing installation and recovery
 digests remain pinned to their released inputs.
 
-The shared Max renderer still needs to consume the layer in a supported
-host build. No hardware qualification or change to a shipping installer.
+The optional Max renderer build compiles against the shared display
+source at `e56042b`. Two ARM64 builds matched. Six offscreen Qt 5.15.19
+cases checked every pixel across four input changes, menu priority,
+source loss, conversion failure, parent replacement and a neighboring
+widget. Host compilation initially exposed fortified libc substitutions.
+The test now builds the reader with the same Zig toolchain as the ARM64
+module. No hardware qualification or change to a shipping installer.
 
 Review of `9ef81ad` identified a display acknowledgement race, an unresponsive
 worker shutdown failure and two local settings defects. A separate interrupted

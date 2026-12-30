@@ -89,7 +89,7 @@ def _registration(desktop, families, releases, entries, host_hash):
     return {p.relative_to(desktop).as_posix(): sha256(p.read_bytes()).hexdigest() for p in (catalog, registry)}
 
 
-def compose(review, expected, library, output, zig):
+def compose(review, expected, library, output, zig, *, display_source=None):
     families, releases, entries = decode(review, expected)
     output = output.absolute()
     _require(not output.exists() and not output.is_symlink() and output.parent.is_dir()
@@ -107,11 +107,17 @@ def compose(review, expected, library, output, zig):
         receipt = {'schema': 'ascent.vision.build.v1', 'approval': expected, 'generated': generated,
                    'host': sha256(kit.read_bytes()).hexdigest(),
                    'base': sha256((ROOT / 'release/public-payload.json').read_bytes()).hexdigest()}
+        members = ['desktop', 'vision-host.zip', 'receipt.json']
+        if display_source is not None:
+            from tools.widget_sources.vision.max_display import compile_owner
+            record = compile_owner(display_source, work / 'display-probe', zig, releases)
+            receipt['display_probe'] = record
+            members.append('display-probe')
         (work / 'receipt.json').write_bytes(json.dumps(receipt, sort_keys=True, indent=2).encode('ascii'))
         _require(not output.exists() and not output.is_symlink())
         # Keep publication exclusive. Only the new private staging directory is populated.
         output.mkdir(mode=0o700)
-        for member in ('desktop', 'vision-host.zip', 'receipt.json'):
+        for member in members:
             (work / member).rename(output / member)
     return receipt
 
@@ -144,7 +150,9 @@ if __name__ == '__main__':
     parser.add_argument('library', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--zig', default=os.environ.get('ZIG', 'zig'))
+    parser.add_argument('--display-source', type=Path,
+                        help='Local source repository for the optional pinned Max display probe')
     args = parser.parse_args()
     with args.review.open('rb') as stream:
         print(json.dumps(compose(stream.read(256 * 1024 + 1), args.sha256, args.library,
-                                 args.output, args.zig), sort_keys=True))
+                                 args.output, args.zig, display_source=args.display_source), sort_keys=True))

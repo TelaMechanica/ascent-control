@@ -36,6 +36,37 @@ They never travel to the receiver. The bundle must enumerate both
 `package.json`, `receiver-profile.json` and `payload/worker`.
 See [synthetic examples](../../tests/vision_samples.py) for the exact layout.
 
+## Optional Max renderer build
+
+Use a local repository containing the shared display sources from
+[the pinned revision](https://github.com/TelaMechanica/ascent-mapster/tree/e56042bdee66fe463365327849b4d9da0db4fd00/vrx/map_runtime/src).
+This is a build input only. The operator does not need a map, running
+producer or another widget to use the independent visual channel.
+
+```sh
+python tools/compose_vision.py "$REVIEW" "$APPROVED_SHA256" "$LIBRARY" "$OUTPUT" \
+  --display-source "$ASCENT_DISPLAY_SOURCE"
+```
+
+The builder reads 15 Git blobs at the fixed revision and checks the tree
+and content hashes. It compiles a reference library and a second version
+with the visual reader. Both must export the same entry points and require
+the same symbols. Ten additional C runtime bindings are optional. If any
+are missing, the visual reader stays off. Both builds use Zig 0.14.1 and
+the comparison uses GNU readelf.
+
+The optional `display-probe` directory is separate from the desktop and
+host ZIP. Its receipt records the input and output digests. This step
+leaves the shipping startup and display digests unchanged. It never
+modifies an installed library or writes to a receiver.
+
+The new child uses the existing GUI thread. It takes no focus or mouse
+events and has its own visibility. The owner must first confirm a full
+screen with an exact integer scale of 320 by 180. The child hides on
+stock menus and must receive fresh pixels when video returns. A screen
+size change requires a new display owner. A valid blank tick reports
+renderer availability without claiming a visible mark.
+
 ## Display ownership
 
 The platform owns one service, its supervised lifetime and one independent
@@ -114,6 +145,14 @@ and a C compiler. The synthetic suite exercises package validation, actual
 local HTTP settings, the manager controller, native process lifetime,
 interruption, malformed and stale frames, padded surfaces, layer withdrawal
 and neighbor preservation. The public suite uses no hardware.
+
+For the optional display checks, set `ASCENT_DISPLAY_SOURCE` to the local
+repository and `ZIG` to the toolchain executable. Install a C++17 compiler,
+pkg-config and the Qt5 Widgets development files. Run
+`python -m pytest tests/test_vision_display.py -q -rs` and check for skips.
+The suite compares two ARM64 builds and exercises the layer through real
+Qt widgets offscreen at six sizes. It uses an isolated test process and
+synthetic source data. Qt tests do not load the receiver library.
 
 A release requires the supported shared display and startup builds. Verify
 the service independently of every other widget, across upgrade and reboot.
