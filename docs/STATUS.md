@@ -2,7 +2,9 @@
 
 ## AC+ 0.51.46 · MAX Mapster transfer
 
-Route oversized reviewed uploads through the existing verified stdin launcher after payload authorization. The MAX 1.2.10 engine load exceeds the direct command budget with recovery checks enabled. Preserve boot and journal checks, payload verification and single delivery. Receiver load validation is pending.
+Route oversized reviewed uploads through the existing verified stdin launcher after payload authorization. The MAX 1.2.10 engine load exceeds the direct command budget with recovery checks enabled. Preserve boot and journal checks, payload verification and single delivery.
+
+The operator verified Mapster 1.2.10, Picker 1.2.20 and NetRunner 2.10.20 loaded together on one MAX WF running 19.2.14 with AC+ 0.51.46.2 (7de5338). Mapster reported a missing map file. The previous load failed with MAPSTER_LOAD_UNCONFIRMED. This test followed staged recovery on earlier builds. It did not exercise the entire one-button flow or verify persistence after reboot. See #3.
 
 ## AC+ 0.51.45 · MAX widget repair
 
