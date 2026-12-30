@@ -1806,8 +1806,10 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
                 raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
             # Larger reviewed scripts exceed the receiver command buffer.
             # Frame those through stdin without relaxing the input size limit.
-            framed_upload = ((len(source_data) <= 8192 and len(wrapped.encode('utf-8')) > self._WIDGET_COMMAND_LIMIT)
-                             or verified_platform_transfer(command, source_data) or verified_upgrade(command, source_data)
+            oversized = len(wrapped.encode("utf-8")) > self._WIDGET_COMMAND_LIMIT
+            framed_upload = ((len(source_data) <= 8192 and oversized)
+                             or verified_platform_transfer(command, source_data)
+                             or verified_upgrade(command, source_data)
                              or verified_upload(command, source_data)
                              or verified_usb_upload(command, source_data)
                              or verified_panel_upload(command, source_data))
@@ -1815,6 +1817,8 @@ printf '%s\\n' CLASSIC_WIDGET_HOST_READY
                     and not verified_engine_transfer(command, source_data)
                     and not verified_shared_transfer(command, source_data)):
                 raise AccessDenied('WIDGET_PROGRAM_INPUT_INVALID')
+            # Size determines transport only after payload authorization.
+            framed_upload = framed_upload or oversized
         deadline = time.monotonic() + timeout
         delivery = _WidgetDelivery(wrapped.encode('utf-8'), enrollment.check)
         for attempt in range(2):

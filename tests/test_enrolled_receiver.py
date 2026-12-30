@@ -2144,3 +2144,35 @@ def test_picker_explicit_visibility_requires_matching_projection(monkeypatch, de
     for edit in (change, dict(change, visible=visible)):
         assert service.picker_view_config(reviewed_target=binding, change=edit)['ok']
     assert sent == [picker_config_command(text, digest, classic=device == 'Ascent_VRX') for text in (old, new)]
+
+
+def test_max_mapster_engine_frames_large_verified_load(monkeypatch):
+    from contextlib import nullcontext
+    from ascent_core import mapster_lifecycle as life
+    from ascent_core.receiver_ssh import ReadinessSsh, _WidgetUpload
+
+    command = life._command('12345678-1234-1234-1234-123456789abc', 'load', version='1.2.10')
+    engine = bytes(range(256)) * 64
+    assert len(command.encode()) > ReadinessSsh._WIDGET_COMMAND_LIMIT
+    monkeypatch.setattr(life, 'verified_engine_transfer',
+                        lambda script, data: script == command and data == engine)
+    calls = []
+
+    def capture(args, env, *, source, timeout):
+        calls.append(args)
+        assert isinstance(source, _WidgetUpload)
+        assert len(args[-1].encode()) < ReadinessSsh._WIDGET_COMMAND_LIMIT
+        assert 'MAPSTER_LOADED' not in args[-1]
+        assert command.encode() in source.payload[:source.boundary]
+        assert source.payload[source.boundary:] == engine
+        return 0, b'MAPSTER_LOADED\n\n__AC_WIDGET_RC__0\n'
+
+    ssh = ReadinessSsh(channel=None, capture=capture)
+    monkeypatch.setattr(ssh, '_authenticated_args', lambda *a, **kw: nullcontext((['ssh'], None)))
+    lease = SimpleNamespace(target=None, credential=None, host_public_key=None, check=lambda: None)
+    run = ssh._run_reviewed_widget_command
+    for script, data in [(command + ' ', engine), (command, engine[:-1])]:
+        with pytest.raises(AccessDenied, match='WIDGET_PROGRAM_INPUT_INVALID'):
+            run(lease, script, 35, source_data=data)
+    assert run(lease, command, 35, source_data=engine)['stdout'] == 'MAPSTER_LOADED\n'
+    assert len(calls) == 1

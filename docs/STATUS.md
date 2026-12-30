@@ -1,5 +1,9 @@
 # Current status
 
+## AC+ 0.51.46 · MAX Mapster transfer
+
+Route oversized reviewed uploads through the existing verified stdin launcher after payload authorization. The MAX 1.2.10 engine load exceeds the direct command budget with recovery checks enabled. Preserve boot and journal checks, payload verification and single delivery. Receiver load validation is pending.
+
 ## AC+ 0.51.45 · MAX widget repair
 
 Repair verifies the backup, disables shared startup and requests a receiver restart. The open manager can resume once the same transaction reports a fresh boot within five minutes. Completed cleanup returns Mapster and Picker to their normal menus, including upgrades from the 0.51.44 installation stage. Loading remains a separate operator action. Hardware validation is pending.

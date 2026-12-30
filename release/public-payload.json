@@ -506,7 +506,7 @@
     },
     {
       "bytes": 505163,
-      "sha256": "3eef6a43650e032c4e2cc5554f706dc0e9b63b1beaf142b78add2162801c81cb",
+      "sha256": "f088e13e213a7cc8ea1660af051a6dc7ac63af03c25d57c006e93027c81a5b19",
       "source": "runtime/dev_harness.py",
       "target": "runtime/dev_harness.py"
     },
@@ -1141,8 +1141,8 @@
       "target": "ascent_core/service_channel.py"
     },
     {
-      "bytes": 93815,
-      "sha256": "2f8de1d7cccf427a155dd9b6b4b0bd46ee72395112cbe9a1ddb99122e3cce838",
+      "bytes": 94007,
+      "sha256": "53b4e0e9ac21ca81a1ee374e843a3e0c1b103358049db45c4c07665458ebb365",
       "source": "ascent_core/receiver_ssh.py",
       "target": "ascent_core/receiver_ssh.py"
     },
@@ -1577,7 +1577,7 @@
     "ascent_core/picker_unload.py": "5208282301f3834bcf3dda1ef825af13efc902c16098c212c67c4e1bbcf46974",
     "ascent_core/receiver_clock.py": "675a00788715cb12b8b8e927e9feb82268e99180d5d013aaeba771958954fa19",
     "ascent_core/receiver_profiles.py": "f00daa8124b0735b83854a82020c3ad430466b1bb1122eb5c00203b3fdf9a7b8",
-    "ascent_core/receiver_ssh.py": "2f8de1d7cccf427a155dd9b6b4b0bd46ee72395112cbe9a1ddb99122e3cce838",
+    "ascent_core/receiver_ssh.py": "53b4e0e9ac21ca81a1ee374e843a3e0c1b103358049db45c4c07665458ebb365",
     "ascent_core/reviewed_receiver_program.py": "57f23467156e8d4de673400352aba1746b5d1cd06d443394bb0d7776e39f7e02",
     "ascent_core/reviewed_views.py": "a79fcb42b64731536f591ccdc91a4b10861baf6f72b02889056a066e34f1ba2b",
     "ascent_core/service_access.py": "a2aac22a6047e500b30eda5008ec811286a23dbf9c13b26b5dba7dd355affa90",
@@ -1639,7 +1639,7 @@
     "docs/SHARED_SOURCE_IMPORT.json": "76206d3ceab3302c76e17a3afd2531f6e06b41655c5c932dc7f1236793b993ee",
     "docs/SOURCE_REVIEW.md": "6f08de97f00d27fc1a8094d516cee51032bc696b671de1b930b6822c5fe9a731",
     "docs/STANDALONE_WIDGET_INVENTORY.md": "aacfd6823d1741077fa54a17a71c797ca9e6d7da3dfc8d1668aaf98fca8aba87",
-    "docs/STATUS.md": "896d5b25571e139101d9474550675101ca8e33da0b00ae9498ec047f342703d7",
+    "docs/STATUS.md": "10130d2d5aa2b95fc52cad0e3e6d967de515675b21ce3112d77e0ac3c8622489",
     "docs/TASKS.md": "08e281e96b891cfeb0510c3517c5cdfd8c9e86d069ae89f80419150980dfc9b3",
     "docs/sdk/LOCAL_CATALOG.md": "ac8da210f3047046df77b97d583212995eff87bd1202a0418fc05685b4acdb82",
     "docs/sdk/PUBLISHER_TRUST.md": "9387e1245cd4ce2fae4b57385ff7649d99287730867492ec63b19286498cc405",
@@ -1746,7 +1746,7 @@
     "runtime/caddx_tile_image.py": "3362291ff44cbf09ed44d4814fe5efb198925eed66689e033d4f411b93fdd568",
     "runtime/caddx_vendor_write.py": "f22b3d83106beb88c69b04339537830ace2535ce1bdda5fc4d2d4b9b316f5af7",
     "runtime/caddx_widget_config.py": "ca0a7e32b26c14061910bfb28d12a7fd264b9fc38719914880d7e07f497f7707",
-    "runtime/dev_harness.py": "3eef6a43650e032c4e2cc5554f706dc0e9b63b1beaf142b78add2162801c81cb",
+    "runtime/dev_harness.py": "f088e13e213a7cc8ea1660af051a6dc7ac63af03c25d57c006e93027c81a5b19",
     "runtime/device_capability.py": "4dee494d5f15e622fb1102dfd5e110a4966862c0e7eae9e892dc57dcc4f93315",
     "runtime/device_config_store.py": "979e2e28e0068b22ceff62a3eb8ed745f2535275369a19dc05450845a0e73415",
     "runtime/device_naming.py": "8cb074ce75d6d09ead4250b55e4ab41a5367dc3e077fd677e43fb7b208d7121c",
@@ -1888,7 +1888,7 @@
     "tests/test_device_config.py": "31d1c9e3d35f1bc3242566792cd9dc074e7a7d27cd1f691a07785199e6d950ea",
     "tests/test_device_session_integration.py": "e324e925939fe1946de1661834bb295b8a8bbb7abe59cbed59615f67ed3686e9",
     "tests/test_donor_report.py": "15baa00531532063b09eb01ceed797eaa733a24178d5395a371728d25b5715c2",
-    "tests/test_enrolled_receiver.py": "17cc3e00f0f768a7b0385f703e6ae328d6a30807f42c47d8170f83d9cd906718",
+    "tests/test_enrolled_receiver.py": "d8d427c92f0475188748515b2b955871bd6baf61d01de32219ae8969ad370606",
     "tests/test_firmware_upgrade.py": "6ae208e8f6468d4d4e821a0b83124be0d5ade14ff0bfa8052b16323a2062b134",
     "tests/test_framework_review_followup.py": "32ca385a2f3573f4fd8ebf60a603fb5ffdd2d9ea859da36d29f86301e96b1c39",
     "tests/test_framework_scaffold.py": "e0470cc35a5abcbcb2de221f26687b1424681ea5d2371cd293153f1dd2bc6e34",
@@ -2543,5 +2543,5 @@
     "tools/widget_sources/netrunner.commit": "19ec1eae48f89112e06a5ed3556338ef332fa7cb55f71d5cd1059740e0d751d3",
     "tools/widget_sources/picker.commit": "a2bf9e9d541e007c3ca278fa9ad3e9d1eea33b773da614aa408d7082c70787c3"
   },
-  "version": "0.51.45"
+  "version": "0.51.46"
 }
