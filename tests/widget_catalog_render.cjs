@@ -404,7 +404,9 @@ function mount(request, options={}){
    }
    return report;
   }
+  let offline=0;
   const request=async(path,method,body)=>{
+   if(method==='GET'&&offline>0){offline--;return {ok:false,error:'RECEIVER_CHANNEL_FAILED'};}
    if(method==='GET')return readError?{ok:false,error:'RECEIVER_BINDING_CHANGED'}:status();
    writes.push(JSON.parse(JSON.stringify({path,method,body})));
    if(outcome==='lost')throw Error('timeout');
@@ -437,6 +439,8 @@ function mount(request, options={}){
   assert(view.root.textContent.includes('Restarting receiver…'));
   await poll();
   assert.equal(writes.length,1);
+  offline=3;
+  for(let i=0;i<3;i++){await poll();assert.equal(writes.length,1);}
   stage='ready';boot=nextBoot;epoch++;
   await poll();
   assert.deepStrictEqual(writes[1],expected('ready'));

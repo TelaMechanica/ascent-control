@@ -618,7 +618,9 @@
           // An overlapping clock check or panel read owns the device. Retry
           // only a refused read. No action or timed-out request is replayed.
           let transientReads=0;
-          for(const delay of [0,750,2000,4000,8000,12000,12000]){
+          const restarting=priorRepair?.automatic&&priorRepair.state==='restart_required'&&!repairRequest;
+          const delays=restarting?[0,5000,10000,15000,15000,15000,15000]:[0,750,2000,4000,8000,12000,12000];
+          for(const delay of delays){
             if(delay){
               if(!priorRepair)receiverNotice.textContent=report?.error==='DEVICE_BUSY'
                 ? 'Receiver busy. Waiting to read widget status…'
@@ -631,7 +633,7 @@
             if(report?.ok===true)break;
             if(report?.error==='DEVICE_BUSY')continue;
             if(!['RECEIVER_CHANNEL_FAILED','SSH_OBSERVATION_TIMEOUT','WIDGET_STATUS_UNAVAILABLE'].includes(report?.error)
-                ||++transientReads>=2)break;
+                ||(!restarting&&++transientReads>=2))break;
           }
           if(report?.ok!==true){
             const reason=report?.error;

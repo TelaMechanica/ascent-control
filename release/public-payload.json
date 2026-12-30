@@ -1189,8 +1189,8 @@
       "target": "ascent_core/widget_catalog_host.py"
     },
     {
-      "bytes": 72743,
-      "sha256": "98a9b9c5bb97d037da78fa91c495443c9618fcc2d591723f2043bac32c0a2821",
+      "bytes": 72946,
+      "sha256": "87eb14a6f885b5ce7efe8a3eeaa4170465389f04c86411f1958ca352744fae64",
       "source": "runtime/www/domains/widget_catalog.js",
       "target": "runtime/www/domains/widget_catalog.js"
     },
@@ -1829,7 +1829,7 @@
     "runtime/www/assets/rc/svg/tbs_tango_2.svg": "a9909b5e5e44a8f050373916bbdc2f31b6ea2480e6b6217bc6706fe71589f0ee",
     "runtime/www/domains/rc_source.js": "f4d3ec37640d131369a37197f5ca28a3110410ba09c27d836a0c84d91e4fda1d",
     "runtime/www/domains/rf_diagnostics.js": "3cc20d9288144e879fcf49e00dee92f878724dcda8188055e5faf722b8f57561",
-    "runtime/www/domains/widget_catalog.js": "98a9b9c5bb97d037da78fa91c495443c9618fcc2d591723f2043bac32c0a2821",
+    "runtime/www/domains/widget_catalog.js": "87eb14a6f885b5ce7efe8a3eeaa4170465389f04c86411f1958ca352744fae64",
     "runtime/www/i18n.js": "9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27",
     "runtime/www/i18n/en.json": "26cc8dfd85c7cfabe5fcc98a292d83346e6f5b155c95b7022e2a30ed65328dc6",
     "runtime/www/i18n/ru.json": "cd46b5ccdc0748c209c4b0936dadb28a6b320727104b74d7cb3a23c9855ffbb5",
@@ -1864,7 +1864,7 @@
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "7d158cc209dcc64051c5246d4d4c08471775156d1154376765ddcfa89c08bd3b",
+    "tests/locked_ui.py": "b39864b00c6a26594afee5b0554b7407c151c0b61a46e656ce5a8b08d327459c",
     "tests/max_ethernet_ui_check.cjs": "f7153ffcb040e932d5b50f40e074a62d725bca6ffc469b77d8bdbe4bb909668e",
     "tests/night_preview/NightPreviewChecks.csproj": "d54f34d18c57474078fe2c23193641595b9a452450cfd123bf950f62c6bbd6b5",
     "tests/night_preview/Player.cs": "48ac201a4a2aa2772dea815750cb3b7dc55cbf0112210b081cc9b64a44048d08",
@@ -2000,7 +2000,7 @@
     "tests/test_z40_donor.py": "b3494d78cb402450452505d13010e918687c12ce6a265f32d0b211298f38a65b",
     "tests/test_zoom_pair.py": "a3783d3e772ce39c028db32fdb08f7104c2f6a9be0c835258c2da3f74819a7f6",
     "tests/tracker_home_bridge.cjs": "df5f1606ad1ac3d6e41d91940275d45793cc4766dc4e0f17fb5bdf0005927c11",
-    "tests/widget_catalog_render.cjs": "2ef0dbe3a12308d2f55b9b6a1453d60375e5b73511363014ebb2062126a6b774",
+    "tests/widget_catalog_render.cjs": "bf8466030c3cc02fdbb2b03fd744492178abdeb23ae17a725f049a68d78de6d3",
     "tests/widget_layout_discovery_render.cjs": "b03cade3024ab7838941ee32a740228c66884b5890317604b995caa9bbeb289f",
     "tests/widget_layout_races_render.cjs": "966398d2ee57e825fd319f3299ff501f8d5e5fa5077156fd72fd300e8ef09e01",
     "tests/widget_local_form.cjs": "fe18b33b2d103257a7cf9bff3ab2e2c3a690be5f5f5d5e69082acaab9a4a98a4",
