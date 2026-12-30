@@ -383,120 +383,147 @@ function mount(request, options={}){
  }
 
  {
-  // A power cycle destroys the old page. Resume only from a newly bound host report.
   const legacy_max={schema:'ascent.legacy-max.v1',state:'legacy',reason:'LEGACY_SHARED_LAYOUT',recovery_allowed:false,
    evidence:{manifest_verified:true,startup_present:true,mirror_matches:true,independent_picker_present:false,
     mapster_receipt_present:false,engine:'legacy_path',bridge:'legacy_path',picker:'legacy_path'}};
   const nextBoot={...receiver_session,boot_id:'87654321-1234-1234-1234-123456789abc'};
-  let stage='original',boot=receiver_session,epoch=9,loaded=false,outcome='ok';
+  const options={advanced:false,selectedTarget:receiver,receiverFamily:'max'};
   const writes=[];
+  let stage='original',automatic=false,boot=receiver_session,epoch=9,outcome='ok',readError=false;
   function status(){
-   const max_repair={state:stage,backup_verified:stage!=='original',
+   const max_repair={state:stage,automatic,backup_verified:stage!=='original',
     rollback_allowed:['ready','partial','quarantined','restoring'].includes(stage)};
    const report={ok:true,receiver,receiver_session:boot,selection_epoch:epoch,max_repair};
-   if(stage==='original')report.legacy_max=legacy_max;
-   if(stage==='install'||stage==='complete'){
-    report.mapster_inventory={ok:true,files_present:loaded,installed_version:loaded?'1.2.10':null,runtime_verified:loaded};
-    report.picker_inventory=stage==='complete'?{state:'Loaded',version:'1.2.20'}:{state:'Absent'};
-    const row=(id,version,running)=>({page_source:'receiver',receiver_state:running?'running':'absent',
-     receiver_payload_version:running?version:null,operations:running?{}:{load:{available:true,
-      offers:[{release_id:id+'-max-'+version,receiver_payload_version:version}]}}});
-    report.lifecycle={schema:'ascent.widget.lifecycle.v1',receiver,receiver_session:boot,widgets:{
-     mapster:row('mapster','1.2.10',loaded),picker:row('picker','1.2.20',stage==='complete')}};
+   if(stage==='original'||stage==='restart_required')report.legacy_max=legacy_max;
+   if(stage==='clean')delete report.max_repair;
+   if(['install','complete','clean'].includes(stage)){
+    report.mapster_inventory={ok:true,files_present:false,load_available:true};
+    report.picker_inventory={state:'Absent',load_available:true};
+    report.lifecycle=managerReport(report).lifecycle;
+    report.lifecycle.widgets.mapster.receiver_state='absent';
    }
    return report;
   }
   const request=async(path,method,body)=>{
-   if(method==='GET')return status();
+   if(method==='GET')return readError?{ok:false,error:'RECEIVER_BINDING_CHANGED'}:status();
    writes.push(JSON.parse(JSON.stringify({path,method,body})));
    if(outcome==='lost')throw Error('timeout');
    if(outcome!=='ok')return {ok:false,error:outcome};
-   if(path==='/api/widgets/manager/repair'){
-    stage=body.action==='rollback'?'restored_restart_required':
-     ({original:'restart_required',ready:'quarantined',partial:'quarantined',quarantined:'install'})[stage];
-   }else if(body.widget_id==='mapster')loaded=true;
-   else if(body.widget_id==='picker')stage='complete';
+   automatic=true;
+   stage=['original','restart_required'].includes(stage)?'restart_required':'clean';
    return {ok:true,state:stage};
   };
-  const options={advanced:false,selectedTarget:receiver,receiverFamily:'max'};
+  const expected=state=>({path:'/api/widgets/manager/repair',method:'POST',
+   body:{action:'repair',confirm:true,expected_state:state,expected_target:receiver,expected_boot_id:boot.boot_id,
+    expected_selection_epoch:epoch}});
   let view=mount(request,options);
-  const click=async text=>{
-   const control=button(view.root,text);
-   assert(control,'Expected '+text+' in '+view.root.textContent);
-   await control.onclick();await flush();
+  const repair=()=>button(view.root,'Repair');
+  const poll=async()=>{
+   assert.equal(view.timers.size,1);
+   const [[token,callback]]=view.timers;
+   view.timers.delete(token);callback();await flush();await flush();
   };
   await flush();
-  await click('Repair');
-  const cancelled=button(view.root,'Back up and disable startup');
-  await click('Cancel');
-  await cancelled.onclick();
+  assert(repair());
   assert.equal(writes.length,0);
-  await click('Repair');
-  const confirm=button(view.root,'Back up and disable startup');
-  await Promise.all([confirm.onclick(),confirm.onclick()]);await flush();
-  const expected=(action,state)=>({path:'/api/widgets/manager/repair',method:'POST',
-   body:{action,confirm:true,expected_state:state,expected_target:receiver,expected_boot_id:boot.boot_id,expected_selection_epoch:epoch}});
-  assert.deepStrictEqual(writes,[expected('retire','original')]);
-  assert(view.root.textContent.includes('Turn the receiver off and back on'));
-  assert(!button(view.root,'Repair'));
-  await click('Check again');
+  assert(!/backup|back up|roll back|restore previous|save recovery|check again|shared installation|Legacy ·/i.test(view.root.textContent));
+  assert.equal(walk(view.root).filter(n=>n.tagName==='td'&&['Mapster','Picker'].includes(n.textContent)).length,0);
+  const first=repair();
+  const sent=first.onclick();
+  assert(view.root.textContent.includes('Repairing widgets'));
+  await first.onclick();await sent;await flush();
+  assert.deepStrictEqual(writes,[expected('original')]);
+  assert(!repair());
+  assert(view.root.textContent.includes('Restarting receiver…'));
+  await poll();
   assert.equal(writes.length,1);
-  view.page.close();
   stage='ready';boot=nextBoot;epoch++;
-  view=mount(request,options);
-  await flush();
-  await confirm.onclick();
-  assert.equal(writes.length,1);
-  await click('Continue repair');
-  await click('Set aside old files');
-  assert.deepStrictEqual(writes[1],expected('continue','ready'));
-  assert(button(view.root,'Roll back'));
-  assert(!button(view.root,'Load Mapster 1.2.10'));
-  await click('Continue to installation');
-  await click('End rollback and continue');
-  assert.deepStrictEqual(writes[2],expected('continue','quarantined'));
-  assert(!button(view.root,'Roll back'));
-  assert(!button(view.root,'Load Picker 1.2.20'));
-  await click('Load Mapster 1.2.10');
-  await click('Load Picker 1.2.20');
-  for(const [i,id,version] of [[3,'mapster','1.2.10'],[4,'picker','1.2.20']]){
-   assert.deepStrictEqual(writes[i],{path:'/api/widgets/manager/action',method:'POST',
-    body:{action:'install',widget_id:id,release_id:id+'-max-'+version,confirm:true,
-     expected_target:receiver,expected_boot_id:boot.boot_id,expected_selection_epoch:epoch}});
-  }
-  assert(view.root.textContent.includes('Both widgets are installed.'));
+  await poll();
+  assert.deepStrictEqual(writes[1],expected('ready'));
+  assert.equal(writes.length,2);
+  assert(!repair());
+  assert(button(view.root,'Load 1.2.2')&&button(view.root,'Load 1.2.9'));
+  assert(!view.root.textContent.includes('Repair'));
+  assert.equal(view.timers.size,0);
+  assert.equal(writes.length,2);
   view.page.close();
-  stage='partial';
-  view=mount(request,options);
-  await flush();
-  await click('Roll back');
-  await click('Restore shared installation');
-  assert.deepStrictEqual(writes[5],expected('rollback','partial'));
-  assert(view.root.textContent.includes('old files are back in place'));
-  stage='blocked';await click('Check again');
-  assert(!button(view.root,'Repair')&&!button(view.root,'Roll back'));
-  stage='original';await click('Check again');
-  for(const [error,fragment] of [['MAX_BACKUP_UNVERIFIED','Backup verification failed'],['lost','Repair response unavailable']]){
-   outcome=error;
-   const before=writes.length;
-   await click('Repair');
-   await click('Back up and disable startup');
-   assert(view.root.textContent.includes(fragment));
-   assert.equal(writes.length,before+1);
-  }
+
+  // Resume a verified opt-in across page remounts. A lost reply must stop here.
+  stage='ready';outcome='lost';
+  view=mount(request,options);await flush();await flush();
+  assert.equal(writes.length,3);
+  assert.deepStrictEqual(writes[2],expected('ready'));
+  assert(view.root.textContent.includes('Repair could not be confirmed'));
+  assert.equal(view.timers.size,0);
+  await button(view.root,'Scan for widgets').onclick();await flush();
+  assert.equal(writes.length,3);
+  outcome='ok';
+  await repair().onclick();await flush();
+  assert.equal(writes.length,4);
   view.page.close();
-  stage='quarantined';
-  const missingBackup=mount(async()=>({...status(),max_repair:{...status().max_repair,backup_verified:false}}),options);
+  stage='restart_required';view=mount(request,options);await flush();
+  assert.equal(view.timers.size,1);
+  const late=[...view.timers.values()][0];
+  view.page.close();
+  assert.equal(view.timers.size,0);
+  late();await flush();assert.equal(writes.length,4);
+
+  // Older journals and interruptions require one fresh, deliberate click.
+  for(const s of ['original','ready','restart_required','partial','quarantined']){
+   stage=s;automatic=['partial','quarantined'].includes(s);
+   const count=writes.length;
+   view=mount(request,options);await flush();await flush();
+   assert.equal(writes.length,count);
+   assert(repair(),s);
+   await repair().onclick();await flush();
+   assert.deepStrictEqual(writes[count],expected(s));
+   assert.equal(writes.length,count+1);
+   view.page.close();
+  }
+
+  stage='restart_required';automatic=true;
+  view=mount(request,options);await flush();await flush();
+  readError=true;await poll();
+  const last=writes.length;
+  assert.equal(view.timers.size,0);
+  assert(repair());
+  readError=false;
+  await repair().onclick();await flush();
+  assert.equal(writes.length,last);
+  view.page.close();
+
+  for(stage of ['install','complete','clean']){
+   view=mount(request,options);await flush();
+   assert(!repair());
+   assert(button(view.root,'Load 1.2.2')&&button(view.root,'Load 1.2.9'));
+   assert.equal(writes.length,last);
+   view.page.close();
+  }
+
+  // Repeated host observations of the same ready boot do not replay a write.
+  stage='ready';
+  view=mount(async(path,method,body)=>{
+   if(method==='GET')return status();
+   writes.push(body);
+   return {ok:true};
+  },options);
   await flush();
-  assert(!button(missingBackup.root,'Continue to installation'));
-  assert(!button(missingBackup.root,'Roll back'));
-  missingBackup.page.close();
-  stage='original';
-  for(const invalid of [{selection_epoch:null},{legacy_max:null},{receiver_session:{...boot,receiver_id:'other'}},
-      {max_repair:{state:'original'}},{lifecycle:null}]){
-   const bad=mount(async()=>({...status(),...invalid}),options);
+  assert.equal(writes.length,last+1);
+  await button(view.root,'Scan for widgets').onclick();await flush();
+  assert.equal(writes.length,last+1);
+  view.page.close();
+  const before=writes.length;
+  for(const invalid of [{selection_epoch:null},{receiver_session:{...boot,receiver_id:'other'}},
+      {max_repair:{state:'ready',automatic:true,backup_verified:false}},
+      {max_repair:{state:'blocked',automatic:true,backup_verified:true}},
+      {max_repair:{state:'original',automatic:true,backup_verified:false}},
+      {max_repair:{state:'ready',automatic:'true',backup_verified:true}},{lifecycle:null}]){
+   const bad=mount(async(path,method,body)=>{
+    if(method==='POST')writes.push(body);
+    return {...status(),...invalid};
+   },options);
    await flush();
-   assert(!button(bad.root,'Repair'));
+   assert.equal(writes.length,before);
    bad.page.close();
   }
  }

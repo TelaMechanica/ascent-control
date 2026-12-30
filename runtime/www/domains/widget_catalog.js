@@ -260,111 +260,95 @@
     let verifiedReport=null;
     const recoveryBox=node('div');
     let review=null,repair=null;
-    const repairBox=node('div');
+    const repairBox=node('div',undefined,'max-repair');
+    repairBox.setAttribute('role','status');
     const repairSteps={
-      original:'AC+ will back up nine program and startup files in max-recovery on this PC, then disable shared startup. Maps and preferences stay on the receiver. You control when to restart.',
-      restart_required:'Turn the receiver off and back on. Reconnect the same receiver, verify Service Mode and choose Check again.',
-      ready:'The receiver restarted. Continue to set aside the old installation. You can still roll back before committing to new widgets.',
-      partial:'The old installation was only partly moved. Continue the repair or roll back if available. Keep the receiver connected.',
-      quarantined:'The old files, maps and settings are set aside on the receiver. Roll back to restore them, or continue to load the new widgets. Continuing ends automatic rollback.',
-      restoring:'Restoration is incomplete. Resume rollback and keep the receiver connected.',
-      restored_restart_required:'The old files are back in place. Turn the receiver off and back on, reconnect and choose Check again to verify startup.',
-      restored:'The shared installation has been restored. Check both overlays on the receiver.',
-      blocked:'Repair is blocked. Keep your backup and check the receiver, Service Mode and widget packages before checking again.',
-      install:'Load Mapster first, then Picker. Keep the receiver connected. The display may restart.',
-      complete:'Both widgets are installed. Turn the receiver off and back on to enable Picker’s serial input. Reconnect and verify both overlays, maps and settings.'
+      original:'Repair will restart the receiver. Keep it connected.',
+      restart_required:'Restarting receiver…',
+      ready:'Ready to finish the repair.',
+      partial:'Repair was interrupted. Try again.',
+      quarantined:'Ready to finish the repair.',
+      restoring:'Restoration is incomplete. Check the receiver connection.',
+      restored_restart_required:'Waiting for the receiver to restart.',
+      restored:'The previous widgets are restored.',
+      blocked:'Check the USB connection and Service Mode, then try again.'
     };
+    const repairBoots=new Set();
+    let repairTimer=null,repairError='';
+    function cancelRepairCheck(){
+      if(repairTimer!==null)cancel(repairTimer);
+      repairTimer=null;
+    }
     function repairStatus(report){
       if(!report?.max_repair||!/^ascent_vrx_max_(wf|hf)$/i.test(report.receiver.device_name))return null;
-      const {state,backup_verified,rollback_allowed}=report.max_repair;
+      const {state,backup_verified,automatic}=report.max_repair;
+      if(state==='install'||state==='complete')return null;
       if(typeof state!=='string'||!Object.hasOwn(repairSteps,state)||typeof backup_verified!=='boolean'||
-         typeof rollback_allowed!=='boolean'||!Number.isSafeInteger(report.selection_epoch)||
-         report.selection_epoch<0)return {state:'blocked'};
-      if(state==='original'&&review?.state!=='legacy')return null;
-      if((state!=='original'&&!backup_verified)||(['install','complete'].includes(state)&&rollback_allowed)||
-         (['install','complete'].includes(state)&&review))
-        return {state:'blocked'};
-      return {state,backup_verified,rollback_allowed};
+         !Number.isSafeInteger(report.selection_epoch)||report.selection_epoch<0||
+         (state!=='original'&&!backup_verified))return {state:'blocked'};
+      if(state==='original'&&review?.state!=='legacy')return {state:'blocked'};
+      return {state,automatic:automatic===true};
     }
     function repairing(id){
-      return (id==='picker'||id==='mapster')&&repair&&!['complete','restored'].includes(repair.state);
+      return (id==='picker'||id==='mapster')&&repair&&repair.state!=='restored';
     }
-    function showRepair(report){
+    function requestRepair(report,snapshot){
+      if(closed||receiverBusy||!snapshot||repair!==snapshot||verifiedReport!==report)return;
+      repairError='';
+      if(!report||!['original','restart_required','ready','partial','quarantined'].includes(snapshot.state))
+        return refreshReceiver();
+      // Mark every attempted boot, including manual retries, before dispatch.
+      repairBoots.add(receiverBoot(report));
+      return refreshReceiver(null,null,{action:'repair',confirm:true,expected_state:snapshot.state,
+        expected_target:report.receiver,expected_boot_id:receiverBoot(report),expected_selection_epoch:report.selection_epoch});
+    }
+    function canResume(report){
+      return !!report&&repair?.state==='ready'&&repair.automatic&&!repairError&&!repairBoots.has(receiverBoot(report));
+    }
+    function resumeRepair(){
+      if(closed||receiverBusy||packageBusy||repairError||!repair?.automatic)return;
+      const report=verifiedReport,snapshot=repair;
+      // Only a fresh status for the same receiver can resume an opted-in repair.
+      if(canResume(report)){
+        void requestRepair(report,snapshot);
+      }else if(snapshot.state==='restart_required'&&repairTimer===null){
+        repairTimer=schedule(()=>{
+          repairTimer=null;
+          if(!closed&&!receiverBusy&&!packageBusy&&repair===snapshot&&verifiedReport===report)
+            void refreshReceiver();
+        },15000);
+      }
+    }
+    function showRepair(report,busy=false){
       repairBox.replaceChildren();
       repairBox.hidden=!repair;
       if(!repair)return;
       const snapshot=repair;
-      const {state,backup_verified,rollback_allowed}=snapshot;
-      const current=()=>!closed&&!receiverBusy&&verifiedReport===report&&repair===snapshot;
-      repairBox.appendChild(node('h4','Mapster and Picker repair'));
-      const step=node('p',repairSteps[state],'notice');
-      step.setAttribute('role','status');
-      repairBox.appendChild(step);
-      if(backup_verified)repairBox.appendChild(node('p','Backup verified · max-recovery on this PC','good'));
-      const bar=node('div',undefined,'toolbar'),prompt=node('div');
-      repairBox.appendChild(bar);repairBox.appendChild(prompt);
-      function button(parent,label,click,primary=false){
-        const control=node('button',label,primary?'action':'secondary');
-        control.type='button';
-        control.onclick=()=>{if(current())return click();};
-        parent.appendChild(control);
-        return control;
-      }
-      function confirmAction(label,action,warning,confirmLabel){
-        const start=button(bar,label,()=>{
-          prompt.replaceChildren();
-          prompt.appendChild(node('p',warning,'notice warn'));
-          const buttons=node('div',undefined,'toolbar');
-          prompt.appendChild(buttons);
-          button(buttons,confirmLabel,()=>{
-            if(!Array.from(prompt.children).includes(buttons))return;
-            return refreshReceiver(null,null,{action,confirm:true,expected_state:state,expected_target:report.receiver,
-              expected_boot_id:receiverBoot(report),expected_selection_epoch:report.selection_epoch});
-          },true);
-          button(buttons,'Cancel',()=>{prompt.replaceChildren();start.focus();}).focus();
-        },action!=='rollback');
-      }
-      if(state==='original'){
-        confirmAction('Repair','retire',
-          'Take the receiver out of service first. AC+ will verify a local backup and disable the shared widget startup. Keep USB and power connected until AC+ requests a restart.',
-          'Back up and disable startup');
-      }else if(state==='ready'||state==='partial'){
-        confirmAction('Continue repair','continue',
-          'Set aside the old installation, including maps and preferences, on the receiver. Keep the PC backup in max-recovery.',
-          'Set aside old files');
-      }else if(state==='quarantined'){
-        confirmAction('Continue to installation','continue',
-          'This ends automatic rollback. You will load each widget separately. Keep the verified backup for recovery.',
-          'End rollback and continue');
-      }else if(state==='install'){
-        const widgets=boundWidgets(report);
-        const id=['mapster','picker'].find(key=>widgets[key]?.receiver_state!=='running');
-        const offers=observations.get(id)?.entries.filter(item=>item.action==='install')||[];
-        if(id&&widgets[id]?.receiver_state==='absent'&&offers.length===1){
-          const offer=offers[0];
-          button(bar,'Load '+titles[id]+' '+offer.version,offer.run,true);
-        }else if(id){
-          repairBox.appendChild(node('p',titles[id]+' load is unavailable. Review widget status, import the verified package if missing and check again.','notice warn'));
-        }else repairBox.appendChild(node('p','Both widgets report running. Check again to verify completion.'));
-      }
-      if(rollback_allowed&&['restart_required','ready','partial','quarantined','restoring'].includes(state)){
-        confirmAction(state==='restoring'?'Resume rollback':'Roll back','rollback',
-          'Restore the shared Mapster and Picker installation. You may need to restart the receiver afterward.',
-          'Restore shared installation');
-      }
-      button(bar,'Check again',()=>refreshReceiver());
+      const {state,automatic}=snapshot;
+      const copy=node('div');
+      copy.appendChild(node('strong','Mapster and Picker'));
+      const message=busy||canResume(report)?'Repairing widgets… Keep the VRX connected.':
+        repairError||(!automatic&&state==='restart_required'?'Resume repair to restart the receiver.':repairSteps[state]);
+      copy.appendChild(node('p',message));
+      repairBox.appendChild(copy);
+      if(busy||canResume(report)||state==='restored'||state==='restored_restart_required'||
+         (!repairError&&automatic&&state==='restart_required'))return;
+      const button=node('button','Repair','action');
+      button.type='button';
+      button.onclick=()=>requestRepair(report,snapshot);
+      repairBox.appendChild(button);
     }
 
     function reviewing(id){
       return (review?.state==='legacy'||review?.state==='mixed')&&(id==='picker'||id==='mapster');
     }
     function showRecovery(report){
-      review=legacyReview(report);
+      review=['install','complete'].includes(report?.max_repair?.state)?null:legacyReview(report);
       repair=repairStatus(report);
-      if(!repair)showRepair(null);
+      if(!repair){repairError='';showRepair(null);}
       recoveryBox.replaceChildren();
-      recoveryBox.hidden=!review;
-      if(!review)return;
+      recoveryBox.hidden=!review||!!repair;
+      if(!review||repair)return;
       const summary={
         legacy:'Mapster and Picker share an older installation. AC+ cannot verify the original release.',
         mixed:'Mapster and Picker files do not match a single known installation.',
@@ -415,7 +399,7 @@
           result.textContent='Download unavailable. Copy the report above.';
         }
       };
-      for(const item of (repair?[save,result]:[save,retry,result]))bar.appendChild(item);
+      for(const item of [save,retry,result])bar.appendChild(item);
       recoveryBox.appendChild(bar);
     }
     function pendingUpgrade(id,observed){
@@ -459,13 +443,9 @@
       const showTracker=!['classic','pro'].includes(receiverFamily);
       const ids=new Set([...importedVersions.keys(),...observations.keys()]);
       if(!showTracker)ids.delete('tracker');
-      if(reviewing('mapster')||repairing('mapster')){ids.add('mapster');ids.add('picker');}
+      if(reviewing('mapster')){ids.add('mapster');ids.add('picker');}
       for(const id of [...ids].sort()){
-        if(repairing(id)&&repair.state!=='original'){
-          const status=repair.state==='install'?observations.get(id)?.status:'Repair · See instructions above';
-          packageRow(titles[id],observations.get(id)?.version??'—',status??'Unknown',[],null,receiverRows,importedVersions.get(id)??'—');
-          continue;
-        }
+        if(repairing(id))continue;
         if(reviewing(id)){
           packageRow(titles[id],'—',review.state==='legacy'?'Legacy · Shared installation':'Unverified · Review required',
             [],null,receiverRows,importedVersions.get(id)??'—');
@@ -532,30 +512,36 @@
     async function refreshReceiver(operation,afterImport,repairRequest){
       if(!selectedTarget||closed||receiverBusy||reviewing(operation?.widget_id))return;
       receiverBusy=true;
-      const priorReport=verifiedReport;
-      verifiedReport=null;showRecovery(null);observations.clear();renderStatus();
-      receiverNotice.textContent=repairRequest?(repairRequest.action==='retire'?'Backing up and checking the shared installation…':
-        repairRequest.action==='rollback'?'Restoring the shared installation…':'Verifying the backup and continuing repair…'):operation?'Applying receiver widget change…':'Reading receiver widgets…';
+      cancelRepairCheck();
+      const priorReport=verifiedReport,priorRepair=repair;
+      verifiedReport=null;
+      if(!repair)showRecovery(null);
+      else if(repairRequest)showRepair(null,true);
+      observations.clear();renderStatus();
+      receiverNotice.textContent=operation?'Applying receiver widget change…':repair?'':'Reading receiver widgets…';
       let actionProblem='',panelNotice='',restartRequired=false;
       try{
         if(repairRequest){
           const reply=await request('/api/widgets/manager/repair','POST',repairRequest).catch(()=>null);
           if(closed)return;
+          if(reply?.ok===true&&reply.state==='restart_required'){
+            // A restart interrupts USB. Delay the first status read and discard all
+            // write authority until the new boot and receiver are verified.
+            repair={state:reply.state,automatic:true};
+            showRepair(null);
+            return;
+          }
           if(reply?.ok!==true){
             const failures={
-              MAX_REPAIR_UNVERIFIED:'Repair could not be verified. Check the current state before continuing.',
-              MAX_BACKUP_UNVERIFIED:'Backup verification failed. Keep the max-recovery folder intact.',
-              MAX_REPAIR_PACKAGES_REQUIRED:'Import the reviewed Mapster and Picker packages and check again.',
-              MAX_REPAIR_RESTART_REQUIRED:'Restart the receiver and reconnect before continuing.',
-              MAX_REPAIR_CONFLICT:'The installation changed. Review the refreshed status before proceeding.',
-              DEVICE_BUSY:'The receiver is busy. Wait for the current operation to finish.',
-              RECEIVER_BINDING_CHANGED:'The selected receiver changed. Recheck the connection.',
-              WIDGET_BOOT_CHANGED:'The receiver restarted. Recheck its status.'
+              MAX_REPAIR_PACKAGES_REQUIRED:'Import Mapster and Picker, then try again.',
+              MAX_REPAIR_RESTART_REQUIRED:'The receiver needs to restart. Try again.',
+              DEVICE_BUSY:'The VRX is busy. Try again in a moment.',
+              RECEIVER_BINDING_CHANGED:'Reconnect the same VRX and try again.',
+              WIDGET_BOOT_CHANGED:'The VRX restarted. Check the connection and try again.'
             };
-            actionProblem=Object.hasOwn(failures,reply?.error)?failures[reply.error]:
-              'Repair response unavailable. Check the receiver status before attempting another change.';
+            repairError=Object.hasOwn(failures,reply?.error)?failures[reply.error]:
+              'Repair could not be confirmed. Check the connection and try again.';
           }
-          receiverNotice.textContent='Checking the receiver after repair…';
         }
         if(operation){
           const {version,...body}=operation;
@@ -634,7 +620,7 @@
           let transientReads=0;
           for(const delay of [0,750,2000,4000,8000,12000,12000]){
             if(delay){
-              receiverNotice.textContent=report?.error==='DEVICE_BUSY'
+              if(!priorRepair)receiverNotice.textContent=report?.error==='DEVICE_BUSY'
                 ? 'Receiver busy. Waiting to read widget status…'
                 : 'Receiver connection interrupted. Retrying widget status…';
               await waitForStatus(delay);
@@ -685,8 +671,11 @@
         onReceiverReport?.(report);
         const widgets=boundWidgets(report);
         if(widgets){verifiedReport=report;showRecovery(report);}
-        if(repairRequest&&!repair&&!actionProblem)
-          actionProblem='Repair status could not be confirmed. Reconnect the same receiver and scan for widgets before continuing.';
+        if(priorRepair&&!widgets){
+          repair={state:'blocked'};
+          repairError='Reconnect the same VRX and try again.';
+          recoveryBox.replaceChildren();recoveryBox.hidden=true;
+        }
         if(afterImport){
           const {id,version,original,report:prior}=afterImport;
           const row=widgets?.[id], update=row?.operations?.update;
@@ -901,20 +890,20 @@
       }catch(problem){
         if(!closed){
           onReceiverReport?.(null);
-          if(repairRequest){
-            repairBox.replaceChildren();
-            repairBox.hidden=false;
-            const retry=node('button','Check again','secondary');
-            retry.type='button';
-            retry.onclick=()=>refreshReceiver();
-            repairBox.appendChild(node('p','Repair status is unconfirmed. Reconnect the same receiver and check again before making any other changes.','notice warn'));
-            repairBox.appendChild(retry);
+          if(priorRepair){
+            verifiedReport=null;
+            repair={state:'blocked'};
+            repairError='Reconnect the same VRX and try again.';
+            showRepair(null);
+            receiverNotice.textContent='';
+            return;
           }
           receiverNotice.textContent=[actionProblem,panelNotice,problem.message||'Receiver widget status is unavailable.'].filter(Boolean).join(' ');
         }
       }finally{
         receiverBusy=false;
         if(refreshAfterImport){refreshAfterImport=false;void refreshReceiver();}
+        else resumeRepair();
       }
     }
     // Presentation only. Keep the complete discovery result for the sidebar and receiver.
@@ -1056,7 +1045,7 @@
           incoming.clear();syncImports([]);
           packageStatus.textContent=problem.message||'Widget package action was not confirmed.';
         }
-      }finally{packageBusy=false;if(!closed)draw();}
+      }finally{packageBusy=false;if(!closed){draw();resumeRepair();}}
     }
     function valid(doc){
       if(!doc||doc.schema!=='ascent.widget_catalog_host.v0'||!phases.has(doc.phase)||
@@ -1153,7 +1142,7 @@
     if(advanced)read();
     refreshPackages();
     refreshReceiver();
-    return {close(){closed=true;epoch++;finishWait?.();clearTimer();}};
+    return {close(){closed=true;epoch++;finishWait?.();clearTimer();cancelRepairCheck();}};
   }
   global.AscentWidgetCatalog=Object.freeze({mount,storageRows,boundWidgets,compareVersions,syncDownloads});
 })(globalThis);
