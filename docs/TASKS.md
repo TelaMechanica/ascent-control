@@ -2,6 +2,12 @@
 
 ## Current continuation
 
+- Receiver graphics review. Check the [visual host contract](sdk/visual-widgets.md),
+  integrate the transparent layer into the shared Max renderer, and verify
+  startup, independent unload, display loss and recovery on each approved
+  profile. Record HDMI and each stream separately. Keep the public worker
+  registry empty until an individual release is reviewed.
+
 - Public transition cleanup owner: Codex. Scope: README, current status/queue,
   transition handoff and synthetic HID private-configuration regression tests.
   Preserve historical reports and existing runtime behavior.

@@ -1,5 +1,24 @@
 # Current status
 
+## Receiver graphics integration under review
+
+Changes `bd19c10` and `a2d41f4` add a build-time visual package registry,
+an independent receiver service, a transparent display layer and Widget
+Manager lifecycle operations. The public registry is empty. See the
+[visual host contract](sdk/visual-widgets.md) for integration and test scope.
+
+Host tests on Linux passed 3,029 cases and 96 subtests with 56 skips.
+Earlier runs exposed platform-dependent ownership fixtures, an Advanced
+controls assumption, and the need to review two UI pins and the new local
+route. The corrections retain the product access checks. Source privacy
+review also caught reserved panel sentinel literals and a stale documentation
+disposition. Change `5ae9490` generates the reserved values in the panel
+source and preserves their rejection. Existing installation and recovery
+digests remain pinned to their released inputs.
+
+The shared Max renderer still needs to consume the layer in a supported
+host build. No hardware qualification or change to a shipping installer.
+
 ## AC+ paired camera builds · 0.51.42 testing candidate
 
 The experimental workflow accepts separate camera and Normal Sky images for Z8, Z40 and Hub. The single-image workflow still requires the exact Normal Sky 19.2.14 base.

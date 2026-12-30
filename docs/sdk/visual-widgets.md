@@ -1,0 +1,100 @@
+# Reviewed visual widgets
+
+This development interface lets the shared display owner composite an
+independent visual layer. The public build has no registered visual worker.
+A local SDK preview runs exactly as before. A ZIP cannot opt into the
+receiver service or execute code on the desktop.
+
+## Release inputs
+
+A release engineer reviews the source, both receiver variants, the desktop
+view and the exact executable. Use a fresh checkout and Zig 0.14.1.
+The approved SHA-256 must come from the independent review of the inputs.
+Computing it from a package at import time would defeat the approval check.
+
+```sh
+python tools/compose_vision.py "$REVIEW" "$APPROVED_SHA256" "$LIBRARY" "$OUTPUT"
+```
+
+Use a new output directory outside the source tree. The approval is a JSON
+object with schema `ascent.vision.approval.v1`, a short display `label` and
+one to 32 `releases` from one family. Each release contains the catalog
+`entry`, `worker_bytes` and `worker_sha256`. The two profiles use the same
+reviewed Linux AArch64 worker, limited to 2 MiB. Versions must have distinct
+worker digests so installed bytes identify a single version. The builder
+adds a generated registry and catalog to the staged desktop inputs, verifies
+the packages again in a fresh interpreter and writes a host kit and receipt.
+The output is a build input. It cannot install or launch a receiver service.
+
+The outer package uses the existing reviewed catalog. The provider contains
+its source and file manifest and a data-only `view.json` with schema
+`ascent.vision.view.v1`, `display_name`, `summary` and optional `simulation`.
+The latter describes bounded percentage, toggle and select controls. Values
+are local, versioned by package digest, and saved with a revision check.
+They never travel to the receiver. The bundle must enumerate both
+`vrx.max.wf` and `vrx.max.hf`. Each inner archive has only
+`package.json`, `receiver-profile.json` and `payload/worker`.
+See [synthetic examples](../../tests/vision_samples.py) for the exact layout.
+
+## Display ownership
+
+The platform owns one service, its supervised lifetime and one independent
+visual channel. The service accepts a fixed set of local operations.
+It admits only the worker built into its approved release table. The host
+must start the service with the verified receiver profile. Workers have no
+desktop callback, user-controlled command or display ownership. Admission
+does not sandbox a native executable. Review the entire executable before
+trusting it.
+
+Link the kit's `libascent_vision.a` into a compatible display owner, or build
+the consumer from source for that owner's C runtime. Keep one zeroed
+`ascent_vision` context per surface. Call the following on every presentation
+tick, including hidden, idle and lost-video ticks.
+
+1. Call `ascent_vision_layer` on a separate straight ARGB buffer, or
+   `ascent_vision_compose` on a freshly initialized opaque video buffer.
+   The surface must be a 1× to 6× integer multiple of 320 by 180. Stride is
+   in bytes. Pass false for video visibility when menus obscure the video.
+2. A positive result has ink. A zero result requires clearing or hiding the
+   previous layer. A negative result indicates invalid output geometry.
+   Never reuse the last painted image after an error.
+3. Submit the resulting image through the existing renderer. Immediately
+   call `ascent_vision_present` with its success flag. Only the display owner
+   can report submission. This does not prove physical output.
+
+The frame-v3 reader validates a three-plane snapshot, the active instance,
+publication sequence, geometry and monotonic time. The 80 ms limit starts
+at the producer's observation stamp. It excludes camera and transport delay
+before observation. Missing, expired and withdrawn frames leave no ink.
+A missing display acknowledgement blocks new loads. Acknowledgements expire
+after 750 ms. An unverified worker heartbeat or missing display stops
+presentation. Hidden state survives replacement and unload.
+
+## Widget Manager
+
+Verified receiver identity, selection, Service Mode and current boot are
+required at the operation boundary. The integration targets the reviewed
+Ascent VRX Max WF and HF board reports on 19.2.14 and 19.2.17. A matching
+model label alone is insufficient. An unsupported host must be reported as
+unavailable. No alternate widget, shell command from a package or streaming
+input is used as a fallback.
+
+Loading, updating and rolling back re-open the imported package. Showing,
+hiding, recovering and unloading use the installed identity. A fresh
+inventory must confirm any requested change. A missing acknowledgement
+must never trigger an automatic retry of a mutation.
+
+## Verification
+
+Run `python -m pytest tests -q` on Linux with the project test dependencies
+and a C compiler. The synthetic suite exercises package validation, actual
+local HTTP settings, the manager controller, native process lifetime,
+interruption, malformed and stale frames, padded surfaces, layer withdrawal
+and neighbor preservation. The public suite uses no hardware.
+
+A release requires the supported shared display and startup builds. Verify
+the service independently of every other widget, across upgrade and reboot.
+Test the selected model and firmware on a stationary setup, confirm stock
+menu priority, withdraw the producer, and verify no residual pixels. Verify
+each HDMI and network output directly. A compositor acknowledgement cannot
+show which downstream encoders include that layer.

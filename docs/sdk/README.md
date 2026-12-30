@@ -4,6 +4,10 @@ Anyone can build a local widget for AC or AC+ using Python's standard library.
 No registration, publisher account, signing key or receiver is needed. SDK 0.2
 adds interactive forms. Existing SDK 0.1 text packages still work.
 
+For receiver graphics, see the [reviewed visual host integration](visual-widgets.md).
+It is a separate release engineering interface for a shared display host.
+The local SDK grants no native execution or receiver access.
+
 ## Build an interactive checklist
 
 Copy [build_checklist.py](build_checklist.py) into an empty directory and run
