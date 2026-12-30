@@ -60,6 +60,23 @@ host ZIP. Its receipt records the input and output digests. This step
 leaves the shipping startup and display digests unchanged. It never
 modifies an installed library or writes to a receiver.
 
+The directory also contains an offline `boot-check.sh` for a fixture root.
+The shared Max launcher at the pinned revision skips display attachment
+when Mapster is unloaded or no map is requested. The check takes the two
+original decisions from those verified sources and exercises a separate
+visual request before them. A platform owner must already have verified
+the current profile, firmware and boot ID and started the service.
+The check verifies the service and display files and asks for a cold
+status with a two-second deadline. It can request a renderer before the
+first worker is installed. An existing renderer needs no second request.
+No map, marker change or neighboring worker is required for that path.
+
+The check stops at the display decision. It has no code to attach a
+display, launch a service or change startup. The production boot owner
+still needs a trusted current identity source and an approved installation
+and recovery path for the shared platform. A fixture identity cannot
+qualify a receiver. Never copy the probe or its inputs to a device.
+
 The new child uses the existing GUI thread. It takes no focus or mouse
 events and has its own visibility. The owner must first confirm a full
 screen with an exact integer scale of 320 by 180. The child hides on
@@ -149,7 +166,8 @@ and neighbor preservation. The public suite uses no hardware.
 For the optional display checks, set `ASCENT_DISPLAY_SOURCE` to the local
 repository and `ZIG` to the toolchain executable. Install a C++17 compiler,
 pkg-config and the Qt5 Widgets development files. Run
-`python -m pytest tests/test_vision_display.py -q -rs` and check for skips.
+`python -m pytest tests/test_vision_display.py tests/test_vision_startup.py -q -rs`
+and check for skips.
 The suite compares two ARM64 builds and exercises the layer through real
 Qt widgets offscreen at six sizes. It uses an isolated test process and
 synthetic source data. Qt tests do not load the receiver library.

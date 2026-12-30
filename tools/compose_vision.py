@@ -110,8 +110,11 @@ def compose(review, expected, library, output, zig, *, display_source=None):
         members = ['desktop', 'vision-host.zip', 'receipt.json']
         if display_source is not None:
             from tools.widget_sources.vision.max_display import compile_owner
+            from tools.widget_sources.vision.max_startup import build as boot_check
             record = compile_owner(display_source, work / 'display-probe', zig, releases)
             receipt['display_probe'] = record
+            receipt['boot_check'] = boot_check(display_source, work / 'display-probe', releases,
+                                               hashes['visionctl'], record['sha256'])
             members.append('display-probe')
         (work / 'receipt.json').write_bytes(json.dumps(receipt, sort_keys=True, indent=2).encode('ascii'))
         _require(not output.exists() and not output.is_symlink())

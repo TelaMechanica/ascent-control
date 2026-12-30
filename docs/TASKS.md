@@ -3,8 +3,9 @@
 ## Current continuation
 
 - Receiver graphics review. Follow the [visual host contract](sdk/visual-widgets.md).
-  Check the optional Max display build against the supported startup
-  owner before proposing any change to the shipping platform digests.
+  Bind the optional boot decision to verified identity on the current
+  boot. Establish independent installation and recovery of the shared
+  platform before proposing any change to shipping digests.
   Verify startup, independent unload, display loss and recovery on each
   profile. Record HDMI and each stream separately. Keep the public worker
   registry empty until an individual release is reviewed.

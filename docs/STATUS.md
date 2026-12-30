@@ -24,6 +24,13 @@ widget. Host compilation initially exposed fortified libc substitutions.
 The test now builds the reader with the same Zig toolchain as the ARM64
 module. No hardware qualification or change to a shipping installer.
 
+In an isolated ARM64 guest, the reviewed Max launcher from the 1.2.3
+receiver archive skipped the display with the map widget unloaded and
+with no map requested. The optional boot check exercises an independent
+request using the real service before first load and after service restart.
+The guest supplied the profile and firmware. This tests the choice to
+request a renderer. It does not test a hardware boot or attach the display.
+
 Review of `9ef81ad` identified a display acknowledgement race, an unresponsive
 worker shutdown failure and two local settings defects. A separate interrupted
 upload test reproduced an orphaned partial file. The follow-up covers
