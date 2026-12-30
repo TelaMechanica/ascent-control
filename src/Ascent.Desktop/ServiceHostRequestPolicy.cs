@@ -53,6 +53,7 @@ internal static class ServiceHostRequestPolicy
             ("GET", "/api/widgets/manager") => true,
             ("GET", "/api/widgets/manager/status") => true,
             ("POST", "/api/widgets/manager/action") => true,
+            ("POST", "/api/widgets/manager/repair") => true,
             ("POST", "/api/widgets/local/rescan") => true,
             ("POST", "/api/widgets/local/open-folder") => true,
             ("GET", "/api/service-mode/local/status") => true,

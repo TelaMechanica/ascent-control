@@ -1,5 +1,11 @@
 # Current status
 
+## AC+ 0.51.44 · guided MAX repair candidate
+
+The shared installation has an explicit Repair action (0f8d28d). The host verifies nine program and startup files under enrollment, binds the backup to the receiver and validates the stored copy (edffe2a). The receiver journal retains the disabled startup, shared tree and mirror for rollback until the operator releases the installation paths (b3b2fe4). Requests require an active Service Mode session, an exact receiver selection and explicit confirmation for the displayed step (1b97980).
+
+Power cycling remains manual. Maps and layout data stay in the old receiver tree. They are not included in the desktop program backup or automatically imported. Load the reviewed Mapster package and then Picker. Check both after restarting. A new platform requires its own recovery after the rollback cutoff. Host tests cover interruptions and a disposable filesystem. They cannot establish live reboot behavior or overlay compatibility. The first suite caught a missing native POST route. The host policy and its probe now include the exact repair endpoint.
+
 ## AC+ 0.51.43 · local recovery review candidate
 
 Local scope on feature/max-legacy-recovery covers the MAX inventory and Widget Manager review (bef237e and dfb91cb), serial handback diagnostics (a58dbc1) and WebView2 GPU recovery (b448681). The legacy report exports only fixed categories. It cannot authorize removal, restore, installation or firmware changes. A shared layout requires separate ownership review and a tested rollback procedure before migration. The panel probe continues to withhold flash authorization when serial restoration is unverified. The desktop leaves the browser visible during WebView2 GPU recovery.

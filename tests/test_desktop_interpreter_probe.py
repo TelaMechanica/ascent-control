@@ -75,7 +75,7 @@ def test_widget_manager_routes_match_native_policy_and_probe():
         routes.update(re.findall(r"'(/api/widgets/manager[^']*)'", js.read_text()))
     assert '/api/widgets/manager/status' in routes
     for path in routes:
-        verb = 'POST' if path.endswith('/action') else 'GET'
+        verb = 'POST' if path.endswith(('/action', '/repair')) else 'GET'
         entry = f'("{verb}", "{path}")'
         assert entry + ' => true' in policy
         assert entry in probe
