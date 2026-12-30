@@ -148,3 +148,15 @@ def test_table_keeps_sidebar_and_offers_without_panel_probes(monkeypatch, tmp_pa
     assert detail['ok'] and detail['panel_selection_epoch'] == 1
     assert status == {key: value for key, value in detail.items() if key not in panel}
     assert status['tracker_boot'] == {'installed': combo[2]}
+
+
+@pytest.mark.parametrize('detail', [False, True])
+def test_repair_available_in_manager_status_and_detail(monkeypatch, tmp_path, detail):
+    from ascent_core import max_recovery
+    # Widget Manager fetches /status. The panel overview uses the detail route.
+    state = max_recovery.summary('ready', True)
+    monkeypatch.setattr(max_recovery, 'status', lambda *args: state)
+    report = run_assembly(monkeypatch, tmp_path, False, False, False, False, include_panel=detail)
+    assert report['ok'] and report['max_repair'] == state
+    for name in ('mapster', 'picker'):
+        assert not report['lifecycle']['widgets'][name]['operations']['load']['available']

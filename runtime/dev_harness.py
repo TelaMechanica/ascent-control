@@ -1162,7 +1162,7 @@ def netrunner_widget_status(*, include_panel=True):
                 report['legacy_max'] = legacy_max.report()
             except (CredentialError, OSError, subprocess.TimeoutExpired):
                 report['legacy_max'] = legacy_max.report()
-        if family == 'max' and include_panel and APP_EDITION == EDITION_ACPLUS:
+        if family == 'max' and APP_EDITION == EDITION_ACPLUS:
             from ascent_core import max_recovery
             try:
                 recovery = max_recovery.status(service, (binding, target), initial_session['boot_id'],
