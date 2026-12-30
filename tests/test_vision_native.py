@@ -274,6 +274,75 @@ def test_publication_pressure_keeps_single_worker(host, continuous_display):
         host.call('unload','0.1.0','0.1.0')
 
 
+def receiving(daemon, n):
+    """Observe progress on the unnamed staging file without changing it."""
+    for fd in Path('/proc', str(daemon.pid), 'fd').glob('*'):
+        try:
+            stat = fd.stat()
+        except FileNotFoundError:
+            continue
+        if stat.st_nlink == 0 and stat.st_size == n:
+            return True
+    return False
+
+
+@pytest.mark.parametrize('event', ['display', 'heartbeat', 'stop', 'deadline', 'complete'])
+def test_supervision_while_update_waits_for_input(host, continuous_display, event):
+    one, two, _ = host.payloads
+    with host.running() as daemon:
+        if event == 'display':
+            host.call()
+            host.tick()
+        else:
+            continuous_display()
+        host.call('install','0.1.0',data=one)
+        assert host.lease.exists()
+        start = time.monotonic()
+        with subprocess.Popen([host.manager, 'outline', PROFILE, 'update', '0.2.0', '0.1.0', '-'],
+                              cwd=host.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as job:
+            try:
+                job.stdin.write(two[:128])
+                job.stdin.flush()
+                until(lambda: receiving(daemon,128))
+                if event == 'complete':
+                    host_pid = worker_id(host)
+                    job.stdin.write(two[128:])
+                    job.stdin.close()
+                    assert job.wait(timeout=4) == 0
+                    assert worker_id(host) != host_pid and host.lease.exists()
+                    assert (host.store/'worker').read_bytes() == two
+                    return
+                if event == 'heartbeat':
+                    (host.runtime/'stalled').touch()
+                if event == 'stop':
+                    daemon.terminate()
+                    assert daemon.wait(timeout=3) == 0
+                if event == 'deadline':
+                    # Periodic bytes must not reset the total time budget.
+                    for i in range(128,151):
+                        try:
+                            if job.wait(timeout=.45) is not None:
+                                break
+                        except subprocess.TimeoutExpired:
+                            try:
+                                job.stdin.write(two[i:i+1])
+                                job.stdin.flush()
+                            except BrokenPipeError:
+                                break
+                    assert 7.5 <= time.monotonic()-start < 10
+                    assert host.lease.exists()
+                else:
+                    until(lambda: not host.lease.exists(),timeout=3)
+                assert job.wait(timeout=3) and not job.stdout.read()
+            finally:
+                if job.poll() is None:
+                    job.kill()
+        assert (host.store/'worker').read_bytes() == one
+        assert not (host.store/'transition').exists()
+        if event != 'stop':
+            assert host.call()[3] == ('running' if event == 'deadline' else 'runtime_unavailable')
+
+
 def interrupted_store(host, current, saved):
     with host.running():
         host.call()

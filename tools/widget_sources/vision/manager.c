@@ -86,6 +86,64 @@ static int display_ready(void) {
   return !closing && strcmp(display_state(), "missing");
 }
 
+/* A client may pause between any two bytes, including the end marker.
+ * Use one overall deadline. Keep checking the existing worker, even while
+ * the header is incomplete. A blocked sender also observes service exit. */
+struct transfer {
+  int source, peer, uploading, needs_worker;
+  uint64_t deadline, next_check;
+};
+
+static struct transfer input_stream(int source, int peer_fd) {
+  uint64_t now = vision_ms();
+  return (struct transfer){
+      .source = source, .peer = peer_fd, .deadline = now ? now + 8000 : 0};
+}
+
+static ssize_t receive(void *context, void *buffer, size_t length) {
+  struct transfer *stream = context;
+  struct pollfd events[2] = {{.fd = stream->source, .events = POLLIN},
+                             {.fd = stream->peer, .events = POLLIN}};
+  while (!closing) {
+    uint64_t now = vision_ms();
+    if (!now || now >= stream->deadline)
+      break;
+    if (stream->peer < 0 && now >= stream->next_check) {
+      stream->next_check = now + 100;
+      int visible = display_ready();
+      int live = running_release() >= 0;
+      if (live && (!visible || !inspect_worker())) {
+        if (!stop_worker())
+          break;
+        live = 0;
+      }
+      if (stream->uploading && (!visible || (stream->needs_worker && !live)))
+        break;
+      continue;
+    }
+    uint64_t next = stream->deadline;
+    if (stream->peer < 0 && stream->next_check < next)
+      next = stream->next_check;
+    uint64_t left = next - now;
+    int ready = poll(events, 2, left < 100 ? (int)left : 100);
+    if (!ready || (ready < 0 && errno == EINTR))
+      continue;
+    if (ready < 0 || closing || events[1].revents ||
+        !(events[0].revents & (POLLIN | POLLHUP)))
+      break;
+    now = vision_ms();
+    if (!now || now >= stream->deadline)
+      break;
+    ssize_t amount = stream->peer < 0
+                         ? recv(stream->source, buffer, length, MSG_DONTWAIT)
+                         : read(stream->source, buffer, length);
+    if (amount < 0 && (errno == EINTR || errno == EAGAIN))
+      continue;
+    return amount;
+  }
+  return -1;
+}
+
 /* Resume may find either side of an interrupted exchange. Prefer the
  * active copy. If it cannot start, the operator's request also identifies
  * the only permitted fallback. Keep both until one is verified. */
@@ -113,7 +171,7 @@ static int recover_pending(const struct request *r) {
          inspect_worker() && display_ready() && discard(STAGED, other);
 }
 
-static int change(int fd, const struct request *r) {
+static int change(struct transfer *stream, const struct request *r) {
   if (!check_store(0) || hidden() < 0 || current_index(ACTIVE) != r->current ||
       current_index(STAGED) != r->pending)
     return 0;
@@ -130,10 +188,14 @@ static int change(int fd, const struct request *r) {
     return inspect_worker() && set_hidden(r->action == HIDE);
   if (r->action == RECOVER)
     return !inspect_worker() && stop_worker() && launch(r->current);
-  if (!upload(r->action) || !stage(fd, r->wanted))
+  stream->uploading = 1;
+  stream->needs_worker = r->current >= 0;
+  stream->next_check = 0;
+  if (!upload(r->action) || !stage(r->wanted, receive, stream))
     return 0;
   if (closing || !strcmp(display_state(), "missing") ||
-      current_index(ACTIVE) != r->current || !stop_worker()) {
+      current_index(ACTIVE) != r->current ||
+      (stream->needs_worker && !inspect_worker()) || !stop_worker()) {
     discard(STAGED, r->wanted);
     return 0;
   }
@@ -161,10 +223,19 @@ static int change(int fd, const struct request *r) {
 static void handle(int fd, const char *profile) {
   struct request r;
   char response[MAX_REPLY], extra;
-  if (!peer(fd) || recv(fd, &r, sizeof r, MSG_WAITALL) != sizeof r ||
-      !valid(&r) || r.profile != target(profile) ||
-      (!upload(r.action) && read(fd, &extra, 1) != 0) ||
-      (r.action != STATUS && !change(fd, &r)) || !report(response, profile))
+  if (!peer(fd))
+    return;
+  struct transfer request = input_stream(fd, -1);
+  for (size_t have = 0; have < sizeof r;) {
+    ssize_t n = receive(&request, (char *)&r + have, sizeof r - have);
+    if (n <= 0)
+      return;
+    have += (size_t)n;
+  }
+  if (!valid(&r) || r.profile != target(profile) ||
+      (!upload(r.action) && receive(&request, &extra, 1) != 0) ||
+      (r.action != STATUS && !change(&request, &r)) ||
+      !report(response, profile))
     return;
   write_all(fd, response, strlen(response));
 }
@@ -241,19 +312,17 @@ static int call(int fd, const struct request *r) {
       !peer(fd) || !write_all(fd, r, sizeof *r))
     return 1;
   if (upload(r->action)) {
+    struct transfer source = input_stream(STDIN_FILENO, fd);
     size_t left = releases[r->wanted].bytes;
     char buf[8192];
     while (left) {
-      ssize_t n =
-          read(STDIN_FILENO, buf, left < sizeof buf ? left : sizeof buf);
-      if (n < 0 && errno == EINTR)
-        continue;
+      ssize_t n = receive(&source, buf, left < sizeof buf ? left : sizeof buf);
       if (n <= 0 || !write_all(fd, buf, (size_t)n))
         return 1;
       left -= (size_t)n;
     }
     /* A short read, trailing data or a lost caller cannot commit a transfer. */
-    if (read(STDIN_FILENO, buf, 1) != 0 || !write_all(fd, "K", 1))
+    if (receive(&source, buf, 1) != 0 || !write_all(fd, "K", 1))
       return 1;
   }
   if (shutdown(fd, SHUT_WR))

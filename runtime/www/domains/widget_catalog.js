@@ -53,9 +53,11 @@
     const v=row?.vision;
     if(!v||row.receiver_state!==v.state)return 'Status unverified';
     if(v.state==='unknown')return visionReasons[v.reason]||'Status unverified';
-    if(v.state==='interrupted')return v.version?
-      'Interrupted · Resume tries the active release first, then the saved copy':
-      'Interrupted · Resume discards the incomplete installation';
+    if(v.state==='interrupted'){
+      if(!v.version)return 'Interrupted · No active release';
+      if(v.display==='missing')return 'Interrupted · Display host unavailable. Scan again when it returns.';
+      return 'Interrupted · Resume tries the active release first, then the saved copy';
+    }
     const display=({ready:'Renderer ready',submitted:'Outline submitted',hidden:'Overlay hidden',
       missing:'Display host unavailable'})[v.display];
     if(!display)return 'Status unverified';
@@ -583,7 +585,10 @@
         }
         function lifecycleActions(widgetId){
           const operations=widgets?.[widgetId]?.operations;
-          const actions=widgets?.[widgetId]?.receiver_state==='interrupted'?[['recover','recover'],['rollback','rollback']]:[['load','install'],['update','update'],['rollback','rollback'],['unload','unload']];
+          const interrupted=widgets?.[widgetId]?.receiver_state==='interrupted';
+          const recoveryLabel=interrupted&&widgets[widgetId].vision?
+            (widgets[widgetId].receiver_payload_version?'Resume interrupted update':'Discard incomplete install'):null;
+          const actions=interrupted?[['recover','recover'],['rollback','rollback']]:[['load','install'],['update','update'],['rollback','rollback'],['unload','unload']];
           if(widgetId==='picker'&&pickerState==='running'){
             actions.unshift(['show','show'],['hide','hide']);
           }
@@ -596,7 +601,9 @@
             return entry.offers.filter(offer=>typeof offer?.release_id==='string'&&typeof offer.receiver_payload_version==='string')
               .map(offer=>({
                 action,version:offer.receiver_payload_version,
-                label:widgetId==='tracker'&&offer.receiver_payload_version==='Legacy'&&action!=='rollback'?labels[action]:['install','update','rollback','recover'].includes(action)?labels[action]+' '+offer.receiver_payload_version:labels[action],
+                label:action==='recover'&&recoveryLabel?recoveryLabel:
+                  widgetId==='tracker'&&offer.receiver_payload_version==='Legacy'&&action!=='rollback'?labels[action]:
+                  ['install','update','rollback','recover'].includes(action)?labels[action]+' '+offer.receiver_payload_version:labels[action],
                 run:()=>refreshReceiver({widget_id:widgetId,action,confirm:true,...receiverActionTarget,
                   expected_selection_epoch:report.selection_epoch,
                   release_id:offer.release_id,version:offer.receiver_payload_version})

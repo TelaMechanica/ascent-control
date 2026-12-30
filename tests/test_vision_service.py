@@ -225,14 +225,15 @@ def test_browser_resume_interrupted_or_stopped_visual_worker(monkeypatch, tmp_pa
     s = Station(monkeypatch, tmp_path, a, b)
     old, new = a[0], b[0]
     interrupted = f'interrupted {new.worker_sha256} {old.worker_sha256} ready - 0 0'
-    pending = f'interrupted - {old.worker_sha256} ready - 0 0'
+    pending = f'interrupted - {old.worker_sha256} missing - 0 0'
     stopped = f'runtime_unavailable {old.worker_sha256} - ready - 0 0'
     other = s.running.replace(old.worker_sha256, new.worker_sha256)
     scenarios = [(interrupted, s.running, True), (interrupted, other, True),
-                 (pending, ABSENT, True), (stopped, s.running, True),
+                 (pending, MISSING, True), (stopped, s.running, True),
                  (interrupted, ABSENT, False), (stopped, other, False)]
     result = subprocess.run(['node', 'tests/widget_catalog_render.cjs', '--vision-recover'],
-                            input=json.dumps([(s.report(x), s.report(y), old.version, ok)
+                            input=json.dumps([(s.report(x), s.report(y), old.version, ok,
+                                               s.report(x.replace(' ready ', ' missing ')) if x == interrupted else None)
                                               for x, y, ok in scenarios]),
                             cwd=ROOT, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr

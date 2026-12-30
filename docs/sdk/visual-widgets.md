@@ -72,6 +72,12 @@ outline was submitted. A missed worker heartbeat withdraws the drawing lease.
 The worker has up to one second from its last verified heartbeat to recover.
 Hidden state survives replacement and unload.
 
+The service limits receipt of the request, payload and final marker to
+eight seconds in total. The sender also stops waiting for input when the
+service disconnects. During transfer the receiver polls at most 100 ms at
+a time and checks the active worker and renderer. A stalled transfer cannot
+renew the deadline by sending a byte at a time.
+
 Uploads require unnamed temporary files, a same-filesystem link and atomic
 rename support in the widget store. The service verifies bytes before the
 first link. If those primitives are unavailable, loading fails and the active
@@ -80,9 +86,11 @@ start, the service can exchange it with the other reviewed copy identified
 in the request. Both files survive until a worker and the display are
 verified. If neither works, both copies remain available for repair.
 The reply and the fresh inventory must identify the same release.
-Resume discards a staged first install when there is no active release.
-Shutdown signals only
-the supervisor's own unreaped child, with a 500 ms grace period before
+With no active release, Discard incomplete install removes the verified
+staging file even if the display is unavailable. With an active release
+the display must return before Resume interrupted update is available.
+Widget Manager shows the release verified after recovery.
+Shutdown signals only the supervisor's own unreaped child, with a 500 ms grace period before
 forced termination and a second bounded wait for exit.
 
 ## Widget Manager

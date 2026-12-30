@@ -119,17 +119,30 @@ function mount(request, options={}){
  }
  if(process.argv[2]==='--vision-recover'){
   const scenarios=JSON.parse(fs.readFileSync(0,'utf8')),actions=[];
-  for(const [before,after,expected,valid] of scenarios){
+  for(const [before,after,expected,valid,missing] of scenarios){
     const writes=[];
+    let snapshot=missing||before;
     const view=mount(async(path,method,body)=>{
       if(path.endsWith('/manager/action')){
         assert.equal(method,'POST');writes.push(body);return {ok:true};
       }
       assert.equal(path,'/api/widgets/manager/status');
-      return writes.length?after:before;
+      return writes.length?after:snapshot;
     },{advanced:false,selectedTarget:before.receiver});
     await flush();
-    const resume=button(view.root,'Resume '+expected);
+    const row=before.lifecycle.widgets.outline;
+    const interrupted=row.receiver_state==='interrupted';
+    if(missing){
+      assert(view.root.textContent.includes('Display host unavailable. Scan again when it returns.'));
+      assert(!button(view.root,'Resume interrupted update')&&!button(view.root,'Resume '+expected));
+      assert(!button(view.root,'Unload'));
+      snapshot=before;
+      await button(view.root,'Scan for widgets').onclick();await flush();
+      assert.equal(writes.length,0);
+    }
+    if(interrupted)assert(!button(view.root,'Resume '+expected));
+    const resume=button(view.root,interrupted?
+      (row.receiver_payload_version?'Resume interrupted update':'Discard incomplete install'):'Resume '+expected);
     assert(resume,view.root.textContent);
     assert(!button(view.root,'Show overlay')&&!button(view.root,'Hide overlay'));
     if(before.lifecycle.widgets.outline.receiver_state==='interrupted'){
@@ -140,6 +153,10 @@ function mount(request, options={}){
     assert.equal(writes[0].action,'recover');
     assert(view.root.textContent.includes(valid?'Widget status verified.':
       'The receiver did not confirm the requested visual service state.'),view.root.textContent);
+    const result=after.lifecycle.widgets.outline;
+    if(valid&&result.receiver_payload_version){
+      assert(view.root.textContent.includes(result.receiver_payload_version));
+    }
     actions.push(writes[0]);
     view.page.close();
   }

@@ -175,8 +175,9 @@ int set_hidden(int hide) {
   return !close(dir) && ok && hidden() == hide;
 }
 
-int stage(int fd, int wanted) {
-  if (wanted < 0 || (size_t)wanted >= release_count || !check_store(1))
+int stage(int wanted, vision_receive receive, void *context) {
+  if (!receive || wanted < 0 || (size_t)wanted >= release_count ||
+      !check_store(1))
     return 0;
   /* Until every byte and the sender's terminal marker have been verified,
    * the file has no name. A service crash must not leave an unknown partial
@@ -188,17 +189,16 @@ int stage(int fd, int wanted) {
   char buf[8192];
   size_t left = releases[wanted].bytes;
   while (left) {
-    ssize_t n = read(fd, buf, left > sizeof buf ? sizeof buf : left);
-    if (n < 0 && errno == EINTR)
-      continue;
-    if (n <= 0 || !write_all(out, buf, (size_t)n))
+    size_t limit = left > sizeof buf ? sizeof buf : left;
+    ssize_t n = receive(context, buf, limit);
+    if (n <= 0 || (size_t)n > limit || !write_all(out, buf, (size_t)n))
       break;
     left -= (size_t)n;
   }
   char digest[65], source[64];
   snprintf(source, sizeof source, "/proc/self/fd/%d", out);
-  int linked = !left && read(fd, buf, 1) == 1 && buf[0] == 'K' &&
-               read(fd, buf, 1) == 0 && lseek(out, 0, SEEK_SET) == 0 &&
+  int linked = !left && receive(context, buf, 1) == 1 && buf[0] == 'K' &&
+               receive(context, buf, 1) == 0 && lseek(out, 0, SEEK_SET) == 0 &&
                hash(out, digest) && !strcmp(digest, releases[wanted].sha) &&
                !fchmod(out, 0500) && !fsync(out) &&
                !linkat(AT_FDCWD, source, AT_FDCWD, STAGED, AT_SYMLINK_FOLLOW);

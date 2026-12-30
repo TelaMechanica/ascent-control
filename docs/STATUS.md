@@ -25,6 +25,15 @@ upload test reproduced an orphaned partial file. The follow-up covers
 concurrent publication, expiry, service death, failed replacement, local
 settings size and retry. Tests use isolated processes and generated data.
 
+At `ff40884`, the Linux suite passed 3,047 tests and 96 subtests with
+56 skipped. The review also found a delayed shutdown when an upload stalls.
+A test paused an update after 128 bytes, stopped the previous heartbeat
+and reproduced a lease that survived for more than three seconds. The
+follow-up keeps supervision active during the transfer, limits input to
+eight seconds and explains recovery when the display host is missing.
+The five transfer cases cover loss of a renderer, loss of a heartbeat,
+shutdown, a slow sender and a successful update.
+
 ## AC+ paired camera builds · 0.51.42 testing candidate
 
 The experimental workflow accepts separate camera and Normal Sky images for Z8, Z40 and Hub. The single-image workflow still requires the exact Normal Sky 19.2.14 base.
