@@ -2304,6 +2304,8 @@ fi""", 8)
                         reply = run(boot_guard + reconcile_claim(token, loading), 12)
                     if reply.get('rc') == 9:
                         raise AccessDenied('WIDGET_BOOT_CHANGED')
+                    if reply.get('rc') == 6:
+                        raise AccessDenied('LEGACY_MAX_LAYOUT_UNVERIFIED')
                     if reply.get('rc') == 8:
                         raise AccessDenied('PICKER_RECEIVER_LOCK_HELD')
                     if reply.get('rc') != 0:
@@ -4343,6 +4345,29 @@ echo NETRUNNER_STARTUP_SAVED
         return {'device_id': target.binding.receiver_identity, 'device_name': target.device_name,
                 'serial_number': target.serial_number, 'hardware': target.hardware,
                 'firmware': target.firmware, 'host': target.host, 'source_ip': target.source_ip}
+
+    def legacy_max_inventory(self, *, reviewed_target, boot_id):
+        """Inspect a suspected shared installation through the existing enrollment."""
+        from .legacy_max import INSPECT, report
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        profile = resolve_receiver_profile(target.device_name, target.firmware)
+        if (not target.serial_number or profile.get('status') != 'matched'
+                or profile.get('definition_id') not in ('vrx.max.wf', 'vrx.max.hf')):
+            raise AccessDenied('LEGACY_PROFILE_UNSUPPORTED')
+        if not boot_id:
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply, session = self._read_widget_session(enrollment, target, INSPECT, 6)
+            enrollment.check()
+        if session.get('boot_id') != boot_id:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if target.binding != self._selector.capture().binding:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return report(reply)
 
     def receiver_storage(self, *, reviewed_target, boot_id):
         """Observe Max WF and HF capacity using the manager's exact receiver session."""

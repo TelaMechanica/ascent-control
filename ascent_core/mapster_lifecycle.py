@@ -144,6 +144,7 @@ owned() {
         digest "/proc/$1/exe" "$engine_hash"
 }
 inspect() {
+    missing "$root/bin/ascent_picker_overlay" || exit 1
     paired=no
     if ! missing "$receipt"; then
         regular "$receipt"

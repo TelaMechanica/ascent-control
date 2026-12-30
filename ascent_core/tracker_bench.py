@@ -716,7 +716,8 @@ def receiver_lifecycle(report, packages):
     def widget(widget_id, observed, version, candidates, extra_actions=()):
         # A desktop import survives disconnects. Receiver versions and offers
         # belong only to the verified observation that produced them.
-        if observed == 'unknown':
+        if (observed == 'unknown' or (widget_id in ('picker', 'mapster') and
+                (report.get('legacy_max') or {}).get('state') in ('legacy', 'mixed', 'unavailable'))):
             candidates = ()
         if observed in ('unknown', 'absent'):
             version = None

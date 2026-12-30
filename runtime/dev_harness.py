@@ -1148,6 +1148,20 @@ def netrunner_widget_status(*, include_panel=True):
                     service, (binding, target), initial_session['boot_id'])
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['mapster_inventory'] = {'ok': False, 'error': 'MAPSTER_STATUS_UNAVAILABLE'}
+        if (family == 'max' and APP_EDITION == EDITION_ACPLUS
+                and ((picker or {}).get('state') in (None, 'Unknown')
+                     or not (report.get('mapster_inventory') or {}).get('ok'))):
+            from ascent_core import legacy_max
+            try:
+                inspect = getattr(service, 'legacy_max_inventory', None)
+                result = inspect(reviewed_target=(binding, target), boot_id=initial_session['boot_id']) if inspect else None
+                report['legacy_max'] = result if isinstance(result, dict) else legacy_max.report()
+            except AccessDenied as error:
+                if str(error) in ('RECEIVER_BINDING_CHANGED', 'WIDGET_BOOT_CHANGED'):
+                    raise
+                report['legacy_max'] = legacy_max.report()
+            except (CredentialError, OSError, subprocess.TimeoutExpired):
+                report['legacy_max'] = legacy_max.report()
         packages = tracker_bench.discover({'library': local_settings.widget_library_root()}, pins)
         current_binding, session = service.widget_manager_session()
         if current_binding != binding or report['receiver'].get('device_id') != session['receiver_id']:
