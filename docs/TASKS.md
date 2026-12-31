@@ -2,6 +2,12 @@
 
 ## Current continuation
 
+- Codex owns the supervised observation relay for #3 in
+  tools/widget_sources/pilot/relay.*, synthetic Linux process tests,
+  SDK notes, status and source inventory. Separate the simulated input
+  owner from the manager. Preserve the observation-only interface and
+  retire both child bindings in order. No installed host change.
+
 - Codex owns the isolated preference transaction for #3 in the test
   builds of tools/widget_sources/vision/manager.c and pilot/managed.*,
   the pilot choice client, synthetic tests, SDK notes, status and source

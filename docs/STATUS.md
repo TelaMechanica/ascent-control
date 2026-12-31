@@ -1,5 +1,22 @@
 # Current status
 
+## Separating the input simulator from the manager
+
+The new optional relay in the Linux simulator gives the manager one
+observation link to its parent and one to the supervised child. A worker
+can report an interval or loss. Neither link accepts a pilot packet or
+correction. The manager cannot acknowledge a reset until the worker
+acknowledges it. Failure ends the connection. The parent owns the
+original input independently of the manager.
+
+The native three-process fixture passed 21 cases in 36 normal and 12
+sanitized runs. The first pytest invocation skipped without a compiler
+on its search path. With the reviewed compiler selected explicitly it
+passed in a fresh network namespace. There is no installed service or
+firmware change. Review stop ordering, signal gaps and fallback in the
+embedding simulator before drawing any integration conclusions.
+See [the relay contract](sdk/pilot-input.md#separate-manager-process).
+
 ## Per-launch operator preferences in the managed simulation
 
 A second explicit test build accepts roll and yaw choices and one

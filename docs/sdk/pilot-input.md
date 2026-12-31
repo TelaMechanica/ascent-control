@@ -338,3 +338,39 @@ release, unloading, restarting or recovering a worker ends the choice.
 Run `python -m pytest tests/test_pilot_choices.py` on Linux. The suite
 compares the manager response with an independent recording at the
 test owner and also checks the unmodified build behavior.
+
+## Separate manager process
+
+The simulated input owner must be able to keep processing manual input
+if the whole manager stops. The optional [relay](../../tools/widget_sources/pilot/relay.h)
+lets a Linux fixture make the manager its direct child. The manager
+remains the parent of the approved worker. This is test code guarded
+by `AC_SIMULATE_MANAGED`. The ordinary visual host does not include it.
+
+- Before forking the manager, the owner creates an observer pair and
+  retains its own end. Each process closes the opposite end. Bind the
+  parent to its direct child, the manager. Never allow the worker to
+  inherit the upstream pair.
+- In the approved launch callback, call `ac_relay_start` with the other
+  endpoint and the current launch. Only after both links are verified
+  may the parent issue a ticket bearing the current worker identity,
+  instance and its own unique request. Bind the choices independently.
+  The relay neither transports nor grants those choices.
+- Call `ac_relay_step` from one supervisor context. A call performs at
+  most one ticket, observation or retirement step, with no wait for a
+  reply. The manager checks the actual child while the owner checks the
+  manager. The parent is still responsible for checking observation
+  times, input timing, source, order, contents and the pilot switch.
+  A hung but running process can only be detected through these bounds.
+- On withdrawal the parent stops assistance immediately. The manager
+  asks the worker to clear its state. One crossing measurement may be
+  discarded. Only a matching acknowledgment can retire the old request.
+  A deadline, termination, invalid report or backlog ends the connection.
+- A zero return is terminal. The host must close its parent link
+  immediately, finish using the worker endpoint and stop the relay
+  before returning control to the supervisor. Use new pairs for another
+  launch. Never wait on the manager to pass through a pilot input.
+
+The transport carries requests and measurements only. It supplies
+neither the original accepted input nor an operation to forward it.
+Run `python -m pytest tests/test_pilot_relay.py` with a Linux C compiler.
