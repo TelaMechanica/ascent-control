@@ -21,7 +21,7 @@ def test_session(tmp_path):
     subprocess.run([
         cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-pedantic',
         '-I', source, tests / 'pilot_session.c', source / 'session.c',
-        source / 'pilot.c', '-o', fixture,
+        source / 'pilot.c', source / 'side.c', source / 'reader.c', '-o', fixture,
     ], check=True, timeout=120)
     sample, status = subprocess.check_output([fixture], timeout=30, text=True).splitlines()
     assert status == 'input session checks passed'

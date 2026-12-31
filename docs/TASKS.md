@@ -2,6 +2,12 @@
 
 ## Current continuation
 
+- Codex owns the side input owner for #3 in tools/widget_sources/pilot,
+  its native tests, SDK documentation, status and source inventory.
+  Consume each accepted read once, confirm any change locally before
+  returning to the trusted caller and clear authorization on loss.
+  Keep the released observer and installed dependencies unchanged.
+
 - Codex owns input read continuity for #3 in
   tools/widget_sources/pilot/session.c and session.h, tests/pilot_session.c,
   the SDK contract, status and source inventory. Derive complete-read

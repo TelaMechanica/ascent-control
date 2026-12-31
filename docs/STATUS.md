@@ -1,5 +1,14 @@
 # Current status
 
+## Returning one accepted input
+
+The [input owner](sdk/pilot-input.md#returning-the-current-read) can
+apply a verified change before the caller consumes the original read.
+A second check covers concurrent withdrawal, stale pilot updates,
+expired link reports and configuration changes. The caller keeps its
+original count and error state. Native, sanitizer and emulated ARM64
+checks passed. The released service still observes input only.
+
 ## Retaining an input boundary in simulation
 
 The optional [read cursor](sdk/pilot-input.md#following-a-known-boundary)

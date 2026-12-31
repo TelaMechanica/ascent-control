@@ -487,3 +487,34 @@ The cursor retains no pilot payload and has no access to session state.
 It cannot authenticate a stream, infer link health, change an input,
 or detect data lost before the source counts it. A valid layout does
 not remove any of the owner checks above.
+
+## Returning the current read
+
+The host can bind a new session to one trusted input with
+`ac_side_attach`. Only the host supplies the initial stream position,
+the current delivery and policy, monotonically increasing observation
+revision, and time of the pilot update. Repeated deliveries from the same
+update retain its time. Equal channel values do not establish its age.
+The inspect function must be a bounded local operation and must report
+withdrawal even when no new image arrived.
+
+Use `ac_reader_receive` for a caller that passes its existing read to
+the owner. Alternatively, a caller that already performed that read uses
+`ac_reader_complete` once on the same buffer, preserving the original
+error state. Make any passive copy first. Dispatch that buffer once with
+the original result. Never use both entry points on the same read.
+
+The owner checks the current evidence and the complete span, then
+rechecks source, position, switch authorization, settings, observation
+revision, pilot age and link state before committing. Only
+`AC_ADJUSTED` can change bytes. Split records, multiple vectors and
+ambiguity preserve the entire read. A positive status deadline adds a
+separate veto for missing, stale or invalid link statistics. It cannot
+replace current signal evidence. A repeated delivery of the initial
+high cannot authorize a correction.
+
+Call `ac_side_tick` on idle intervals. An interrupted or would-block
+result consumes no input. EOF, other errors, a lost boundary or failed
+inspection detach the owner. Detach before a worker, binding or settings
+change. Reading remains available without an active owner. These calls
+provide no source of their own or widget transport.

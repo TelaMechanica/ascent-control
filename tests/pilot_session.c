@@ -1,6 +1,7 @@
 /* Isolated owner events. Each expected packet is independently repacked.
  * The test transport consists entirely of local memory. */
-#include "session.h"
+#include "reader.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1329,7 +1330,364 @@ static void cursor_faults(void) {
   released(&b.x.s);
 }
 
+/* The host supplies only its current evidence and a single, bounded read.
+ * No offsets or expected corrections are visible to the input owner. */
+struct side_test {
+  struct example x;
+  struct ac_side side;
+  struct ac_read_position position;
+  uint64_t origin;
+  unsigned calls, fault;
+  uint8_t packet[64];
+};
+
+static int inspect_side(void *host, struct ac_side_sample *state) {
+  struct side_test *t = host;
+  const struct ac_policy *p = &limits;
+  state->now = t->x.now;
+  state->origin = t->origin ? t->origin : t->x.d.captured;
+  state->position = t->position;
+  state->revision = 1;
+  state->current = (struct ac_acceptance){.binding = route,
+                                          .delivery = t->x.d,
+                                          .worker = p->worker,
+                                          .channel = p->channel,
+                                          .axes = p->axes,
+                                          .weight = p->weight,
+                                          .single = 1};
+  if (++t->calls == 1)
+    return 1;
+  CHECK(t->calls == 2 && t->x.s.pending.valid);
+  switch (t->fault) {
+  case 0:
+    break;
+  case 1:
+    return 0;
+  case 2:
+    ++state->revision;
+    break;
+  case 3:
+    ++state->position.epoch;
+    break;
+  case 4:
+    ++state->position.through;
+    break;
+  case 5:
+    ++state->position.reads;
+    break;
+  case 6:
+    ++state->current.binding.revision;
+    break;
+  case 7:
+    state->current.delivery.signal = AC_LOST;
+    break;
+  case 8:
+    state->current.single = 0;
+    break;
+  case 9:
+    state->current.delivery.signal_checked = 0;
+    break;
+  case 10:
+    state->now += limits.max_frame_age + 1;
+    break;
+  case 11:
+    --state->now;
+    break;
+  case 12:
+    ++state->current.worker;
+    break;
+  case 13:
+    ++state->current.weight;
+    break;
+  case 14:
+    state->current.axes = AC_YAW;
+    break;
+  case 15:
+    state->current.binding.feed = AC_NO_FEED;
+    break;
+  case 16:
+    ++state->current.delivery.captured;
+    break;
+  case 17:
+    ++state->current.channel;
+    break;
+  case 18:
+    ++state->current.delivery.source;
+    break;
+  case 19:
+    ++state->current.binding.generation;
+    break;
+  case 20:
+    CHECK(ac_side_read(&t->side, t->packet, 26) == AC_DROPPED);
+    break;
+  case 21:
+    state->revision = 0;
+    break;
+  case 22:
+    ++state->now;
+    break;
+  case 23:
+    --state->origin;
+    break;
+  default:
+    CHECK(0);
+  }
+  return 1;
+}
+
+struct read_fixture {
+  struct side_test *owner;
+  ptrdiff_t length;
+  int error, calls;
+};
+
+static ptrdiff_t read_once(void *source, void *buffer, size_t capacity) {
+  struct read_fixture *f = source;
+  CHECK(++f->calls == 1 && !f->owner->calls);
+  CHECK(buffer == f->owner->packet && capacity == sizeof f->owner->packet);
+  errno = f->error;
+  return f->length;
+}
+
+static enum ac_decision side_delivery(struct side_test *t, size_t n) {
+  delivery(&t->x);
+  ++t->position.reads;
+  t->position.through += n;
+  t->calls = 0;
+  struct read_fixture read = {t, (ptrdiff_t)n, EDOM, 0};
+  enum ac_decision result = AC_PENDING;
+  CHECK(ac_reader_receive(read_once, &read, &t->side, t->packet,
+                          sizeof t->packet, &result) == (ptrdiff_t)n);
+  CHECK(read.calls == 1 && errno == EDOM);
+  CHECK(!t->x.s.pending.valid && result != AC_PENDING && !t->side.busy);
+  return result;
+}
+
+static enum ac_decision side_switch(struct side_test *t, unsigned sw,
+                                    unsigned left, unsigned right,
+                                    int adjusted) {
+  uint8_t expected[64];
+  memset(t->packet, 0xab, sizeof t->packet);
+  size_t n = 26 + 14 * (left + right);
+  CHECK(n <= sizeof t->packet);
+  for (unsigned j = 0; j < left; ++j)
+    link_record(t->packet + 14 * j, 90);
+  t->x.sticks[limits.channel - 1] = (uint16_t)sw;
+  pack(t->packet + 14 * left, t->x.sticks);
+  for (unsigned j = 0; j < right; ++j)
+    link_record(t->packet + 26 + 14 * (j + left), 100);
+  memcpy(expected, t->packet, sizeof expected);
+  if (adjusted) {
+    uint16_t channels[16];
+    memcpy(channels, t->x.sticks, sizeof channels);
+    channels[0] -= 60;
+    channels[3] += 48;
+    pack(expected + 14 * left, channels);
+  }
+  enum ac_decision result = side_delivery(t, n);
+  CHECK((result == AC_ADJUSTED) == adjusted);
+  CHECK(!memcmp(expected, t->packet, sizeof expected));
+  return result;
+}
+
+static void ready_side(struct side_test *t) {
+  *t = (struct side_test){.position.epoch = 23};
+  prepare(&t->x, &limits);
+  CHECK(ac_side_attach(&t->side, &t->x.s, &t->position, 0, inspect_side, t));
+  CHECK(side_switch(t, HI, 0, 0, 0) == AC_NEED_LOW);
+  CHECK(side_switch(t, LO, 0, 0, 0) == AC_OFF);
+  CHECK(side_switch(t, MID, 1, 0, 0) == AC_TRAIN);
+  CHECK(side_switch(t, HI, 0, 1, 0) == AC_WAITING);
+  picture(&t->x, 1);
+  CHECK(side_switch(t, HI, 1, 1, 0) == AC_SELECTED);
+  picture(&t->x, 2);
+}
+
+static void owner_cases(void) {
+  struct side_test t;
+  for (unsigned left = 0; left <= 2; ++left) {
+    for (unsigned right = 0; left + right <= 2; ++right) {
+      for (unsigned fault = 0; fault <= 21; ++fault) {
+        ready_side(&t);
+        t.fault = fault;
+        side_switch(&t, HI, left, right, !fault);
+        CHECK(t.calls == 2);
+        if (!fault) {
+          CHECK(side_switch(&t, LO, 0, 0, 0) == AC_OFF);
+          CHECK(t.calls == 1);
+        } else {
+          CHECK(!t.x.s.pilot.seen_low);
+        }
+        released(&t.x.s);
+        ac_side_detach(&t.side);
+        CHECK(ac_side_read(&t.side, t.packet, 26) == AC_DISABLED);
+      }
+    }
+  }
+  for (unsigned split = 1; split < 26; ++split) {
+    ready_side(&t);
+    uint8_t raw[26];
+    pack(raw, t.x.sticks);
+    memcpy(t.packet, raw, 26);
+    CHECK(side_delivery(&t, split) == AC_DROPPED);
+    CHECK(!memcmp(t.packet, raw, 26));
+    memcpy(t.packet, raw + split, 26 - split);
+    CHECK(side_delivery(&t, 26 - split) == AC_DROPPED);
+    CHECK(!memcmp(t.packet, raw + split, 26 - split));
+    CHECK(side_switch(&t, HI, 0, 0, 0) == AC_NEED_LOW);
+    released(&t.x.s);
+  }
+  ready_side(&t);
+  ++t.position.through;
+  CHECK(side_switch(&t, HI, 0, 0, 0) == AC_DROPPED && !t.side.session);
+  ready_side(&t);
+  link_record(t.packet, 0);
+  CHECK(side_delivery(&t, 14) == AC_DROPPED && !t.x.s.pilot.seen_low);
+  released(&t.x.s);
+  ready_side(&t);
+  CHECK(!ac_side_attach(&t.side, &t.x.s, &t.position, 0, inspect_side, &t));
+  CHECK(!t.side.session && !t.x.s.binding.instance);
+}
+
+static void watched(struct side_test *t, uint32_t age) {
+  *t = (struct side_test){.position.epoch = 23};
+  prepare(&t->x, &limits);
+  CHECK(ac_side_attach(&t->side, &t->x.s, &t->position, age, inspect_side, t));
+  CHECK(side_switch(t, LO, 0, 0, 0) == AC_DROPPED);
+  CHECK(!t->x.s.pilot.seen_low);
+  CHECK(side_switch(t, LO, 1, 0, 0) == AC_OFF);
+  CHECK(t->side.last_status == t->x.d.captured);
+  CHECK(side_switch(t, HI, 0, 0, 0) == AC_WAITING);
+  picture(&t->x, 1);
+  CHECK(side_switch(t, HI, 0, 0, 0) == AC_SELECTED);
+  picture(&t->x, 2);
+}
+
+static void status_deadlines(void) {
+  struct side_test t;
+  watched(&t, 24400);
+  CHECK(side_switch(&t, HI, 0, 0, 1) == AC_ADJUSTED);
+  uint64_t at = t.side.last_status;
+  CHECK(t.x.now == at + 24400);
+  ac_side_tick(&t.side, t.x.now);
+  CHECK(t.x.s.request && t.side.last_status == at);
+  ac_side_tick(&t.side, t.x.now + 1);
+  CHECK(!t.side.last_status && !t.x.s.pilot.seen_low);
+  released(&t.x.s);
+  CHECK(side_switch(&t, HI, 0, 1, 0) == AC_NEED_LOW);
+  watched(&t, 24399);
+  CHECK(side_switch(&t, HI, 0, 0, 0) == AC_DROPPED);
+  released(&t.x.s);
+  watched(&t, 24399);
+  CHECK(side_switch(&t, HI, 1, 0, 0) == AC_DROPPED);
+  released(&t.x.s);
+  watched(&t, 24400);
+  t.fault = 22;
+  CHECK(side_switch(&t, HI, 0, 0, 0) == AC_DROPPED && t.calls == 2);
+  released(&t.x.s);
+
+  /* Slow reports never buy more time for pilot input, immediate loss,
+   * or worker freshness. No recent channel may stand in for a report. */
+  for (unsigned i = 0; i < 4; ++i) {
+    watched(&t, 125000);
+    CHECK(side_switch(&t, HI, 0, 0, 1) == AC_ADJUSTED);
+    if (i == 0) {
+      t.fault = 7;
+      CHECK(side_switch(&t, HI, 1, 0, 0) == AC_DROPPED);
+    } else if (i == 1) {
+      link_record(t.packet, 0);
+      CHECK(side_delivery(&t, 14) == AC_DROPPED);
+    } else if (i == 2) {
+      t.x.now += limits.max_input_age;
+      CHECK(side_switch(&t, HI, 1, 0, 0) == AC_DROPPED);
+    } else {
+      t.fault = 9;
+      CHECK(side_switch(&t, HI, 1, 0, 0) == AC_DROPPED);
+    }
+    released(&t.x.s);
+  }
+  t = (struct side_test){.position.epoch = 23};
+  prepare(&t.x, &limits);
+  CHECK(!ac_side_attach(&t.side, &t.x.s, &t.position, limits.max_hold + 1,
+                        inspect_side, &t));
+  CHECK(!ac_side_attach(&t.side, &t.x.s, NULL, 1, inspect_side, &t));
+  CHECK(!ac_side_attach(&t.side, &t.x.s, &t.position, 1, NULL, &t));
+}
+
+static void source_time(void) {
+  struct side_test t;
+  ready_side(&t);
+  t.fault = 23;
+  CHECK(side_switch(&t, HI, 0, 0, 0) == AC_DROPPED);
+  released(&t.x.s);
+  ready_side(&t);
+  t.origin = t.side.last_origin;
+  CHECK(side_switch(&t, HI, 0, 0, 1) == AC_ADJUSTED);
+  CHECK(t.side.last_origin == t.origin);
+  ac_side_tick(&t.side, t.origin + limits.max_input_age + 1);
+  released(&t.x.s);
+  ready_side(&t);
+  t.origin = t.x.now + 9000;
+  CHECK(side_switch(&t, HI, 0, 0, 0) == AC_DROPPED);
+  released(&t.x.s);
+  ready_side(&t);
+  t.origin = t.side.last_origin - 1;
+  CHECK(side_switch(&t, HI, 0, 0, 0) == AC_DROPPED);
+  released(&t.x.s);
+
+  t = (struct side_test){.position.epoch = 23};
+  prepare(&t.x, &limits);
+  CHECK(ac_side_attach(&t.side, &t.x.s, &t.position, 0, inspect_side, &t));
+  CHECK(side_switch(&t, LO, 0, 0, 0) == AC_OFF);
+  CHECK(side_switch(&t, HI, 0, 0, 0) == AC_WAITING);
+  t.origin = t.side.last_origin;
+  picture(&t.x, 1);
+  CHECK(side_switch(&t, HI, 0, 0, 0) == AC_SELECTED);
+  picture(&t.x, 2);
+  /* Repeated copies of one HIGH do not confirm another pilot update. */
+  CHECK(side_switch(&t, HI, 0, 0, 0) == AC_DROPPED);
+  released(&t.x.s);
+  CHECK(side_switch(&t, LO, 0, 0, 0) == AC_DROPPED);
+  CHECK(!t.x.s.pilot.seen_low);
+}
+
+static void reader_failures(void) {
+  struct side_test t;
+  const int errors[] = {EAGAIN, EWOULDBLOCK, EINTR, EIO, EBADF, 0, 0};
+  for (unsigned i = 0; i < sizeof errors / sizeof *errors; ++i) {
+    ready_side(&t);
+    t.calls = 0;
+    uint8_t before[64];
+    memcpy(before, t.packet, sizeof before);
+    ptrdiff_t size = i < 5 ? -1 : (i == 5 ? 0 : 65);
+    struct read_fixture read = {&t, size, errors[i], 0};
+    enum ac_decision result = AC_PENDING;
+    CHECK(ac_reader_receive(read_once, &read, &t.side, t.packet,
+                            sizeof t.packet, &result) == size);
+    CHECK(read.calls == 1 && errno == errors[i] && !t.calls);
+    CHECK(!memcmp(t.packet, before, sizeof before));
+    if (i < 3) {
+      CHECK(result == AC_BYPASS && t.side.session && t.x.s.request);
+      ac_side_tick(&t.side, t.x.now + limits.max_hold + 1);
+      CHECK(!t.x.s.request);
+    } else {
+      CHECK(result == AC_DROPPED && !t.side.session && !t.x.s.request);
+      read.calls = 0;
+      CHECK(ac_reader_receive(read_once, &read, &t.side, t.packet,
+                              sizeof t.packet, &result) == size);
+      CHECK(result == AC_DISABLED && read.calls == 1 && errno == errors[i]);
+    }
+  }
+  ready_side(&t);
+  CHECK(ac_reader_receive(NULL, NULL, &t.side, NULL, 0, NULL) < 0);
+  CHECK(errno == EINVAL && !t.side.session && !t.x.s.request);
+}
+
 int main(void) {
+  reader_failures();
+  source_time();
+  status_deadlines();
+  owner_cases();
   boundaries();
   cursor_faults();
   read_cases();
