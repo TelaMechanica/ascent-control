@@ -386,3 +386,170 @@ def test_browser_operations_dispatch_only_to_visual_service(monkeypatch, station
                    dict(expected_boot_id=OTHER), dict(action='adjust'), dict(release_id='bad')):
         assert not host.netrunner_widget_action(dict(operations[1], **change))['ok']
     assert len(s.calls) == 12
+
+
+LAUNCH = str(2**64-1)
+NEXT_LAUNCH = str(2**63+1)
+CHANGE = dict(revision=2, channel=11, nonce=LAUNCH, roll=True, yaw=True, weight=53)
+
+
+def choice_reply(s, nonce=LAUNCH, axes=0, weight=0, *, rev=2, channel=11, profile=WF, worker=None):
+    raw = f"choices-v1 outline {profile} {worker or s.release.worker_sha256} {rev} {channel} {nonce} {axes} {weight}"
+    return dict(rc=0, stdout=f'{raw}\nBOOT_ID {BOOT}\n')
+
+
+@pytest.fixture
+def managed_station(switch_station, monkeypatch):
+    s = switch_station
+    r = s.release
+    s.approval = (r.widget, r.version, r.package_sha256, r.worker_sha256, r.aux_channels, visual.HOST_SHA256)
+    monkeypatch.setattr(visual.vision_registry, 'MANAGED_INPUTS', (s.approval,), raising=False)
+    s.started = s.running + ' aux-v1 2 11 1000'
+    s.confirmed = choice_reply(s, NEXT_LAUNCH, 3, 53)
+    return s
+
+
+def test_passive_host_never_grants_input(switch_station):
+    s = switch_station
+    text = s.running + ' aux-v1 2 11 1000'
+    assert 'input' not in s.report(text)['lifecycle']['widgets']['outline']['operations']
+    assert not visual.supported('outline', 'input', s.release.release_id(WF))
+    with pytest.raises(AccessDenied):
+        s.call('input', selection=CHANGE)
+    assert not s.calls
+
+
+def test_settings_require_every_host_pin(managed_station, monkeypatch):
+    s = managed_station
+    for index, other in enumerate(('other', '0.0.0', '9'*64, '7'*64, (8, 11), '8'*64)):
+        row = list(s.approval)
+        row[index] = other
+        monkeypatch.setattr(visual.vision_registry, 'MANAGED_INPUTS', (tuple(row),))
+        assert not visual.supported('outline', 'input', s.release.release_id(WF))
+        with pytest.raises(AccessDenied):
+            s.call('input', selection=CHANGE)
+    assert not s.calls
+
+
+def test_settings_require_running_assigned_launch(managed_station):
+    s = managed_station
+    for text in (ABSENT, s.running + ' aux-v1 0 0 0', s.running + ' aux-v1 4 0 0'):
+        s.replies = [text]
+        assert 'input' not in s.call()
+        s.replies = [text]
+        with pytest.raises(AccessDenied):
+            s.call('input', selection=CHANGE)
+    s.selected.firmware = 'Ascent_VRX_Max_19_2_14'
+    s.doc = s.service._widget_target_document(s.selected)
+    s.replies = [s.started]
+    assert 'input' not in s.call()
+    with pytest.raises(AccessDenied):
+        s.call('input', selection=CHANGE)
+    assert all(' input-' not in script for script, _ in s.calls)
+
+
+@pytest.mark.parametrize('altered', [
+    dict(nonce=1), dict(nonce='01'), dict(nonce='0'), dict(nonce=str(2**64)),
+    dict(nonce='1\n'), dict(revision=True), dict(channel=9), dict(revision=0),
+    dict(roll=1), dict(yaw=0), dict(pitch=False), dict(throttle=True), dict(axes=3),
+    dict(weight=True), dict(weight=101), dict(weight=-1), dict(weight=0.5),
+])
+def test_settings_reject_untyped_requests_before_transport(managed_station, altered):
+    s = managed_station
+    with pytest.raises(AccessDenied):
+        s.call('input', selection=dict(CHANGE, **altered))
+    assert not s.calls
+
+
+@pytest.mark.parametrize('changes', [
+    dict(profile=HF), dict(worker='f'*64), dict(rev=1), dict(channel=8),
+    dict(nonce='01'), dict(nonce=str(2**64)), dict(axes=4), dict(weight=101),
+    dict(nonce='7 3 50\n'), dict(axes='01'), dict(weight='00'),
+])
+def test_settings_read_only_exact_receiver_replies(managed_station, changes):
+    s = managed_station
+    s.replies = [s.started, choice_reply(s, **changes)]
+    with pytest.raises(AccessDenied, match='VISION_INPUT_UNVERIFIED'):
+        s.call('input', selection=CHANGE)
+    assert len(s.calls) == 2 and all(' input-set ' not in script for script, _ in s.calls)
+
+
+@pytest.mark.parametrize('mask,weight', [(0,0), (1,100), (2,1), (3,53)])
+def test_settings_explicit_axes_and_shared_percentage(managed_station, mask, weight):
+    s = managed_station
+    intent = dict(CHANGE, roll=bool(mask&1), yaw=bool(mask&2), weight=weight)
+    accepted = choice_reply(s, NEXT_LAUNCH, mask, weight)
+    s.replies = [s.started, choice_reply(s), accepted, s.started, accepted]
+    result = s.call('input', selection=intent)
+    assert result['input'] == dict(intent, nonce=NEXT_LAUNCH)
+    assert len(s.calls) == 5 and all(data is None for _,data in s.calls)
+    assert f' input-set {s.release.version} 2 11 {LAUNCH} {mask} {weight}\n' in s.calls[2][0]
+    assert s.calls[1] == s.calls[4] and f' input-read {s.release.version}\n' in s.calls[1][0]
+
+
+def test_stale_or_ambiguous_launch_is_never_replayed(managed_station):
+    s = managed_station
+    for field, value in (('nonce','1'), ('channel',16), ('revision',3)):
+        s.replies = [s.started, choice_reply(s)]
+        with pytest.raises(AccessDenied, match='VISION_SELECTION_CHANGED'):
+            s.call('input', selection=dict(CHANGE, **{field:value}))
+    assert all(' input-set ' not in script for script, _ in s.calls)
+    for tail in ([choice_reply(s, LAUNCH, 3, 53)], [choice_reply(s, '1', 1, 53)],
+                 [dict(s.confirmed, rc=1)], [dict(s.confirmed, stdout=s.confirmed['stdout'].replace(BOOT, OTHER))],
+                 [s.confirmed, ABSENT], [s.confirmed, s.started, choice_reply(s, '13', 3, 53)],
+                 [s.confirmed, s.started.replace('2 11', '3 11'), s.confirmed]):
+        s.calls.clear()
+        s.replies = [s.started, choice_reply(s), *tail]
+        with pytest.raises(AccessDenied):
+            s.call('input', selection=CHANGE)
+        assert sum(' input-set ' in script for script, _ in s.calls) == 1
+
+
+def test_input_settings_reach_only_bound_service(monkeypatch, managed_station):
+    from runtime import dev_harness as host
+    s = managed_station
+    s.replies = [s.started, choice_reply(s)]
+    state = s.call()
+    report = s.report(s.started, vision_inventory={'outline':state})
+    row = report['lifecycle']['widgets']['outline']
+    assert row['operations']['input']['available']
+    assert row['runtime_capabilities']['operations']['vision.input']['available']
+    result = subprocess.run(['node','tests/vision_input.cjs'], input=json.dumps(report), cwd=ROOT,
+                            capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stdout + result.stderr
+    body = json.loads(result.stdout)
+    assert body['selection'] == CHANGE
+    monkeypatch.setattr(host, '_receiver_service', lambda: s.service)
+    monkeypatch.setattr(host.local_settings, 'widget_library_root', lambda: s.folder)
+    monkeypatch.setattr(s.service, 'widget_manager_session', lambda **_: (s.binding, s.session))
+    s.calls.clear()
+    for change in (dict(confirm=False),dict(action='selector'),dict(widget_id='other'),
+                   dict(expected_selection_epoch=2),dict(expected_boot_id=OTHER),dict(release_id='bad'),
+                   dict(selection=dict(CHANGE,pitch=True)),dict(selection=None)):
+        assert not host.netrunner_widget_action(dict(body, **change))['ok']
+    assert not s.calls
+    s.replies = [s.started, choice_reply(s), s.confirmed, s.started, s.confirmed]
+    reply = host.netrunner_widget_action(body)
+    assert reply['ok'] and reply['vision']['input'] == dict(CHANGE, nonce=NEXT_LAUNCH)
+    assert not s.replies and len(s.calls) == 5
+
+
+def test_host_build_requires_separate_matching_input_registration(tmp_path):
+    from tools.compose_vision import _registration
+    r, entry, _ = sample()
+    r = replace(r, aux_channels=(8, 11, 16))
+    pins = (r.widget, r.version, r.package_sha256, r.worker_sha256, r.aux_channels, '1'*64)
+    for altered in ((pins[:-1] + ('0'*64,),), (pins,pins), (pins[:-2]+((11,),pins[-1]),)):
+        with pytest.raises(ValueError):
+            _registration(tmp_path, (), [r], [entry], '1'*64, managed_inputs=altered)
+    for use in (False, True):
+        stage = tmp_path / str(use)
+        data = stage / 'ascent_core/vision_registry.py'
+        index = stage / 'runtime/widget-release-catalog.json'
+        data.parent.mkdir(parents=True)
+        index.parent.mkdir()
+        data.touch()
+        index.write_bytes(bench.station_catalog())
+        _registration(stage, (('outline', 'OUTLINE', 'TelaMechanica/outline-sample'),),
+                      [r], [entry], '1'*64, managed_inputs=(pins,) if use else ())
+        assert ('MANAGED_INPUTS = ' + repr((pins,)) in data.read_text()) == use

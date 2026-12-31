@@ -1,5 +1,19 @@
 # Current status
 
+## Receiver input settings
+
+The optional managed host from #93 now has a settings path through the
+existing switch panel. A separate build approval binds the package, worker,
+allowed channels and supervisor. An assigned channel and a fresh response
+from that launch are required. The receiver verifies the new selection
+and returns a different launch identifier. Checked settings remain on
+the receiver until restart or a new selection. Ordinary builds omit them.
+
+The service and sidebar tests use synthetic replies. They cover stale
+targets, ambiguous changes, each axis selection and a single weight.
+They do not qualify a physical input path. The controller still needs
+an authorized host for the original serial input.
+
 ## Opt-in managed input supervisor
 
 Built on the accepted-read owner in `02deee2f` (#92). A separately

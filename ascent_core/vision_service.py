@@ -11,9 +11,10 @@ from .service_access import AccessDenied
 HOST = '/usrdata/ascent/runtime/vision-v1/visionctl'
 HOST_SHA256 = vision_registry.SERVICE_SHA256
 UPLOAD = ('install', 'update', 'rollback')
-ACTIONS = (*UPLOAD, 'unload', 'recover', 'show', 'hide', 'selector')
+ACTIONS = (*UPLOAD, 'unload', 'recover', 'show', 'hide', 'selector', 'input')
 DISPLAYS = ('ready', 'submitted', 'hidden')
-_FIRMWARE = ('Ascent_VRX_Max_19_2_14', 'Ascent_VRX_Max_19_2_17')
+_INPUT_FIRMWARE = 'Ascent_VRX_Max_19_2_17'
+_FIRMWARE = ('Ascent_VRX_Max_19_2_14', _INPUT_FIRMWARE)
 _STATUS = re.compile(
     r'vision-v1 ([a-z][a-z0-9-]{2,31}) (vrx\.max\.(?:wf|hf)) (absent|running|runtime_unavailable|interrupted) '
     r'([0-9a-f]{64}|-) ([0-9a-f]{64}|-) (missing|ready|submitted|hidden) '
@@ -42,6 +43,46 @@ def registered(widget):
             if r.widget == widget and any(r.matches(row) for row in rows)}
 
 
+def _managed(release):
+    """Only a separately reviewed host build can opt a launch into input settings."""
+    return bool(release and release.aux_mask() and isinstance(HOST_SHA256, str)
+                and re.fullmatch(r'[0-9a-f]{64}', HOST_SHA256)
+                and (release.widget, release.version, release.package_sha256, release.worker_sha256,
+                     release.aux_channels, HOST_SHA256) in getattr(vision_registry, 'MANAGED_INPUTS', ()))
+
+
+def _assigned(observation, release):
+    switch = observation.get('selector')
+    return (_managed(release) and observation.get('state') == 'running'
+            and observation.get('version') == release.version and not observation.get('pending')
+            and observation.get('display') in DISPLAYS and not observation.get('selector_invalid')
+            and isinstance(switch, dict) and switch.get('choices') == list(release.aux_channels)
+            and type(switch.get('revision')) is int and 0 < switch['revision'] <= 2147483647
+            and type(switch.get('channel')) is int and switch['channel'] in release.aux_channels)
+
+
+def valid_input(value, release):
+    return (_managed(release) and isinstance(value, dict)
+            and value.keys() == {'revision', 'channel', 'nonce', 'roll', 'yaw', 'weight'}
+            and type(value['revision']) is int and 0 < value['revision'] <= 2147483647
+            and type(value['channel']) is int and value['channel'] in release.aux_channels
+            and type(value['nonce']) is str and re.fullmatch(r'[1-9][0-9]{0,19}', value['nonce'])
+            and int(value['nonce']) < 2**64 and type(value['roll']) is type(value['yaw']) is bool
+            and type(value['weight']) is int and 0 <= value['weight'] <= 100)
+
+
+def _read_input(text, release, target, switch):
+    # Preserve all 64 bits of the launch identifier across JSON and JavaScript.
+    prefix = (f"choices-v1 {release.widget} {target} {release.worker_sha256} "
+              f"{switch['revision']} {switch['channel']} ")
+    fields = re.fullmatch(re.escape(prefix) + r'([1-9][0-9]{0,19}) ([0-3]) (0|[1-9][0-9]?|100)\n',
+                          text) if isinstance(text, str) else None
+    if not fields or int(fields[1]) >= 2**64:
+        raise AccessDenied('VISION_INPUT_UNVERIFIED')
+    return dict(revision=switch['revision'], channel=switch['channel'], nonce=fields[1],
+                roll=bool(int(fields[2]) & 1), yaw=bool(int(fields[2]) & 2), weight=int(fields[3]))
+
+
 def _rank(release):
     return tuple(map(int, release.version.split('.')))
 
@@ -59,6 +100,8 @@ def _transition(action, wanted, current, pending):
         return current is None
     if not current:
         return False
+    if action == 'input':
+        return wanted == current and _managed(wanted)
     if action == 'selector':
         return wanted == current and bool(wanted.aux_mask())
     return ((action == 'update' and _rank(wanted) > _rank(current))
@@ -95,6 +138,16 @@ def command(boot, widget, target, action='status', wanted=None, current=None, pe
         if not valid_selection(selection, wanted):
             raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
         versions += f" {selection['revision']} {selection['channel']}"
+    elif action == 'input':
+        if selection is None:
+            action, versions = 'input-read', wanted.version
+        else:
+            if not valid_input(selection, wanted):
+                raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
+            axes = int(selection['roll']) | (int(selection['yaw']) << 1)
+            action = 'input-set'
+            versions = (f"{wanted.version} {selection['revision']} {selection['channel']} "
+                        f"{selection['nonce']} {axes} {selection['weight']}")
     elif selection is not None:
         raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
     return netrunner_boot_guard(boot) + f"""(
@@ -185,6 +238,10 @@ def _permitted(observation, action, wanted):
         return False
     if observation.get('display') not in DISPLAYS:
         return False
+    if action == 'input':
+        value = observation.get('input')
+        return (_assigned(observation, wanted) and valid_input(value, wanted)
+                and all(value[k] == observation['selector'][k] for k in ('channel', 'revision')))
     if action == 'selector':
         selector = observation.get('selector')
         return (state == 'running' and wanted.version == observation['version']
@@ -225,8 +282,10 @@ def manage(service, target, reviewed_target, boot, widget, action, release_id, l
         raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
     choices = registered(widget)
     wanted = next((r for r in choices.values() if r.release_id(model) == release_id), None)
-    if action == 'selector':
-        if not valid_selection(selection, wanted):
+    if action in ('selector', 'input'):
+        valid = valid_selection(selection, wanted) if action == 'selector' else (
+            receiver['firmware'] == _INPUT_FIRMWARE and valid_input(selection, wanted))
+        if not valid:
             raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
         selection = dict(selection)
     elif selection is not None:
@@ -242,7 +301,7 @@ def manage(service, target, reviewed_target, boot, widget, action, release_id, l
         if (selected.binding, service._widget_target_document(selected)) != reviewed_target:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
 
-    def invoke(script, data=None):
+    def invoke(script, data=None, *, switch=None):
         check()
         reply, observed = service._read_widget_session(
             enrollment, target, script, 20 if data else 12, source_data=data)
@@ -254,17 +313,43 @@ def manage(service, target, reviewed_target, boot, widget, action, release_id, l
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         if reply.get('rc') != 0:
             raise AccessDenied('VISION_STATUS_UNVERIFIED')
+        if switch is not None:
+            return _read_input(reply.get('stdout'), current, model, switch)
         return _parse(reply.get('stdout'), widget, model)
 
     with service.enrolled(target, key_type=None) as enrollment:
         status = command(boot, widget, model)
         before = invoke(status)
+        current, pending = choices.get(before.get('version')), choices.get(before.get('pending'))
+
+        def inspect(observation):
+            if receiver['firmware'] != _INPUT_FIRMWARE or not _assigned(observation, current):
+                raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
+            script = command(boot, widget, model, 'input', current, current)
+            return invoke(script, switch=observation['selector'])
+
+        if (action in ('status', 'input') and receiver['firmware'] == _INPUT_FIRMWARE
+                and _assigned(before, current)):
+            before['input'] = inspect(before)
         if action == 'status':
             return before
-        current, pending = choices.get(before.get('version')), choices.get(before.get('pending'))
         if (not _permitted(before, action, wanted)
                 or not _transition(action, wanted, current, pending)):
             raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
+        if action == 'input':
+            if any(selection[k] != before['input'][k] for k in ('revision', 'channel', 'nonce')):
+                raise AccessDenied('VISION_SELECTION_CHANGED')
+            script = command(boot, widget, model, action, wanted, current, pending, selection)
+            applied = invoke(script, switch=before['selector'])
+            if applied['nonce'] == selection['nonce'] or applied != dict(selection, nonce=applied['nonce']):
+                raise AccessDenied('VISION_CHANGE_UNVERIFIED')
+            # No retry on any ambiguous response. Recheck the running worker,
+            # switch and new launch independently in this enrollment.
+            after = invoke(status)
+            if inspect(after) != applied:
+                raise AccessDenied('VISION_CHANGE_UNVERIFIED')
+            after['input'] = applied
+            return after
         data = None
         if action in UPLOAD:
             if library is None:
@@ -315,6 +400,9 @@ def lifecycle(add, widgets, report, packages, bound):
             obs = {'state': 'unknown', 'reason': 'vision_catalog_unavailable'}
         offers, importable = [], []
         current, pending = choices.get(obs.get('version')), choices.get(obs.get('pending'))
+        if 'input' in obs and (report['receiver'].get('firmware') != _INPUT_FIRMWARE
+                               or not current or not _permitted(obs, 'input', current)):
+            obs = {key: value for key, value in obs.items() if key != 'input'}
         for release in sorted(choices.values(), key=_rank, reverse=True):
             available = any(p.get('name') == release.name and p.get('sha256') == release.package_sha256
                             and p.get('version') == release.version for p in rows)
@@ -329,6 +417,8 @@ def lifecycle(add, widgets, report, packages, bound):
         extra = ('recover', 'show', 'hide')
         if current and current.aux_mask():
             extra += ('selector',)
+        if 'input' in obs:
+            extra += ('input',)
         add(name, obs['state'], obs.get('version'), offers, extra_actions=extra)
         item = widgets[name]
         item['display_name'] = vision_widget.FAMILIES[name].label

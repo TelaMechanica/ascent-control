@@ -2,6 +2,12 @@
 
 ## Current continuation
 
+- Codex owns the managed input settings path for #3 in the visual service,
+  receiver action handler, switch settings, reviewed build registration,
+  tests, SDK notes, current status and payload inventory. Keep settings
+  unavailable on passive builds. Bind changes to one approved launch and
+  an independently checked switch selection.
+
 - Codex owns the opt-in managed input host for #3, its integration in
   tools/widget_sources/vision and pilot, host tests, SDK documentation,
   status and source inventory. Keep passive installs unchanged. Bind a

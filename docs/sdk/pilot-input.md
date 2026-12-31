@@ -567,3 +567,39 @@ alone cannot prove a remote update. A delayed sample entirely within an
 earlier release interval stays manual without moving that interval.
 No default settings, callback, installation or forwarding mechanism is
 supplied for a physical receiver. Rebuild both sides after header changes.
+
+
+### Configuring an approved launch
+
+The first-party receiver settings panel can configure the
+[opt-in supervisor](#opt-in-supervisor). The standard build has no
+input settings. A release engineer must supply a separate tuple to
+`_registration(..., managed_inputs=...)` at build time. Each item
+pins the widget identifier, version, package SHA-256, worker SHA-256,
+ordered AUX allowlist and service SHA-256 in that order. The release
+must already be in the host's reviewed catalog. Neither a widget
+manifest nor local preferences can extend these pins.
+
+On a bound Max WF or HF running 19.2.17, select an approved switch
+channel first. A running, verified service on the same receiver and
+boot can then report the choices for this launch. The operator selects
+roll, yaw or both and an integer weight from 0 to 100. Clearing the
+axes or choosing zero disables contributions. Pitch and throttle have
+no settings. The channel selection is persistent. Axes and weight
+return to zero on the next ordinary launch.
+
+The manager accepts one `input` action under the existing receiver
+binding and operation lock. Its selection contains only `revision`,
+`channel`, `nonce`, `roll`, `yaw` and `weight`. The nonce is a decimal
+string to preserve the full unsigned 64-bit identifier. Before the
+single change the service checks the current release, switch and
+launch. Afterwards it checks the supervisor's new launch identifier,
+reads current status and independently reads the choices again. An
+ambiguous response requires a fresh inspection. Never retry a change
+automatically.
+
+A settings confirmation describes the new launch only. The owner
+still requires LOW before HIGH. No steering data travels through the
+desktop, and no desktop process needs to stay connected. A physical
+port, verified route and dispatch integration remain the responsibility
+of the receiver host.

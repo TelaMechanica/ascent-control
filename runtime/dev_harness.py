@@ -1182,7 +1182,7 @@ def netrunner_widget_action(body):
 
     fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
     fields.add('expected_selection_epoch')
-    if isinstance(body, dict) and body.get('action') == 'selector':
+    if isinstance(body, dict) and body.get('action') in ('selector', 'input'):
         if (not isinstance(body.get('widget_id'), str) or body.get('widget_id') not in vision_widget.FAMILIES
                 or not isinstance(body.get('selection'), dict)):
             return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
@@ -1191,7 +1191,7 @@ def netrunner_widget_action(body):
             or not fields <= set(body) <= fields | {'release_id'}
             or body['widget_id'] not in ('netrunner', 'picker', 'mapster', 'tracker', *vision_widget.FAMILIES)
             or body['confirm'] is not True
-            or body['action'] not in ('install', 'update', 'rollback', 'unload', 'recover', 'show', 'hide', 'selector')
+            or body['action'] not in ('install', 'update', 'rollback', 'unload', 'recover', 'show', 'hide', 'selector', 'input')
             or not isinstance(body['expected_target'], dict)
             or not isinstance(body['expected_boot_id'], str)
             or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', body['expected_boot_id'])
@@ -1221,7 +1221,7 @@ def netrunner_widget_action(body):
                 reviewed_target=(binding, body['expected_target']), boot_id=session['boot_id'],
                 widget_id=body['widget_id'], action=body['action'], release_id=body['release_id'],
                 library=local_settings.widget_library_root(),
-                **({'selection': body['selection']} if body['action'] == 'selector' else {}))
+                **({'selection': body['selection']} if body['action'] in ('selector', 'input') else {}))
             return {'ok': True, 'widget_id': body['widget_id'], 'action': body['action'], 'vision': result}
         if body['widget_id'] == 'tracker':
             from ascent_core import tracker_station

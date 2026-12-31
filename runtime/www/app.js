@@ -971,10 +971,10 @@ function visualReceiverSwitch(view,report){
   const status=document.createElement('p');status.setAttribute('role','status');
   const initial=cfg.channel?'CH'+cfg.channel+' · '+(cfg.pwm?'Last reading '+cfg.pwm+' µs':'Waiting for switch input'):'No switch assigned';
   status.textContent=initial;
-  let busy=false;
+  let busy=false,refreshInput=()=>{};
   input.onchange=()=>{
     if(busy)return;
-    save.disabled=Number(input.value)===cfg.channel;
+    save.disabled=Number(input.value)===cfg.channel;refreshInput();
     status.textContent=save.disabled?initial:'Applying restarts this widget. Keep the receiver stationary.';
   };
   save.onclick=async()=>{
@@ -983,7 +983,7 @@ function visualReceiverSwitch(view,report){
     if(!panel.isConnected||!current()||channel===cfg.channel||![0,...cfg.choices].includes(channel)){
       save.disabled=true;status.textContent='Receiver changed. Refresh before applying.';return;
     }
-    busy=true;save.disabled=input.disabled=true;
+    busy=true;save.disabled=input.disabled=true;refreshInput();
     status.textContent='Applying switch and checking receiver readback…';
     const body={widget_id:view.id,action:'selector',release_id:offer.release_id,confirm:true,
       expected_target:report.receiver,expected_boot_id:boot,expected_selection_epoch:report.selection_epoch,
@@ -1002,6 +1002,63 @@ function visualReceiverSwitch(view,report){
     }
   };
   for(const item of [heading,intro,line,save,status])panel.appendChild(item);
+  const preference=row.vision.input, settings=row.operations.input, choice=settings?.offers?.[0];
+  const nonceValid=value=>typeof value==='string'&&/^[1-9][0-9]{0,19}$/.test(value)&&
+    BigInt(value)<(1n<<64n);
+  const available=()=>cfg.channel>0&&cfg.revision>0&&report.receiver?.firmware==='Ascent_VRX_Max_19_2_17'&&
+    settings?.available===true&&settings.offers?.length===1&&choice?.release_id===offer.release_id&&
+    choice.receiver_payload_version===view.version&&row.runtime_capabilities.operations['vision.input']?.available===true&&
+    preference?.channel===cfg.channel&&preference.revision===cfg.revision&&nonceValid(preference.nonce)&&
+    typeof preference.roll==='boolean'&&typeof preference.yaw==='boolean'&&Number.isInteger(preference.weight)&&
+    preference.weight>=0&&preference.weight<=100;
+  if(!available())return panel;
+  const hint=document.createElement('p');
+  hint.textContent='Choose axes and one shared weight for this launch. Pitch and throttle stay manual. After applying, move the switch to LOW before HIGH.';
+  const controls=document.createElement('div');controls.className='toolbar';
+  function field(text,type){
+    const line=document.createElement('label'),title=document.createElement('span'),item=document.createElement('input');
+    title.textContent=text;item.type=type;line.appendChild(title);line.appendChild(item);controls.appendChild(line);
+    return item;
+  }
+  const roll=field('Roll','checkbox'),yaw=field('Yaw','checkbox'),weight=field('Weight (%)','number');
+  roll.checked=preference.roll;yaw.checked=preference.yaw;
+  weight.min='0';weight.max='100';weight.step='1';weight.value=String(preference.weight);
+  const apply=document.createElement('button');apply.type='button';apply.textContent='Apply input settings';
+  controls.appendChild(apply);
+  const value=()=>/^(0|[1-9][0-9]?|100)$/.test(weight.value)?Number(weight.value):null;
+  const changed=()=>value()!==null&&(roll.checked!==preference.roll||yaw.checked!==preference.yaw||value()!==preference.weight);
+  refreshInput=()=>{
+    const locked=busy||input.value!==String(cfg.channel);
+    roll.disabled=yaw.disabled=weight.disabled=locked;
+    apply.disabled=locked||!changed();
+  };
+  roll.onchange=yaw.onchange=weight.oninput=refreshInput;
+  apply.onclick=async()=>{
+    if(busy||apply.disabled||!changed()||input.value!==String(cfg.channel))return;
+    if(!panel.isConnected||!current()||!available()){
+      apply.disabled=true;status.textContent='Receiver changed. Refresh before applying.';return;
+    }
+    const selection={revision:cfg.revision,channel:cfg.channel,nonce:preference.nonce,
+      roll:roll.checked,yaw:yaw.checked,weight:value()};
+    const body={widget_id:view.id,action:'input',release_id:choice.release_id,confirm:true,
+      expected_target:report.receiver,expected_boot_id:boot,expected_selection_epoch:report.selection_epoch,selection};
+    busy=true;save.disabled=input.disabled=true;refreshInput();
+    status.textContent='Applying input settings and checking receiver readback…';
+    try{
+      const reply=await fetchJson('/api/widgets/manager/action',true,45000,'Input settings unconfirmed.',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const confirmed=reply?.vision?.input,sw=reply?.vision?.selector;
+      if(!current()||reply?.ok!==true||reply.widget_id!==view.id||reply.action!=='input'||
+         reply.vision?.state!=='running'||reply.vision.version!==view.version||
+         sw?.channel!==cfg.channel||sw.revision!==cfg.revision||!nonceValid(confirmed?.nonce)||
+         confirmed.nonce===selection.nonce||!['channel','revision','roll','yaw','weight'].every(k=>confirmed[k]===selection[k]))throw Error();
+      status.textContent='Settings confirmed for this launch. Move the switch to LOW before HIGH.';
+      await refreshWidgetReceiverReport();
+    }catch{
+      status.textContent='Input settings unconfirmed. Refresh receiver status before retrying.';
+    }
+  };
+  panel.appendChild(hint);panel.appendChild(controls);refreshInput();
   return panel;
 }
 function renderVisualWidget(view,content){

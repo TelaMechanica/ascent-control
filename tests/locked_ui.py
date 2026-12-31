@@ -3,7 +3,7 @@
 from pathlib import Path
 import hashlib
 ROOT=Path(__file__).resolve().parents[1]/"runtime/www"
-LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': '71643897b511fa06268ff77acb838d3c17d13d577d5e863dc3a8756762acc551', 'app.js': '96e9c81f4e8790a1e243102456666ba9f45fec99d192ace2ec8c67056a2cceb9', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'f4d3ec37640d131369a37197f5ca28a3110410ba09c27d836a0c84d91e4fda1d', 'domains/widget_catalog.js': '327f810eeb94178f1586ff6eefb34bf4beb41c095cdd7861892f5c82b54abe5b'}
+LOCKED={'index.html': 'dc7fc3ac9fe95db233793e39633a8c07aa6bd9ef7deccc99e43b6a42ba39a67d', 'app.css': '71643897b511fa06268ff77acb838d3c17d13d577d5e863dc3a8756762acc551', 'app.js': '3f464a4d16128d5070722cfb57519befc844337d335d4e77e50d61d6023b092c', 'i18n.js': '9354380feb29a789e8544b0ca6140b19f5259ade9cc74a7fcf1abe6286f6ca27', 'assets/ascent_skull.png': 'd79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02', 'domains/rc_source.js': 'f4d3ec37640d131369a37197f5ca28a3110410ba09c27d836a0c84d91e4fda1d', 'domains/widget_catalog.js': '327f810eeb94178f1586ff6eefb34bf4beb41c095cdd7861892f5c82b54abe5b'}
 # 2026-12-15: retry busy status reads only and distinguish session failures.
 # 2026-12-15: remove the clock row and explain widget status and panel ownership.
 # 2026-12-15: gate optional Tracker controls on the active receiver.
@@ -362,3 +362,6 @@ PREVIOUS_PINS.append(('app.js', 'c4ce25a73ef8dbc781ec05de918665e68356089769233bb
 
 # Preserve the settings panel before the reviewed receiver switch.
 PREVIOUS_PINS.append(('app.js', 'bbc5c227b5e35557c86d73a31b9301de426786c2f8d48da619085a9b96689407'))
+
+# Preserve the switch controls before launch-bound input settings.
+PREVIOUS_PINS.append(('app.js', '96e9c81f4e8790a1e243102456666ba9f45fec99d192ace2ec8c67056a2cceb9'))

@@ -74,7 +74,13 @@ def _copy_public_stage(destination):
             out.write(raw)
 
 
-def _registration(desktop, families, releases, entries, host_hash):
+def _registration(desktop, families, releases, entries, host_hash, *, managed_inputs=()):
+    # Separate build approval. Never read this capability from the widget manifest.
+    approved = tuple((r.widget, r.version, r.package_sha256, r.worker_sha256, r.aux_channels, host_hash)
+                     for r in releases if r.aux_mask())
+    _require(type(managed_inputs) is tuple and all(row in approved for row in managed_inputs)
+             and len(managed_inputs) == len(set(managed_inputs))
+             and (not managed_inputs or (isinstance(host_hash, str) and re.fullmatch('[0-9a-f]{64}', host_hash))))
     registry = desktop / 'ascent_core/vision_registry.py'
     catalog = desktop / 'runtime/widget-release-catalog.json'
     _require(registry.is_file() and catalog.read_bytes() == tracker_bench.station_catalog())
@@ -89,6 +95,8 @@ def _registration(desktop, families, releases, entries, host_hash):
     # Literal-only generated module. No optional executable import or runtime registry path.
     fields = dict(FAMILIES=families, RELEASES=pins, CATALOG_SHA256=sha256(raw).hexdigest(),
                   SERVICE_SHA256=host_hash)
+    if managed_inputs:
+        fields['MANAGED_INPUTS'] = managed_inputs
     registry.write_bytes(''.join(f'{k} = {v!r}\n' for k, v in fields.items()).encode('ascii'))
     return {p.relative_to(desktop).as_posix(): sha256(p.read_bytes()).hexdigest() for p in (catalog, registry)}
 
