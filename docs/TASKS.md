@@ -2,6 +2,11 @@
 
 ## Current continuation
 
+- Codex owns the observation-lifecycle CI follow-up for #3 in
+  tests/vision_native.py, tests/vision_clock.c and
+  tests/test_vision_native.py. Exercise a replacement at the exact
+  freshness boundary without changing the installed renderer.
+
 - Codex owns the simulated child observation channel for issue #3 in
   tools/widget_sources/pilot, its Linux tests, SDK notes, status and
   source inventory. Bind an inherited channel to one supervised child.

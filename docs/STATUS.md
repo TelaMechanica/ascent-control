@@ -1,5 +1,18 @@
 # Current status
 
+## Observation lifecycle test follow-up
+
+Two hosted test jobs, one on `f22cb743` and one on `1b2c437d`, failed
+the same replacement-frame assertion. The first passed on an unchanged
+rerun. A local age sweep reproduced the rejection when the replacement
+passed the 80 ms cutoff. The hosted jobs did not expose that frame's age.
+
+The replacement test now links a private monotonic clock into just its
+copy of the C display consumer. It explicitly checks a valid 80 ms frame,
+expiry at 81 ms, a future timestamp, a stale sequence, and a new owner
+before and after the lease changes. All other native tests use the system
+clock. Production source, binaries and freshness policy are unchanged.
+
 ## Supervised observation fixture
 
 The single-input simulator in `f22cb743` assumes that its caller has

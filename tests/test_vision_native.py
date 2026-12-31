@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from vision_native import Host, PROFILE, compile_host, ms, until
+from vision_native import Host, PROFILE, compile_host, until
 from tools.widget_sources.vision import build
 
 
@@ -629,20 +629,38 @@ def test_dedicated_transparent_layer_clears_without_erasing_padding(host, scale)
     assert bytes(surface) == (bytes(4*width) + b'\x77'*4) * height
 
 
-def test_stale_replacements_and_restarts(host):
+def test_stale_replacements_and_restarts(tmp_path, monkeypatch):
+    # The exact same frame must still be valid after the lease changes.
+    # A slow filesystem or suspended runner cannot control that condition.
+    import ctypes as ct
+    compiled = tmp_path / 'clocked'
+    compiled.mkdir()
+    payloads = compile_host(compiled, clocked_surface=True)
+    monkeypatch.chdir(tmp_path)
+    Path('usrdata').mkdir(mode=0o700)
+    host = Host(tmp_path, compiled, payloads)
+    clock = host.surface.test_surface_ms
+    clock.argtypes = [ct.c_uint64]
+    clock.restype = None
     setup_channel(host)
-    for stamp in (0, ms()-81, ms()+10000):
+    start = 10980
+    clock(start)
+    for stamp in (0, start - 81, start + 1, start + 10000):
         host.publish(stamp=stamp)
         assert host.compose() == 0
-    host.publish(sequence=2)
+    host.publish(sequence=2, stamp=start)
     assert host.compose() == 1
-    time.sleep(.09)
+    clock(start + 80)
+    assert host.present() == 1 and host.compose() == 1
+    replacement = start + 81
+    clock(replacement)
     assert host.present() == 0 and host.compose() == 0
-    host.publish(sequence=1)
+    host.publish(sequence=1, stamp=replacement)
     assert host.compose() == 0
-    host.publish(instance=2000,sequence=1)
+    host.publish(instance=2000, sequence=1, stamp=replacement)
     assert host.compose() == 0
     host.lease.write_bytes(struct.pack('<Q',2000))
+    clock(replacement + 80)
     assert host.compose() == 1
     host.lease.unlink()
     assert host.compose() == 0

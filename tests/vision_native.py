@@ -31,7 +31,7 @@ def until(predicate, timeout=4):
         time.sleep(.02)
 
 
-def compile_host(root, *, worker=None, channels=()):
+def compile_host(root, *, worker=None, channels=(), clocked_surface=False):
     cc = os.environ.get('CC', 'cc')
     if sys.platform != 'linux' or not shutil.which(cc):
         pytest.skip('Linux toolchain required for native service tests')
@@ -56,7 +56,10 @@ def compile_host(root, *, worker=None, channels=()):
     subprocess.run([*flags,'publication.c','storage.c','-o','publication'],cwd=root,check=True)
     subprocess.run([*flags, 'manager.c', 'storage.c', 'supervisor.c', '-o', 'manager'],
                    cwd=root, check=True)
-    subprocess.run([*flags, '-shared', '-fPIC', 'surface.c', '-o', 'surface.so'], cwd=root, check=True)
+    clock = ([str(Path(__file__).with_name('vision_clock.c')), '-Wl,--wrap=clock_gettime']
+             if clocked_surface else [])
+    subprocess.run([*flags, '-shared', '-fPIC', 'surface.c', *clock, '-o', 'surface.so'],
+                   cwd=root, check=True)
     return payloads
 
 
