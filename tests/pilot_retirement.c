@@ -21,6 +21,13 @@ enum scenario {
   CROSSING,
   END,
   TWO,
+  IMAGE_END,
+  SEARCH_END,
+  TWICE_END,
+  AFTER_END,
+  THIRD_END,
+  BAD_END,
+  SEEN_END,
   BAD_ID,
   RESERVED,
   SHORT,
@@ -47,6 +54,10 @@ static void barrier(int fd) {
 }
 static void advance(int fd) { CHECK(write(fd, "\1", 1) == 1); }
 
+static int ending(enum scenario s) {
+  return s == IMAGE_END || s == SEARCH_END || s == THIRD_END;
+}
+
 static void child(int fd, int read_end, int write_end, enum scenario s) {
   struct ac_observer peer;
   struct ac_ticket t;
@@ -60,12 +71,29 @@ static void child(int fd, int read_end, int write_end, enum scenario s) {
                           .left = 101,
                           .right = 201,
                           .kind = AC_MEASURED};
-  if (s == END)
-    r = (struct ac_interval){.ticket = t, .kind = AC_ENDED};
-  if (s == CROSSING || s == END || s == TWO)
+  struct ac_interval end = {.ticket = t, .kind = AC_ENDED};
+  if (s == SEARCH_END)
+    r = (struct ac_interval){
+        .ticket = t, .frame = 1, .stamp = 21, .kind = AC_SEARCHING};
+  if (s == END || s == TWICE_END || s == AFTER_END || s == SEEN_END)
+    CHECK(ac_observer_publish(&peer, &end) == AC_READY);
+  if (s == CROSSING || s == TWO || s == AFTER_END || s == BAD_END || ending(s))
     CHECK(ac_observer_publish(&peer, &r) == AC_READY);
   if (s == TWO)
     CHECK(ac_observer_publish(&peer, &r) == AC_READY);
+  if (s == SEEN_END) {
+    advance(write_end);
+    barrier(read_end);
+  }
+  if (s == TWICE_END || s == SEEN_END || ending(s))
+    CHECK(ac_observer_publish(&peer, &end) == AC_READY);
+  if (s == THIRD_END)
+    CHECK(ac_observer_publish(&peer, &end) == AC_READY);
+  if (s == BAD_END) {
+    uint8_t wrong[72] = {'A',      'V',      'R',       '1',       [4] = 7,
+                         [12] = 9, [20] = 9, [28] = 10, [36] = 11, [68] = AC_ENDED};
+    CHECK(send(fd, wrong, sizeof wrong, 0) == sizeof wrong);
+  }
   if (s == CORRUPT) {
     uint8_t malformed[72] = {
         'A',      'V',      'R',       '1',       [4] = 7,
@@ -104,7 +132,8 @@ static void child(int fd, int read_end, int write_end, enum scenario s) {
   }
   advance(write_end);
   barrier(read_end);
-  if (s == CLEAN || s == END || s == CROSSING) {
+  if (s == CLEAN || s == END || s == CROSSING || s == IMAGE_END ||
+      s == SEARCH_END) {
     CHECK(ac_observer_next(&peer, &t) == AC_READY &&
           t.request == second.request);
     r = (struct ac_interval){
@@ -134,6 +163,11 @@ static void check(enum scenario s) {
   struct ac_interval r = {.frame = 23};
   CHECK(ac_observer_owner(&o, ends[0], pid));
   CHECK(ac_observer_issue(&o, &first) == AC_READY);
+  if (s == SEEN_END) {
+    advance(step[1]);
+    barrier(done[0]);
+    CHECK(ac_observer_take(&o, &r) == AC_READY && r.kind == AC_ENDED);
+  }
   if (s == WRONG_RESET) {
     uint8_t wrong[40] = {'A',      'V',      'Q',       '2',      [4] = 7,
                          [12] = 9, [20] = 9, [28] = 10, [36] = 11};
@@ -156,10 +190,14 @@ static void check(enum scenario s) {
   } else if (s == NO_REVOKE || s == WRONG_RESET) {
     CHECK(ac_observer_drain(&o) == AC_FAULT);
   } else {
-    if (s == CROSSING || s == TWO || s == END)
+    if (s == CROSSING || s == TWO || s == END || s == TWICE_END ||
+        s == BAD_END || s == AFTER_END || ending(s))
       CHECK(ac_observer_drain(&o) == AC_DISCARDED && o.discarded);
+    if (ending(s))
+      CHECK(ac_observer_drain(&o) == AC_DISCARDED && o.discarded &&
+            !o.active.request && o.retiring.request == first.request);
     if (s == CLEAN || s == CROSSING || s == END || s == REUSE ||
-        s == CHILD_REPEAT) {
+        s == CHILD_REPEAT || s == IMAGE_END || s == SEARCH_END) {
       CHECK(ac_observer_drain(&o) == AC_READY && !o.active.request &&
             !o.retiring.request && !o.discarded && o.retired == first.request);
       if (s == REUSE) {

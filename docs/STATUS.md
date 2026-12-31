@@ -1,5 +1,16 @@
 # Current status
 
+## Crossing reports during cancellation
+
+A synthetic two-process test reproduced the supervised service
+disconnecting when a picture and an independent end signal crossed
+the same cancellation. The observer now discards the picture and
+its matching terminal marker. The old request is already inactive.
+The owner still requires an acknowledgement within the same deadline.
+Two measurements, a repeated end, a mismatched ticket or traffic
+after acknowledgement still fail. All 26 ordered reset cases passed.
+No hardware was used.
+
 ## Receiver input settings
 
 The optional managed host from #93 now has a settings path through the

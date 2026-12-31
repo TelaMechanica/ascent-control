@@ -34,7 +34,7 @@ struct ac_observer {
   ino_t inode;
   struct ac_ticket active, retiring;
   uint64_t retired;
-  int discarded;
+  int discarded, ended;
 };
 
 /* Pair before fork. Each process binds its own end once. A worker launched
@@ -55,8 +55,9 @@ enum ac_io ac_observer_take(struct ac_observer *o, struct ac_interval *out);
 
 /* Optional ordered cancellation. Cancel the owner session FIRST.
  * On AC_RESET the child must clear all history, then acknowledge once.
- * The owner calls drain at most once per tick until AC_READY. A single
- * crossing report can be discarded, never read as an observation.
+ * The owner calls drain at most once per tick until AC_READY. Discard
+ * at most one crossing picture and one matching final end marker, in
+ * that order. Neither can authorize a change or extend a deadline.
  * Any fault or missed deadline requires closing the connection. */
 enum ac_io ac_observer_revoke(struct ac_observer *o);
 enum ac_io ac_observer_ack(struct ac_observer *o);

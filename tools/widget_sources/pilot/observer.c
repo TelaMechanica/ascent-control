@@ -241,6 +241,7 @@ enum ac_io ac_observer_issue(struct ac_observer *o, const struct ac_ticket *t) {
   if (put(o, data, sizeof data) != AC_READY)
     return AC_FAULT;
   o->active = *t;
+  o->ended = 0;
   return AC_READY;
 }
 
@@ -310,7 +311,10 @@ enum ac_io ac_observer_take(struct ac_observer *o, struct ac_interval *out) {
   enum ac_io rc = get(o, data, sizeof data);
   if (rc != AC_READY)
     return rc;
-  return parse(data, &o->active, out) ? AC_READY : fault(o);
+  if (o->ended || !parse(data, &o->active, out))
+    return fault(o);
+  o->ended = out->kind == AC_ENDED;
+  return AC_READY;
 }
 
 enum ac_io ac_observer_revoke(struct ac_observer *o) {
@@ -327,7 +331,7 @@ enum ac_io ac_observer_revoke(struct ac_observer *o) {
 static enum ac_io retired(struct ac_observer *o) {
   o->retired = o->retiring.request;
   o->retiring = (struct ac_ticket){0};
-  o->discarded = 0;
+  o->discarded = o->ended = 0;
   return AC_READY;
 }
 
@@ -355,8 +359,13 @@ enum ac_io ac_observer_drain(struct ac_observer *o) {
     return retired(o);
   }
   struct ac_interval ignored;
-  if (o->discarded || !parse(data, &o->retiring, &ignored))
+  /* The child may independently see cancellation just after a picture
+   * and post a final, data-free end before receiving the reset. The
+   * owner has already withdrawn this ticket. Never publish either. */
+  if (o->ended || !parse(data, &o->retiring, &ignored) ||
+      (o->discarded && ignored.kind != AC_ENDED))
     return fault(o);
+  o->ended = ignored.kind == AC_ENDED;
   o->discarded = 1;
   return AC_DISCARDED;
 }

@@ -234,11 +234,15 @@ both processes against the same header.
    publish nothing else until it receives a fresh ticket.
 3. The owner keeps all pilot inputs unchanged. Use `ac_observer_drain`
    at most once per tick, including ticks with no pilot input. `AC_EMPTY`
-   means no progress. `AC_DISCARDED` consumes one valid old observation
-   without giving it to the caller. It cannot extend any deadline.
-   A second old report, malformed record, mismatched acknowledgement,
-   data behind the acknowledgement, or a missed deadline requires closing
-   the connection. A reset cannot restore authority.
+   means no progress. `AC_DISCARDED` consumes one record without giving
+   it to the caller. A picture can cross a cancellation. The child can
+   then independently observe loss and send a matching, data-free
+   `AC_ENDED` before it sees the reset. Drop at most one picture and
+   one end marker in that order. Neither extends any deadline.
+   A second picture, a record after an end marker other than the exact
+   acknowledgement, malformed data, a mismatched acknowledgement,
+   extra data behind it or a missed deadline closes the connection.
+   A reset cannot restore authority.
 4. Only `AC_READY` confirms retirement. Require a fresh pilot selection
    after low and a strictly greater request number on the same launch.
    If high arrived before retirement, reject it and require low again.

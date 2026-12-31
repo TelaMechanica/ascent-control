@@ -12,7 +12,7 @@ import pytest
 
 @pytest.mark.parametrize('program, expected', [
     ('pilot_observer.c', '31 observation cases passed'),
-    ('pilot_retirement.c', '19 reset cases passed'),
+    ('pilot_retirement.c', '26 reset cases passed'),
 ])
 def test_observer(tmp_path, program, expected):
     cc = os.environ.get('CC', 'cc')

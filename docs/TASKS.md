@@ -2,6 +2,11 @@
 
 ## Current continuation
 
+- Codex owns the managed observer retirement fix for #3 in the pilot
+  observer, managed host, ordered cancellation tests, SDK notes, status
+  and inventory. Preserve the single-report rule for measurements.
+  Discard a matching final end signal without resuming a retired grant.
+
 - Codex owns the managed input settings path for #3 in the visual service,
   receiver action handler, switch settings, reviewed build registration,
   tests, SDK notes, current status and payload inventory. Keep settings
