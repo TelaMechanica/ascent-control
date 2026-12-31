@@ -18,8 +18,10 @@ struct ac_binding {
 };
 
 /* Delivered by the simulator's input owner, never by the worker.
- * Times are monotonic microseconds. Sequence counts all accepted frames,
- * including link status. A healthy link requires separate fresh evidence. */
+ * Times are monotonic microseconds. Sequence counts all accepted deliveries
+ * including standalone link status. One delivery is either one frame or
+ * one verified complete read, consistently for the lifetime of a binding.
+ * A healthy link requires separate fresh evidence. */
 struct ac_delivery {
   uint64_t instance, source, sequence, captured, signal_checked;
   uint32_t generation;
@@ -36,10 +38,20 @@ struct ac_acceptance {
   uint8_t channel, axes, weight, single;
 };
 
-/* For the immediate owner decision only. No shared memory or queue. */
+/* The owner independently verifies both read boundaries and identifies
+ * one accepted packet. Other records in that same delivery may be link
+ * statistics only. Neither a length nor a checksum proves alignment. */
+enum { AC_READ_LIMIT = 64 };
+struct ac_read_acceptance {
+  struct ac_acceptance selected;
+  uint8_t complete, length, offset;
+};
+
+/* For the immediate owner decision only. No shared memory or queue.
+ * An extent of zero identifies the original single-packet API. */
 struct ac_pending {
-  uint8_t original[26], trial[26];
-  uint8_t valid;
+  uint8_t original[AC_READ_LIMIT], trial[26];
+  uint8_t valid, extent, offset;
 };
 
 /* The host issues an (instance, request) pair upon a valid high transition.
@@ -100,4 +112,15 @@ enum ac_decision ac_session_stage(struct ac_session *s, uint64_t now,
 enum ac_decision ac_session_confirm(struct ac_session *s, uint64_t now,
                                     const struct ac_acceptance *current,
                                     uint8_t *packet, size_t size);
+/* Optional complete-read API. Each independently accepted delivery has
+ * one sequence number. Adjacent status records cannot refresh input or
+ * establish signal health. Never combine distinct deliveries or convert
+ * an incomplete read into a complete one. Use the same API at both steps. */
+enum ac_decision ac_session_stage_read(struct ac_session *s, uint64_t now,
+                                       const struct ac_read_acceptance *current,
+                                       const uint8_t *bytes, size_t size);
+enum ac_decision
+ac_session_confirm_read(struct ac_session *s, uint64_t now,
+                        const struct ac_read_acceptance *current,
+                        uint8_t *bytes, size_t size);
 #endif

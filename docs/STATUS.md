@@ -1,5 +1,22 @@
 # Current status
 
+## Verifying grouped simulator input
+
+A valid link report beside a channel packet reached the lower decoder
+but caused the single-frame session to retire the request. A separate
+[complete-read interface](sdk/pilot-input.md#one-verified-read-per-decision)
+now checks the entire delivery twice. It accepts one independently
+identified channel frame with up to two adjacent link reports and leaves
+those reports unchanged. Missing boundaries and multiple channel packets
+cancel the request. The existing single-frame calls still reject groups.
+
+Native, sanitized and emulated ARM64 tests passed all six layouts,
+including low, training, individual and combined overrides. They checked
+all 25 channel splits, every offset, invalid link evidence and mutations
+before and after staging. Rebuild the simulator with the updated header.
+A trusted owner must still establish framing and control the original
+delivery. This adds no installed capability or hardware access.
+
 ## Confirming a staged input in the simulator
 
 The optional session API preserves the original input while calculating

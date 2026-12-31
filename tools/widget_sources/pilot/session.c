@@ -279,9 +279,55 @@ enum ac_decision ac_session_stage(struct ac_session *s, uint64_t now,
   return AC_PENDING;
 }
 
-enum ac_decision ac_session_confirm(struct ac_session *s, uint64_t now,
-                                    const struct ac_acceptance *current,
-                                    uint8_t *packet, size_t size) {
+/* No search for sync or buffering. Start at the first owner-verified
+ * boundary. Every additional packet must be valid link status and can
+ * veto, but never independently authorize, the accepted channel input. */
+static int complete_read(const struct ac_read_acceptance *r,
+                         const uint8_t *bytes, size_t size) {
+  if (!r || r->complete != 1 || !bytes || !size || size > AC_READ_LIMIT ||
+      r->length != size)
+    return 0;
+  int found = 0;
+  for (size_t i = 0; i < size;) {
+    if (size - i < 2)
+      return 0;
+    size_t length = (size_t)bytes[i + 1] + 2;
+    if (length > size - i || !packet_ok(bytes + i, length))
+      return 0;
+    if (length == 26) {
+      if (found || i != r->offset)
+        return 0;
+      found = 1;
+    } else if (!bytes[i + 5] || bytes[i + 5] > 100) {
+      return 0;
+    }
+    i += length;
+  }
+  return found || (size == 14 && !r->offset);
+}
+
+enum ac_decision ac_session_stage_read(struct ac_session *s, uint64_t now,
+                                       const struct ac_read_acceptance *current,
+                                       const uint8_t *bytes, size_t size) {
+  const struct ac_acceptance *a = current ? &current->selected : NULL;
+  if (!complete_read(current, bytes, size))
+    return ac_session_stage(s, now, a, NULL, 0);
+
+  const size_t offset = current->offset;
+  enum ac_decision rc =
+      ac_session_stage(s, now, a, bytes + offset, size == 14 ? 14 : 26);
+  if (rc == AC_PENDING) {
+    memcpy(s->pending.original, bytes, size);
+    s->pending.extent = (uint8_t)size;
+    s->pending.offset = (uint8_t)offset;
+  }
+  return rc;
+}
+
+static enum ac_decision confirm(struct ac_session *s, uint64_t now,
+                                const struct ac_acceptance *current,
+                                const struct ac_read_acceptance *read,
+                                uint8_t *packet, size_t size) {
   if (!s || !s->binding.instance)
     return AC_DISABLED;
   struct ac_pending pending = s->pending;
@@ -300,15 +346,38 @@ enum ac_decision ac_session_confirm(struct ac_session *s, uint64_t now,
     ac_session_close(s);
     return AC_DROPPED;
   }
+  /* A staged read cannot be confirmed by passing only the inner
+   * packet, even when the original delivery was exactly 26 bytes. */
+  if (read) {
+    if (!pending.extent || pending.extent != size || size < 26 ||
+        pending.offset != read->offset || !complete_read(read, packet, size))
+      return reject(s);
+  } else if (pending.extent || pending.offset || size != 26) {
+    return reject(s);
+  }
   if (current->single != 1 || d->sequence != s->sequence ||
       d->captured != s->captured || d->signal != AC_HEALTHY ||
       d->signal_checked < s->signal_checked ||
       !fresh(now, d->signal_checked, s->pilot.policy.max_input_age) ||
-      !s->request || !s->pilot.confirmed || !packet || size != 26 ||
-      memcmp(packet, pending.original, 26) ||
-      !allowed(&s->pilot, packet, pending.trial))
+      !s->request || !s->pilot.confirmed || !packet ||
+      memcmp(packet, pending.original, size) ||
+      !allowed(&s->pilot, packet + pending.offset, pending.trial))
     return reject(s);
   s->signal_checked = d->signal_checked;
-  memcpy(packet, pending.trial, 26);
+  memcpy(packet + pending.offset, pending.trial, 26);
   return AC_ADJUSTED;
+}
+
+enum ac_decision ac_session_confirm(struct ac_session *s, uint64_t now,
+                                    const struct ac_acceptance *current,
+                                    uint8_t *packet, size_t size) {
+  return confirm(s, now, current, NULL, packet, size);
+}
+
+enum ac_decision
+ac_session_confirm_read(struct ac_session *s, uint64_t now,
+                        const struct ac_read_acceptance *current,
+                        uint8_t *bytes, size_t size) {
+  return confirm(s, now, current ? &current->selected : NULL, current, bytes,
+                 size);
 }

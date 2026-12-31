@@ -423,3 +423,34 @@ accepted input. Neither the session nor a worker can perform that task
 for another process. Keep independent loss handling and never supply
 a cached vector in place of missing input. This API has no sender, live
 binding or public widget permission.
+
+## One verified read per decision
+
+A simulator owner may instead stage and confirm the **entire** current
+read with `ac_session_stage_read` and `ac_session_confirm_read`. Rebuild
+the host and library together. The session now reserves more space for
+the original bytes. The single-frame functions keep their semantics.
+
+Use this mode for an entire binding. Count one delivery per read,
+including standalone status. Never turn portions from different reads
+into one accepted delivery. The owner must know that both ends are
+packet boundaries, identify exactly one accepted input and supply the
+actual extent and offset. Set `complete` and `selected.single` only
+with that independent evidence. Neither the length, a checksum nor a
+copy of the stream establishes it.
+
+Within the 64-byte limit, a read can contain one 26-byte channel frame
+and up to two 14-byte link reports in any order. Use the offset of the
+channel frame. One standalone link report at offset zero is also valid.
+It cannot keep pilot input current. Every report needs a valid checksum
+and quality from 1 to 100. Healthy reports cannot authorize a change
+without a separate fresh signal check.
+
+A fragment, another channel frame, unknown message or ambiguous boundary
+cancels the request. Pass the original through immediately. Do not scan,
+join, wait or retry. A new low is required before another request.
+Confirmation checks the whole original read again, including neighboring
+reports. A successful change replaces only the selected channel frame.
+An owner cannot confirm a whole read through the single-frame function
+or vice versa. The owner still controls final use of the bytes. This
+interface provides no I/O or receiver binding.

@@ -2,6 +2,12 @@
 
 ## Current continuation
 
+- Codex owns grouped input validation for #3 in
+  tools/widget_sources/pilot/session.c and session.h, tests/pilot_session.c,
+  the SDK contract, status and source inventory. Check an entire read
+  around one accepted channel packet and preserve the original whenever
+  the owner cannot establish the boundaries. No installed components change.
+
 - Codex owns final input confirmation for #3 in tools/widget_sources/pilot
   session and decision definitions, the native session test, SDK notes,
   status and source inventory. Check a change against the current accepted

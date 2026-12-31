@@ -912,7 +912,258 @@ static void lifecycle(void) {
   ac_session_close(NULL);
 }
 
+/* The bundled messages and the owner's description are constructed
+ * independently. Test the whole buffer, including guard bytes. */
+static void link_record(uint8_t *v, uint8_t quality) {
+  memset(v, 0, 14);
+  v[0] = 0xc8;
+  v[1] = 12;
+  v[2] = 0x14;
+  v[5] = quality;
+  v[13] = checksum(v + 2, 11);
+}
+
+struct batch {
+  struct example x;
+  struct ac_read_acceptance proof;
+  uint8_t bytes[80];
+};
+
+static void grouped(struct batch *b, unsigned left, unsigned right,
+                    unsigned sw) {
+  struct example *x = &b->x;
+  prepare(x, &limits);
+  selected(x);
+  delivery(x);
+  x->sticks[limits.channel - 1] = (uint16_t)sw;
+  memset(b->bytes, 0x55, sizeof b->bytes);
+  size_t offset = 14 * left;
+  for (unsigned i = 0; i < left; i++)
+    link_record(b->bytes + 14 * i, 96);
+  pack(b->bytes + offset, x->sticks);
+  for (unsigned i = 0; i < right; i++)
+    link_record(b->bytes + offset + 26 + 14 * i, 97);
+  b->proof =
+      (struct ac_read_acceptance){.selected = {.binding = route,
+                                               .delivery = x->d,
+                                               .worker = limits.worker,
+                                               .channel = limits.channel,
+                                               .axes = limits.axes,
+                                               .weight = limits.weight,
+                                               .single = 1},
+                                  .complete = 1,
+                                  .length = (uint8_t)(offset + 26 + 14 * right),
+                                  .offset = (uint8_t)offset};
+}
+
+static void stage_read(struct batch *b, enum ac_decision expected) {
+  uint8_t before[sizeof b->bytes];
+  memcpy(before, b->bytes, sizeof before);
+  CHECK(ac_session_stage_read(&b->x.s, b->x.now, &b->proof, b->bytes,
+                              b->proof.length) == expected);
+  CHECK(!memcmp(before, b->bytes, sizeof before));
+  CHECK(b->x.s.pending.valid == (expected == AC_PENDING));
+  if (expected == AC_DROPPED)
+    released(&b->x.s);
+}
+
+static void refuse_change(struct batch *b) {
+  uint8_t before[sizeof b->bytes];
+  memcpy(before, b->bytes, sizeof before);
+  CHECK(ac_session_confirm_read(&b->x.s, b->x.now + 5, &b->proof, b->bytes,
+                                b->proof.length) != AC_ADJUSTED);
+  CHECK(!b->x.s.pending.valid && !memcmp(before, b->bytes, sizeof before));
+  CHECK(ac_session_confirm_read(&b->x.s, b->x.now + 6, &b->proof, b->bytes,
+                                b->proof.length) != AC_ADJUSTED);
+  CHECK(!memcmp(before, b->bytes, sizeof before));
+}
+
+static void read_cases(void) {
+  for (unsigned left = 0; left <= 2; left++)
+    for (unsigned right = 0; right <= 2 - left; right++) {
+      struct batch b;
+      grouped(&b, left, right, HI);
+      stage_read(&b, AC_PENDING);
+      uint8_t want[sizeof b.bytes];
+      memcpy(want, b.bytes, sizeof want);
+      b.x.sticks[0] -= 60;
+      b.x.sticks[3] += 48;
+      pack(want + b.proof.offset, b.x.sticks);
+      b.proof.selected.delivery.signal_checked = ++b.x.now;
+      CHECK(ac_session_confirm_read(&b.x.s, b.x.now, &b.proof, b.bytes,
+                                    b.proof.length) == AC_ADJUSTED);
+      CHECK(!memcmp(b.bytes, want, sizeof want) && !b.x.s.pending.valid);
+      refuse_change(&b);
+
+      grouped(&b, left, right, LO);
+      stage_read(&b, AC_OFF);
+      released(&b.x.s);
+      grouped(&b, left, right, MID);
+      stage_read(&b, AC_TRAIN);
+      released(&b.x.s);
+
+      /* A grouped read must respect override on each individual axis. */
+      for (unsigned mask = 1; mask <= 3; mask++) {
+        grouped(&b, left, right, HI);
+        if (mask & AC_ROLL)
+          b.x.sticks[0] = HI;
+        if (mask & AC_YAW)
+          b.x.sticks[3] = LO;
+        pack(b.bytes + b.proof.offset, b.x.sticks);
+        stage_read(&b, mask == 3 ? AC_DROPPED : AC_PENDING);
+        if (mask == 3)
+          continue;
+        memcpy(want, b.bytes, sizeof want);
+        if (!(mask & AC_ROLL))
+          b.x.sticks[0] -= 60;
+        if (!(mask & AC_YAW))
+          b.x.sticks[3] += 48;
+        pack(want + b.proof.offset, b.x.sticks);
+        CHECK(ac_session_confirm_read(&b.x.s, b.x.now, &b.proof, b.bytes,
+                                      b.proof.length) == AC_ADJUSTED);
+        CHECK(!memcmp(b.bytes, want, sizeof want));
+      }
+
+      grouped(&b, left, right, HI);
+      stage_read(&b, AC_PENDING);
+      CHECK(ac_session_confirm(&b.x.s, b.x.now + 1, &b.proof.selected,
+                               b.bytes + b.proof.offset, 26) == AC_DROPPED);
+      released(&b.x.s);
+
+      grouped(&b, left, right, HI);
+      CHECK(ac_session_stage(&b.x.s, b.x.now, &b.proof.selected,
+                             b.bytes + b.proof.offset, 26) == AC_PENDING);
+      refuse_change(&b);
+
+      grouped(&b, left, right, HI);
+      const size_t n = b.proof.length;
+      for (size_t i = 0; i < n; i++) {
+        struct batch bad = b;
+        bad.bytes[i] ^= 1;
+        stage_read(&bad, AC_DROPPED);
+        bad = b;
+        stage_read(&bad, AC_PENDING);
+        bad.bytes[i] ^= 1;
+        refuse_change(&bad);
+      }
+      for (unsigned i = 0; i <= 255; i++)
+        if (i != b.proof.offset) {
+          struct batch bad = b;
+          bad.proof.offset = (uint8_t)i;
+          stage_read(&bad, AC_DROPPED);
+        }
+    }
+  struct batch b;
+  grouped(&b, 1, 0, HI);
+  b.proof.length = 14;
+  b.proof.offset = 0;
+  stage_read(&b, AC_BYPASS);
+  CHECK(b.x.s.request && b.x.s.pilot.last_rc < b.x.d.captured);
+  for (unsigned i = 0; i < 256; i++) {
+    grouped(&b, 1, 0, HI);
+    link_record(b.bytes, (uint8_t)i);
+    stage_read(&b, i && i <= 100 ? AC_PENDING : AC_DROPPED);
+  }
+  for (unsigned i = 0; i < 12; i++) {
+    grouped(&b, 1, 1, HI);
+    stage_read(&b, AC_PENDING);
+    switch (i) {
+    case 0:
+      link_record(b.bytes, 90);
+      break;
+    case 1:
+      link_record(b.bytes + 40, 91);
+      break;
+    case 2:
+      b.proof.offset = 0;
+      break;
+    case 3:
+      b.proof.complete = 0;
+      break;
+    case 4:
+      b.proof.length = 40;
+      break;
+    case 5:
+      b.proof.selected.single = 0;
+      break;
+    case 6:
+      b.proof.selected.delivery.signal = AC_LOST;
+      break;
+    case 7:
+      ++b.proof.selected.binding.generation;
+      break;
+    case 8:
+      ac_session_cancel(&b.x.s);
+      break;
+    case 9:
+      ac_session_tick(&b.x.s, b.x.now + 1);
+      break;
+    case 10:
+      b.x.now += limits.max_frame_age;
+      break;
+    case 11:
+      b.proof.selected.weight--;
+      break;
+    }
+    refuse_change(&b);
+  }
+  grouped(&b, 0, 0, HI);
+  pack(b.bytes + 26, b.x.sticks);
+  b.proof.length = 52;
+  stage_read(&b, AC_DROPPED);
+  grouped(&b, 1, 2, HI);
+  stage_read(&b, AC_DROPPED);
+  grouped(&b, 0, 1, HI);
+  link_record(b.bytes + 26, 0);
+  stage_read(&b, AC_DROPPED);
+  grouped(&b, 1, 1, HI);
+  b.proof.selected.delivery.signal = AC_UNKNOWN;
+  stage_read(&b, AC_DROPPED);
+  grouped(&b, 1, 1, HI);
+  b.proof.selected.delivery.signal_checked -= limits.max_input_age;
+  stage_read(&b, AC_DROPPED);
+  /* Losing alignment retires the old request. A later complete high
+   * must never revive it, even if it contains another valid status. */
+  for (unsigned split = 1; split < 26; ++split) {
+    grouped(&b, 0, 0, HI);
+    b.proof.complete = 0;
+    b.proof.length = (uint8_t)split;
+    stage_read(&b, AC_DROPPED);
+    memmove(b.bytes, b.bytes + split, 26 - split);
+    b.proof.length = (uint8_t)(26 - split);
+    stage_read(&b, AC_DROPPED);
+    delivery(&b.x);
+    b.proof.selected.delivery = b.x.d;
+    b.proof.complete = 1;
+    b.proof.length = 40;
+    pack(b.bytes, b.x.sticks);
+    link_record(b.bytes + 26, 100);
+    stage_read(&b, AC_NEED_LOW);
+    released(&b.x.s);
+  }
+  for (unsigned i = 0; i < 66; i++) {
+    grouped(&b, 0, 0, HI);
+    if (i != 26) {
+      b.proof.length = (uint8_t)i;
+      stage_read(&b, AC_DROPPED);
+    }
+  }
+  grouped(&b, 1, 0, HI);
+  b.proof.complete = 0;
+  stage_read(&b, AC_DROPPED);
+  grouped(&b, 1, 0, HI);
+  b.proof.selected.single = 0;
+  stage_read(&b, AC_DROPPED);
+  grouped(&b, 1, 0, HI);
+  b.proof.length = 26;
+  CHECK(ac_session_stage_read(&b.x.s, b.x.now, &b.proof, b.bytes, 40) ==
+        AC_DROPPED);
+  CHECK(ac_session_stage_read(NULL, 0, NULL, NULL, 0) == AC_DISABLED);
+  CHECK(ac_session_confirm_read(NULL, 0, NULL, NULL, 0) == AC_DISABLED);
+}
+
 int main(void) {
+  read_cases();
   stage_cases();
   confirmation_failures();
   matrix();
