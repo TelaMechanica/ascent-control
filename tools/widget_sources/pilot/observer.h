@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-enum ac_io { AC_FAULT = -1, AC_EMPTY, AC_READY };
+enum ac_io { AC_FAULT = -1, AC_EMPTY, AC_READY, AC_RESET, AC_DISCARDED };
 
 struct ac_ticket {
   uint64_t instance, request, worker, opened;
@@ -32,7 +32,9 @@ struct ac_observer {
   uid_t uid;
   gid_t gid;
   ino_t inode;
-  struct ac_ticket active;
+  struct ac_ticket active, retiring;
+  uint64_t retired;
+  int discarded;
 };
 
 /* Pair before fork. Each process binds its own end once. A worker launched
@@ -42,14 +44,23 @@ int ac_observer_owner(struct ac_observer *o, int fd, pid_t child);
 int ac_observer_child(struct ac_observer *o, int fd);
 
 /* No waiting or retries. AC_EMPTY means a healthy, idle channel. AC_READY
- * means one or more pending records. AC_FAULT is terminal. Invalidate the
- * session if the owner cannot drain a single report before its decision. */
+ * means one or more pending records. AC_FAULT is terminal. Never modify
+ * an input with an unread record. Multiple pending reports are terminal. */
 enum ac_io ac_observer_poll(struct ac_observer *o);
 
 /* Owner only. A zero ticket clears the previous request. Each report must
  * refer to the most recently issued, nonzero ticket. */
 enum ac_io ac_observer_issue(struct ac_observer *o, const struct ac_ticket *t);
 enum ac_io ac_observer_take(struct ac_observer *o, struct ac_interval *out);
+
+/* Optional ordered cancellation. Cancel the owner session FIRST.
+ * On AC_RESET the child must clear all history, then acknowledge once.
+ * The owner calls drain at most once per tick until AC_READY. A single
+ * crossing report can be discarded, never read as an observation.
+ * Any fault or missed deadline requires closing the connection. */
+enum ac_io ac_observer_revoke(struct ac_observer *o);
+enum ac_io ac_observer_ack(struct ac_observer *o);
+enum ac_io ac_observer_drain(struct ac_observer *o);
 
 /* Child only. Clear local history on every new ticket, including zero. */
 enum ac_io ac_observer_next(struct ac_observer *o, struct ac_ticket *out);

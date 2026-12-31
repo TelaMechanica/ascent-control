@@ -168,8 +168,10 @@ source and coordinate system.
    and capture time in monotonic microseconds.
 5. Call `ac_observer_take` at most once per decision. `AC_EMPTY` means
    healthy with nothing to read. Check `ac_observer_poll` again before
-   accepting a change. If it reports a backlog or a fault, discard the
-   trial, keep the original input and close the session. Never wait
+   accepting a change. If a new message arrived during the decision,
+   keep the original input. An owner that retains the connection must
+   require that pending record on its next read. A disappeared record,
+   second queued observation, or fault closes the session. Never wait
    for a picture, infer one from a previous ticket, or authorize from
    worker status. Service a separate timer even without input.
 6. Validate source, age, bounds, sequence and geometry on the owner side.
@@ -192,6 +194,36 @@ system. It is neither a sandbox for arbitrary programs nor a source of
 radio authority. It is excluded from installed builds. Run
 `python -m pytest tests/test_pilot_observer.py` on Linux to exercise the
 process and record contract.
+
+## Ending a request with a report in flight
+
+The original all-zero ticket is still available. A reply crossing that
+ticket invalidates the old connection. Owners needing another request
+on the same child can use the following optional reset sequence. Rebuild
+both processes against the same header.
+
+1. Cancel authority locally and discard the pending proposal immediately.
+   The owner calls `ac_observer_revoke` once for its active ticket.
+   The private request record names this exact ticket. Start a bounded
+   reset deadline on the owner's clock.
+2. On `AC_RESET` from `ac_observer_next`, the child forgets the previous
+   observation, clears history and calls `ac_observer_ack` once. It may
+   publish nothing else until it receives a fresh ticket.
+3. The owner keeps all pilot inputs unchanged. Use `ac_observer_drain`
+   at most once per tick, including ticks with no pilot input. `AC_EMPTY`
+   means no progress. `AC_DISCARDED` consumes one valid old observation
+   without giving it to the caller. It cannot extend any deadline.
+   A second old report, malformed record, mismatched acknowledgement,
+   data behind the acknowledgement, or a missed deadline requires closing
+   the connection. A reset cannot restore authority.
+4. Only `AC_READY` confirms retirement. Require a fresh pilot selection
+   after low and a strictly greater request number on the same launch.
+   If high arrived before retirement, reject it and require low again.
+
+The fixed-size reset and acknowledgement records use the same peer
+and credential checks as observations. This handshake only establishes
+ordering between two trusted processes. It cannot establish what the
+worker saw or whether an upstream radio accepted any packet.
 
 ## Optional neutral band calculation
 

@@ -2,6 +2,11 @@
 
 ## Current continuation
 
+- Codex owns the nonblocking retirement handshake for #3 in
+  tools/widget_sources/pilot/observer.*, the process fixtures and SDK
+  notes, status and source manifest. Test an in-flight observation at
+  cancellation and reject reuse before reset.
+
 - Codex owns the isolated observer launch experiment for #3 in
   tools/widget_sources/pilot/managed.*, the opt-in test build of
   vision/supervisor.c, synthetic managed tests, SDK notes, status and

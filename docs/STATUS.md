@@ -1,5 +1,17 @@
 # Current status
 
+## Cancelling a test observation
+
+A reply already in flight can cross a cancellation. An optional reset
+and acknowledgement now allow the owner to discard one such reply
+without passing it to a new request. The original unacknowledged path
+still rejects stale replies. Authority ends locally before any exchange.
+
+Nineteen new reset cases and 31 existing channel cases passed under
+native sanitizers and ARM64 user emulation. They cover crossed reports,
+repeated actions, malformed data, ordering, wrong identity and a fresh
+request. No installed kit enables this channel.
+
 ## Managed observation simulation
 
 A separately compiled supervisor test can bind one private interval

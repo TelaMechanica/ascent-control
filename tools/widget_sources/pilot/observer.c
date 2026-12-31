@@ -220,12 +220,12 @@ static struct ac_ticket decode(const uint8_t *p) {
                             .stream = (uint32_t)load(p + 36, 4)};
 }
 
-static int interval(const struct ac_observer *o, const struct ac_interval *r) {
-  if (!o->active.request || !same(&o->active, &r->ticket))
+static int interval(const struct ac_ticket *t, const struct ac_interval *r) {
+  if (!t->request || !same(t, &r->ticket))
     return 0;
   if (r->kind == AC_ENDED)
     return !r->frame && !r->stamp && !r->target && !r->left && !r->right;
-  if (!r->frame || r->stamp < o->active.opened)
+  if (!r->frame || r->stamp < t->opened)
     return 0;
   if (r->kind == AC_SEARCHING)
     return !r->target && !r->left && !r->right;
@@ -233,7 +233,8 @@ static int interval(const struct ac_observer *o, const struct ac_interval *r) {
 }
 
 enum ac_io ac_observer_issue(struct ac_observer *o, const struct ac_ticket *t) {
-  if (!o || !o->owner || !t || !ticket(t) || (o->active.request && t->request))
+  if (!o || !o->owner || !t || !ticket(t) || o->retiring.request ||
+      (t->request && (o->active.request || t->request <= o->retired)))
     return fault(o);
   uint8_t data[REQUEST_BYTES];
   header(data, "AVQ1", t);
@@ -244,16 +245,24 @@ enum ac_io ac_observer_issue(struct ac_observer *o, const struct ac_ticket *t) {
 }
 
 enum ac_io ac_observer_next(struct ac_observer *o, struct ac_ticket *out) {
-  if (!out || !o || o->owner)
+  if (out)
+    *out = (struct ac_ticket){0};
+  if (!out || !o || o->owner || o->retiring.request)
     return fault(o);
-  *out = (struct ac_ticket){0};
   uint8_t data[REQUEST_BYTES];
   enum ac_io rc = get(o, data, sizeof data);
   if (rc != AC_READY)
     return rc;
   struct ac_ticket t = decode(data);
+  if (!memcmp(data, "AVQ2", 4)) {
+    if (!t.request || !ticket(&t) || !same(&t, &o->active))
+      return fault(o);
+    o->retiring = t;
+    o->active = (struct ac_ticket){0};
+    return AC_RESET;
+  }
   if (memcmp(data, "AVQ1", 4) || !ticket(&t) ||
-      (o->active.request && t.request))
+      (t.request && (o->active.request || t.request <= o->retired)))
     return fault(o);
   *out = o->active = t;
   return AC_READY;
@@ -261,7 +270,7 @@ enum ac_io ac_observer_next(struct ac_observer *o, struct ac_ticket *out) {
 
 enum ac_io ac_observer_publish(struct ac_observer *o,
                                const struct ac_interval *r) {
-  if (!o || o->owner || !r || !interval(o, r))
+  if (!o || o->owner || !r || !interval(&o->active, r))
     return fault(o);
   uint8_t data[REPORT_BYTES] = {0};
   header(data, "AVR1", &r->ticket);
@@ -274,14 +283,8 @@ enum ac_io ac_observer_publish(struct ac_observer *o,
   return put(o, data, sizeof data);
 }
 
-enum ac_io ac_observer_take(struct ac_observer *o, struct ac_interval *out) {
-  if (!out || !o || !o->owner)
-    return fault(o);
-  *out = (struct ac_interval){0};
-  uint8_t data[REPORT_BYTES];
-  enum ac_io rc = get(o, data, sizeof data);
-  if (rc != AC_READY)
-    return rc;
+static int parse(const uint8_t *data, const struct ac_ticket *ticket,
+                 struct ac_interval *out) {
   struct ac_interval r = {
       .ticket = decode(data),
       .frame = load(data + 40, 8),
@@ -292,8 +295,68 @@ enum ac_io ac_observer_take(struct ac_observer *o, struct ac_interval *out) {
       .kind = data[68],
   };
   if (memcmp(data, "AVR1", 4) || data[69] || data[70] || data[71] ||
-      !interval(o, &r))
-    return fault(o);
+      !interval(ticket, &r))
+    return 0;
   *out = r;
+  return 1;
+}
+
+enum ac_io ac_observer_take(struct ac_observer *o, struct ac_interval *out) {
+  if (out)
+    *out = (struct ac_interval){0};
+  if (!out || !o || !o->owner || o->retiring.request)
+    return fault(o);
+  uint8_t data[REPORT_BYTES];
+  enum ac_io rc = get(o, data, sizeof data);
+  if (rc != AC_READY)
+    return rc;
+  return parse(data, &o->active, out) ? AC_READY : fault(o);
+}
+
+enum ac_io ac_observer_revoke(struct ac_observer *o) {
+  if (!o || !o->owner || !o->active.request || o->retiring.request)
+    return fault(o);
+  uint8_t data[REQUEST_BYTES];
+  header(data, "AVQ2", &o->active);
+  o->retiring = o->active;
+  o->active = (struct ac_ticket){0};
+  o->discarded = 0;
+  return put(o, data, sizeof data);
+}
+
+static enum ac_io retired(struct ac_observer *o) {
+  o->retired = o->retiring.request;
+  o->retiring = (struct ac_ticket){0};
+  o->discarded = 0;
   return AC_READY;
+}
+
+enum ac_io ac_observer_ack(struct ac_observer *o) {
+  if (!o || o->owner || !o->retiring.request || o->active.request)
+    return fault(o);
+  uint8_t signal[REPORT_BYTES] = {0};
+  header(signal, "AVA2", &o->retiring);
+  return put(o, signal, sizeof signal) == AC_READY ? retired(o) : AC_FAULT;
+}
+
+enum ac_io ac_observer_drain(struct ac_observer *o) {
+  if (!o || !o->owner || !o->retiring.request || o->active.request)
+    return fault(o);
+  uint8_t data[REPORT_BYTES], expected[REPORT_BYTES] = {0};
+  enum ac_io rc = get(o, data, sizeof data);
+  if (rc != AC_READY)
+    return rc;
+  header(expected, "AVA2", &o->retiring);
+  if (!memcmp(expected, data, sizeof data)) {
+    /* One sequenced peer. It has no right to send anything else until
+     * the owner has issued the next distinct request. */
+    if (ac_observer_poll(o) != AC_EMPTY)
+      return fault(o);
+    return retired(o);
+  }
+  struct ac_interval ignored;
+  if (o->discarded || !parse(data, &o->retiring, &ignored))
+    return fault(o);
+  o->discarded = 1;
+  return AC_DISCARDED;
 }
