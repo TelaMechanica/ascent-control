@@ -47,6 +47,40 @@ struct ac_read_acceptance {
   uint8_t complete, length, offset;
 };
 
+/* Optional read-only framing check for a simulated owner. Positions
+ * come from an independent source. They count every nonempty read and
+ * every byte, including fragments. The epoch changes with the stream. */
+struct ac_read_position {
+  uint64_t epoch, reads, through;
+};
+
+struct ac_read_cursor {
+  struct ac_read_position position;
+  uint8_t used, length, crc;
+};
+
+enum ac_layout {
+  AC_NO_BOUNDARY,
+  AC_MANUAL_READ,
+  AC_STATUS_READ,
+  AC_CHANNEL_READ
+};
+
+struct ac_extent {
+  enum ac_layout kind;
+  uint8_t length, offset;
+};
+
+/* Anchor only at an independently known packet boundary. Never seek a
+ * marker inside data. A missing boundary is terminal until re-anchored.
+ * This check does not verify the input source, signal or authorization.
+ * Even after completion, no part of a split packet is eligible. */
+int ac_cursor_anchor(struct ac_read_cursor *cursor,
+                     const struct ac_read_position *boundary);
+struct ac_extent ac_cursor_advance(struct ac_read_cursor *cursor,
+                                   const struct ac_read_position *end,
+                                   const uint8_t *bytes, size_t size);
+
 /* For the immediate owner decision only. No shared memory or queue.
  * An extent of zero identifies the original single-packet API. */
 struct ac_pending {

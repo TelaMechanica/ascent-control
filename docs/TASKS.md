@@ -2,6 +2,12 @@
 
 ## Current continuation
 
+- Codex owns input read continuity for #3 in
+  tools/widget_sources/pilot/session.c and session.h, tests/pilot_session.c,
+  the SDK contract, status and source inventory. Derive complete-read
+  layouts from the accepted stream in the simulator. Keep fragments manual
+  and require an independent boundary after discontinuity.
+
 - Codex owns grouped input validation for #3 in
   tools/widget_sources/pilot/session.c and session.h, tests/pilot_session.c,
   the SDK contract, status and source inventory. Check an entire read

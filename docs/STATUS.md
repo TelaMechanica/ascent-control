@@ -1,5 +1,18 @@
 # Current status
 
+## Retaining an input boundary in simulation
+
+The optional [read cursor](sdk/pilot-input.md#following-a-known-boundary)
+follows actual read lengths from an independent boundary. It never
+searches a packet body or holds a pilot packet for a later decision.
+A read touching a fragment remains manual. A gap, invalid packet or
+counter mismatch requires another independent boundary.
+
+Native, sanitizer and emulated ARM64 runs passed a 7,456-window
+comparison, every single-bit change to a 54-byte group and all 25 splits
+with a corrupted channel checksum. Source and link verification remain
+separate requirements. This adds no installed component.
+
 ## Verifying grouped simulator input
 
 A valid link report beside a channel packet reached the lower decoder

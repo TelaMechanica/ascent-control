@@ -454,3 +454,36 @@ reports. A successful change replaces only the selected channel frame.
 An owner cannot confirm a whole read through the single-frame function
 or vice versa. The owner still controls final use of the bytes. This
 interface provides no I/O or receiver binding.
+
+## Following a known boundary
+
+The optional cursor lets a simulator classify one returned read without
+knowing the test layout. Only the trusted input owner may use it.
+
+1. Establish a packet boundary from the source independently. Pass its
+   position to `ac_cursor_anchor`. A new stream has a fresh nonzero epoch.
+   Its counters cover every nonempty read and every byte since the start
+   of the stream. A zero position is appropriate only for a source known
+   to start on a boundary. Attaching a reader provides no such guarantee.
+2. Pass each original read exactly once to `ac_cursor_advance`, with the
+   epoch and both cumulative counters **after** that read. Read sizes
+   must be between 1 and 64 bytes. A position jump, unsupported type,
+   invalid checksum or malformed input returns `AC_NO_BOUNDARY` and
+   invalidates the cursor. Require an independent boundary to start again.
+3. On `AC_NO_BOUNDARY` or `AC_MANUAL_READ`, cancel the session and leave
+   the entire original read unchanged. Retire the worker request. A
+   complete read containing several channel records also stays manual.
+   Both halves of a split are manual, even when another complete packet
+   shares the second read. Partial length and checksum state can identify
+   the following boundary. They cannot recover an earlier input.
+4. A lone link report returns `AC_STATUS_READ`. One complete channel
+   packet with only valid neighboring link reports returns
+   `AC_CHANNEL_READ`. Check the extent against the current delivery.
+   Only an independently authorized owner can use that length and offset
+   in the [complete-read checks](#one-verified-read-per-decision). Verify
+   the cursor still describes that delivery before confirmation.
+
+The cursor retains no pilot payload and has no access to session state.
+It cannot authenticate a stream, infer link health, change an input,
+or detect data lost before the source counts it. A valid layout does
+not remove any of the owner checks above.

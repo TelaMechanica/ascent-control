@@ -113,6 +113,93 @@ int ac_session_observe(struct ac_session *s, uint64_t now,
   return 1;
 }
 
+static uint8_t next_crc(uint8_t crc, uint8_t byte) {
+  crc ^= byte;
+  for (unsigned j = 0; j < 8; ++j)
+    crc = (uint8_t)((crc << 1) ^ ((crc & 128) ? 0xd5 : 0));
+  return crc;
+}
+
+static int position_ok(struct ac_read_position p) {
+  /* The quotient test avoids overflow near the end of the counter. */
+  return p.epoch && p.through >= p.reads &&
+         (!p.through || (p.through - 1) / AC_READ_LIMIT < p.reads);
+}
+
+int ac_cursor_anchor(struct ac_read_cursor *c,
+                     const struct ac_read_position *b) {
+  if (!c)
+    return 0;
+  struct ac_read_position p = b ? *b : (struct ac_read_position){0};
+  *c = (struct ac_read_cursor){0};
+  if (!position_ok(p))
+    return 0;
+  c->position = p;
+  return 1;
+}
+
+static struct ac_extent lost(struct ac_read_cursor *c) {
+  if (c)
+    *c = (struct ac_read_cursor){0};
+  return (struct ac_extent){.kind = AC_NO_BOUNDARY};
+}
+
+struct ac_extent ac_cursor_advance(struct ac_read_cursor *c,
+                                   const struct ac_read_position *end,
+                                   const uint8_t *bytes, size_t size) {
+  if (!c || !end || !bytes || !size || size > AC_READ_LIMIT ||
+      !position_ok(c->position) || end->epoch != c->position.epoch ||
+      end->reads <= c->position.reads || end->reads - c->position.reads != 1 ||
+      end->through <= c->position.through ||
+      end->through - c->position.through != size)
+    return lost(c);
+  if (c->used > c->position.through ||
+      (c->used < 2
+           ? c->length != 0
+           : ((c->length != 14 && c->length != 26) || c->used >= c->length)) ||
+      (c->used <= 2 && c->crc))
+    return lost(c);
+
+  unsigned manual = c->used != 0, channels = 0;
+  uint8_t offset = 0;
+  for (size_t i = 0; i < size; ++i) {
+    uint8_t byte = bytes[i];
+    if (!c->used) {
+      if (byte != 0xc8)
+        return lost(c);
+    } else if (c->used == 1) {
+      if (byte != 12 && byte != 24)
+        return lost(c);
+      c->length = (uint8_t)(byte + 2);
+    } else if (c->used == c->length - 1) {
+      if (byte != c->crc)
+        return lost(c);
+      if (c->length == 26) {
+        ++channels;
+        if (!manual)
+          offset = (uint8_t)(i + 1 - c->length);
+      }
+      c->used = c->length = c->crc = 0;
+      continue;
+    } else {
+      if (c->used == 2 && byte != (c->length == 26 ? 0x16 : 0x14))
+        return lost(c);
+      if (c->length == 14 && c->used == 5 && (!byte || byte > 100))
+        manual = 1;
+      c->crc = next_crc(c->crc, byte);
+    }
+    ++c->used;
+  }
+  c->position = *end;
+  /* The saved state contains no payload. Carry length and CRC only
+   * to find the next boundary, never to complete an earlier decision. */
+  if (manual || c->used || channels > 1 || (!channels && size != 14))
+    return (struct ac_extent){.kind = AC_MANUAL_READ};
+  return (struct ac_extent){.kind = channels ? AC_CHANNEL_READ : AC_STATUS_READ,
+                            .length = (uint8_t)size,
+                            .offset = offset};
+}
+
 /* Independent packet checks on the one-frame boundary. Never look for sync
  * inside a read. A status frame cannot supply proof of a healthy link. */
 static int packet_ok(const uint8_t *p, size_t size) {
@@ -120,11 +207,8 @@ static int packet_ok(const uint8_t *p, size_t size) {
       (size == 26 ? p[2] != 0x16 : p[2] != 0x14))
     return 0;
   uint8_t crc = 0;
-  for (size_t i = 2; i < size - 1; ++i) {
-    crc ^= p[i];
-    for (unsigned j = 0; j < 8; ++j)
-      crc = (uint8_t)((crc << 1) ^ ((crc & 128) ? 0xd5 : 0));
-  }
+  for (size_t i = 2; i < size - 1; ++i)
+    crc = next_crc(crc, p[i]);
   return crc == p[size - 1];
 }
 

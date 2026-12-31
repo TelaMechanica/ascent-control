@@ -1162,7 +1162,176 @@ static void read_cases(void) {
   CHECK(ac_session_confirm_read(NULL, 0, NULL, NULL, 0) == AC_DISABLED);
 }
 
+static const struct ac_read_position origin = {.epoch = 43};
+
+static struct ac_extent advance(struct ac_read_cursor *c, const uint8_t *data,
+                                size_t n) {
+  struct ac_read_position end = c->position;
+  ++end.reads;
+  end.through += n;
+  return ac_cursor_advance(c, &end, data, n);
+}
+
+static void boundaries(void) {
+  /* The oracle knows only the lengths and positions of generated
+   * records. It never interprets the test bytes. */
+  static const unsigned lengths[] = {14, 14, 26, 14, 14, 26, 26, 14};
+  uint8_t stream[148], copy[sizeof stream];
+  unsigned start[sizeof lengths / sizeof *lengths + 1] = {0};
+  struct batch b;
+  grouped(&b, 0, 0, HI);
+  unsigned packets = sizeof lengths / sizeof *lengths;
+  for (unsigned i = 0; i < packets; i++) {
+    start[i + 1] = start[i] + lengths[i];
+    if (lengths[i] == 14)
+      link_record(stream + start[i], 80);
+    else
+      memcpy(stream + start[i], b.bytes, 26);
+  }
+  CHECK(start[packets] == sizeof stream);
+  /* A perfectly valid nested packet still belongs to the payload. */
+  link_record(stream + start[2] + 5, 91);
+  stream[start[2] + 25] = checksum(stream + start[2] + 2, 23);
+  memcpy(copy, stream, sizeof copy);
+  unsigned windows = 0;
+  for (unsigned begin = 0; begin < sizeof stream; begin++) {
+    struct ac_read_cursor prefix;
+    CHECK(ac_cursor_anchor(&prefix, &origin));
+    for (unsigned i = 0; i < begin; i++)
+      CHECK(advance(&prefix, stream + i, 1).kind == AC_MANUAL_READ);
+    for (unsigned n = 1; n <= AC_READ_LIMIT && begin + n <= sizeof stream;
+         n++) {
+      struct ac_read_cursor c = prefix;
+      struct ac_extent got = advance(&c, stream + begin, n);
+      unsigned a = 0, z = 0, controls = 0, offset = 0;
+      while (start[a] < begin)
+        ++a;
+      while (start[z] < begin + n)
+        ++z;
+      for (unsigned i = a; i < z; i++)
+        if (lengths[i] == 26) {
+          ++controls;
+          offset = start[i] - begin;
+        }
+      enum ac_layout want = AC_MANUAL_READ;
+      if (start[a] == begin && start[z] == begin + n) {
+        if (controls == 1)
+          want = AC_CHANNEL_READ;
+        else if (!controls && z == a + 1)
+          want = AC_STATUS_READ;
+      }
+      CHECK(got.kind == want);
+      CHECK(got.length == (want == AC_MANUAL_READ ? 0 : n));
+      CHECK(got.offset == (want == AC_CHANNEL_READ ? offset : 0));
+      CHECK(c.position.through == begin + n && c.position.reads == begin + 1);
+      for (unsigned j = begin + n; j < sizeof stream; j++)
+        CHECK(advance(&c, stream + j, 1).kind == AC_MANUAL_READ);
+      CHECK(!c.used && !c.length && !c.crc);
+      CHECK(advance(&c, b.bytes, 26).kind == AC_CHANNEL_READ);
+      ++windows;
+    }
+  }
+  CHECK(windows == 7456 && !memcmp(stream, copy, sizeof stream));
+}
+
+static void cursor_faults(void) {
+  struct ac_read_cursor c = {0};
+  struct batch b;
+  grouped(&b, 1, 1, HI);
+  const struct ac_read_position end = {43, 1, 54};
+  CHECK(!ac_cursor_anchor(NULL, &origin));
+  CHECK(!ac_cursor_anchor(&c, NULL));
+  CHECK(!ac_cursor_anchor(&c, &(struct ac_read_position){0, 1, 15}));
+  CHECK(!ac_cursor_anchor(&c, &(struct ac_read_position){1, 0, 1}));
+  CHECK(!ac_cursor_anchor(&c, &(struct ac_read_position){1, 2, 1}));
+  CHECK(!ac_cursor_anchor(&c, &(struct ac_read_position){1, 1, 65}));
+  CHECK(ac_cursor_advance(NULL, &end, b.bytes, 54).kind == AC_NO_BOUNDARY);
+  CHECK(ac_cursor_advance(&c, &end, b.bytes, 54).kind == AC_NO_BOUNDARY);
+  for (unsigned n = 0; n < 12; n++) {
+    CHECK(ac_cursor_anchor(&c, &origin));
+    struct ac_read_position changed = end;
+    switch (n) {
+    case 0:
+      changed.epoch++;
+      break;
+    case 1:
+      changed.reads++;
+      break;
+    case 2:
+      changed.reads = 0;
+      break;
+    case 3:
+      changed.through++;
+      break;
+    case 4:
+      changed.through--;
+      break;
+    case 5:
+      c.used = 1;
+      break;
+    case 6:
+      c.length = 25;
+      break;
+    case 7:
+      c.crc = 1;
+      break;
+    case 8:
+      changed.through = 65;
+      break;
+    }
+    CHECK(ac_cursor_advance(&c, n == 9 ? NULL : &changed,
+                            n == 10 ? NULL : b.bytes,
+                            n == 11  ? 0
+                            : n == 8 ? 65
+                                     : 54)
+              .kind == AC_NO_BOUNDARY);
+    CHECK(!c.position.epoch && !c.used && !c.crc);
+    CHECK(ac_cursor_advance(&c, &end, b.bytes, 54).kind == AC_NO_BOUNDARY);
+  }
+  CHECK(ac_cursor_anchor(
+      &c, &(struct ac_read_position){43, UINT64_MAX, UINT64_MAX}));
+  CHECK(advance(&c, b.bytes, 54).kind == AC_NO_BOUNDARY);
+
+  for (unsigned i = 0; i < 54; i++)
+    for (unsigned bit = 0; bit < 8; bit++) {
+      CHECK(ac_cursor_anchor(&c, &origin));
+      b.bytes[i] ^= (uint8_t)(1u << bit);
+      CHECK(advance(&c, b.bytes, 54).kind == AC_NO_BOUNDARY);
+      b.bytes[i] ^= (uint8_t)(1u << bit);
+      CHECK(!c.position.epoch);
+    }
+  for (unsigned split = 1; split < 26; split++) {
+    CHECK(ac_cursor_anchor(&c, &origin));
+    uint8_t *p = b.bytes + 14;
+    CHECK(advance(&c, p, split).kind == AC_MANUAL_READ);
+    p[25] ^= 1;
+    CHECK(advance(&c, p + split, 26 - split).kind == AC_NO_BOUNDARY);
+    p[25] ^= 1;
+    CHECK(advance(&c, p, 26).kind == AC_NO_BOUNDARY);
+  }
+  CHECK(ac_cursor_anchor(&c, &origin));
+  link_record(b.bytes, 0);
+  CHECK(advance(&c, b.bytes, 54).kind == AC_MANUAL_READ);
+  link_record(b.bytes, 101);
+  CHECK(advance(&c, b.bytes, 54).kind == AC_MANUAL_READ);
+  link_record(b.bytes, 100);
+  struct ac_extent extent = advance(&c, b.bytes, 54);
+  CHECK(extent.kind == AC_CHANNEL_READ && extent.length == 54 &&
+        extent.offset == 14);
+  b.proof.length = extent.length;
+  b.proof.offset = extent.offset;
+  stage_read(&b, AC_PENDING);
+  /* The next boundary cannot validate the previous pending change. */
+  struct ac_read_position prior = c.position;
+  CHECK(ac_cursor_advance(&c, &prior, b.bytes, 54).kind == AC_NO_BOUNDARY);
+  b.proof.complete = 0;
+  refuse_change(&b);
+  released(&b.x.s);
+}
+
 int main(void) {
+  boundaries();
+  cursor_faults();
   read_cases();
   stage_cases();
   confirmation_failures();
