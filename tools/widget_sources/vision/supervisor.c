@@ -21,6 +21,9 @@ static struct {
   unsigned pwm;
   uint64_t start, instance, samples, outlines, heartbeat;
   char state[20];
+#ifdef AC_SIMULATE_MANAGED
+  int interval;
+#endif
 } child;
 
 static int recent(uint64_t now, uint64_t stamp, uint64_t limit) {
@@ -175,6 +178,12 @@ int inspect_worker(void) {
        !outlines)) {
     unlink(VISION_LEASE);
     child.pwm = 0;
+#ifdef AC_SIMULATE_MANAGED
+    /* A recent presentation can tolerate a missed heartbeat. It cannot
+     * validate a child supplying intervals to the test owner. */
+    if (child.interval)
+      return 0;
+#endif
     /* Withdraw drawing immediately. One missed heartbeat does not erase
      * the prior proof of life or extend its original expiry time. */
     return recent(vision_ms(), child.heartbeat, 1000);
@@ -259,6 +268,7 @@ int launch(int expected) {
   close(fd);
 #ifdef AC_SIMULATE_MANAGED
   ac_lab_parent(pid);
+  child.interval = ac_lab_argument() != NULL;
 #endif
   if (pid < 0)
     return 0;

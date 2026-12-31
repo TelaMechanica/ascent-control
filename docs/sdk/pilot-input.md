@@ -249,8 +249,9 @@ function must synchronously withdraw all outstanding work and finish
 using the descriptor before returning. It is called even if start fails
 partway. The supervisor closes the descriptor before signaling or
 reaping the child. A stopped child cannot regain this connection by
-continuing. A failed status inspection retires a previously active
-connection. A new launch still needs its own input authorization.
+continuing. The first failed status inspection retires an active
+connection, even while the old display heartbeat is recent. A launch
+without this channel retains its original display grace period. A new launch still needs its own input authorization.
 
 Only the synthetic test waits for an interval at startup. Do not use
 the manager polling interval or display acknowledgement as a signal

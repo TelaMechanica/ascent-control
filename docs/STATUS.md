@@ -11,6 +11,12 @@ Eight native tests passed in five repeat runs and under address and
 undefined behavior sanitizers. They exercised both profiles, ordinary
 launch, assignment and revision changes, replacement, rollback, stop,
 failed start, invalid status, exit, unload and descriptor counts.
+A ninth test exposed a flaw in `6a9a3edb`. The display heartbeat grace
+period could preserve an interval binding after an invalid report. The
+first invalid inspection now retires that binding. All nine tests passed
+with and without sanitizers. Ordinary visual launches keep their grace
+period.
+
 This change registers no runtime capability and provides no path for
 a widget to send pilot values. The test owner has to check its own
 timing and original input on every decision.

@@ -187,3 +187,26 @@ def test_child_descriptors_retired_on_each_rebind(host):
         change(h, 12, 0)
         until(lambda: len(list(slots.iterdir())) == before)
         assert phases() == ['start', 'measurement', 'stop'] * 12
+
+
+def test_bad_status_within_display_grace_retires_interval(host):
+    h = host
+    with h.running():
+        load(h)
+        change(h, 0, 8)
+        (h.runtime / 'wrong-channel').touch()
+
+        def bad_or_closed():
+            if phases()[-1] == 'stop':
+                return True
+            try:
+                return ' aux-v1 2 1500' in (h.runtime / 'status').read_text()
+            except FileNotFoundError:
+                return False
+
+        until(bad_or_closed)
+        h.tick()
+        # The previous visual report is still recent. It must not count
+        # as a new successful validation of the private test binding.
+        assert h.call()[3] == 'runtime_unavailable'
+        assert phases() == ['start', 'measurement', 'stop']
