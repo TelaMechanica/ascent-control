@@ -1,5 +1,18 @@
 # Current status
 
+## Observation timing in the pilot simulator
+
+The read-only schedule on `53819275` can drop a continuous observation
+stream when an image arrives just before expiry and the next input is
+later. The optional simulation event checks both images at their actual
+receipt boundary. It has no packet interface. Selection still starts
+on a verified input and only another verified input can be adjusted.
+
+The tests compare 8,001 receipt times, rejected updates, cancellation and
+expiry, using generated inputs. No installed feature or hardware behavior
+is implied. Review event ordering and source verification independently
+before considering any consumer of the simulation contract.
+
 ## Pilot input simulation
 
 The initial fixture assumed a current picture on the first high input.

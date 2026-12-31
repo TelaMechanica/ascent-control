@@ -68,6 +68,14 @@ struct ac_pilot {
 int ac_pilot_init(struct ac_pilot *s, const struct ac_policy *policy);
 void ac_pilot_cancel(struct ac_pilot *s);
 
+/* Optional event in the single-threaded simulator. Only after selection,
+ * the owner may report one newly received, verified observation before
+ * the next input. No bytes or pilot settings are accepted. Returns one
+ * for an updated observation. A rejected active update ends the request. */
+int ac_pilot_observe(struct ac_pilot *s, uint64_t now, uint32_t generation,
+                     int worker_verified,
+                     const struct ac_observation_sample *sample);
+
 /* Exactly one existing successful owner read. All statuses preserve length.
  * Only AC_ADJUSTED can change bytes in the private fixture buffer. */
 enum ac_decision ac_pilot_read(struct ac_pilot *s, uint64_t now,

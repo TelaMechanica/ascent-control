@@ -2,6 +2,11 @@
 
 ## Current continuation
 
+- Codex owns the observation timing experiment for #3 in the pilot
+  simulation fixture, SDK notes, synthetic tests and source manifest.
+  Verify continuity and release at both event boundaries. Keep the
+  simulation disconnected from the installed runtime.
+
 - Codex owns the simulated pilot input contract under tools/widget_sources,
   its SDK documentation and synthetic tests. Keep the owner independent
   of individual widgets and outside installed receiver builds. Include

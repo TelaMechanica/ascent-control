@@ -111,6 +111,39 @@ static int same(const struct ac_observation_sample *a,
          a->yaw == b->yaw && a->axes == b->axes;
 }
 
+static int tracking(const struct ac_observation_sample *v) {
+  return v->target && v->axes && !(v->axes & ~ALL_AXES) && v->roll >= -1000 &&
+         v->roll <= 1000 && v->yaw >= -1000 && v->yaw <= 1000 &&
+         ((v->axes & AC_ROLL) || !v->roll) && ((v->axes & AC_YAW) || !v->yaw);
+}
+
+int ac_pilot_observe(struct ac_pilot *s, uint64_t now, uint32_t generation,
+                     int worker_verified,
+                     const struct ac_observation_sample *sample) {
+  /* Only the input path can start, select or authorize an adjustment.
+   * A sender cannot claim when the owner actually received a picture. */
+  if (!s || !s->last.target)
+    return 0;
+  const struct ac_policy *p = &s->policy;
+  if (s->enabled != 1 || !valid_policy(p) || !p->axes || !p->weight ||
+      !s->seen_low || !s->high || s->starting || !generation ||
+      generation != s->generation || worker_verified != 1 || !now ||
+      now < s->clock || !fresh(now, s->high, p->max_hold) ||
+      !fresh(now, s->last_rc, p->max_input_age) ||
+      !fresh(now, s->last.stamp, p->max_frame_age) || !sample ||
+      sample->worker != p->worker || sample->kind != AC_TRACK ||
+      !tracking(sample) || sample->target != s->last.target || !sample->frame ||
+      sample->frame != s->last.frame + 1 || sample->stamp <= s->last.stamp ||
+      !fresh(now, sample->stamp, p->max_frame_age)) {
+    ac_pilot_cancel(s);
+    return 0;
+  }
+  s->last = *sample;
+  s->confirmed = 1;
+  s->clock = now;
+  return 1;
+}
+
 enum ac_decision ac_pilot_read(struct ac_pilot *s, uint64_t now,
                                const struct ac_input *input,
                                const struct ac_observation_sample *sample,
@@ -227,10 +260,7 @@ enum ac_decision ac_pilot_read(struct ac_pilot *s, uint64_t now,
   if (sample->kind == AC_WAIT || sample->stamp < s->high)
     return s->last.target ? drop(s, AC_DROPPED) : AC_WAITING;
 
-  if (!sample->target || !sample->axes || (sample->axes & ~ALL_AXES) ||
-      sample->roll < -1000 || sample->roll > 1000 || sample->yaw < -1000 ||
-      sample->yaw > 1000 || (!(sample->axes & AC_ROLL) && sample->roll) ||
-      (!(sample->axes & AC_YAW) && sample->yaw))
+  if (!tracking(sample))
     return drop(s, AC_DROPPED);
   if (!s->last.target) {
     s->last = *sample;

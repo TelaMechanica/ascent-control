@@ -54,6 +54,29 @@ not handle other protocols or mix two inputs.
   bytes. Complete link statistics may accompany a single channel vector.
   They cannot renew the pilot deadline.
 
+## Between input reads
+
+Calling `ac_pilot_read` alone retains the original timing behavior.
+A single-threaded simulator can also call `ac_pilot_observe` when its
+owner receives a new observation after selection. Pass the current owner
+clock, verified generation, worker verification and new sample. The
+clock comes from the receiver of the event. Never substitute the image
+stamp or a sender's estimate of delivery.
+
+Before selection this call does nothing. After selection it checks both
+observations at receipt, requires the same worker, target and generation
+and accepts only the next image with an increasing sample time. A failed
+active update cancels the request. A successful one can confirm the
+second image. It cannot change a packet, grant a switch transition, extend
+a pilot or hold deadline, or clear a manual override. Keep events in
+clock order. At the next input read, supply the current observation again.
+That read independently verifies freshness and the new pilot input.
+
+For example, with a 12 ms frame limit, an observation received at 11 ms
+can replace a sample captured at 0 ms. A read at 16 ms may use the
+replacement if it remains fresh. Receipt at 13 ms is too late. The
+simulator must record the real event time to tell those cases apart.
+
 Run `python -m pytest -q tests/test_pilot_contract.py` with a Linux C
 compiler. The fixture uses synthetic vectors. Its sample is checked by
 the existing desktop codec. The test supplies the trust flags directly.

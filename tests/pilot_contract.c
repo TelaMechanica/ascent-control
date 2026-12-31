@@ -552,6 +552,190 @@ static void validation(void) {
   p.soften_opposition = 2;
   CHECK(!ac_pilot_init(&s, &p));
 }
+/* All times below use the owner's clock. The prior image reaches its
+ * limit between two input reads. The new one can be accepted only when
+ * its actual arrival is observed before that limit. */
+static int held_read(struct fixture *f, uint64_t now, unsigned sw,
+                     const struct ac_observation_sample *image) {
+  uint8_t bytes[26], before[26];
+  f->ch[f->s.policy.channel - 1] = sw;
+  f->in.sequence++;
+  f->in.stamp = now;
+  pack(bytes, f->ch);
+  memcpy(before, bytes, 26);
+  enum ac_decision r = ac_pilot_read(&f->s, now, &f->in, image, bytes, 26);
+  CHECK((r == AC_ADJUSTED) == !!memcmp(bytes, before, 26));
+  unpack(f->out, bytes);
+  for (unsigned i = 0; i < 16; ++i)
+    if (i != 0 && i != 3)
+      CHECK(f->out[i] == f->ch[i]);
+  return r;
+}
+
+static void event_timing(void) {
+  struct ac_policy p = policy();
+  p.max_frame_age = 12000;
+  struct fixture f;
+  init(&f, p);
+  CHECK(!ac_pilot_observe(NULL, 1, 1, 1, NULL));
+  CHECK(!ac_pilot_observe(&f.s, 1000, 7, 1, &f.obs));
+  CHECK(checked(&f, 172) == AC_OFF);
+  CHECK(!ac_pilot_observe(&f.s, f.in.stamp, 7, 1, &f.obs));
+  CHECK(checked(&f, 1811) == AC_SELECTED);
+  CHECK(!f.s.confirmed);
+  uint64_t t = f.in.stamp;
+  struct ac_observation_sample next = f.obs;
+  next.frame++;
+  next.stamp = t + 8000;
+  CHECK(held_read(&f, t + 8000, 1811, &f.obs) == AC_SELECTED);
+  struct fixture saved = f;
+  CHECK(held_read(&f, t + 16000, 1811, &next) == AC_DROPPED);
+  for (unsigned dt = 8000; dt <= 16000; ++dt) {
+    f = saved;
+    int ok = ac_pilot_observe(&f.s, t + dt, 7, 1, &next);
+    CHECK(ok == (dt <= 12000));
+    CHECK(f.s.last_rc == t + 8000);
+    CHECK(f.s.sequence == saved.s.sequence);
+    CHECK(f.s.stamp == saved.s.stamp);
+    CHECK(!memcmp(&saved.ch, &f.ch, sizeof f.ch));
+    CHECK(!memcmp(&saved.out, &f.out, sizeof f.out));
+    int status = held_read(&f, t + 16000, 1811, &next);
+    CHECK(status == (ok ? AC_ADJUSTED : AC_NEED_LOW));
+    if (ok)
+      CHECK(f.out[0] == 876 && f.out[3] == 1100);
+  }
+  for (unsigned fault = 0; fault < 25; ++fault) {
+    f = saved;
+    struct ac_observation_sample bad = next;
+    unsigned gen = 7, verified = 1;
+    uint64_t when = t + 10000;
+    switch (fault) {
+    case 0:
+      gen++;
+      break;
+    case 1:
+      gen = 0;
+      break;
+    case 2:
+      verified = 0;
+      break;
+    case 3:
+      verified = 2;
+      break;
+    case 4:
+      bad.worker++;
+      break;
+    case 5:
+      bad.kind = AC_RELEASE;
+      break;
+    case 6:
+      bad.kind = AC_WAIT;
+      break;
+    case 7:
+      bad.kind = AC_STARTING;
+      break;
+    case 8:
+      bad.target++;
+      break;
+    case 9:
+      bad.axes = 0;
+      break;
+    case 10:
+      bad.axes = 5;
+      break;
+    case 11:
+      bad.roll = 1001;
+      break;
+    case 12:
+      bad.yaw = -1001;
+      break;
+    case 13:
+      bad.axes = AC_YAW;
+      break;
+    case 14:
+      bad.axes = AC_ROLL;
+      break;
+    case 15:
+      bad.frame = 0;
+      break;
+    case 16:
+      bad.frame--;
+      break;
+    case 17:
+      bad.frame++;
+      break;
+    case 18:
+      bad.stamp = t;
+      break;
+    case 19:
+      bad.stamp = when + 1;
+      break;
+    case 20:
+      when = t + 7999;
+      bad.stamp = t + 5000;
+      break;
+    case 21:
+      f.s.policy.max_input_age = 1000;
+      break;
+    case 22:
+      f.s.policy.weight = 0;
+      break;
+    case 23:
+      f.s.high = 0;
+      break;
+    }
+    CHECK(!ac_pilot_observe(&f.s, when, gen, verified,
+                            fault == 24 ? NULL : &bad));
+    CHECK(!f.s.confirmed && !f.s.seen_low && !f.s.last.target);
+    CHECK(held_read(&f, t + 16000, 1811, &next) ==
+          (fault == 22 ? AC_DISABLED : AC_NEED_LOW));
+  }
+  /* Refresh has no authority over a new read. Exercise low, mid, manual
+   * override, changed same-frame content and expiration after the event. */
+  for (unsigned fault = 0; fault < 6; ++fault) {
+    f = saved;
+    CHECK(ac_pilot_observe(&f.s, t + 10000, 7, 1, &next));
+    struct ac_observation_sample changed = next;
+    if (fault == 2)
+      changed.roll++;
+    if (fault == 3)
+      f.in.cancel = 1;
+    if (fault == 4)
+      f.ch[0] = f.ch[3] = 1811;
+    int status = held_read(&f, t + (fault == 5 ? 20001 : 16000),
+                           fault == 0   ? 172
+                           : fault == 1 ? 992
+                                        : 1811,
+                           &changed);
+    CHECK(status == (fault == 0 ? AC_OFF : fault == 1 ? AC_TRAIN : AC_DROPPED));
+    CHECK(!f.s.confirmed && !f.s.last.target);
+  }
+  f = saved;
+  f.s.manual_axes = AC_ROLL;
+  CHECK(ac_pilot_observe(&f.s, t + 10000, 7, 1, &next));
+  CHECK(held_read(&f, t + 16000, 1811, &next) == AC_ADJUSTED);
+  CHECK(f.out[0] == f.ch[0] && f.out[3] == 1100);
+
+  /* Valid images can renew neither the input nor the request. */
+  for (unsigned limited = 0; limited < 2; limited++) {
+    struct ac_policy bounded = p;
+    if (limited)
+      bounded.max_hold = bounded.max_input_age = 24000;
+    init(&f, bounded);
+    CHECK(checked(&f, 172) == AC_OFF);
+    CHECK(checked(&f, 1811) == AC_SELECTED);
+    uint64_t begin = f.in.stamp;
+    if (limited)
+      CHECK(held_read(&f, begin + 8000, 1811, &f.obs) == AC_SELECTED);
+    for (unsigned i = 1; i <= 4; ++i) {
+      f.obs.stamp = begin + 8000 * i;
+      f.obs.frame++;
+      CHECK(ac_pilot_observe(&f.s, f.obs.stamp, 7, 1, &f.obs) == (i < 4));
+    }
+    CHECK(!f.s.seen_low && !f.s.last.target);
+  }
+}
+
 int main(void) {
   validation();
   all_choices();
@@ -560,6 +744,7 @@ int main(void) {
   boundaries();
   expiry();
   first_frame();
+  event_timing();
   /* Fixed synthetic result for a second, independent packet decoder. */
   struct fixture demo;
   ready(&demo, policy());
