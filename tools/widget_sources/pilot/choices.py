@@ -1,6 +1,6 @@
-"""Test-only client for one supervised launch. No receiver transport.
+"""Settings client for a supervised launch. No receiver transport.
 
-The caller supplies an already bound, authenticated simulator exchange.
+The caller supplies an already bound, authenticated exchange.
 Only the trusted host chooses the eligible package, selector and limits.
 """
 
@@ -10,7 +10,7 @@ import re
 
 def _require(ok):
     if not ok:
-        raise ValueError("Unverified simulator preferences")
+        raise ValueError("Unverified launch preferences")
 
 
 def _number(value, low, high):
@@ -65,11 +65,28 @@ def _parse(binding, raw):
 
 
 def read(exchange, binding):
+    return _read(exchange, binding, 'sim-read')
+
+
+def read_managed(exchange, binding):
+    """Read one active launch using the trusted host management path."""
+    return _read(exchange, binding, 'input-read')
+
+
+def _read(exchange, binding, action):
     _require(type(binding) is Binding)
-    return _parse(binding, exchange((binding.widget, binding.profile, 'sim-read', binding.version)))
+    return _parse(binding, exchange((binding.widget, binding.profile, action, binding.version)))
 
 
 def apply(exchange, expected, *, roll, yaw, weight):
+    return _apply(exchange, expected, roll, yaw, weight, read, 'sim-choose')
+
+
+def apply_managed(exchange, expected, *, roll, yaw, weight):
+    return _apply(exchange, expected, roll, yaw, weight, read_managed, 'input-set')
+
+
+def _apply(exchange, expected, roll, yaw, weight, inspect, action):
     """Check the launch before a single change and verify it independently.
 
     An exception leaves the result unknown. Never repeat a write on a lost
@@ -79,11 +96,11 @@ def apply(exchange, expected, *, roll, yaw, weight):
     _number(weight, 0, 100)
     binding = expected.binding
     axes = int(roll) | (int(yaw) << 1)
-    _require(read(exchange, binding) == expected)
-    request = (binding.widget, binding.profile, 'sim-choose', binding.version,
+    _require(inspect(exchange, binding) == expected)
+    request = (binding.widget, binding.profile, action, binding.version,
                str(binding.revision), str(binding.channel), str(expected.nonce),
                str(axes), str(weight))
     returned = _parse(binding, exchange(request))
     _require(returned.nonce != expected.nonce and returned.axes == axes and returned.weight == weight)
-    _require(read(exchange, binding) == returned)
+    _require(inspect(exchange, binding) == returned)
     return returned

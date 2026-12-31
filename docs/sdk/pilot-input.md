@@ -1,9 +1,10 @@
-# Side input owner simulation
+# Managed side input
 
-The public release has no pilot input capability for widgets. The visual
-service can observe an approved switch. It never opens a control endpoint.
-The C contract in `tools/widget_sources/pilot` is compiled only by tests.
-No installer, service, manifest or capability registry enables this code.
+The standard visual service observes an approved switch. The released
+widget SDK grants no pilot input capability. An application building
+the [opt-in supervisor](#opt-in-supervisor) must own the input, approve
+the worker and supply the binding. The standard builder and installer
+omit it. The simulation interfaces remain available for testing.
 
 ## Boundary
 
@@ -518,3 +519,51 @@ result consumes no input. EOF, other errors, a lost boundary or failed
 inspection detach the owner. Detach before a worker, binding or settings
 change. Reading remains available without an active owner. These calls
 provide no source of their own or widget transport.
+
+## Opt-in supervisor
+
+A trusted host can build the visual manager with `AC_MANAGED_INPUT`,
+`pilot/host.c`, `managed.c`, `observer.c` and `exchange.c`. This option
+excludes the simulation switches. Supply a new zeroed `ac_exchange` in
+private memory shared only by the two trusted owners. Use the same ABI
+and monotonic clock for both. Do not expose the allocation to a widget.
+
+1. Before `ac_managed_main` serves requests, call `ac_host_register`
+   with the exchange, approved worker hash, permitted selectors and
+   local clock. The supervisor verifies the launch. The child receives
+   a private observation descriptor. No control bytes travel on it.
+2. Use `read_managed` and `apply_managed` from `pilot/choices.py` on the
+   authenticated management path. The settings include a roll bit, a yaw
+   bit and one percentage. A change requires the active profile, worker,
+   switch revision and launch nonce. It stops the old worker and verifies
+   new settings independently. Restart and reassignment default to zero.
+3. On the input side, use `ac_exchange_load` and match every assignment
+   field against the approved route. Confirm the heartbeat and version
+   at use. The caller must withdraw on any missed event, unverified
+   snapshot or changed identity. Issue a ticket with
+   `ac_exchange_select` only for an authorized request. Cancel locally
+   before publishing a null ticket. The supervisor orders any new grant
+   after acknowledgement of the old reset. A worker fault ends the link.
+4. Consume the four-entry interval history in order, once per row.
+   A timed receipt is stamped by the supervisor after validation. It
+   cannot renew the image clock. Recheck the acquisition time against
+   current time before using a proposed change.
+
+### Source timing
+
+`ac_stream_record` validates the original bytes against an independently
+established boundary and cumulative counts. Its timestamps refer to the
+local serial stream. Its link evidence is the most recent valid positive
+uplink report. It cannot verify a transmitter, cut-on-loss configuration,
+applied route, queued input age or remote receipt. The owner must verify
+the active source separately. The optional `max_signal_age` is bounded
+by 125 ms and the hold limit. Zero uses the input deadline. Never
+update the signal timestamp from repeated channel data. The input
+deadline remains independent.
+
+Use `ac_stream_track` before any delivery to restrict change detection
+to the selector and chosen axes. A payload difference or repetition
+alone cannot prove a remote update. A delayed sample entirely within an
+earlier release interval stays manual without moving that interval.
+No default settings, callback, installation or forwarding mechanism is
+supplied for a physical receiver. Rebuild both sides after header changes.

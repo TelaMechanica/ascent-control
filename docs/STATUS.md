@@ -1,5 +1,20 @@
 # Current status
 
+## Opt-in managed input supervisor
+
+Built on the accepted-read owner in `02deee2f` (#92). A separately
+compiled [supervisor](sdk/pilot-input.md#opt-in-supervisor) now checks
+the approved worker, selector, axes and shared percentage. The original
+reader stays independent. Settings changes, loss and teardown retire the
+old selection. The default visual build has no input actions.
+
+Native tests exercise launch, checked readback, restart, stale settings,
+withdrawal and worker exit. Native and emulated ARM64 checks agree on
+synthetic serial deliveries. The tests exposed a heartbeat surviving
+counter exhaustion and a rolling cancellation deadline. Both were fixed.
+The host still needs an authorized source and verified handoff before
+physical testing. No receiver was changed.
+
 ## Returning one accepted input
 
 The [input owner](sdk/pilot-input.md#returning-the-current-read) can

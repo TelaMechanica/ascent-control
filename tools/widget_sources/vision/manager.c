@@ -4,7 +4,10 @@
  */
 #define _GNU_SOURCE
 #include "service.h"
-#ifdef AC_SIMULATE_CHOICES
+#ifdef AC_MANAGED_INPUT
+#include "host.h"
+#endif
+#if defined(AC_SIMULATE_CHOICES) || defined(AC_MANAGED_INPUT)
 #include "managed.h"
 #endif
 #include <errno.h>
@@ -33,14 +36,14 @@ static const char *const actions[] = {"status", "install", "update", "rollback",
 struct request {
   int32_t v, profile, action, wanted, current, pending;
   uint32_t revision, channel;
-#ifdef AC_SIMULATE_CHOICES
+#if defined(AC_SIMULATE_CHOICES) || defined(AC_MANAGED_INPUT)
   uint64_t nonce;
   uint32_t axes, weight;
 #endif
 };
-#ifdef AC_SIMULATE_CHOICES
+#if defined(AC_SIMULATE_CHOICES) || defined(AC_MANAGED_INPUT)
 enum { READ_CHOICES = SELECTOR + 1, APPLY_CHOICES };
-_Static_assert(sizeof(struct request) == 48, "test request layout");
+_Static_assert(sizeof(struct request) == 48, "managed request layout");
 #else
 _Static_assert(sizeof(struct request) == 32, "local request layout");
 #endif
@@ -56,7 +59,7 @@ static int valid(const struct request *r) {
       r->current < -1 || r->pending < -1 || r->wanted >= (int)release_count ||
       r->current >= (int)release_count || r->pending >= (int)release_count)
     return 0;
-#ifdef AC_SIMULATE_CHOICES
+#if defined(AC_SIMULATE_CHOICES) || defined(AC_MANAGED_INPUT)
   if (r->action == APPLY_CHOICES || r->action == READ_CHOICES) {
     if (r->current < 0 || r->current != r->wanted || r->pending != -1)
       return 0;
@@ -262,14 +265,14 @@ static int change(struct transfer *stream, const struct request *r) {
   return 0;
 }
 
-#ifdef AC_SIMULATE_CHOICES
+#if defined(AC_SIMULATE_CHOICES) || defined(AC_MANAGED_INPUT)
 static int restart_for_choice(int index) {
   return stop_worker() && display_ready() && check_store(0) &&
          current_index(ACTIVE) == index && current_index(STAGED) == -1 &&
          launch(index);
 }
 
-static int test_choices(const struct request *r, const char *profile, char *out) {
+static int input_choices(const struct request *r, const char *profile, char *out) {
   struct switch_config selected;
   const char *sha = releases[r->current].sha;
   if (!display_ready() || !check_store(0) || hidden() < 0 ||
@@ -278,14 +281,14 @@ static int test_choices(const struct request *r, const char *profile, char *out)
       !read_switch(r->current, &selected) || !selected.channel)
     return 0;
   if (r->action == APPLY_CHOICES) {
-    struct ac_lab_choices wanted = {r->nonce, r->revision, r->channel, r->axes,
+    struct ac_managed_choices wanted = {r->nonce, r->revision, r->channel, r->axes,
                                     r->weight};
     if (r->revision != selected.revision || r->channel != selected.channel ||
-        !ac_lab_apply(sha, &wanted, r->current, restart_for_choice))
+        !ac_managed_apply(sha, &wanted, r->current, restart_for_choice))
       return 0;
   }
-  struct ac_lab_choices got;
-  if (!display_ready() || !inspect_worker() || !ac_lab_read(sha, &got) ||
+  struct ac_managed_choices got;
+  if (!display_ready() || !inspect_worker() || !ac_managed_read(sha, &got) ||
       got.revision != selected.revision || got.channel != selected.channel)
     return 0;
   int n = snprintf(out, MAX_REPLY, "choices-v1 %s %s %s %u %u %llu %u %u\n",
@@ -310,9 +313,9 @@ static void handle(int fd, const char *profile) {
   if (!valid(&r) || r.profile != target(profile) ||
       (!upload(r.action) && receive(&request, &extra, 1) != 0))
     return;
-#ifdef AC_SIMULATE_CHOICES
+#if defined(AC_SIMULATE_CHOICES) || defined(AC_MANAGED_INPUT)
   if (r.action == READ_CHOICES || r.action == APPLY_CHOICES) {
-    if (test_choices(&r, profile, response))
+    if (input_choices(&r, profile, response))
       write_all(fd, response, strlen(response));
     return;
   }
@@ -354,7 +357,24 @@ static int serve(int listener, const char *profile) {
                      : -1;
   struct pollfd event = {.fd = listener, .events = POLLIN};
   int rc = 0;
+#ifdef AC_MANAGED_INPUT
+  uint64_t inspect_at = 0;
+#endif
   while (!closing) {
+#ifdef AC_MANAGED_INPUT
+    if (!ac_host_service()) {
+      ac_managed_detach();
+      rc = 1;
+      break;
+    }
+    uint64_t now = vision_ms();
+    if (!now) {
+      rc = 1;
+      break;
+    }
+    if (now >= inspect_at) {
+      inspect_at = now + 100;
+#endif
     int enabled = strcmp(display_state(), "missing") != 0;
     if (selected >= 0 && enabled) {
       if (check_store(0) && current_index(STAGED) == -1)
@@ -363,7 +383,14 @@ static int serve(int listener, const char *profile) {
     }
     if (running_release() >= 0 && (!enabled || !inspect_worker()))
       stop_worker();
+#ifdef AC_MANAGED_INPUT
+    }
+    /* Keep observation handling separate from the slower status files.
+     * A blocked management request cannot extend the input owner's lease. */
+    int ready = poll(&event, 1, 2);
+#else
     int ready = poll(&event, 1, 200);
+#endif
     if (!ready || (ready < 0 && errno == EINTR))
       continue;
     if (ready < 0 || !(event.revents & POLLIN)) {
@@ -381,6 +408,9 @@ static int serve(int listener, const char *profile) {
       handle(fd, profile);
     close(fd);
   }
+#ifdef AC_MANAGED_INPUT
+  ac_host_withdraw();
+#endif
   if (!stop_worker())
     rc = 1;
   unlink(VISION_SOCKET);
@@ -431,11 +461,15 @@ static int number(const char *s, uint32_t *value) {
   return 1;
 }
 
-#ifdef AC_SIMULATE_CHOICES
+#if defined(AC_SIMULATE_CHOICES) || defined(AC_MANAGED_INPUT)
 static int choice_call(int fd, int argc, char **argv) {
   int change = argc == 10;
-  if (strcmp(argv[1], VISION_WIDGET) ||
-      strcmp(argv[3], change ? "sim-choose" : "sim-read"))
+#ifdef AC_MANAGED_INPUT
+  const char *action = change ? "input-set" : "input-read";
+#else
+  const char *action = change ? "sim-choose" : "sim-read";
+#endif
+  if (strcmp(argv[1], VISION_WIDGET) || strcmp(argv[3], action))
     return 2;
   struct request r = {.v = 1,
                       .profile = target(argv[2]),
@@ -459,11 +493,15 @@ static int choice_call(int fd, int argc, char **argv) {
 }
 #endif
 
+#ifdef AC_MANAGED_INPUT
+int ac_managed_main(int argc, char **argv) {
+#else
 int main(int argc, char **argv) {
+#endif
   umask(077);
   signal(SIGPIPE, SIG_IGN);
   if (!(argc == 3 || argc == 7 || argc == 9
-#ifdef AC_SIMULATE_CHOICES
+#if defined(AC_SIMULATE_CHOICES) || defined(AC_MANAGED_INPUT)
         || argc == 5 || argc == 10
 #endif
         ) || !target(argv[2]))
@@ -472,7 +510,7 @@ int main(int argc, char **argv) {
   if (fd < 0)
     return 1;
   int result = 2;
-#ifdef AC_SIMULATE_CHOICES
+#if defined(AC_SIMULATE_CHOICES) || defined(AC_MANAGED_INPUT)
   if (argc == 5 || argc == 10)
     result = choice_call(fd, argc, argv);
 #endif

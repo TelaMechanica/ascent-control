@@ -43,6 +43,9 @@ struct ac_policy {
    * the reachable PWM outside an independently verified neutral band.
    * Neither mode may exceed the weighted packed tick cap. */
   uint8_t scale;
+  /* Optional bound on independent signal evidence for a slower source.
+   * Zero keeps the input deadline. Never renew on a channel delivery. */
+  uint32_t max_signal_age;
 };
 
 struct ac_input {

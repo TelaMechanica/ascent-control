@@ -17,6 +17,7 @@ static int valid_policy(const struct ac_policy *p) {
          p->low_us < 1500 && p->high_us > 1500 && p->high_us <= 2120 &&
          p->roll_deadband_us < (p->manual_override * 5u) / 8u &&
          p->yaw_deadband_us < (p->manual_override * 5u) / 8u &&
+         p->max_signal_age <= 125000 && p->max_signal_age <= p->max_hold &&
          p->max_input_age && p->max_frame_age && p->max_hold &&
          p->max_start_wait <= p->max_input_age &&
          p->max_input_age <= p->max_hold && p->max_frame_age <= p->max_hold;

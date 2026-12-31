@@ -2,7 +2,7 @@
 #define _GNU_SOURCE
 #include "service.h"
 #include "vision.h"
-#ifdef AC_SIMULATE_MANAGED
+#if defined(AC_SIMULATE_MANAGED) || defined(AC_MANAGED_INPUT)
 #include "managed.h"
 #endif
 #include <errno.h>
@@ -21,7 +21,7 @@ static struct {
   unsigned pwm;
   uint64_t start, instance, samples, outlines, heartbeat;
   char state[20];
-#ifdef AC_SIMULATE_MANAGED
+#if defined(AC_SIMULATE_MANAGED) || defined(AC_MANAGED_INPUT)
   int interval;
 #endif
 } child;
@@ -84,8 +84,8 @@ static int valid_state(const char *s) {
 static int exited(void) {
   if (!child.pid)
     return 1;
-#ifdef AC_SIMULATE_MANAGED
-  if (!ac_lab_before_reap(child.pid))
+#if defined(AC_SIMULATE_MANAGED) || defined(AC_MANAGED_INPUT)
+  if (!ac_managed_before_reap(child.pid))
     return 0;
 #endif
   int status;
@@ -101,8 +101,8 @@ static int exited(void) {
 int running_release(void) { return exited() ? -1 : child.release; }
 
 int stop_worker(void) {
-#ifdef AC_SIMULATE_MANAGED
-  ac_lab_detach();
+#if defined(AC_SIMULATE_MANAGED) || defined(AC_MANAGED_INPUT)
+  ac_managed_detach();
 #endif
   unlink(VISION_LEASE);
   if (exited())
@@ -139,7 +139,7 @@ static int switch_report(const char *s, unsigned *pwm) {
   return 1;
 }
 
-#ifdef AC_SIMULATE_MANAGED
+#if defined(AC_SIMULATE_MANAGED) || defined(AC_MANAGED_INPUT)
 static int inspect_status(void) {
 #else
 int inspect_worker(void) {
@@ -178,9 +178,9 @@ int inspect_worker(void) {
        !outlines)) {
     unlink(VISION_LEASE);
     child.pwm = 0;
-#ifdef AC_SIMULATE_MANAGED
+#if defined(AC_SIMULATE_MANAGED) || defined(AC_MANAGED_INPUT)
     /* A recent presentation can tolerate a missed heartbeat. It cannot
-     * validate a child supplying intervals to the test owner. */
+     * validate a child supplying intervals to the input owner. */
     if (child.interval)
       return 0;
 #endif
@@ -210,11 +210,11 @@ int inspect_worker(void) {
   return 1;
 }
 
-#ifdef AC_SIMULATE_MANAGED
+#if defined(AC_SIMULATE_MANAGED) || defined(AC_MANAGED_INPUT)
 int inspect_worker(void) {
   int ok = inspect_status();
   if (!ok && child.instance)
-    ac_lab_detach();
+    ac_managed_detach();
   return ok;
 }
 #endif
@@ -238,8 +238,8 @@ int launch(int expected) {
     close(fd);
     return 0;
   }
-#ifdef AC_SIMULATE_MANAGED
-  if (!ac_lab_prepare(releases[expected].sha, selector.revision,
+#if defined(AC_SIMULATE_MANAGED) || defined(AC_MANAGED_INPUT)
+  if (!ac_managed_prepare(releases[expected].sha, selector.revision,
                       selector.channel)) {
     close(fd);
     return 0;
@@ -250,10 +250,10 @@ int launch(int expected) {
   child.start = vision_ms();
   pid_t pid = fork();
   if (!pid) {
-#ifdef AC_SIMULATE_MANAGED
+#if defined(AC_SIMULATE_MANAGED) || defined(AC_MANAGED_INPUT)
     char *argv[] = {"worker", "observe", enabled ? channel : NULL,
-                    ac_lab_argument(), NULL};
-    if (!ac_lab_inherit())
+                    ac_managed_argument(), NULL};
+    if (!ac_managed_inherit())
       _exit(2);
 #else
     char *argv[] = {"worker", "observe", enabled ? channel : NULL, NULL};
@@ -266,9 +266,9 @@ int launch(int expected) {
     _exit(3);
   }
   close(fd);
-#ifdef AC_SIMULATE_MANAGED
-  ac_lab_parent(pid);
-  child.interval = ac_lab_argument() != NULL;
+#if defined(AC_SIMULATE_MANAGED) || defined(AC_MANAGED_INPUT)
+  ac_managed_parent(pid);
+  child.interval = ac_managed_argument() != NULL;
 #endif
   if (pid < 0)
     return 0;
@@ -277,8 +277,8 @@ int launch(int expected) {
   child.selector = selector;
   for (int i = 0; i < 100 && !exited(); ++i) {
     if (inspect_worker()) {
-#ifdef AC_SIMULATE_MANAGED
-      if (!ac_lab_ready(child.pid, child.instance))
+#if defined(AC_SIMULATE_MANAGED) || defined(AC_MANAGED_INPUT)
+      if (!ac_managed_ready(child.pid, child.instance))
         break;
 #endif
       return 1;

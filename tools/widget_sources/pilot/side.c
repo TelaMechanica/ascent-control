@@ -101,10 +101,11 @@ enum ac_decision ac_side_read(struct ac_side *side, uint8_t *bytes,
   uint32_t age = session->pilot.policy.max_input_age;
   if (side->status_age && !recent(a.now, stamp, side->status_age))
     a.current.delivery.signal = AC_UNKNOWN;
+  int prior = e.kind == AC_CHANNEL_READ && a.origin <= session->released;
   if (e.kind == AC_CHANNEL_READ &&
       (!recent(a.now, a.origin, age) ||
        a.origin > a.current.delivery.captured || a.origin < side->last_origin ||
-       a.origin <= session->released))
+       (prior && (session->pilot.seen_low || previous))))
     a.current.delivery.signal = AC_UNKNOWN;
   struct ac_read_acceptance accepted = {.selected = a.current,
                                         .complete = e.kind == AC_CHANNEL_READ ||
@@ -115,6 +116,21 @@ enum ac_decision ac_side_read(struct ac_side *side, uint8_t *bytes,
       ac_session_stage_read(session, a.now, &accepted, bytes, size);
   if (!session->binding.instance)
     return stop(side);
+  /* A valid delivery whose earliest possible update precedes release
+   * is manual. It cannot contribute LOW. Preserve the original release
+   * instant rather than moving it forward on every delayed delivery.
+   * Only independently verified status survives this check. */
+  if (prior && decision != AC_DROPPED) {
+    if (decision == AC_PENDING || session->request)
+      return stop(side);
+    ac_pilot_cancel(&session->pilot);
+    if (side->status_age)
+      side->last_status = stamp;
+    side->last_origin = a.origin;
+    side->high_origin = 0;
+    side->busy = 0;
+    return AC_DROPPED;
+  }
   if (e.kind == AC_CHANNEL_READ && decision != AC_DROPPED) {
     if (!previous && session->request) {
       if (a.origin <= side->last_origin) {

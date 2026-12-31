@@ -2,6 +2,11 @@
 
 ## Current continuation
 
+- Codex owns the opt-in managed input host for #3, its integration in
+  tools/widget_sources/vision and pilot, host tests, SDK documentation,
+  status and source inventory. Keep passive installs unchanged. Bind a
+  supervised observer to the owner of the current accepted input.
+
 - Codex owns the side input owner for #3 in tools/widget_sources/pilot,
   its native tests, SDK documentation, status and source inventory.
   Consume each accepted read once, confirm any change locally before

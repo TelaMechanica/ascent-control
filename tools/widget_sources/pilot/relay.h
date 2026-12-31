@@ -16,7 +16,7 @@ struct ac_relay {
  * Both private descriptors are borrowed. The manager must keep exclusive
  * use of the pair and its unreaped child until the relay has stopped. */
 int ac_relay_start(struct ac_relay *r, int parent_fd,
-                   const struct ac_lab_launch *launch);
+                   const struct ac_managed_launch *launch);
 
 /* Do at most one bounded operation. Returns one while healthy, zero on a
  * terminal fault or withdrawal. No waiting for a response. On failure,

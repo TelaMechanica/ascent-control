@@ -7,7 +7,7 @@ static int fail(struct ac_relay *r) {
 }
 
 int ac_relay_start(struct ac_relay *r, int parent_fd,
-                   const struct ac_lab_launch *v) {
+                   const struct ac_managed_launch *v) {
   if (!r || !v || parent_fd < 3 || v->fd < 3 || v->fd == parent_fd ||
       !v->generation || !v->revision || !v->instance || v->channel < 5 ||
       v->channel > 16 || v->pid <= 1)

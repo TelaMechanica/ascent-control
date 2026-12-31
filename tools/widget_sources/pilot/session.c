@@ -5,6 +5,10 @@ static int fresh(uint64_t now, uint64_t stamp, uint32_t limit) {
   return stamp && stamp <= now && now - stamp <= limit;
 }
 
+static uint32_t signal_window(const struct ac_policy *p) {
+  return p->max_signal_age ? p->max_signal_age : p->max_input_age;
+}
+
 int ac_session_open(struct ac_session *s, const struct ac_binding *binding,
                     const struct ac_policy *policy) {
   if (!s)
@@ -59,7 +63,7 @@ void ac_session_tick(struct ac_session *s, uint64_t now) {
     return;
   const struct ac_policy *p = &s->pilot.policy;
   if (!fresh(now, s->pilot.last_rc, p->max_input_age) ||
-      !fresh(now, s->signal_checked, p->max_input_age) ||
+      !fresh(now, s->signal_checked, signal_window(p)) ||
       (s->request && !fresh(now, s->pilot.high, p->max_hold)) ||
       (s->pilot.starting && !fresh(now, s->pilot.high, p->max_start_wait)) ||
       (s->picture.frame && !fresh(now, s->picture.stamp, p->max_frame_age)))
@@ -266,7 +270,7 @@ enum ac_decision ac_session_frame(struct ac_session *s, uint64_t now,
   s->sequence = d->sequence;
   s->captured = d->captured;
   if (d->signal != AC_HEALTHY || d->signal_checked < s->signal_checked ||
-      !fresh(now, d->signal_checked, p->max_input_age) ||
+      !fresh(now, d->signal_checked, signal_window(p)) ||
       !packet_ok(packet, size) ||
       (size == 14 && (!packet[5] || packet[5] > 100)))
     return reject(s);
@@ -442,7 +446,7 @@ static enum ac_decision confirm(struct ac_session *s, uint64_t now,
   if (current->single != 1 || d->sequence != s->sequence ||
       d->captured != s->captured || d->signal != AC_HEALTHY ||
       d->signal_checked < s->signal_checked ||
-      !fresh(now, d->signal_checked, s->pilot.policy.max_input_age) ||
+      !fresh(now, d->signal_checked, signal_window(&s->pilot.policy)) ||
       !s->request || !s->pilot.confirmed || !packet ||
       memcmp(packet, pending.original, size) ||
       !allowed(&s->pilot, packet + pending.offset, pending.trial))
