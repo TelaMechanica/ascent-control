@@ -21,7 +21,8 @@ enum ac_decision {
   AC_SELECTED,
   AC_UNCHANGED,
   AC_ADJUSTED,
-  AC_DROPPED
+  AC_DROPPED,
+  AC_PENDING /* A staged change has no effect until owner confirmation. */
 };
 
 /* Owner-only data. Channel numbering starts at one. Times use monotonic

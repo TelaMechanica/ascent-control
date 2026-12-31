@@ -32,6 +32,7 @@ void ac_session_close(struct ac_session *s) {
 void ac_session_cancel(struct ac_session *s) {
   if (!s)
     return;
+  s->pending = (struct ac_pending){0};
   s->released = s->clock;
   ac_pilot_cancel(&s->pilot);
   s->picture = (struct ac_observation_sample){0};
@@ -50,6 +51,7 @@ void ac_session_tick(struct ac_session *s, uint64_t now) {
     ac_session_close(s);
     return;
   }
+  s->pending = (struct ac_pending){0};
   s->clock = now;
   /* Idle polls are not new withdrawals. Advancing the release time
    * every poll could prevent even a fresh low from ever qualifying. */
@@ -233,4 +235,80 @@ enum ac_decision ac_session_frame(struct ac_session *s, uint64_t now,
     memcpy(packet, trial, size);
   }
   return result;
+}
+
+static int same_owner(const struct ac_session *s,
+                      const struct ac_acceptance *current) {
+  if (!current)
+    return 0;
+  const struct ac_binding *b = &s->binding, *v = &current->binding;
+  const struct ac_policy *p = &s->pilot.policy;
+  return v->instance == b->instance && v->source == b->source &&
+         v->generation == b->generation && v->revision == b->revision &&
+         v->feed == b->feed && !memcmp(v->map, b->map, sizeof b->map) &&
+         current->worker == p->worker && current->channel == p->channel &&
+         current->axes == p->axes && current->weight == p->weight;
+}
+
+enum ac_decision ac_session_stage(struct ac_session *s, uint64_t now,
+                                  const struct ac_acceptance *current,
+                                  const uint8_t *packet, size_t size) {
+  ac_session_tick(s, now);
+  if (!s || !s->binding.instance)
+    return AC_DISABLED;
+  if (!same_owner(s, current)) {
+    ac_session_close(s);
+    return AC_DROPPED;
+  }
+  if (current->single != 1 || !packet || (size != 14 && size != 26))
+    return reject(s);
+
+  /* Always calculate from the actual accepted bytes. Never edit the
+   * caller's only copy while the owner still has checks to make. */
+  uint8_t trial[26];
+  memcpy(trial, packet, size);
+  enum ac_decision rc =
+      ac_session_frame(s, now, &current->delivery, trial, size);
+  if (rc != AC_ADJUSTED)
+    return rc;
+  if (size != 26)
+    return reject(s);
+  memcpy(s->pending.original, packet, 26);
+  memcpy(s->pending.trial, trial, 26);
+  s->pending.valid = 1;
+  return AC_PENDING;
+}
+
+enum ac_decision ac_session_confirm(struct ac_session *s, uint64_t now,
+                                    const struct ac_acceptance *current,
+                                    uint8_t *packet, size_t size) {
+  if (!s || !s->binding.instance)
+    return AC_DISABLED;
+  struct ac_pending pending = s->pending;
+  ac_session_tick(s, now);
+  if (!s->binding.instance)
+    return AC_DISABLED;
+  if (!pending.valid)
+    return AC_DROPPED;
+  if (!same_owner(s, current)) {
+    ac_session_close(s);
+    return AC_DROPPED;
+  }
+  const struct ac_delivery *d = &current->delivery;
+  if (d->instance != s->binding.instance || d->source != s->binding.source ||
+      d->generation != s->binding.generation) {
+    ac_session_close(s);
+    return AC_DROPPED;
+  }
+  if (current->single != 1 || d->sequence != s->sequence ||
+      d->captured != s->captured || d->signal != AC_HEALTHY ||
+      d->signal_checked < s->signal_checked ||
+      !fresh(now, d->signal_checked, s->pilot.policy.max_input_age) ||
+      !s->request || !s->pilot.confirmed || !packet || size != 26 ||
+      memcmp(packet, pending.original, 26) ||
+      !allowed(&s->pilot, packet, pending.trial))
+    return reject(s);
+  s->signal_checked = d->signal_checked;
+  memcpy(packet, pending.trial, 26);
+  return AC_ADJUSTED;
 }

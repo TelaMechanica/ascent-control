@@ -148,6 +148,239 @@ static void released(const struct ac_session *s) {
   CHECK(!s->pilot.last.roll && !s->pilot.last.yaw && !s->pilot.confirmed);
 }
 
+static struct ac_acceptance stage(struct example *x, const struct ac_policy *p,
+                                  unsigned sw, enum ac_decision expected) {
+  delivery(x);
+  x->sticks[p->channel - 1] = (uint16_t)sw;
+  pack(x->packet, x->sticks);
+  uint8_t original[26];
+  memcpy(original, x->packet, 26);
+  struct ac_acceptance a = {.binding = route,
+                            .delivery = x->d,
+                            .worker = p->worker,
+                            .channel = p->channel,
+                            .axes = p->axes,
+                            .weight = p->weight,
+                            .single = 1};
+  CHECK(ac_session_stage(&x->s, x->now, &a, x->packet, 26) == expected);
+  CHECK(!memcmp(original, x->packet, 26));
+  CHECK(x->s.pending.valid == (expected == AC_PENDING));
+  return a;
+}
+
+static void confirm_changes(struct example *x, const struct ac_policy *p) {
+  uint8_t want[26];
+  memcpy(want, x->packet, 26);
+  struct ac_acceptance a = stage(x, p, HI, AC_PENDING);
+  a.delivery.signal_checked = ++x->now;
+  CHECK(ac_session_confirm(&x->s, x->now, &a, x->packet, 26) == AC_ADJUSTED);
+  CHECK(!x->s.pending.valid && !memcmp(want, x->packet, 26));
+  /* A repeated call cannot reuse even an identical pilot vector. */
+  pack(x->packet, x->sticks);
+  uint8_t saved[26];
+  memcpy(saved, x->packet, 26);
+  CHECK(ac_session_confirm(&x->s, x->now, &a, x->packet, 26) == AC_DROPPED);
+  CHECK(!memcmp(saved, x->packet, 26));
+}
+
+static void stage_cases(void) {
+  struct example x;
+  prepare(&x, &limits);
+  stage(&x, &limits, HI, AC_NEED_LOW);
+  stage(&x, &limits, LO, AC_OFF);
+  stage(&x, &limits, MID, AC_TRAIN);
+  stage(&x, &limits, HI, AC_WAITING);
+  picture(&x, 25);
+  stage(&x, &limits, HI, AC_SELECTED);
+  picture(&x, 26);
+  stage(&x, &limits, HI, AC_PENDING);
+  stage(&x, &limits, LO, AC_OFF);
+  released(&x.s);
+
+  for (unsigned i = 0; i < 8; ++i) {
+    active(&x);
+    struct ac_acceptance a = stage(&x, &limits, HI, AC_PENDING);
+    delivery(&x);
+    a.delivery = x.d;
+    struct ac_acceptance *current = &a;
+    uint8_t *input = x.packet;
+    size_t size = 26;
+    switch (i) {
+    case 0:
+      current = NULL;
+      break;
+    case 1:
+      ++a.binding.revision;
+      break;
+    case 2:
+      a.single = 0;
+      break;
+    case 3:
+      input = NULL;
+      break;
+    case 4:
+      size = 25;
+      break;
+    case 5:
+      size = 52;
+      break;
+    case 6:
+      a.delivery.signal = AC_LOST;
+      break;
+    case 7:
+      x.packet[25] ^= 1;
+      break;
+    }
+    uint8_t original[26];
+    memcpy(original, x.packet, 26);
+    CHECK(ac_session_stage(&x.s, x.now, current, input, size) == AC_DROPPED);
+    CHECK(!memcmp(original, x.packet, 26) && !x.s.pending.valid);
+    released(&x.s);
+  }
+  CHECK(ac_session_stage(NULL, 0, NULL, NULL, 0) == AC_DISABLED);
+  CHECK(ac_session_confirm(NULL, 0, NULL, NULL, 0) == AC_DISABLED);
+}
+
+static void confirmation_failures(void) {
+  for (unsigned fault = 0; fault < 37; ++fault) {
+    struct example x;
+    prepare(&x, &limits);
+    selected(&x);
+    struct ac_acceptance a = stage(&x, &limits, HI, AC_PENDING);
+    uint8_t *packet = x.packet;
+    size_t size = 26;
+    struct ac_acceptance *r = &a;
+    ++x.now;
+    switch (fault) {
+    case 0:
+      ++a.binding.instance;
+      break;
+    case 1:
+      ++a.binding.source;
+      break;
+    case 2:
+      ++a.binding.generation;
+      break;
+    case 3:
+      ++a.binding.revision;
+      break;
+    case 4:
+      a.binding.feed = AC_NO_FEED;
+      break;
+    case 5:
+      a.binding.map[2] = 4;
+      break;
+    case 6:
+      ++a.worker;
+      break;
+    case 7:
+      ++a.channel;
+      break;
+    case 8:
+      a.axes = AC_ROLL;
+      break;
+    case 9:
+      a.weight = 0;
+      break;
+    case 10:
+      a.single = 0;
+      break;
+    case 11:
+      a.single = 2;
+      break;
+    case 12:
+      ++a.delivery.instance;
+      break;
+    case 13:
+      ++a.delivery.source;
+      break;
+    case 14:
+      ++a.delivery.generation;
+      break;
+    case 15:
+      ++a.delivery.sequence;
+      break;
+    case 16:
+      --a.delivery.sequence;
+      break;
+    case 17:
+      ++a.delivery.captured;
+      break;
+    case 18:
+      --a.delivery.signal_checked;
+      break;
+    case 19:
+      a.delivery.signal_checked = x.now + 1;
+      break;
+    case 20:
+      a.delivery.signal = AC_UNKNOWN;
+      break;
+    case 21:
+      a.delivery.signal = AC_LOST;
+      break;
+    case 22:
+      a.delivery.signal = AC_CANCELLED;
+      break;
+    case 23:
+      x.now = x.s.picture.stamp + limits.max_frame_age + 1;
+      break;
+    case 24:
+      x.now = x.s.clock - 1;
+      break;
+    case 25:
+      x.sticks[10] = LO;
+      pack(packet, x.sticks);
+      break;
+    case 26:
+      ++x.sticks[2];
+      pack(packet, x.sticks);
+      break;
+    case 27:
+      ++packet[25];
+      break;
+    case 28:
+      size = 25;
+      break;
+    case 29:
+      packet = NULL;
+      break;
+    case 30:
+      r = NULL;
+      break;
+    case 31:
+      ac_session_cancel_at(&x.s, x.now);
+      break;
+    case 32:
+      ac_session_close(&x.s);
+      break;
+    case 33:
+      ac_session_tick(&x.s, x.now);
+      break;
+    case 34:
+      picture(&x, 27);
+      break;
+    case 35:
+      send(&x, LO, AC_OFF, 0, 0);
+      break;
+    case 36:
+      send(&x, MID, AC_TRAIN, 0, 0);
+      break;
+    }
+    uint8_t saved[26];
+    memcpy(saved, x.packet, 26);
+    enum ac_decision decision =
+        ac_session_confirm(&x.s, x.now, r, packet, size);
+    CHECK(decision == AC_DISABLED || decision == AC_DROPPED);
+    CHECK(!memcmp(saved, x.packet, 26));
+    struct ac_pending zero = {0};
+    CHECK(!memcmp(&zero, &x.s.pending, sizeof zero));
+    if (fault != 33 && fault != 34)
+      released(&x.s);
+    CHECK(ac_session_confirm(&x.s, x.now, &a, x.packet, 26) != AC_ADJUSTED);
+    CHECK(!memcmp(saved, x.packet, 26));
+  }
+}
+
 static void matrix(void) {
   for (unsigned c = 5; c <= 16; ++c) {
     for (unsigned axes = 0; axes <= 3; ++axes) {
@@ -169,6 +402,7 @@ static void matrix(void) {
               printf("%02x", x.packet[k]);
             puts("");
           }
+          confirm_changes(&x, &p);
         } else {
           send(&x, LO, AC_OFF, 0, 0);
           send(&x, MID, AC_TRAIN, 0, 0);
@@ -679,6 +913,8 @@ static void lifecycle(void) {
 }
 
 int main(void) {
+  stage_cases();
+  confirmation_failures();
   matrix();
   conflicting_input();
   observations();

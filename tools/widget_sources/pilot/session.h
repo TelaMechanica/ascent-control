@@ -26,6 +26,22 @@ struct ac_delivery {
   uint8_t signal;
 };
 
+/* Current state of the independent simulator input owner. Take a new
+ * reading for each call. The owner must verify framing, health, identity
+ * and the active settings outside the observation channel. */
+struct ac_acceptance {
+  struct ac_binding binding;
+  struct ac_delivery delivery;
+  uint64_t worker;
+  uint8_t channel, axes, weight, single;
+};
+
+/* For the immediate owner decision only. No shared memory or queue. */
+struct ac_pending {
+  uint8_t original[26], trial[26];
+  uint8_t valid;
+};
+
 /* The host issues an (instance, request) pair upon a valid high transition.
  * No picture captured before the request is eligible. */
 struct ac_report {
@@ -45,6 +61,7 @@ struct ac_session {
   /* Last withdrawal in the owner clock. Both the next qualifying low
    * and independent link evidence must be strictly newer. */
   uint64_t released;
+  struct ac_pending pending;
 };
 
 int ac_session_open(struct ac_session *s, const struct ac_binding *binding,
@@ -70,4 +87,17 @@ int ac_session_observe(struct ac_session *s, uint64_t now,
 enum ac_decision ac_session_frame(struct ac_session *s, uint64_t now,
                                   const struct ac_delivery *delivery,
                                   uint8_t *packet, size_t size);
+
+/* Alternative for an owner that rechecks its input after calculation.
+ * Stage leaves all bytes intact. Only AC_PENDING permits a confirm call.
+ * Confirm consumes this opportunity, including on failure. Every other
+ * session event, even a timer tick, also discards the proposed change.
+ * The host must serialize the final check and use of the original buffer.
+ * It must never wait on a worker, defer a packet, or retry a decision. */
+enum ac_decision ac_session_stage(struct ac_session *s, uint64_t now,
+                                  const struct ac_acceptance *current,
+                                  const uint8_t *packet, size_t size);
+enum ac_decision ac_session_confirm(struct ac_session *s, uint64_t now,
+                                    const struct ac_acceptance *current,
+                                    uint8_t *packet, size_t size);
 #endif

@@ -393,3 +393,33 @@ by `AC_SIMULATE_MANAGED`. The ordinary visual host does not include it.
 The transport carries requests and measurements only. It supplies
 neither the original accepted input nor an operation to forward it.
 Run `python -m pytest tests/test_pilot_relay.py` with a Linux C compiler.
+
+## Confirming the current input
+
+A simulator that rechecks its accepted input after calculation can use
+`ac_session_stage` and `ac_session_confirm` in place of
+`ac_session_frame`. Only the trusted owner may perform these calls.
+Keep the current accepted frame under exclusive owner control.
+
+1. Read the active binding, selected settings, worker and accepted frame
+   metadata from the owner. Set `single` to one only for a single,
+   independently accepted frame. A read length or valid checksum cannot
+   establish this. Use the current monotonic time for staging.
+2. Stage against the unmodified input. Every result leaves the bytes
+   intact. Only `AC_PENDING` warrants a second check. The original remains
+   available if the check cannot run or the application exits.
+3. Recheck worker health, authorization, ordering, link and frame identity.
+   Supply the owner's current state and clock to confirmation. A new
+   switch reading, settings change, superseding frame or loss must be
+   reflected in the new evidence. Reject an unavailable reading. Never
+   construct the second reading by copying back the session's own state.
+4. Only `AC_ADJUSTED` from confirmation changes the caller's buffer.
+   Failure consumes the proposal. An intervening observation, frame,
+   cancellation, tick or close also erases it. There is no retry.
+   A later frame requires its own decision.
+
+The simulator owns serialization from the last check through use of the
+accepted input. Neither the session nor a worker can perform that task
+for another process. Keep independent loss handling and never supply
+a cached vector in place of missing input. This API has no sender, live
+binding or public widget permission.

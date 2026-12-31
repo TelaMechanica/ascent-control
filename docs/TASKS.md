@@ -2,6 +2,12 @@
 
 ## Current continuation
 
+- Codex owns final input confirmation for #3 in tools/widget_sources/pilot
+  session and decision definitions, the native session test, SDK notes,
+  status and source inventory. Check a change against the current accepted
+  input and binding once more before the test owner uses it. Keep the
+  original available locally. No installed components change.
+
 - Codex owns release ordering for #3 in tools/widget_sources/pilot/session.*,
   tests/pilot_session.c, the SDK contract, status and inventory. Exercise
   delayed switch and signal evidence around asynchronous withdrawal in the

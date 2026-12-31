@@ -1,5 +1,21 @@
 # Current status
 
+## Confirming a staged input in the simulator
+
+The optional session API preserves the original input while calculating
+a change. The owner must verify the active binding, worker, selected
+settings, link, sequence and exact input bytes again before the change
+can be applied once. Any intervening event retires the proposal. The
+existing immediate interface is unchanged.
+
+Native and sanitized tests compared 3,600 staged adjustments with
+independent packed bytes. They exercised eight invalid staging cases
+and 37 changes between staging and confirmation. The earlier delayed
+switch reproduction stayed manual. No installed capability or hardware
+path changed. An embedding simulator still has to provide independent
+acceptance evidence and serialize the decision. See
+[confirmation requirements](sdk/pilot-input.md#confirming-the-current-input).
+
 ## Delayed switch observations in the simulator
 
 The previous input session counted a queued low captured 4.1 ms before
