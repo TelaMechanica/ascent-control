@@ -603,6 +603,29 @@ record, lost boundary, bad checksum or invalid quality cannot use
 this path. The fixture covers both parsers with generated inputs.
 Rebuild the owner and stream library together.
 
+### Identical repeat between a report and another pilot packet
+
+`ac_stream_guard_repeats` is the stricter comparison option for two
+independent parsers. Call it in place of `ac_stream_pair_reports` at
+the unused boundary. It includes that report handling. Any separate
+boundary cursor must enable `discovery` at the same anchor.
+
+The first read can contain a complete valid link report and 3 to 25
+bytes of a channel packet. Compare the available payload bytes with
+a previous complete original. Check the remaining bytes against the
+same reference on the next read, which must finish the checksum and
+contain exactly one more whole channel packet. Never construct a pilot
+packet from fragments. Never extend the input clock with a repeat.
+Only the link report and separate whole packet can update their own
+state. Both original reads pass unmodified. If any compared bit differs,
+the request ends. The next change still needs an eligible complete read.
+
+With this option a six-byte radio discovery ping to the broadcast
+address cancels any request. Its exact header, addresses and checksum
+must be valid to preserve framing. Unknown layouts do not trigger
+a search for a new boundary. A second signal check can be necessary
+when the first after a gap also records the withdrawal.
+
 ### Configuring an approved launch
 
 The first-party receiver settings panel can configure the

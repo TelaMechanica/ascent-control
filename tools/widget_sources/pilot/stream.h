@@ -22,6 +22,10 @@ int ac_stream_track(struct ac_stream *s, uint8_t channel, uint8_t axes);
 /* Bind the two independent parsers at their common, unused boundary.
  * Never extends the signal deadline with a partial report. */
 int ac_stream_pair_reports(struct ac_stream *s, struct ac_side *owner);
+/* Alternative opt-in. Also qualify a split, bit-identical repeat between
+ * a valid status and the next full control. Both reads stay manual.
+ * Treat a verified radio discovery ping as immediate withdrawal. */
+int ac_stream_guard_repeats(struct ac_stream *s, struct ac_side *owner);
 /* Record exactly one read of an authorized source. Bound is the earliest
  * possible local receipt of any of its bytes. Signal evidence comes only
  * from independently validated link statistics. No claim of a remote

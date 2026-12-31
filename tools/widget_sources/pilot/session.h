@@ -57,6 +57,8 @@ struct ac_read_position {
 struct ac_read_cursor {
   struct ac_read_position position;
   uint8_t used, length, crc;
+  /* Explicit support only for a fixed, non-authorizing discovery record. */
+  uint8_t discovery;
 };
 
 enum ac_layout {
@@ -87,8 +89,13 @@ struct ac_extent ac_cursor_advance(struct ac_read_cursor *cursor,
 struct ac_report_pair {
   uint64_t start;
   uint8_t enabled;
+  /* The comparison uses only a preceding complete original. No fragment
+   * is saved, treated as current pilot input or forwarded a second time. */
+  uint8_t repeat, known, pending, reference[22];
 };
-enum ac_report_part { AC_WHOLE, AC_REPORT_HEAD, AC_REPORT_END };
+enum ac_report_part {
+  AC_WHOLE, AC_REPORT_HEAD, AC_REPORT_END, AC_REPEAT_HEAD, AC_REPEAT_END
+};
 struct ac_report_read {
   struct ac_extent extent;
   enum ac_report_part part;

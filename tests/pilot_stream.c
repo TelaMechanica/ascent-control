@@ -512,6 +512,146 @@ static void paired_reports(void) {
   }
 }
 
+static void steady_owner(struct owner *o) {
+  setup(o, limits.max_signal_age);
+  CHECK(ac_stream_guard_repeats(&o->stream, &o->side));
+  o->side.status_age = limits.max_signal_age;
+  select_existing(o);
+  rc_at(o, 5500, MID + 1, HIGH, AC_ADJUSTED);
+}
+
+static void repeat_guard(void) {
+  struct owner o;
+  uint8_t bytes[STATUS + 2 * RC], original[sizeof bytes];
+  for (unsigned cut = 3; cut < RC; ++cut) {
+    size_t first = STATUS + cut;
+    status(bytes, 77);
+    for (unsigned k = 0; k < 3; ++k) {
+      unsigned sw = k == 0 ? HIGH : (k == 1 ? LOW : MID);
+      steady_owner(&o);
+      uint64_t request = o.session.request;
+      channels(bytes + STATUS, MID + 1, MID, HIGH);
+      channels(bytes + STATUS + RC, MID + 2, MID, sw);
+      memcpy(original, bytes, sizeof bytes);
+      deliver(&o, 6000, bytes, first, AC_BYPASS);
+      CHECK(o.stream.pair.pending == cut && o.side.pair.pending == cut);
+      CHECK(o.session.pilot.last_rc == BASE + 5500);
+      CHECK(o.session.signal_checked == BASE + 6000);
+      deliver(&o, 7000, bytes + first, sizeof bytes - first,
+              k == 0 ? AC_UNCHANGED : (k == 1 ? AC_OFF : AC_TRAIN));
+      CHECK(!o.stream.pair.pending && !o.side.pair.pending);
+      CHECK(!memcmp(original, bytes, sizeof bytes));
+      if (k == 0) {
+        CHECK(o.session.request == request && o.session.pilot.high == BASE + 2000);
+        rc_at(&o, 8000, MID + 3, HIGH, AC_ADJUSTED);
+      } else {
+        released(&o);
+      }
+    }
+
+    /* Every differing payload bit is a veto, even with a valid checksum.
+     * No change to a switch, any axis or an unrelated channel is hidden. */
+    for (unsigned bit = 0; bit < 176; ++bit) {
+      steady_owner(&o);
+      channels(bytes + STATUS, MID + 1, MID, HIGH);
+      channels(bytes + STATUS + RC, MID + 2, MID, HIGH);
+      flip(bytes + STATUS, bit / 11 + 1, bit % 11);
+      memcpy(original, bytes, sizeof bytes);
+      int early = (3 + bit / 8) < cut;
+      deliver(&o, 6000, bytes, first, early ? AC_DROPPED : AC_BYPASS);
+      if (early)
+        released(&o);
+      deliver(&o, 7000, bytes + first, sizeof bytes - first, AC_DROPPED);
+      released(&o);
+      CHECK(!memcmp(original, bytes, sizeof bytes));
+      link_at(&o, 8000);
+      rc_at(&o, 9000, MID + 3, HIGH, AC_NEED_LOW);
+      released(&o);
+    }
+
+    steady_owner(&o);
+    channels(bytes + STATUS, MID + 1, MID, HIGH);
+    deliver(&o, 6000, bytes, first, AC_BYPASS);
+    /* Expiry while waiting for a tail must win over a later identical
+     * vector. The half delivery never renews the original pilot stamp. */
+    ac_side_tick(&o.side, BASE + 17501);
+    released(&o);
+    deliver(&o, 18000, bytes + first, sizeof bytes - first, AC_NEED_LOW);
+    released(&o);
+
+    steady_owner(&o);
+    deliver(&o, 6000, bytes, first, AC_BYPASS);
+    bytes[STATUS + RC - 1] ^= 1;
+    o.stream.delivery.sequence += 1;
+    o.stream.delivery.captured = BASE + 7000;
+    o.stream.parser.position = next(o.stream.parser.position, sizeof bytes - first);
+    CHECK(ac_side_read(&o.side, bytes + first, sizeof bytes - first) == AC_DROPPED);
+    CHECK(!o.side.session);
+    released(&o);
+  }
+}
+
+static void discovery(void) {
+  uint8_t ping[] = {0xc8, 4, 0x28, 0, 0xea, 0};
+  checksum(ping, sizeof ping);
+  struct ac_read_cursor strict;
+  CHECK(ac_cursor_anchor(&strict, &boundary));
+  struct ac_read_position stop = next(boundary, sizeof ping);
+  CHECK(ac_cursor_advance(&strict, &stop, ping, sizeof ping).kind ==
+        AC_NO_BOUNDARY);
+  struct owner o;
+  for (unsigned prior = 0; prior < 2; ++prior) {
+    for (unsigned tail = 0; tail < 2; ++tail) {
+      steady_owner(&o);
+      uint8_t mixed[STATUS + sizeof ping + RC];
+      size_t n = prior * STATUS;
+      if (prior)
+        status(mixed, 60);
+      memcpy(mixed + n, ping, sizeof ping);
+      n += sizeof ping;
+      if (tail) {
+        channels(mixed + n, MID + 1, MID, HIGH);
+        n += RC;
+      }
+      deliver(&o, 6000, mixed, n, AC_DROPPED);
+      unknown(&o.stream);
+      released(&o);
+      link_at(&o, 7000);
+      rc_at(&o, 8000, MID, HIGH, AC_NEED_LOW);
+      /* A missing accepted sequence forces a second cancellation on
+       * its successor. Evidence from the cancellation instant cannot
+       * prime another HIGH. Require a newer report and a fresh LOW. */
+      rc_at(&o, 9000, MID, LOW, AC_OFF);
+      rc_at(&o, 10000, MID, HIGH, AC_NEED_LOW);
+      link_at(&o, 11000);
+      rc_at(&o, 12000, MID, LOW, AC_OFF);
+      rc_at(&o, 13000, MID, HIGH, AC_WAITING);
+    }
+  }
+  for (size_t cut = 1; cut < sizeof ping; ++cut) {
+    steady_owner(&o);
+    deliver(&o, 6000, ping, cut, AC_DROPPED);
+    released(&o);
+    deliver(&o, 7000, ping + cut, sizeof ping - cut, AC_DROPPED);
+    released(&o);
+    CHECK(!o.side.cursor.used);
+  }
+  for (unsigned bit = 0; bit < sizeof ping * 8; ++bit) {
+    uint8_t damaged[sizeof ping];
+    memcpy(damaged, ping, sizeof ping);
+    damaged[bit / 8] ^= (uint8_t)(1u << (bit % 8));
+    if (bit >= 16 && bit < 40)
+      checksum(damaged, sizeof damaged);
+    CHECK(ac_cursor_anchor(&strict, &boundary));
+    strict.discovery = 1;
+    /* Even if a length change forms the prefix of another layout it
+     * must not be considered complete or suitable for a decision. */
+    enum ac_layout kind = ac_cursor_advance(&strict, &stop, damaged,
+                                            sizeof damaged).kind;
+    CHECK(kind == AC_NO_BOUNDARY || (kind == AC_MANUAL_READ && strict.used));
+  }
+}
+
 static void grouped(void) {
   for (unsigned before = 0; before <= 2; ++before) {
     for (unsigned after = 0; before + after <= 2; ++after) {
@@ -814,6 +954,8 @@ int main(void) {
   tracking();
   grouped();
   paired_reports();
+  repeat_guard();
+  discovery();
   stale_input();
   signal_deadline();
   interrupted_high();

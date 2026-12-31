@@ -124,8 +124,8 @@ enum ac_decision ac_side_read(struct ac_side *side, uint8_t *bytes,
     if (r.part == AC_REPORT_END)
       memcpy(suffix, bytes, e.offset);
     decision =
-        ac_session_stage(session, a.now, &a.current, bytes + e.offset, 26);
-    if (r.part == AC_REPORT_HEAD && decision == AC_PENDING) {
+        ac_session_stage(session, a.now, &a.current, bytes + e.offset, e.length);
+    if (r.part != AC_REPORT_END && decision == AC_PENDING) {
       ac_session_tick(session, a.now);
       decision = AC_UNCHANGED;
     }

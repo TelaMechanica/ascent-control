@@ -50,6 +50,14 @@ int ac_stream_pair_reports(struct ac_stream *s, struct ac_side *owner) {
   return 1;
 }
 
+int ac_stream_guard_repeats(struct ac_stream *s, struct ac_side *owner) {
+  if (!ac_stream_pair_reports(s, owner))
+    return 0;
+  s->pair.repeat = owner->pair.repeat = 1;
+  s->parser.discovery = owner->cursor.discovery = 1;
+  return 1;
+}
+
 static int different(const uint8_t *a, const uint8_t *b, unsigned channel) {
   unsigned start = 11 * (channel - 1);
   for (unsigned i = start; i < start + 11; ++i)

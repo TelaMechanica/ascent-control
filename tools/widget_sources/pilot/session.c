@@ -157,10 +157,11 @@ struct ac_extent ac_cursor_advance(struct ac_read_cursor *c,
       end->through <= c->position.through ||
       end->through - c->position.through != size)
     return lost(c);
-  if (c->used > c->position.through ||
+  if (c->discovery > 1 || c->used > c->position.through ||
       (c->used < 2
            ? c->length != 0
-           : ((c->length != 14 && c->length != 26) || c->used >= c->length)) ||
+           : ((c->length != 14 && c->length != 26 &&
+               !(c->discovery && c->length == 6)) || c->used >= c->length)) ||
       (c->used <= 2 && c->crc))
     return lost(c);
 
@@ -172,7 +173,7 @@ struct ac_extent ac_cursor_advance(struct ac_read_cursor *c,
       if (byte != 0xc8)
         return lost(c);
     } else if (c->used == 1) {
-      if (byte != 12 && byte != 24)
+      if (byte != 12 && byte != 24 && !(c->discovery && byte == 4))
         return lost(c);
       c->length = (uint8_t)(byte + 2);
     } else if (c->used == c->length - 1) {
@@ -186,7 +187,15 @@ struct ac_extent ac_cursor_advance(struct ac_read_cursor *c,
       c->used = c->length = c->crc = 0;
       continue;
     } else {
-      if (c->used == 2 && byte != (c->length == 26 ? 0x16 : 0x14))
+      if (c->length == 6) {
+        /* Device ping from the radio to the broadcast address.
+         * Validate at the exact cursor only. Always withdraw even if
+         * there is a complete channel packet in the same read. */
+        static const uint8_t ping[] = {0x28, 0, 0xea};
+        if (byte != ping[c->used - 2])
+          return lost(c);
+        manual = 1;
+      } else if (c->used == 2 && byte != (c->length == 26 ? 0x16 : 0x14))
         return lost(c);
       if (c->length == 14 && c->used == 5 && (!byte || byte > 100))
         manual = 1;
@@ -204,7 +213,7 @@ struct ac_extent ac_cursor_advance(struct ac_read_cursor *c,
                             .offset = offset};
 }
 
-struct ac_report_read ac_report_advance(struct ac_read_cursor *c,
+static struct ac_report_read report_read(struct ac_read_cursor *c,
                                         struct ac_report_pair *pair,
                                         const struct ac_read_position *end,
                                         uint64_t received, const uint8_t *bytes,
@@ -242,6 +251,49 @@ struct ac_report_read ac_report_advance(struct ac_read_cursor *c,
     *e = (struct ac_extent){AC_CHANNEL_READ, 26, (uint8_t)(14 - prior)};
   }
   return result;
+}
+
+struct ac_report_read ac_report_advance(struct ac_read_cursor *c,
+                                        struct ac_report_pair *pair,
+                                        const struct ac_read_position *end,
+                                        uint64_t received, const uint8_t *bytes,
+                                        size_t size) {
+  unsigned old = c ? c->used : 0;
+  int control = c && c->length == 26;
+  struct ac_report_read r = report_read(c, pair, end, received, bytes, size);
+  if (!pair || pair->enabled != 1 || pair->repeat != 1)
+    return r;
+  unsigned pending = pair->pending;
+  pair->pending = 0;
+  if (r.extent.kind == AC_MANUAL_READ && pair->known && received) {
+    /* Only a valid complete status, then a typed control prefix, can
+     * begin a comparison. Header and CRC checks belong to the cursor.
+     * No new pilot stamp, approval or LOW can come from a fragment. */
+    if (!pending && !old && size >= 17 && size <= 39 && bytes[1] == 12 &&
+        bytes[5] && bytes[5] <= 100 && c->length == 26 &&
+        c->used == size - 14 &&
+        !memcmp(pair->reference, bytes + 17, size - 17)) {
+      pair->pending = c->used;
+      r.extent = (struct ac_extent){AC_STATUS_READ, 14, 0};
+      r.report = received;
+      r.part = AC_REPEAT_HEAD;
+    } else if (control && pending == old && old >= 3 && old <= 25 &&
+               size == 52 - old && !c->used && bytes[26 - old + 1] == 24 &&
+               !memcmp(pair->reference + old - 3, bytes, 25 - old)) {
+      /* The repeat is now proven. Only the separate whole packet is
+       * interpreted. Its original bytes still pass through unchanged. */
+      r.extent = (struct ac_extent){AC_CHANNEL_READ, 26, (uint8_t)(26 - old)};
+      r.part = AC_REPEAT_END;
+    }
+  }
+  if (r.extent.kind == AC_CHANNEL_READ) {
+    memcpy(pair->reference, bytes + r.extent.offset + 3, sizeof pair->reference);
+    pair->known = 1;
+  } else if (r.extent.kind != AC_STATUS_READ) {
+    memset(pair->reference, 0, sizeof pair->reference);
+    pair->known = 0;
+  }
+  return r;
 }
 
 /* Independent packet checks on the one-frame boundary. Never look for sync

@@ -1,5 +1,16 @@
 # Current status
 
+## Verified repeats at a split serial read
+
+An explicit stream option compares both pieces of a split pilot packet
+with a preceding complete original. Both reads remain manual. One bit
+of difference anywhere vetoes continuity. Only a whole neighboring
+packet can update pilot state. All 4,048 single-bit payload changes
+across the 23 typed split positions withdrew the selection. The same
+option cancels on a checked radio discovery ping while preserving known
+framing. A fresh signal check and LOW are required after cancellation.
+Tests used generated data with no physical receiver.
+
 ## Cancellation while the supervisor is receiving a picture
 
 An ordered two-process test reproduced a supervisor disconnect when an
