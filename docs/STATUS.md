@@ -1,5 +1,17 @@
 # Current status
 
+## Pilot input simulation
+
+The host fixture checks one verified in-memory input read and one recent
+typed observation. The default preserves opposing stick inputs. Native
+and emulated ARM64 checks covered 4,848 selector, axis and weight
+combinations, 4,096 raw opposition cases, timing faults, packet integrity,
+override and release. The desktop codec decoded the synthetic result.
+An initial local pytest run skipped because the compiler was absent from
+the test environment. It passed with the native compiler configured.
+See [scope and remaining evidence](sdk/pilot-input.md). No installed
+component, published package or hardware permission changed.
+
 ## Optional receiver switch under review
 
 The visual host now supports a release-specific switch assignment.

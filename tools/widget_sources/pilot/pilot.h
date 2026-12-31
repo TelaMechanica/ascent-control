@@ -1,0 +1,74 @@
+/* In-process contract for the simulated owner of one side input.
+ * Compile this into the owner fixture only. There is no serial endpoint,
+ * worker callback, proxy, output queue or standalone transmitter here. */
+#ifndef ASCENT_PILOT_H
+#define ASCENT_PILOT_H
+#include <stddef.h>
+#include <stdint.h>
+
+enum { AC_ROLL = 1, AC_YAW = 2 };
+enum ac_observation { AC_WAIT, AC_TRACK, AC_RELEASE };
+enum ac_decision {
+  AC_DISABLED,
+  AC_BYPASS,
+  AC_OFF,
+  AC_TRAIN,
+  AC_NEED_LOW,
+  AC_WAITING,
+  AC_SELECTED,
+  AC_UNCHANGED,
+  AC_ADJUSTED,
+  AC_DROPPED
+};
+
+/* Owner-only data. Channel numbering starts at one. Times use monotonic
+ * microseconds. Only the conventional roll 1 and yaw 4 mapping is supported.
+ * The default zero policy cannot authorize anything. */
+struct ac_policy {
+  uint64_t worker;
+  uint32_t channel_mask;
+  uint32_t max_input_age, max_frame_age, max_hold;
+  uint16_t roll_cap, yaw_cap, manual_override;
+  uint16_t low_us, high_us, roll_deadband_us, yaw_deadband_us;
+  uint8_t channel, axes, weight;
+  /* Experiment only. Zero leaves opposing effective pilot input intact. */
+  uint8_t soften_opposition;
+};
+
+struct ac_input {
+  uint64_t sequence, stamp;
+  uint32_t generation;
+  /* Only an independent stream parser may confirm that the complete read
+   * starts and ends on packet boundaries, including after a split. */
+  uint8_t source_verified, worker_verified, framed, cancel;
+};
+
+/* This is the only worker-supplied value. It cannot define a pilot vector,
+ * axis limits, weight, switch assignment, clock origin or radio protocol.
+ * Corrections are fractions of the owner's cap in thousandths. */
+struct ac_observation_sample {
+  uint64_t worker, target, frame, stamp;
+  int16_t roll, yaw;
+  uint8_t axes, kind;
+};
+
+struct ac_pilot {
+  struct ac_policy policy;
+  struct ac_observation_sample last;
+  uint64_t clock, sequence, stamp, high, last_rc;
+  uint32_t generation;
+  uint8_t enabled, seen_low, confirmed, manual_axes;
+};
+
+/* Reinitialization always forgets authorization. */
+int ac_pilot_init(struct ac_pilot *s, const struct ac_policy *policy);
+void ac_pilot_cancel(struct ac_pilot *s);
+
+/* Exactly one existing successful owner read. All statuses preserve length.
+ * Only AC_ADJUSTED can change bytes in the private fixture buffer. */
+enum ac_decision ac_pilot_read(struct ac_pilot *s, uint64_t now,
+                               const struct ac_input *input,
+                               const struct ac_observation_sample *sample,
+                               uint8_t *bytes, size_t count);
+
+#endif

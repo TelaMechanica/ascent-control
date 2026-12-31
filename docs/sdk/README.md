@@ -8,6 +8,9 @@ For receiver graphics, see the [reviewed visual host integration](visual-widgets
 It is a separate release engineering interface for a shared display host.
 The local SDK grants no native execution or receiver access.
 
+The [pilot input contract](pilot-input.md) is a separate simulation fixture.
+It grants no widget capability.
+
 ## Build an interactive checklist
 
 Copy [build_checklist.py](build_checklist.py) into an empty directory and run
