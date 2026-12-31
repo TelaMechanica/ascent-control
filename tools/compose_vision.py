@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from ascent_core import tracker_bench, vision_widget, widget_release_catalog
 from ascent_core.widget_sdk import _json
-from tools.widget_sources.vision.build import build, header
+from tools.widget_sources.vision.build import DEFAULT_FRAME_AGE_MS, build, frame_header, header
 
 
 def _require(condition):
@@ -29,10 +29,13 @@ def decode(review, expected):
     _require(isinstance(review, bytes) and 0 < len(review) <= 256 * 1024
              and sha256(review).hexdigest() == expected)
     doc = _json(review)
-    _require(isinstance(doc, dict) and doc.keys() == {'schema', 'label', 'releases'}
+    required = {'schema', 'label', 'releases'}
+    _require(isinstance(doc, dict) and required <= doc.keys() <= required | {'frame_age_ms'}
              and doc['schema'] == 'ascent.vision.approval.v1'
              and isinstance(doc['label'], str) and re.fullmatch(r'[A-Za-z0-9][- A-Za-z0-9.]{0,47}', doc['label'])
              and isinstance(doc['releases'], list) and 1 <= len(doc['releases']) <= 32)
+    age = doc.get('frame_age_ms', DEFAULT_FRAME_AGE_MS)
+    frame_header(age)
     releases, entries, families = [], [], set()
     for item in doc['releases']:
         required = {'entry', 'worker_sha256', 'worker_bytes'}
@@ -53,7 +56,7 @@ def decode(review, expected):
         entries.append(row)
     _require(len(families) == 1)
     header(releases)
-    return tuple(families), releases, entries
+    return tuple(families), releases, entries, age
 
 
 def _copy_public_stage(destination):
@@ -94,7 +97,7 @@ def _registration(desktop, families, releases, entries, host_hash):
 
 
 def compose(review, expected, library, output, zig, *, display_source=None):
-    families, releases, entries = decode(review, expected)
+    families, releases, entries, age = decode(review, expected)
     output = output.absolute()
     _require(not output.exists() and not output.is_symlink() and output.parent.is_dir()
              and not output.resolve().is_relative_to(ROOT.resolve()))
@@ -103,19 +106,20 @@ def compose(review, expected, library, output, zig, *, display_source=None):
         desktop = work / 'desktop'
         _copy_public_stage(desktop)
         kit = work / 'vision-host.zip'
-        hashes = build(kit, zig, releases)
+        hashes = build(kit, zig, releases, frame_age_ms=age)
         generated = _registration(desktop, families, releases, entries, hashes['visionctl'])
         # A fresh interpreter verifies the entire catalog, ZIP inventory, both
         # profiles and each immutable worker using only the staged host code.
         verify_stage(desktop, library.resolve())
         receipt = {'schema': 'ascent.vision.build.v1', 'approval': expected, 'generated': generated,
-                   'host': sha256(kit.read_bytes()).hexdigest(),
+                   'host': sha256(kit.read_bytes()).hexdigest(), 'frame_age_ms': age,
                    'base': sha256((ROOT / 'release/public-payload.json').read_bytes()).hexdigest()}
         members = ['desktop', 'vision-host.zip', 'receipt.json']
         if display_source is not None:
             from tools.widget_sources.vision.max_display import compile_owner
             from tools.widget_sources.vision.max_startup import build as boot_check
-            record = compile_owner(display_source, work / 'display-probe', zig, releases)
+            record = compile_owner(display_source, work / 'display-probe', zig, releases,
+                                   frame_age_ms=age)
             receipt['display_probe'] = record
             receipt['boot_check'] = boot_check(display_source, work / 'display-probe', releases,
                                                hashes['visionctl'], record['sha256'])

@@ -26,6 +26,22 @@ adds a generated registry and catalog to the staged desktop inputs, verifies
 the packages again in a fresh interpreter and writes a host kit and receipt.
 The output is a build input. It cannot install or launch a receiver service.
 
+The optional top-level approval field `frame_age_ms` is an integer from
+1 to 80. Omitting it keeps the 80 ms default. Choose a shorter interval
+when an old mark could outlast its source. A new approval digest and host
+build are required. One bound applies to all releases in the host,
+including rollback. It is recorded in the receipt and compiled into the
+supervisor, exported header, standalone reader and optional display build.
+A ZIP or local setting cannot extend it.
+
+Age is measured in monotonic milliseconds from the worker's sample stamp.
+An age exactly at the limit is accepted. Zero and future stamps are
+invalid. The reader checks again at presentation. The owner must request
+a fresh composition even for an unchanged or missing video frame. A new
+limit cannot clear an already scanned frame until the owner repaints it.
+This check cannot establish camera capture time, display refresh rate or
+the freshness of another input.
+
 The outer package uses the existing reviewed catalog. The provider contains
 its source and file manifest and a data-only `view.json` with schema
 `ascent.vision.view.v1`, `display_name`, `summary` and optional `simulation`.

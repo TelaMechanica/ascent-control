@@ -1,5 +1,18 @@
 # Current status
 
+## Optional visual frame expiry
+
+The visual build approval can shorten the display lifetime below the
+existing 80 ms ceiling. One reviewed value covers the host and optional
+display build. No registry entry or installation path was added. An
+initial test used a different label from the approved sample and failed
+the catalog check. Using the actual synthetic label passed all 17 cases,
+including the second time check at presentation.
+
+This change builds on `6c82f775`. The next check is a supervised display
+stall on each board. Measure the interval to a clean repaint and check
+both rollback and loss of the source.
+
 ## Optional receiver switch under review
 
 The visual host now supports a release-specific switch assignment.

@@ -2,6 +2,11 @@
 
 ## Current continuation
 
+- Codex owns the build-time visual frame expiry review for #3. Scope
+  covers the approval reader, host and display builders, SDK documentation,
+  synthetic expiry tests and public manifest pins. Keep the registry empty.
+  Check expiry on the actual render loop during supervised qualification.
+
 - Codex owns the optional visual widget channel selector, covering the
   release registry, Widget Manager, visual service and synthetic tests.
   Keep the public registry empty. Changes are limited to a read-only
