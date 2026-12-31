@@ -553,6 +553,16 @@ and monotonic clock for both. Do not expose the allocation to a widget.
    cannot renew the image clock. Recheck the acquisition time against
    current time before using a proposed change.
 
+### Cancellation before reset
+
+The supervisor can receive a final picture and a data-free end for
+the same active request together. In this case only the verified end
+reaches the input owner. Both messages must pass their individual
+checks and the queue must then be empty. A second picture or any
+further message fails the entire binding. The worker must acknowledge
+reset before a new request can start. During retirement neither
+message can reach the input owner.
+
 ### Source timing
 
 `ac_stream_record` validates the original bytes against an independently

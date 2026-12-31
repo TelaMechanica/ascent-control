@@ -2,6 +2,10 @@
 
 ## Current continuation
 
+- Codex owns the queued cancellation case for #3 in the managed
+  pilot host, deterministic ordering tests, SDK notes, status and
+  inventory. An end message always takes precedence over an image.
+
 - Codex owns the bounded split link report handling for #3 in the
   pilot session, stream, side, synthetic tests, SDK notes, status
   and inventory. Never assemble a pilot packet across reads.

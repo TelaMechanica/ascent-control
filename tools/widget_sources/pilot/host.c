@@ -82,7 +82,19 @@ static int step(struct ac_host *h, uint64_t now) {
   enum ac_io rc = ac_observer_take(o, &sample);
   if (rc == AC_EMPTY)
     return 1;
-  if (rc != AC_READY || h->ended || ac_observer_poll(o) != AC_EMPTY)
+  if (rc != AC_READY || h->ended)
+    return 0;
+  enum ac_io queued = ac_observer_poll(o);
+  if (queued == AC_READY) {
+    /* A worker can independently end its request immediately after a
+     * picture, before the owner publishes reset. Supersede that picture
+     * atomically with the verified end. Never publish both or drain an
+     * arbitrary backlog. Only a fresh request can resume observations. */
+    if (sample.kind == AC_ENDED ||
+        ac_observer_take(o, &sample) != AC_READY ||
+        sample.kind != AC_ENDED || ac_observer_poll(o) != AC_EMPTY)
+      return 0;
+  } else if (queued != AC_EMPTY)
     return 0;
   h->ended = sample.kind == AC_ENDED;
   uint64_t accepted = h->clock_us ? h->clock_us() : now;

@@ -1,5 +1,14 @@
 # Current status
 
+## Cancellation while the supervisor is receiving a picture
+
+An ordered two-process test reproduced a supervisor disconnect when an
+end signal immediately followed a picture before reset. The supervisor
+now publishes only the verified end in that ordering. It still rejects
+two pictures, more messages, malformed data and duplicate ends. A fresh
+request waits for reset and acknowledgement. All nine orderings passed
+both normal and instrumented native checks. This fixture uses no hardware.
+
 ## Split link reports on an accepted stream
 
 The input owner can opt in to keep an existing request through two

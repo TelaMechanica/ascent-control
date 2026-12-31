@@ -23,6 +23,24 @@ Window = namedtuple('Window', 'version instance worker revision channel axes wei
                              'count request frame left right')
 
 
+def test_queued_terminal_message(tmp_path):
+    cc = os.environ.get('CC', 'cc')
+    if sys.platform != 'linux' or not shutil.which(cc):
+        pytest.skip('Native supervisor fixture requires a Linux C compiler')
+    pilot = SOURCES.parent / 'pilot'
+    fixture = tmp_path / 'terminal'
+    subprocess.run([
+        cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-pedantic',
+        '-DAC_MANAGED_INPUT', '-I', pilot, Path(__file__).with_name('pilot_terminal.c'),
+        pilot / 'host.c', pilot / 'observer.c', pilot / 'managed.c', pilot / 'exchange.c',
+        '-o', fixture,
+    ], check=True, timeout=90)
+    report = subprocess.run([fixture], cwd=tmp_path, input='', check=True, timeout=35,
+                            capture_output=True, text=True)
+    assert report.stdout == '9 terminal orderings passed\n'
+    assert report.stderr == ''
+
+
 @pytest.fixture(scope='module')
 def compiled(tmp_path_factory):
     cc = os.environ.get('CC', 'cc')
