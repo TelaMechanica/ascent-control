@@ -2,6 +2,11 @@
 
 ## Current continuation
 
+- Codex owns release ordering for #3 in tools/widget_sources/pilot/session.*,
+  tests/pilot_session.c, the SDK contract, status and inventory. Exercise
+  delayed switch and signal evidence around asynchronous withdrawal in the
+  isolated simulator. Keep installed components unchanged.
+
 - Codex owns the supervised observation relay for #3 in
   tools/widget_sources/pilot/relay.*, synthetic Linux process tests,
   SDK notes, status and source inventory. Separate the simulated input

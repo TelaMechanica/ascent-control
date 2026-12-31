@@ -42,6 +42,9 @@ struct ac_session {
   struct ac_pilot pilot;
   struct ac_observation_sample picture;
   uint64_t clock, sequence, captured, signal_checked, request;
+  /* Last withdrawal in the owner clock. Both the next qualifying low
+   * and independent link evidence must be strictly newer. */
+  uint64_t released;
 };
 
 int ac_session_open(struct ac_session *s, const struct ac_binding *binding,
@@ -49,8 +52,11 @@ int ac_session_open(struct ac_session *s, const struct ac_binding *binding,
 void ac_session_close(struct ac_session *s);
 
 /* Use on signal loss, cancellation, passage and target loss even if no
- * further input arrives. Close on worker exit or a new source identity. */
+ * further input arrives. Close on worker exit or a new source identity.
+ * The plain form uses the current event time already set by the caller.
+ * Use cancel_at between events, including before consuming a queued input. */
 void ac_session_cancel(struct ac_session *s);
+void ac_session_cancel_at(struct ac_session *s, uint64_t now);
 void ac_session_tick(struct ac_session *s, uint64_t now);
 
 /* One event from the bound worker. This function takes no pilot bytes.

@@ -1,5 +1,21 @@
 # Current status
 
+## Delayed switch observations in the simulator
+
+The previous input session counted a queued low captured 4.1 ms before
+withdrawal and delivered 2 ms afterward. A subsequent high could start
+another request with no later low. The isolated reproduction first
+produced an adjustment and now stays manual. Both the switch and the
+signal check must postdate withdrawal. The owner can supply an explicit
+event time between input packets.
+
+Native and sanitized tests covered 63 timing combinations across seven
+withdrawal paths, activation, idle timer polls, a sequence gap and bad
+clocks. Fresh low and high still permit a new selection. The change is
+limited to the simulator and its tests. Review the caller's clock and
+capture evidence before relying on these results in any other setting.
+See [release ordering](sdk/pilot-input.md#release-ordering).
+
 ## Separating the input simulator from the manager
 
 The new optional relay in the Linux simulator gives the manager one

@@ -32,6 +32,7 @@ void ac_session_close(struct ac_session *s) {
 void ac_session_cancel(struct ac_session *s) {
   if (!s)
     return;
+  s->released = s->clock;
   ac_pilot_cancel(&s->pilot);
   s->picture = (struct ac_observation_sample){0};
   s->request = 0;
@@ -50,6 +51,10 @@ void ac_session_tick(struct ac_session *s, uint64_t now) {
     return;
   }
   s->clock = now;
+  /* Idle polls are not new withdrawals. Advancing the release time
+   * every poll could prevent even a fresh low from ever qualifying. */
+  if (!s->pilot.seen_low && !s->request)
+    return;
   const struct ac_policy *p = &s->pilot.policy;
   if (!fresh(now, s->pilot.last_rc, p->max_input_age) ||
       !fresh(now, s->signal_checked, p->max_input_age) ||
@@ -57,6 +62,11 @@ void ac_session_tick(struct ac_session *s, uint64_t now) {
       (s->pilot.starting && !fresh(now, s->pilot.high, p->max_start_wait)) ||
       (s->picture.frame && !fresh(now, s->picture.stamp, p->max_frame_age)))
     ac_session_cancel(s);
+}
+
+void ac_session_cancel_at(struct ac_session *s, uint64_t now) {
+  ac_session_tick(s, now);
+  ac_session_cancel(s);
 }
 
 static int measurement(const struct ac_observation_sample *v) {
@@ -203,6 +213,14 @@ enum ac_decision ac_session_frame(struct ac_session *s, uint64_t now,
   memcpy(trial, packet, size);
   enum ac_decision result = ac_pilot_read(&s->pilot, now, &in, v, trial, size);
   if (!s->pilot.high) {
+    /* Mid, override or an input rejection can retire the request inside
+     * the mixer. A low always passes through and turns assistance off.
+     * A buffered pre-release low cannot authorize another high. */
+    if (s->request && result != AC_OFF)
+      s->released = now;
+    if (result == AC_OFF &&
+        (d->captured <= s->released || d->signal_checked <= s->released))
+      ac_pilot_cancel(&s->pilot);
     s->request = 0;
     s->picture = (struct ac_observation_sample){0};
   } else if (!s->request && result == AC_WAITING) {

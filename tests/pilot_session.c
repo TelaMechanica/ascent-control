@@ -510,6 +510,106 @@ static void first_arrival(void) {
   released(&x.s);
 }
 
+/* A queued low can be younger than the ordinary freshness limit and
+ * still predate the event that retired the previous selection. */
+static void queued_switch(void) {
+  for (unsigned cause = 0; cause < 7; ++cause) {
+    for (int rc = -1; rc <= 1; ++rc) {
+      for (int signal = -1; signal <= 1; ++signal) {
+        struct example x;
+        active(&x);
+        uint64_t cut = x.now + 12000;
+        switch (cause) {
+        case 6:
+          ac_session_cancel_at(&x.s, cut);
+          break;
+        case 0:
+          ac_session_tick(&x.s, cut);
+          ac_session_cancel(&x.s);
+          break;
+        case 1:
+          CHECK(!ac_session_observe(&x.s, cut, NULL));
+          break;
+        case 2:
+          cut = x.s.picture.stamp + limits.max_frame_age + 1;
+          ac_session_tick(&x.s, cut);
+          break;
+        case 3:
+          delivery(&x);
+          x.d.signal = AC_LOST;
+          pack(x.packet, x.sticks);
+          CHECK(ac_session_frame(&x.s, cut, &x.d, x.packet, 26) == AC_DROPPED);
+          break;
+        case 4:
+          delivery(&x);
+          x.sticks[limits.channel - 1] = MID;
+          pack(x.packet, x.sticks);
+          CHECK(ac_session_frame(&x.s, cut, &x.d, x.packet, 26) == AC_TRAIN);
+          break;
+        default:
+          delivery(&x);
+          x.sticks[0] = x.sticks[3] = HI;
+          pack(x.packet, x.sticks);
+          CHECK(ac_session_frame(&x.s, cut, &x.d, x.packet, 26) == AC_DROPPED);
+          x.sticks[0] = x.sticks[3] = MID;
+        }
+        released(&x.s);
+        x.now = cut + 2000;
+        ac_session_tick(&x.s, cut + 500);
+        ac_session_tick(&x.s, cut + 1000);
+        x.d.sequence++;
+        x.d.captured = cut + rc;
+        x.d.signal_checked = cut + signal;
+        x.d.signal = AC_HEALTHY;
+        x.sticks[limits.channel - 1] = LO;
+        pack(x.packet, x.sticks);
+        uint8_t before[26];
+        memcpy(before, x.packet, 26);
+        CHECK(ac_session_frame(&x.s, x.now, &x.d, x.packet, 26) == AC_OFF);
+        CHECK(!memcmp(before, x.packet, 26));
+        int after = rc > 0 && signal > 0;
+        CHECK(!!x.s.pilot.seen_low == after);
+        send(&x, HI, after ? AC_WAITING : AC_NEED_LOW, 0, 0);
+        CHECK(!!x.s.request == after);
+        if (!after)
+          released(&x.s);
+        /* A real, later low remains sufficient in every case. */
+        selected(&x);
+        send(&x, HI, AC_ADJUSTED, -60, 48);
+      }
+    }
+  }
+}
+
+static void idle_release(void) {
+  struct example x;
+  prepare(&x, &limits);
+  /* Establish a lower bound at activation, even before the first input. */
+  ac_session_cancel_at(&x.s, x.now + 7900);
+  send(&x, LO, AC_OFF, 0, 0);
+  CHECK(!x.s.pilot.seen_low);
+  send(&x, HI, AC_NEED_LOW, 0, 0);
+  selected(&x);
+  send(&x, HI, AC_ADJUSTED, -60, 48);
+  ac_session_cancel_at(&x.s, x.now - 1);
+  CHECK(!x.s.binding.instance);
+  released(&x.s);
+
+  active(&x);
+  ac_session_cancel_at(&x.s, 0);
+  CHECK(!x.s.binding.instance);
+  released(&x.s);
+  ac_session_cancel_at(NULL, 0);
+
+  active(&x);
+  ++x.d.sequence;
+  send(&x, LO, AC_OFF, 0, 0);
+  CHECK(!x.s.pilot.seen_low);
+  send(&x, HI, AC_NEED_LOW, 0, 0);
+  selected(&x);
+  send(&x, HI, AC_ADJUSTED, -60, 48);
+}
+
 static void lifecycle(void) {
   struct example x;
   active(&x);
@@ -586,6 +686,8 @@ int main(void) {
   invalid_packets();
   time_and_signal();
   first_arrival();
+  queued_switch();
+  idle_release();
   lifecycle();
   puts("input session checks passed");
   return 0;

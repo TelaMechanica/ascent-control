@@ -128,10 +128,29 @@ an in-place change. The host owns uniqueness across lifetimes.
   request, including while the first candidate is pending.
 - Call `ac_session_tick` on idle timers as well as processing input and
   observation events. Use a single monotonic microsecond clock. Reject
-  unknown source health. Call `ac_session_cancel` on an explicit loss,
-  passage or manual release. Close the session when the worker dies,
+  unknown source health. Call `ac_session_cancel_at` with the owner's
+  current time for explicit withdrawal between events. Use
+  `ac_session_cancel` only within an event whose time is already set.
+  Close the session when the worker dies,
   the origin changes or the binding expires. Never cache a correction
   outside the session. Holding high after release cannot renew authority.
+
+### Release ordering
+
+The simulator can receive a switch packet captured before an asynchronous
+withdrawal. LOW still returns the original bytes and turns assistance off.
+It can qualify the next HIGH only when capture and independent signal
+verification both occurred strictly after withdrawal. Equal times fail
+this check. Repeated idle polls cannot move that boundary. Zero or
+backwards time on an explicit withdrawal invalidates the binding.
+
+Apply `ac_session_cancel_at` immediately after opening if the owner could
+have queued packets from before activation. A sequence gap, an expired
+request, a rejected observation, link loss or an override ending a
+request also requires fresh evidence. A normal transition from an active
+request to a fresh LOW remains sufficient. The lower-level mixer alone
+cannot establish this ordering. Callers need the input session and a
+trusted source of measurement times.
 
 The session checks a simulation contract. It cannot authenticate a
 process, establish the physical source, qualify thresholds, identify
