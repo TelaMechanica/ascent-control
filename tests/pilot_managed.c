@@ -36,6 +36,15 @@ static int start_owner(const struct ac_lab_launch *v) {
     _exit(22);
   active = 1;
   selected = *v;
+#ifdef AC_SIMULATE_CHOICES
+  int capture = open("captured", O_APPEND | O_WRONLY | O_CLOEXEC | O_NOFOLLOW |
+                                       O_CREAT, 0600);
+  if (capture < 0 ||
+      dprintf(capture, "%llu %u %u %u %u\n", (unsigned long long)v->nonce,
+              v->revision, v->channel, v->axes, v->weight) < 0 ||
+      close(capture))
+    _exit(25);
+#endif
   evidence("start");
   if (!unlink("decline-next"))
     return 0;

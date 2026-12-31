@@ -294,3 +294,47 @@ health clock. The owner needs an independent bounded execution path and
 must keep the original input on any doubt. A passing launch test does
 not establish physical source identity, delivery, timing, isolation
 from malicious code or a supported forwarding operation.
+
+## Operator choices for one test launch
+
+Compile the manager and supervisor with both `AC_SIMULATE_MANAGED` and
+`AC_SIMULATE_CHOICES` only in the Linux simulator. Both ends of that local
+test connection require the same executable. The ordinary host rejects
+both operations. There is no new widget permission, receiver transport,
+persistent setting or desktop command. Saving a local simulation profile
+alone never changes a running manager.
+
+The [test client](../../tools/widget_sources/pilot/choices.py) accepts a
+trusted simulator exchange. It supplies a tuple of arguments and expects
+one bounded ASCII reply as bytes. Only the host supplies the binding.
+The exchange must keep the verified machine, service, boot, approved
+release and caller fixed throughout the operation. A new launch nonce
+distinguishes stale operations. It cannot authenticate a caller.
+
+1. Bind a current approved release and an assigned selector. The manager
+   checks the profile, live child, release, display and selector. Without
+   a registered test owner there is nothing to read or change.
+2. Read the current choice using `read`. A fresh launch starts with both
+   axes off and weight zero. The manager supplies the switch revision,
+   channel and launch nonce. The client verifies the worker digest.
+3. Call `apply` with the prior reading, explicit roll and yaw booleans and
+   a shared integer percentage from 0 through 100. There are no other
+   axes. The client checks the reading again. The manager validates it
+   independently, revokes the old session and starts a new child.
+4. Only the new owner callback receives the new choices. Empty axes or
+   zero weight permit no contribution. No choice grants a pilot request.
+   The owner must open a fresh input session at each start, validate the
+   source independently, and require a new low then high transition.
+5. The client verifies the applied reply and a separate inventory read.
+   If a reply is lost the outcome is unknown. Never repeat a write to
+   resolve it. Read again. Two requests against one launch can commit
+   at most once. Failed startup cannot leave a queued authorization.
+
+The test operations are `sim-read` and `sim-choose`. They use a distinct
+request layout only in this build. No settings are written to the widget
+directory or passed to a child. Reassigning the switch, selecting another
+release, unloading, restarting or recovering a worker ends the choice.
+
+Run `python -m pytest tests/test_pilot_choices.py` on Linux. The suite
+compares the manager response with an independent recording at the
+test owner and also checks the unmodified build behavior.

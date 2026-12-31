@@ -4,6 +4,9 @@
  */
 #define _GNU_SOURCE
 #include "service.h"
+#ifdef AC_SIMULATE_CHOICES
+#include "managed.h"
+#endif
 #include <errno.h>
 #include <poll.h>
 #include <signal.h>
@@ -30,8 +33,17 @@ static const char *const actions[] = {"status", "install", "update", "rollback",
 struct request {
   int32_t v, profile, action, wanted, current, pending;
   uint32_t revision, channel;
+#ifdef AC_SIMULATE_CHOICES
+  uint64_t nonce;
+  uint32_t axes, weight;
+#endif
 };
+#ifdef AC_SIMULATE_CHOICES
+enum { READ_CHOICES = SELECTOR + 1, APPLY_CHOICES };
+_Static_assert(sizeof(struct request) == 48, "test request layout");
+#else
 _Static_assert(sizeof(struct request) == 32, "local request layout");
+#endif
 
 static int target(const char *profile) {
   return !strcmp(profile, "vrx.max.wf")   ? 1
@@ -44,6 +56,19 @@ static int valid(const struct request *r) {
       r->current < -1 || r->pending < -1 || r->wanted >= (int)release_count ||
       r->current >= (int)release_count || r->pending >= (int)release_count)
     return 0;
+#ifdef AC_SIMULATE_CHOICES
+  if (r->action == APPLY_CHOICES || r->action == READ_CHOICES) {
+    if (r->current < 0 || r->current != r->wanted || r->pending != -1)
+      return 0;
+    if (r->action == READ_CHOICES)
+      return !r->nonce && !r->revision && !r->channel && !r->axes && !r->weight;
+    return r->nonce && r->revision && r->revision <= 2147483647u &&
+           r->channel && valid_switch(r->current, r->channel) &&
+           r->axes <= 3 && r->weight <= 100;
+  }
+  if (r->nonce || r->axes || r->weight)
+    return 0;
+#endif
   if (r->action == SELECTOR)
     return r->pending == -1 && r->current == r->wanted &&
            r->revision < 2147483647u && valid_switch(r->current, r->channel);
@@ -237,6 +262,39 @@ static int change(struct transfer *stream, const struct request *r) {
   return 0;
 }
 
+#ifdef AC_SIMULATE_CHOICES
+static int restart_for_choice(int index) {
+  return stop_worker() && display_ready() && check_store(0) &&
+         current_index(ACTIVE) == index && current_index(STAGED) == -1 &&
+         launch(index);
+}
+
+static int test_choices(const struct request *r, const char *profile, char *out) {
+  struct switch_config selected;
+  const char *sha = releases[r->current].sha;
+  if (!display_ready() || !check_store(0) || hidden() < 0 ||
+      current_index(ACTIVE) != r->current || current_index(STAGED) != -1 ||
+      running_release() != r->current || !inspect_worker() ||
+      !read_switch(r->current, &selected) || !selected.channel)
+    return 0;
+  if (r->action == APPLY_CHOICES) {
+    struct ac_lab_choices wanted = {r->nonce, r->revision, r->channel, r->axes,
+                                    r->weight};
+    if (r->revision != selected.revision || r->channel != selected.channel ||
+        !ac_lab_apply(sha, &wanted, r->current, restart_for_choice))
+      return 0;
+  }
+  struct ac_lab_choices got;
+  if (!display_ready() || !inspect_worker() || !ac_lab_read(sha, &got) ||
+      got.revision != selected.revision || got.channel != selected.channel)
+    return 0;
+  int n = snprintf(out, MAX_REPLY, "choices-v1 %s %s %s %u %u %llu %u %u\n",
+                   VISION_WIDGET, profile, sha, got.revision, got.channel,
+                   (unsigned long long)got.nonce, got.axes, got.weight);
+  return n > 0 && n < MAX_REPLY;
+}
+#endif
+
 static void handle(int fd, const char *profile) {
   struct request r;
   char response[MAX_REPLY], extra;
@@ -250,8 +308,16 @@ static void handle(int fd, const char *profile) {
     have += (size_t)n;
   }
   if (!valid(&r) || r.profile != target(profile) ||
-      (!upload(r.action) && receive(&request, &extra, 1) != 0) ||
-      (r.action != STATUS && !change(&request, &r)) ||
+      (!upload(r.action) && receive(&request, &extra, 1) != 0))
+    return;
+#ifdef AC_SIMULATE_CHOICES
+  if (r.action == READ_CHOICES || r.action == APPLY_CHOICES) {
+    if (test_choices(&r, profile, response))
+      write_all(fd, response, strlen(response));
+    return;
+  }
+#endif
+  if ((r.action != STATUS && !change(&request, &r)) ||
       !report(response, profile))
     return;
   write_all(fd, response, strlen(response));
@@ -365,26 +431,62 @@ static int number(const char *s, uint32_t *value) {
   return 1;
 }
 
+#ifdef AC_SIMULATE_CHOICES
+static int choice_call(int fd, int argc, char **argv) {
+  int change = argc == 10;
+  if (strcmp(argv[1], VISION_WIDGET) ||
+      strcmp(argv[3], change ? "sim-choose" : "sim-read"))
+    return 2;
+  struct request r = {.v = 1,
+                      .profile = target(argv[2]),
+                      .action = change ? APPLY_CHOICES : READ_CHOICES,
+                      .wanted = release_index(argv[4]),
+                      .current = release_index(argv[4]),
+                      .pending = -1};
+  if (change) {
+    const char *text = argv[7];
+    if (!number(argv[5], &r.revision) || !number(argv[6], &r.channel) ||
+        !number(argv[8], &r.axes) || !number(argv[9], &r.weight) ||
+        !*text || *text == '0' || strlen(text) > 20 ||
+        strspn(text, "0123456789") != strlen(text))
+      return 2;
+    errno = 0;
+    r.nonce = strtoull(text, NULL, 10);
+    if (errno)
+      return 2;
+  }
+  return call(fd, &r);
+}
+#endif
+
 int main(int argc, char **argv) {
   umask(077);
   signal(SIGPIPE, SIG_IGN);
-  if (!(argc == 3 || argc == 7 || argc == 9) || !target(argv[2]))
+  if (!(argc == 3 || argc == 7 || argc == 9
+#ifdef AC_SIMULATE_CHOICES
+        || argc == 5 || argc == 10
+#endif
+        ) || !target(argv[2]))
     return 2;
   int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (fd < 0)
     return 1;
   int result = 2;
+#ifdef AC_SIMULATE_CHOICES
+  if (argc == 5 || argc == 10)
+    result = choice_call(fd, argc, argv);
+#endif
   if (argc == 3 && !strcmp(argv[1], "serve"))
     result = serve(fd, argv[2]);
   if ((argc == 7 || argc == 9) && !strcmp(argv[1], VISION_WIDGET)) {
     for (size_t i = 0; i < sizeof actions / sizeof *actions; ++i)
       if (!strcmp(actions[i], argv[3])) {
-        struct request r = {1,
-                            target(argv[2]),
-                            (int)i,
-                            release_index(argv[4]),
-                            release_index(argv[5]),
-                            release_index(argv[6]), 0, 0};
+        struct request r = {.v = 1,
+                            .profile = target(argv[2]),
+                            .action = (int)i,
+                            .wanted = release_index(argv[4]),
+                            .current = release_index(argv[5]),
+                            .pending = release_index(argv[6])};
         if ((i == SELECTOR) != (argc == 9) ||
             (i == SELECTOR && (!number(argv[7], &r.revision) ||
                                !number(argv[8], &r.channel))))

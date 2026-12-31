@@ -13,6 +13,10 @@ struct ac_lab_launch {
   unsigned revision, channel;
   int fd;
   pid_t pid;
+#ifdef AC_SIMULATE_CHOICES
+  unsigned axes, weight;
+  uint64_t nonce;
+#endif
 };
 /* Register once, in the trusted test host, before any launch. The
  * supervisor owns the descriptor. The owner may borrow it from start
@@ -24,6 +28,18 @@ struct ac_lab_owner {
 };
 int ac_lab_register(const char *sha256, uint32_t channels,
                     const struct ac_lab_owner *owner);
+
+#ifdef AC_SIMULATE_CHOICES
+/* One test launch only. The observer gets no settings or permission to
+ * change them. The manager reads the choice after a verified start. */
+struct ac_lab_choices {
+  uint64_t nonce;
+  unsigned revision, channel, axes, weight;
+};
+int ac_lab_read(const char *sha256, struct ac_lab_choices *out);
+int ac_lab_apply(const char *sha256, const struct ac_lab_choices *request,
+                 int release, int (*restart)(int release));
+#endif
 
 /* Called only by the supervisor and its child immediately before exec. */
 int ac_lab_prepare(const char *sha256, unsigned revision, unsigned channel);

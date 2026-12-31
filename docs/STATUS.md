@@ -1,5 +1,25 @@
 # Current status
 
+## Per-launch operator preferences in the managed simulation
+
+A second explicit test build accepts roll and yaw choices and one
+percentage for the current verified observer. The trusted owner receives
+the selection at launch. The worker receives no new argument. A selector
+change, restart or recovery resets both axes and the weight to zero.
+The desktop library, standard manager, capability registry and installer
+have no new action. No radio source or forwarding interface was tested.
+
+The synthetic suite covers competing changes, malformed requests, stale
+selectors, failed relaunches and a missing reply. The first instrumented
+fixture exceeded the executable size limit. Stripping compiler symbols
+brought it within the unchanged limit. The privacy check identified the
+literal just beyond the unsigned integer bound as a possible identifier.
+The test computes that same bound from the bit width. The race test
+explicitly closes an empty input pipe on each call. Its previous standard
+library constant overlapped a local identity token. Normal and sanitized
+tests passed.
+See [the test contract](sdk/pilot-input.md#operator-choices-for-one-test-launch).
+
 ## First observation deadline in the input simulation
 
 An asynchronous report arriving on time could expire before the next

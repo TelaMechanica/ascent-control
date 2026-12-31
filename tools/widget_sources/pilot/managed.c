@@ -8,6 +8,9 @@
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef AC_SIMULATE_CHOICES
+#include <sys/random.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -24,6 +27,52 @@ static struct {
   int worker, connected, started;
   char argument[32];
 } link_state;
+
+#ifdef AC_SIMULATE_CHOICES
+/* The manager is single-threaded. A request lives only across its own
+ * synchronous stop and relaunch. There is no pending file or retry. */
+static struct ac_lab_choices next;
+static int changing;
+
+int ac_lab_read(const char *sha256, struct ac_lab_choices *out) {
+  if (!out)
+    return 0;
+  *out = (struct ac_lab_choices){0};
+  const struct ac_lab_launch *v = &link_state.launch;
+  if (!link_state.connected || !link_state.started || !v->nonce ||
+      !v->instance || !sha256 || strcmp(sha256, policy.approved))
+    return 0;
+  *out = (struct ac_lab_choices){v->nonce, v->revision, v->channel, v->axes,
+                                 v->weight};
+  return 1;
+}
+
+int ac_lab_apply(const char *sha256, const struct ac_lab_choices *request,
+                 int release, int (*restart)(int release)) {
+  struct ac_lab_choices active;
+  if (!request || !restart || release < 0 || changing ||
+      !ac_lab_read(sha256, &active) || active.nonce != request->nonce ||
+      active.revision != request->revision ||
+      active.channel != request->channel || request->axes > 3 ||
+      request->weight > 100)
+    return 0;
+  next = *request;
+  changing = 1;
+  int ok = restart(release);
+  int taken = !next.nonce;
+  next = (struct ac_lab_choices){0};
+  changing = 0;
+  struct ac_lab_choices fresh;
+  if (!ok || !taken || !ac_lab_read(sha256, &fresh) ||
+      fresh.nonce == active.nonce || fresh.revision != active.revision ||
+      fresh.channel != active.channel || fresh.axes != request->axes ||
+      fresh.weight != request->weight) {
+    ac_lab_detach();
+    return 0;
+  }
+  return 1;
+}
+#endif
 
 int ac_lab_register(const char *sha256, uint32_t channels,
                     const struct ac_lab_owner *owner) {
@@ -60,6 +109,15 @@ int ac_lab_prepare(const char *sha256, unsigned revision, unsigned channel) {
     return 1;
   if (!revision || policy.generation == UINT64_MAX)
     return 0;
+#ifdef AC_SIMULATE_CHOICES
+  if (changing &&
+      (!next.nonce || next.revision != revision || next.channel != channel))
+    return 0;
+  uint64_t nonce = 0;
+  if (getrandom(&nonce, sizeof nonce, GRND_NONBLOCK) != sizeof nonce ||
+      !nonce || nonce == next.nonce)
+    return 0;
+#endif
   int ends[2];
   if (!ac_observer_pair(ends))
     return 0;
@@ -69,6 +127,14 @@ int ac_lab_prepare(const char *sha256, unsigned revision, unsigned channel) {
                                              .revision = revision,
                                              .channel = channel,
                                              .fd = ends[0]};
+#ifdef AC_SIMULATE_CHOICES
+  link_state.launch.nonce = nonce;
+  if (changing) {
+    link_state.launch.axes = next.axes;
+    link_state.launch.weight = next.weight;
+    next = (struct ac_lab_choices){0};
+  }
+#endif
   int n = snprintf(link_state.argument, sizeof link_state.argument,
                    "interval=%d", ends[1]);
   if (ends[0] < 3 || ends[1] < 3 || n <= 0 ||

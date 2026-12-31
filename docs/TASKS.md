@@ -2,6 +2,12 @@
 
 ## Current continuation
 
+- Codex owns the isolated preference transaction for #3 in the test
+  builds of tools/widget_sources/vision/manager.c and pilot/managed.*,
+  the pilot choice client, synthetic tests, SDK notes, status and source
+  manifest. Check the active release, switch, limits and launch identity
+  on both sides of the change. Keep normal hosts and packages unchanged.
+
 - Codex owns the first-report receipt regression for #3 in
   tools/widget_sources/pilot/session.c, tests/pilot_session.c,
   SDK notes, status and source manifest. Test asynchronous input and
