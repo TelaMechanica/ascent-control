@@ -23,14 +23,15 @@ static void stop(int sig) {
   closing = 1;
 }
 
-enum action { STATUS, LOAD, UPDATE, ROLLBACK, UNLOAD, RECOVER, SHOW, HIDE };
+enum action { STATUS, LOAD, UPDATE, ROLLBACK, UNLOAD, RECOVER, SHOW, HIDE, SELECTOR };
 static const char *const actions[] = {"status", "install", "update", "rollback",
-                                      "unload", "recover", "show",   "hide"};
+                                      "unload", "recover", "show",   "hide", "selector"};
 
 struct request {
   int32_t v, profile, action, wanted, current, pending;
+  uint32_t revision, channel;
 };
-_Static_assert(sizeof(struct request) == 24, "local request layout");
+_Static_assert(sizeof(struct request) == 32, "local request layout");
 
 static int target(const char *profile) {
   return !strcmp(profile, "vrx.max.wf")   ? 1
@@ -42,6 +43,11 @@ static int valid(const struct request *r) {
   if (r->v != 1 || (r->profile != 1 && r->profile != 2) || r->wanted < -1 ||
       r->current < -1 || r->pending < -1 || r->wanted >= (int)release_count ||
       r->current >= (int)release_count || r->pending >= (int)release_count)
+    return 0;
+  if (r->action == SELECTOR)
+    return r->pending == -1 && r->current == r->wanted &&
+           r->revision < 2147483647u && valid_switch(r->current, r->channel);
+  if (r->revision || r->channel)
     return 0;
   if (r->action == STATUS)
     return r->wanted == -1 && r->current == -1 && r->pending == -1;
@@ -186,6 +192,17 @@ static int change(struct transfer *stream, const struct request *r) {
     return 0;
   if (r->action == HIDE || r->action == SHOW)
     return inspect_worker() && set_hidden(r->action == HIDE);
+  if (r->action == SELECTOR) {
+    struct switch_config cfg;
+    if (!inspect_worker() || !read_switch(r->current, &cfg) ||
+        r->revision != cfg.revision || r->channel == cfg.channel ||
+        !stop_worker())
+      return 0;
+    int committed = store_switch(r->current, r->revision, r->channel);
+    /* Read back the on-disk selection and require a matching heartbeat.
+     * A lost reply or a failure after rename never causes a write retry. */
+    return display_ready() && launch(r->current) && committed;
+  }
   if (r->action == RECOVER)
     return !inspect_worker() && stop_worker() && launch(r->current);
   stream->uploading = 1;
@@ -333,10 +350,25 @@ static int call(int fd, const struct request *r) {
            write_all(STDOUT_FILENO, response, (size_t)n));
 }
 
+static int number(const char *s, uint32_t *value) {
+  if (!*s || (s[0] == '0' && s[1]) || strlen(s) > 10)
+    return 0;
+  uint64_t n = 0;
+  while (*s) {
+    if (*s < '0' || *s > '9')
+      return 0;
+    n = n * 10 + (unsigned)(*s++ - '0');
+  }
+  if (n > 2147483647u)
+    return 0;
+  *value = (uint32_t)n;
+  return 1;
+}
+
 int main(int argc, char **argv) {
   umask(077);
   signal(SIGPIPE, SIG_IGN);
-  if (!(argc == 3 || argc == 7) || !target(argv[2]))
+  if (!(argc == 3 || argc == 7 || argc == 9) || !target(argv[2]))
     return 2;
   int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (fd < 0)
@@ -344,7 +376,7 @@ int main(int argc, char **argv) {
   int result = 2;
   if (argc == 3 && !strcmp(argv[1], "serve"))
     result = serve(fd, argv[2]);
-  if (argc == 7 && !strcmp(argv[1], VISION_WIDGET)) {
+  if ((argc == 7 || argc == 9) && !strcmp(argv[1], VISION_WIDGET)) {
     for (size_t i = 0; i < sizeof actions / sizeof *actions; ++i)
       if (!strcmp(actions[i], argv[3])) {
         struct request r = {1,
@@ -352,7 +384,11 @@ int main(int argc, char **argv) {
                             (int)i,
                             release_index(argv[4]),
                             release_index(argv[5]),
-                            release_index(argv[6])};
+                            release_index(argv[6]), 0, 0};
+        if ((i == SELECTOR) != (argc == 9) ||
+            (i == SELECTOR && (!number(argv[7], &r.revision) ||
+                               !number(argv[8], &r.channel))))
+          break;
         result = call(fd, &r);
         break;
       }

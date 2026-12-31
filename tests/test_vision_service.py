@@ -1,5 +1,6 @@
 """Exercise the real service binding and UI with synthetic receiver replies."""
 from contextlib import nullcontext
+from dataclasses import replace
 import json
 from pathlib import Path
 import subprocess
@@ -96,6 +97,105 @@ class Station:
 @pytest.fixture
 def station(tmp_path, monkeypatch):
     return Station(monkeypatch, tmp_path, sample())
+
+
+@pytest.fixture
+def switch_station(tmp_path, monkeypatch):
+    release, entry, data = sample()
+    return Station(monkeypatch, tmp_path, (replace(release, aux_channels=(8, 11, 16)), entry, data))
+
+
+def test_selector_lifecycle_and_exact_confirmation(switch_station):
+    s = switch_station
+    before = s.running + ' aux-v1 0 0 0'
+    after = s.running + ' aux-v1 1 11 1500'
+    row = s.report(before)['lifecycle']['widgets']['outline']
+    assert row['operations']['selector']['available']
+    assert row['runtime_capabilities']['operations']['vision.selector']['available']
+    assert row['vision']['selector'] == dict(revision=0, channel=0, pwm=0, choices=[8,11,16])
+    s.replies = [before,after,after]
+    assert s.call('selector', selection={'revision':0,'channel':11})['selector']['channel'] == 11
+    assert ' selector ' in s.calls[1][0] and ' - 0 11' in s.calls[1][0]
+    assert all(payload is None for _,payload in s.calls)
+    s.replies = [after]
+    with pytest.raises(AccessDenied, match='SELECTION_CHANGED'):
+        s.call('selector', selection={'revision':0,'channel':16})
+    s.replies = [after, s.running+' aux-v1 2 16 0', after]
+    with pytest.raises(AccessDenied, match='CHANGE_UNVERIFIED'):
+        s.call('selector', selection={'revision':1,'channel':16})
+    assert sum(' selector ' in cmd for cmd,_ in s.calls) == 2
+
+
+def test_selector_is_bound_to_approved_channels(switch_station):
+    s = switch_station
+    for channel in (True, 1, 7, -1, 17, 8.0, '8', None, [], '8 extra'):
+        with pytest.raises(AccessDenied):
+            s.call('selector', selection={'revision':0,'channel':channel})
+    for rev in (True,-1,2147483647,0.0,'0'):
+        with pytest.raises(AccessDenied):
+            s.call('selector', selection={'revision':rev,'channel':8})
+    with pytest.raises(AccessDenied):
+        s.call('status',selection={'revision':0,'channel':8})
+    assert not s.calls
+    for suffix in ('', ' aux-v1 0 8 1500', ' aux-v1 1 7 1500', ' aux-v1 2 0 1500',
+                   ' aux-v1 1 11 799', ' aux-v1 1 16 2201', ' aux-v1 1 11 0 extra'):
+        with pytest.raises(AccessDenied):
+            s.report(s.running+suffix)
+
+
+def test_corrupt_selector_allows_only_removal(switch_station):
+    s = switch_station
+    with pytest.raises(AccessDenied):
+        s.report(s.running + ' aux-v1 invalid')
+    broken = f'runtime_unavailable {s.release.worker_sha256} - ready - 0 0 aux-v1 invalid'
+    row = s.report(broken)['lifecycle']['widgets']['outline']
+    assert row['vision']['selector_invalid']
+    assert row['operations']['unload']['available']
+    assert all(not op['available'] for name, op in row['operations'].items()
+               if name not in ('unload', 'status'))
+
+
+@pytest.mark.parametrize('channels', [
+    (7, 7), (16, 5), (False,), ('8',), (5.0,), (4,), (17,), (0,), [5, 6], None,
+])
+def test_switch_allowlist_rejects_bad_approval(switch_station, channels):
+    release = replace(switch_station.release, aux_channels=channels)
+    with pytest.raises(ValueError, match='switch channels'):
+        release.aux_mask()
+
+
+def test_sidebar_selector_reaches_bound_service(monkeypatch, switch_station):
+    from runtime import dev_harness as host
+    s = switch_station
+    before = s.running+' aux-v1 0 0 0'
+    after = s.running+' aux-v1 1 11 1500'
+    result = subprocess.run(['node', 'tests/vision_switch.cjs'], input=json.dumps(s.report(before)),
+                            cwd=ROOT, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stdout + result.stderr
+    body = json.loads(result.stdout)
+    assert body['selection'] == {'channel':11, 'revision':0}
+    monkeypatch.setattr(host, '_receiver_service', lambda: s.service)
+    monkeypatch.setattr(host.local_settings, 'widget_library_root', lambda: s.folder)
+    monkeypatch.setattr(s.service, 'widget_manager_session', lambda **_: (s.binding, s.session))
+    for change in (dict(confirm=False), dict(widget_id='other'), dict(action='show'),
+                   dict(selection={'revision':0,'channel':3}), dict(expected_selection_epoch=2),
+                   dict(expected_boot_id=OTHER), dict(release_id='bad')):
+        assert host.netrunner_widget_action(dict(body, **change))['ok'] is False
+    assert not s.calls
+    s.replies = [before, after, after]
+    reply = host.netrunner_widget_action(body)
+    assert reply['ok'] and reply['vision']['selector']['channel'] == 11
+    assert len(s.calls)==3 and not s.replies
+
+
+def test_legacy_worker_has_no_selector(station):
+    s = station
+    assert 'selector' not in s.report(s.running)['lifecycle']['widgets']['outline']['operations']
+    with pytest.raises(AccessDenied):
+        s.call('selector',selection={'revision':0,'channel':8})
+    with pytest.raises(AccessDenied):
+        s.report(s.running+' aux-v1 0 0 0')
+    assert not s.calls
 
 
 def test_only_exact_framed_worker_allowed(monkeypatch, tmp_path):

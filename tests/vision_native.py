@@ -31,7 +31,7 @@ def until(predicate, timeout=4):
         time.sleep(.02)
 
 
-def compile_host(root, *, worker=None):
+def compile_host(root, *, worker=None, channels=()):
     cc = os.environ.get('CC', 'cc')
     if sys.platform != 'linux' or not shutil.which(cc):
         pytest.skip('Linux toolchain required for native service tests')
@@ -48,7 +48,8 @@ def compile_host(root, *, worker=None):
     payloads = (worker, worker + b'v2', b'unlaunchable')
     from tools.widget_sources.vision.build import header
     from ascent_core.vision_widget import Release
-    rows = [Release('outline', f'0.{i+1}.0', 'a'*64, sha256(d).hexdigest(), len(d))
+    rows = [Release('outline', f'0.{i+1}.0', 'a'*64, sha256(d).hexdigest(), len(d),
+                    channels if i == 0 else ())
             for i, d in enumerate(payloads)]
     (root / 'approved.h').write_text(header(rows))
     shutil.copyfile(Path(__file__).with_name('vision_publication.c'),root/'publication.c')
@@ -109,8 +110,8 @@ class Host:
         self.channel.write_bytes(raw)
 
     def call(self, action='status', wanted='-', current='-', pending='-', data=b'',
-             profile=PROFILE, check=True):
-        result = subprocess.run([self.manager, 'outline', profile, action, wanted, current, pending],
+             profile=PROFILE, check=True, extra=()):
+        result = subprocess.run([self.manager, 'outline', profile, action, wanted, current, pending, *extra],
             cwd=self.root, input=data, capture_output=True, timeout=12)
         if check:
             assert result.returncode == 0, (result.returncode, result.stderr)

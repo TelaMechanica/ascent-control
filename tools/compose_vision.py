@@ -35,7 +35,10 @@ def decode(review, expected):
              and isinstance(doc['releases'], list) and 1 <= len(doc['releases']) <= 32)
     releases, entries, families = [], [], set()
     for item in doc['releases']:
-        _require(isinstance(item, dict) and item.keys() == {'entry', 'worker_sha256', 'worker_bytes'})
+        required = {'entry', 'worker_sha256', 'worker_bytes'}
+        _require(isinstance(item, dict) and required <= item.keys() <= required | {'aux_channels'})
+        channels = item.get('aux_channels', [])
+        _require(isinstance(channels, list) and ('aux_channels' not in item or channels))
         row = item['entry']
         _require(isinstance(row, dict) and isinstance(row.get('package'), dict)
                  and all(isinstance(row.get(k), str) for k in ('widget', 'repository', 'version'))
@@ -46,7 +49,7 @@ def decode(review, expected):
                  and re.fullmatch('[a-f0-9]{64}', row['package']['sha256']))
         families.add((row['widget'], doc['label'], row['repository']))
         releases.append(vision_widget.Release(row['widget'], row['version'], row['package']['sha256'],
-                                              item['worker_sha256'], item['worker_bytes']))
+                                              item['worker_sha256'], item['worker_bytes'], tuple(channels)))
         entries.append(row)
     _require(len(families) == 1)
     header(releases)
@@ -81,7 +84,8 @@ def _registration(desktop, families, releases, entries, host_hash):
     doc['releases'].sort(key=lambda row: row['package']['name'])
     raw = (json.dumps(doc, sort_keys=True, indent=2) + '\n').encode('ascii')
     catalog.write_bytes(raw)
-    pins = tuple((r.widget, r.version, r.package_sha256, r.worker_sha256, r.worker_bytes) for r in releases)
+    pins = tuple((r.widget, r.version, r.package_sha256, r.worker_sha256, r.worker_bytes,
+                  r.aux_channels) for r in releases)
     # Literal-only generated module. No optional executable import or runtime registry path.
     fields = dict(FAMILIES=families, RELEASES=pins, CATALOG_SHA256=sha256(raw).hexdigest(),
                   SERVICE_SHA256=host_hash)

@@ -1,4 +1,5 @@
 """The Max boot decision can request a display before any worker exists."""
+from dataclasses import replace
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -66,6 +67,23 @@ def test_supported_cold_boot(rig, profile, version):
               f'interrupted - {HASH} missing - 0 0', f'interrupted {HASH} {HASH} missing - 0 0')
     for state in states:
         assert rig(state, (profile, version, BOOT), profile) == 'DISPLAY_VISION'
+
+
+@pytest.mark.parametrize('profile', [WF, HF])
+def test_switch_worker_restarts_with_missing_renderer(rig, tmp_path, profile):
+    state = f'runtime_unavailable {HASH} - missing - 0 0'
+    assert rig(state + ' aux-v1 0 0 0') == 'FALLBACK'
+    released = replace(RELEASE, aux_channels=(8, 11, 16))
+    (tmp_path/'gate').write_text(boot.guard([released], *PINS[1:]) + boot.FIRST +
+                                boot.READY + 'echo FALLBACK\n')
+    args = (profile, 'Ascent_VRX_Max_19_2_17', BOOT)
+    for suffix in (' aux-v1 0 0 0', ' aux-v1 1 8 0', ' aux-v1 2147483647 16 0'):
+        assert rig(state + suffix, args, profile) == 'DISPLAY_VISION'
+    for suffix in ('', ' aux-v1 0 8 0', ' aux-v1 1 4 0', ' aux-v1 1 7 0', ' aux-v1 1 11 1500',
+                   ' aux-v1 01 8 0', ' aux-v1 invalid', ' aux-v1 2147483648 8 0',
+                   ' aux-v1 1 08 0', ' aux-v1 1 8 0\n', ' aux-v2 1 8 0'):
+        assert rig(state + suffix, args, profile) == 'FALLBACK'
+    assert rig(EMPTY, args, profile) == 'DISPLAY_VISION'
 
 
 def test_stale_and_mismatched_identity(rig, tmp_path):

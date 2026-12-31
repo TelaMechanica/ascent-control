@@ -1,5 +1,27 @@
 # Current status
 
+## Optional receiver switch under review
+
+The visual host now supports a release-specific switch assignment.
+The local browser, desktop service and receiver supervisor check the
+chosen channel and its saved revision. The worker reports observed PWM
+separately. The shared serial observer and shipping startup remain
+unchanged. The public registry contains no workers.
+
+Native fixtures checked restart, rollback, stale updates, withdrawal on
+invalid settings, preservation of unknown files and unload. A cold boot
+check identified an incompatibility with the new status suffix. The
+launcher now checks the release-specific list and insists on zero PWM
+before any renderer is active. All 13 startup cases passed for the
+fixture profiles. No physical signal, reboot or actuator was tested.
+
+The host suite passed 3,113 tests and 96 subtests, with 36 skips.
+Earlier runs included helper modules outside the project suite, missed
+the cross assembler, picked up an incomplete host linker configuration
+and exceeded the archive limit with a debug fixture. The final run used
+the project test directory, a configured cross toolchain and an optimized
+Linux compiler. The package limits and existing tests were unchanged.
+
 ## Receiver graphics integration under review
 
 Changes `bd19c10` and `a2d41f4` add a build-time visual package registry,

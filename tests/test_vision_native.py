@@ -33,6 +33,90 @@ def test_empty_registry_cannot_build_a_host():
         build.header([])
 
 
+@pytest.fixture(scope='module')
+def selectable(tmp_path_factory):
+    folder = tmp_path_factory.mktemp('selector')
+    return folder, compile_host(folder, channels=(8, 11, 16))
+
+
+def test_channel_is_confirmed_on_worker_start_and_survives_restart(selectable, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path('usrdata').mkdir(mode=0o700)
+    h = Host(tmp_path, *selectable)
+    one, two, _ = h.payloads
+
+    def apply(rev, channel, **kw):
+        h.tick()
+        return h.call('selector', '0.1.0', '0.1.0', extra=(str(rev),str(channel)), **kw)
+
+    with h.running():
+        h.tick()
+        assert h.call('install', '0.1.0', data=one)[10:] == ['aux-v1','0','0','0']
+        assert apply(0, 8)[10:] == ['aux-v1','1','8','1500']
+        prefs = h.store.parent / 'vision-switch-v1'
+        original = prefs.read_bytes()
+        for rev, ch in ((0,11), (1,3), ('01',16), (1,12), (1,8), (1,'16x'), (1,'+8'), (1,17)):
+            apply(rev, ch, check=False)
+            assert prefs.read_bytes() == original
+        h.call('selector','0.1.0','0.1.0', check=False)
+        h.call('status', extra=('1','8'), check=False)
+    with h.running():
+        h.tick()
+        until(lambda: h.call()[3] == 'running')
+        assert h.call()[10:] == ['aux-v1','1','8','1500']
+        assert apply(1,16)[10:] == ['aux-v1','2','16','1500']
+        h.tick()
+        assert h.call('update','0.2.0','0.1.0',data=two)[10:] == []
+        h.call('selector','0.2.0','0.2.0',extra=('2','16'),check=False)
+        h.tick()
+        assert h.call('rollback','0.1.0','0.2.0',data=one)[10:] == ['aux-v1','2','16','1500']
+        assert apply(2,0)[10:] == ['aux-v1','3','0','0']
+        assert h.call('unload','0.1.0','0.1.0')[3] == 'absent'
+        assert prefs.is_file()
+
+
+def test_channel_config_corruption_or_unconfirmed_launch(selectable, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path('usrdata').mkdir(mode=0o700)
+    h = Host(tmp_path, *selectable)
+    with h.running():
+        h.tick()
+        h.call('install', '0.1.0', data=h.payloads[0])
+        (h.runtime / 'wrong-channel').touch()
+        h.call('selector','0.1.0','0.1.0',extra=('0','11'),check=False)
+        assert not h.lease.exists()
+        cfg = h.store.parent / 'vision-switch-v1'
+        raw = cfg.read_bytes()
+        assert raw.endswith(b' 11 05\n')
+        cfg.write_bytes(raw.replace(b' 11 05', b' 16 05'))
+        assert h.call()[10:] == ['aux-v1', 'invalid']
+        cfg.unlink()
+        cfg.symlink_to('other')
+        result = h.call()
+        assert result[3] == 'runtime_unavailable' and result[10:] == ['aux-v1', 'invalid']
+        h.call('recover', '0.1.0', '0.1.0', check=False)
+        assert not h.lease.exists()
+        assert h.call('unload', '0.1.0', '0.1.0')[3] == 'absent'
+        assert cfg.is_symlink()
+
+
+def test_changed_switch_ends_drawing_and_preserves_evidence(selectable, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path('usrdata').mkdir(mode=0o700)
+    h = Host(tmp_path, *selectable)
+    with h.running():
+        h.tick()
+        h.call('install', '0.1.0', data=h.payloads[0])
+        h.call('selector', '0.1.0', '0.1.0', extra=('0', '11'))
+        assert h.lease.exists()
+        cfg = h.store.parent / 'vision-switch-v1'
+        cfg.write_bytes(b'bad\n')
+        until(lambda: not h.lease.exists())
+        assert h.call()[10:] == ['aux-v1', 'invalid']
+        assert h.call('unload', '0.1.0', '0.1.0')[3] == 'absent'
+        assert cfg.read_bytes() == b'bad\n'
+
+
 def test_atomic_replacement_during_read_and_liveness_deadline(compiled, tmp_path):
     subprocess.run([compiled[0]/'publication'],cwd=tmp_path,timeout=5,check=True)
 

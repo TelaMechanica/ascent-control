@@ -32,6 +32,15 @@ class Release:
     package_sha256: str
     worker_sha256: str
     worker_bytes: int
+    aux_channels: tuple = ()
+
+    def aux_mask(self):
+        channels = self.aux_channels
+        if (not isinstance(channels, tuple) or len(channels) > 12
+                or any(type(n) is not int or not 5 <= n <= 16 for n in channels)
+                or tuple(sorted(set(channels))) != channels):
+            raise ValueError('Invalid visual worker switch channels')
+        return sum(1 << n for n in channels)
 
     @property
     def name(self):

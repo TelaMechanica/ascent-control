@@ -5,7 +5,7 @@
 #define ACTIVE VISION_STORE "/worker"
 #define STAGED VISION_STORE "/transition"
 #define MAX_WORKER (2 * 1024 * 1024)
-#define MAX_REPLY 256
+#define MAX_REPLY 384
 
 /* Ordered by release version. Each executable digest identifies exactly one
  * release. The host bundle checks these pins against the desktop registry. */
@@ -13,7 +13,14 @@ struct release {
   const char *version;
   size_t bytes;
   const char *sha;
+  unsigned aux_mask;
 };
+struct switch_config {
+  unsigned revision, channel;
+};
+int read_switch(int index, struct switch_config *out);
+int store_switch(int index, unsigned expected, unsigned channel);
+int valid_switch(int index, unsigned channel);
 extern const struct release releases[];
 extern const size_t release_count;
 /* An index is nonnegative, -1 is absent, -2 is invalid. */

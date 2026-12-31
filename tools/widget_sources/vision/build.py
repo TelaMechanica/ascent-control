@@ -31,7 +31,8 @@ def header(releases):
                 or type(item.worker_bytes) is not int or not 1 <= item.worker_bytes <= 2*1024*1024):
             raise ValueError('Invalid visual worker pin')
         pins.append((tuple(map(int, item.version.split('.'))),
-                     '{"%s", %d, "%s"}' % (item.version, item.worker_bytes, item.worker_sha256)))
+                     '{"%s", %d, "%s", %d}' % (item.version, item.worker_bytes,
+                                              item.worker_sha256, item.aux_mask())))
     items = ','.join(text for _, text in sorted(pins))
     return '#define VISION_WIDGET "' + name + '"\n#define VISION_RELEASES {' + items + '}\n'
 

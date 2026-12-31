@@ -939,6 +939,71 @@ function visualSimulationPanel(view){
   });
   return section;
 }
+function visualReceiverSwitch(view,report){
+  const row=report?.lifecycle?.widgets?.[view.id], cfg=row?.vision?.selector;
+  const operation=row?.operations?.selector, offer=operation?.offers?.[0];
+  const boot=report?.receiver_session?.boot_id;
+  const current=()=>widgetReceiverReport===report&&row===view.receiver&&
+    widgetReceiverKey(selectedWidgetTarget())===widgetReceiverKey(report?.receiver)&&
+    globalThis.AscentWidgetCatalog?.boundWidgets?.(report)?.[view.id]===row;
+  if(!cfg||!current()||row.receiver_state!=='running'||row.receiver_payload_version!==view.version||
+     !Array.isArray(cfg.choices)||!cfg.choices.length||cfg.choices.length>12||
+     !cfg.choices.every((n,i,a)=>Number.isInteger(n)&&n>=5&&n<=16&&(!i||a[i-1]<n))||
+     ![0,...cfg.choices].includes(cfg.channel)||!Number.isInteger(cfg.revision)||cfg.revision<0||
+     cfg.revision>=2147483647||!Number.isInteger(cfg.pwm)||(cfg.pwm!==0&&(!cfg.channel||cfg.pwm<800||cfg.pwm>2200))||
+     !boot||!Number.isSafeInteger(report.selection_epoch)||operation?.available!==true||
+     row.runtime_capabilities?.operations?.['vision.selector']?.available!==true||
+     operation.offers?.length!==1||offer.receiver_payload_version!==view.version||typeof offer.release_id!=='string')return null;
+  const panel=document.createElement('section');panel.className='panel panel-body';
+  const heading=document.createElement('h3');heading.textContent='RECEIVER SWITCH';
+  const intro=document.createElement('p');intro.textContent='Choose an unused radio channel. The receiver saves this selection and reads the switch even after you disconnect.';
+  const line=document.createElement('label');line.className='toolbar';
+  const title=document.createElement('span');title.textContent='AUX channel';line.appendChild(title);
+  const input=document.createElement('select');
+  for(const value of [0,...cfg.choices]){
+    const option=document.createElement('option');
+    option.value=String(value);option.textContent=value?'CH'+value:'Unassigned';
+    input.appendChild(option);
+  }
+  line.appendChild(input);input.value=String(cfg.channel);
+  const save=document.createElement('button');save.type='button';save.disabled=true;
+  save.textContent='Apply to receiver';
+  const status=document.createElement('p');status.setAttribute('role','status');
+  const initial=cfg.channel?'CH'+cfg.channel+' · '+(cfg.pwm?'Last reading '+cfg.pwm+' µs':'Waiting for switch input'):'No switch assigned';
+  status.textContent=initial;
+  let busy=false;
+  input.onchange=()=>{
+    if(busy)return;
+    save.disabled=Number(input.value)===cfg.channel;
+    status.textContent=save.disabled?initial:'Applying restarts this widget. Keep the receiver stationary.';
+  };
+  save.onclick=async()=>{
+    if(busy||save.disabled)return;
+    const channel=Number(input.value);
+    if(!panel.isConnected||!current()||channel===cfg.channel||![0,...cfg.choices].includes(channel)){
+      save.disabled=true;status.textContent='Receiver changed. Refresh before applying.';return;
+    }
+    busy=true;save.disabled=input.disabled=true;
+    status.textContent='Applying switch and checking receiver readback…';
+    const body={widget_id:view.id,action:'selector',release_id:offer.release_id,confirm:true,
+      expected_target:report.receiver,expected_boot_id:boot,expected_selection_epoch:report.selection_epoch,
+      selection:{revision:cfg.revision,channel}};
+    try{
+      const reply=await fetchJson('/api/widgets/manager/action',true,45000,'Switch change unconfirmed.',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const value=reply?.vision?.selector;
+      if(!current()||reply?.ok!==true||reply.widget_id!==view.id||reply.action!=='selector'||
+         reply.vision?.state!=='running'||reply.vision.version!==view.version||
+         value?.channel!==channel||value.revision!==cfg.revision+1)throw Error();
+      status.textContent=channel?'CH'+channel+' confirmed on receiver':'Switch disabled on receiver';
+      await refreshWidgetReceiverReport();
+    }catch{
+      status.textContent='Change unconfirmed. Refresh receiver status before retrying.';
+    }
+  };
+  for(const item of [heading,intro,line,save,status])panel.appendChild(item);
+  return panel;
+}
 function renderVisualWidget(view,content){
   const heading=document.createElement('h2');
   heading.className='page-head';heading.textContent=view.name.toUpperCase();
@@ -957,6 +1022,8 @@ function renderVisualWidget(view,content){
   if(row){
     const status=globalThis.AscentWidgetCatalog.visionStatus(row);
     line((row.receiver_payload_version?'VRX '+row.receiver_payload_version+' · ':'')+status);
+    if(row.vision?.selector_invalid)
+      line('The receiver switch setting could not be verified. The worker is stopped. You can still unload it.');
     if(row.receiver_state==='running'&&Number.isSafeInteger(row.vision?.samples)&&Number.isSafeInteger(row.vision.outlines))
       line(row.vision.samples+' images checked · '+row.vision.outlines+' outlines produced');
     if(Number.isSafeInteger(view.observed))
@@ -975,7 +1042,8 @@ function renderVisualWidget(view,content){
   const existing=content.querySelector('[data-visual-prefs]');
   const form=Array.isArray(view.vision.simulation)&&view.vision.simulation.length?
     (existing?.dataset.visualPrefs===view.digest?existing:visualSimulationPanel(view)):null;
-  content.replaceChildren(heading,panel,...(form?[form]:[]));
+  const receiverSwitch=row?.vision?.selector?visualReceiverSwitch(view,widgetReceiverReport):null;
+  content.replaceChildren(heading,panel,...(receiverSwitch?[receiverSwitch]:[]),...(form?[form]:[]));
 }
 function renderLoadedWidget(view,content=$('#content')){
   if(view.vision){renderVisualWidget(view,content);return;}

@@ -2,6 +2,13 @@
 
 ## Current continuation
 
+- Codex owns the optional visual widget channel selector, covering the
+  release registry, Widget Manager, visual service and synthetic tests.
+  Keep the public registry empty. Changes are limited to a read-only
+  switch assignment on the reviewed receiver host. Before release, verify
+  the approved input source on each board and compare the selected
+  channel after a real reboot. Check withdrawal on lost input.
+
 - Receiver graphics review. Follow the [visual host contract](sdk/visual-widgets.md).
   Bind the optional boot decision to verified identity on the current
   boot. Establish independent installation and recovery of the shared

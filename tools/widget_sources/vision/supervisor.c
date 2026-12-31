@@ -14,6 +14,8 @@
 static struct {
   pid_t pid;
   int release;
+  struct switch_config selector;
+  unsigned pwm;
   uint64_t start, instance, samples, outlines, heartbeat;
   char state[20];
 } child;
@@ -108,17 +110,46 @@ int stop_worker(void) {
   return exited();
 }
 
+static int switch_report(const char *s, unsigned *pwm) {
+  if (!valid_switch(child.release, 0))
+    return !*s;
+  unsigned channel, value;
+  char canonical[32];
+  if (sscanf(s, " aux-v1 %2u %4u", &channel, &value) != 2 ||
+      channel != child.selector.channel ||
+      (value && (!channel || value < 800 || value > 2200)))
+    return 0;
+  snprintf(canonical, sizeof canonical, " aux-v1 %u %u", channel, value);
+  if (strcmp(canonical, s))
+    return 0;
+  *pwm = value;
+  return 1;
+}
+
 int inspect_worker(void) {
   if (exited())
     return 0;
-  char line[192], state[20], tail;
+  if (valid_switch(child.release, 0)) {
+    struct switch_config cfg;
+    if (!read_switch(child.release, &cfg) ||
+        child.selector.revision != cfg.revision ||
+        child.selector.channel != cfg.channel) {
+      unlink(VISION_LEASE);
+      child.pwm = 0;
+      return 0;
+    }
+  }
+  char line[192], state[20];
+  int used = 0;
+  unsigned pwm = 0;
   uint64_t instance, stamp, samples, outlines;
   long pid;
   if (!record(VISION_REPORT, line) ||
       sscanf(line,
              "vision-v1 %ld %" SCNu64 " %" SCNu64 " %19s %" SCNu64 " %" SCNu64
-             "%c",
-             &pid, &instance, &stamp, state, &samples, &outlines, &tail) != 6 ||
+             "%n",
+             &pid, &instance, &stamp, state, &samples, &outlines, &used) != 6 ||
+      !used || !switch_report(line + used, &pwm) ||
       pid != child.pid || !instance || instance / 1000 < child.start ||
       instance / 1000 > stamp || !recent(vision_ms(), stamp, 1000) ||
       stamp < child.heartbeat ||
@@ -129,6 +160,7 @@ int inspect_worker(void) {
         !strcmp(state, "partial")) &&
        !outlines)) {
     unlink(VISION_LEASE);
+    child.pwm = 0;
     /* Withdraw drawing immediately. One missed heartbeat does not erase
      * the prior proof of life or extend its original expiry time. */
     return recent(vision_ms(), child.heartbeat, 1000);
@@ -150,6 +182,7 @@ int inspect_worker(void) {
   child.samples = samples;
   child.heartbeat = stamp;
   child.outlines = outlines;
+  child.pwm = pwm;
   strcpy(child.state, state);
   return 1;
 }
@@ -158,6 +191,12 @@ int launch(int expected) {
   if (expected < 0 || !exited() || current_index(ACTIVE) != expected ||
       !private_directory(VISION_RUNTIME))
     return 0;
+  int enabled = valid_switch(expected, 0);
+  struct switch_config selector = {0};
+  if (enabled && !read_switch(expected, &selector))
+    return 0;
+  char channel[12];
+  snprintf(channel, sizeof channel, "%u", selector.channel);
   int fd = private_file(ACTIVE, MAX_WORKER);
   struct stat a, b;
   if (fd < 0)
@@ -172,7 +211,7 @@ int launch(int expected) {
   child.start = vision_ms();
   pid_t pid = fork();
   if (!pid) {
-    char *argv[] = {"worker", "observe", NULL};
+    char *argv[] = {"worker", "observe", enabled ? channel : NULL, NULL};
     char *env[] = {"LC_ALL=C", NULL};
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent ||
         chdir(VISION_RUNTIME))
@@ -185,6 +224,7 @@ int launch(int expected) {
     return 0;
   child.pid = pid;
   child.release = expected;
+  child.selector = selector;
   for (int i = 0; i < 100 && !exited(); ++i) {
     if (inspect_worker())
       return 1;
@@ -210,12 +250,29 @@ int report(char *line, const char *profile) {
   const char *display = display_state();
   if (!ready && !strcmp(display, "submitted"))
     display = "ready";
+  char extra[64] = "";
+  if (valid_switch(current, 0)) {
+    struct switch_config cfg;
+    if (!read_switch(current, &cfg)) {
+      /* Keep the verified worker identity available for an explicit unload.
+       * Never repair unknown bytes or start with an implicit channel. */
+      if (ready)
+        return 0;
+      strcpy(extra, " aux-v1 invalid");
+    } else {
+      if (ready && (cfg.revision != child.selector.revision ||
+                    cfg.channel != child.selector.channel))
+        return 0;
+      snprintf(extra, sizeof extra, " aux-v1 %u %u %u", cfg.revision, cfg.channel,
+               ready ? child.pwm : 0);
+    }
+  }
   int n = snprintf(line, MAX_REPLY,
-                   "vision-v1 %s %s %s %s %s %s %s %" PRIu64 " %" PRIu64 "\n",
+                   "vision-v1 %s %s %s %s %s %s %s %" PRIu64 " %" PRIu64 "%s\n",
                    VISION_WIDGET, profile, state,
                    current < 0 ? "-" : releases[current].sha,
                    pending < 0 ? "-" : releases[pending].sha, display,
                    ready ? child.state : "-", ready ? child.samples : 0,
-                   ready ? child.outlines : 0);
+                   ready ? child.outlines : 0, extra);
   return n > 0 && n < MAX_REPLY;
 }

@@ -16,7 +16,7 @@ static long long ms(void) {
   return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 int main(int n, char **args) {
-  if (n != 2 || strcmp(args[1], "observe"))
+  if ((n != 2 && n != 3) || strcmp(args[1], "observe"))
     return 2;
   long long instance = ms() * 1000;
   signal(SIGTERM, finish);
@@ -33,8 +33,13 @@ int main(int n, char **args) {
       FILE *fp = fopen("new", "w");
       if (!fp)
         return 3;
-      fprintf(fp, "vision-v1 %ld %lld %lld centered 3 1\n", (long)getpid(),
+      fprintf(fp, "vision-v1 %ld %lld %lld centered 3 1", (long)getpid(),
               instance, ms());
+      if (n == 3) {
+        const char *ch = !access("wrong-channel", F_OK) ? "1" : args[2];
+        fprintf(fp, " aux-v1 %s %u", ch, strcmp(ch, "0") ? 1500u : 0u);
+      }
+      fputc('\n', fp);
       if (fclose(fp) || rename("new", "status"))
         return 4;
     }

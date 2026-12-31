@@ -6,12 +6,20 @@
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 
 const struct release releases[] = VISION_RELEASES;
 const size_t release_count = sizeof releases / sizeof *releases;
+
+int valid_switch(int index, unsigned channel) {
+  return index >= 0 && (size_t)index < release_count &&
+         releases[index].aux_mask &&
+         (!channel || (channel >= 5 && channel <= 16 &&
+                       (releases[index].aux_mask & (1u << channel))));
+}
 
 int release_index(const char *version) {
   if (!strcmp(version, "-"))
@@ -141,6 +149,73 @@ static int sync_store(void) {
     return 0;
   int ok = !fsync(fd);
   return !close(fd) && ok;
+}
+
+/* A single writer holds the service lock. Keep preferences separate from
+ * the replaceable worker. A different executable starts unassigned. */
+#define SWITCH_RECORD VISION_ROOT "/vision-switch-v1"
+#define SWITCH_FORMAT "aux-v1 %s %010u %02u %02u\n"
+
+int read_switch(int index, struct switch_config *out) {
+  *out = (struct switch_config){0};
+  if (!valid_switch(index, 0))
+    return 0;
+  struct stat before, after;
+  if (lstat(SWITCH_RECORD, &before))
+    return errno == ENOENT;
+  if (!S_ISREG(before.st_mode) || (before.st_mode & 07777) != 0600)
+    return 0;
+  int fd = private_file(SWITCH_RECORD, 95);
+  if (fd < 0)
+    return 0;
+  char data[96], canonical[96], sha[65];
+  unsigned rev, channel, inverse;
+  ssize_t bytes = read(fd, data, sizeof data);
+  int ok = bytes > 0 && bytes < (ssize_t)sizeof data &&
+           bytes == before.st_size && !fstat(fd, &after) &&
+           after.st_dev == before.st_dev && after.st_ino == before.st_ino;
+  if (close(fd) || !ok)
+    return 0;
+  data[bytes] = 0;
+  if (sscanf(data, "aux-v1 %64[0-9a-f] %10u %2u %2u", sha, &rev, &channel,
+             &inverse) != 4 ||
+      strlen(sha) != 64 || !rev || rev > 2147483647u || channel > 16 ||
+      inverse != 16 - channel ||
+      snprintf(canonical, sizeof canonical, SWITCH_FORMAT, sha, rev, channel,
+               inverse) != bytes ||
+      memcmp(canonical, data, (size_t)bytes))
+    return 0;
+  out->revision = rev;
+  if (!strcmp(sha, releases[index].sha))
+    out->channel = channel;
+  return valid_switch(index, out->channel);
+}
+
+int store_switch(int index, unsigned expected, unsigned channel) {
+  struct switch_config prior, actual;
+  if (!valid_switch(index, channel) || expected >= 2147483647u ||
+      !read_switch(index, &prior) || prior.revision != expected ||
+      prior.channel == channel)
+    return 0;
+  char tmp[] = SWITCH_RECORD ".new-XXXXXX", line[96];
+  int n = snprintf(line, sizeof line, SWITCH_FORMAT, releases[index].sha,
+                   expected + 1, channel, 16 - channel);
+  if (n <= 0 || n >= (int)sizeof line)
+    return 0;
+  int fd = mkstemp(tmp);
+  if (fd < 0)
+    return 0;
+  int ok = !fchmod(fd, 0600) && write_all(fd, line, (size_t)n) && !fsync(fd);
+  if (close(fd) || !ok || rename(tmp, SWITCH_RECORD)) {
+    unlink(tmp);
+    return 0;
+  }
+  fd = open(VISION_ROOT, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0)
+    return 0;
+  ok = !fsync(fd);
+  return !close(fd) && ok && read_switch(index, &actual) &&
+         actual.revision == expected + 1 && actual.channel == channel;
 }
 
 /* The display preference is outside the removable executable inventory. */

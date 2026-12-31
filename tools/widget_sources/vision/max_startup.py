@@ -52,7 +52,19 @@ visual_ready() (
             printf '.') || exit 1
     set -f
     set -- $reply
-    [ "$#" = 11 ] && [ "$reply" = "vision-v1 @WIDGET@ $profile $4 $5 $6 missing - 0 0
+    [ "$#" = 11 ] || [ "$#" = 15 ] || exit 1
+    suffix=
+    case "$5" in
+        @SWITCHES@
+        *) [ "$#" = 11 ] || exit 1 ;;
+    esac
+    if [ "$#" = 15 ]; then
+        case "${12}" in ''|*[!0-9]*|0?*) exit 1 ;; esac
+        [ "${#12}" -le 10 ] && [ "${12}" -le 2147483647 ] || exit 1
+        [ "${13}" = 0 ] || [ "${12}" != 0 ] || exit 1
+        suffix=" aux-v1 ${12} ${13} 0"
+    fi
+    [ "$reply" = "vision-v1 @WIDGET@ $profile $4 $5 $6 missing - 0 0$suffix
 ." ] || exit 1
     # Never request another attachment while the display is already live.
     case "$4 $5 $6" in
@@ -91,7 +103,14 @@ def guard(releases, service_hash, display_hash):
     header(releases)
     if not all(re.fullmatch('[a-f0-9]{64}', pin) for pin in (service_hash, display_hash)):
         raise ValueError('Unreviewed Max startup pin')
+    switches = []
+    for item in releases:
+        if item.aux_mask():
+            channels = '|'.join(map(str, (0, *item.aux_channels)))
+            switches.append(f'{item.worker_sha256}) [ "$#" = 15 ] || exit 1\n'
+                            f'            case "${{13}}" in {channels}) ;; *) exit 1 ;; esac ;;')
     return (PROLOGUE.replace('@HOST@', vision_service.HOST)
+            .replace('@SWITCHES@', '\n        '.join(switches))
             .replace('@SERVICE@', service_hash).replace('@DISPLAY@', display_hash)
             .replace('@WIDGET@', releases[0].widget)
             .replace('@APPROVED@', '|'.join(sorted(r.worker_sha256 for r in releases))))

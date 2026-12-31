@@ -4363,7 +4363,7 @@ echo NETRUNNER_STARTUP_SAVED
         return _max_storage_report(reply)
 
     def vision_widget_operation(self, *, reviewed_target, boot_id, widget_id,
-                                action='status', release_id=None, library=None):
+                                action='status', release_id=None, library=None, selection=None):
         """A bound, explicit operation on a previously provisioned visual host."""
         from . import vision_service
         self._require()
@@ -4371,7 +4371,7 @@ echo NETRUNNER_STARTUP_SAVED
         if reviewed_target != (target.binding, self._widget_target_document(target)):
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
         return vision_service.manage(self, target, reviewed_target, boot_id, widget_id,
-                                     action, release_id, library)
+                                     action, release_id, library, selection)
 
     def tracker_inventory(self, *, reviewed_target, boot_id):
         """Bind a release observation to the selected generation and receiver boot."""

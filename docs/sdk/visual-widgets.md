@@ -141,6 +141,43 @@ Widget Manager shows the release verified after recovery.
 Shutdown signals only the supervisor's own unreaped child, with a 500 ms grace period before
 forced termination and a second bounded wait for exit.
 
+## Optional receiver switch
+
+An independent release approval can include an optional
+`aux_channels` array alongside `worker_sha256`. List one or more unique
+channel numbers in ascending order, from 5 through 16. Use only channels
+reviewed for that worker. Omit the field for the original interface. No
+package field, user-entered command or desktop preference can enable this
+extension. The public registry remains empty.
+
+The receiver service starts a participating worker with
+`worker observe CHANNEL`. Zero means unassigned. The worker must operate
+independently of the desktop and must treat missing or invalid observations
+as off. Append ` aux-v1 CHANNEL PWM` before the newline of each worker
+heartbeat. Report zero for no fresh sample, otherwise report an integer
+between 800 and 2200 microseconds. The service requires the selected
+channel on every heartbeat. Legacy workers retain their two arguments
+and original heartbeat. This service supplies no serial device or output
+path. A worker that needs input must independently verify its read-only
+source. A stored selection is no evidence of a radio signal.
+
+The sidebar offers the approved channels and Unassigned on a running
+worker with matching identity. A confirmed operation stops that worker,
+atomically persists the setting, verifies it and starts the same executable.
+The service binds the selection to the worker digest. The record survives
+unload. A different executable starts unassigned and can replace the
+previous setting only through a new selection.
+
+The service adds ` aux-v1 REVISION CHANNEL PWM` to the status line for
+an opted-in installed release. Apply requires the previous revision and
+a changed value. The response and a new inventory must both report the
+next revision and requested channel. A notification lost after persistence
+requires a refresh. Never retry an unconfirmed change automatically.
+An unreadable or inconsistent record withdraws the drawing lease and
+prevents launch. The service reports ` aux-v1 invalid` with a stopped
+worker. A verified installation can still be unloaded. Unload preserves
+the record for repair.
+
 ## Widget Manager
 
 Verified receiver identity, selection, Service Mode and current boot are

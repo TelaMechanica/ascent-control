@@ -11,14 +11,15 @@ from .service_access import AccessDenied
 HOST = '/usrdata/ascent/runtime/vision-v1/visionctl'
 HOST_SHA256 = vision_registry.SERVICE_SHA256
 UPLOAD = ('install', 'update', 'rollback')
-ACTIONS = (*UPLOAD, 'unload', 'recover', 'show', 'hide')
+ACTIONS = (*UPLOAD, 'unload', 'recover', 'show', 'hide', 'selector')
 DISPLAYS = ('ready', 'submitted', 'hidden')
 _FIRMWARE = ('Ascent_VRX_Max_19_2_14', 'Ascent_VRX_Max_19_2_17')
 _STATUS = re.compile(
     r'vision-v1 ([a-z][a-z0-9-]{2,31}) (vrx\.max\.(?:wf|hf)) (absent|running|runtime_unavailable|interrupted) '
     r'([0-9a-f]{64}|-) ([0-9a-f]{64}|-) (missing|ready|submitted|hidden) '
     r'(waiting|paused|unsupported|stale|searching|offset|centered|partial|-) '
-    r'(0|[1-9][0-9]{0,19}) (0|[1-9][0-9]{0,19})\n')
+    r'(0|[1-9][0-9]{0,19}) (0|[1-9][0-9]{0,19})'
+    r'(?: aux-v1 (?:(invalid)|(0|[1-9][0-9]{0,9}) (0|[1-9][0-9]?) (0|[1-9][0-9]{2,3})))?\n')
 
 
 def profile(receiver):
@@ -58,6 +59,8 @@ def _transition(action, wanted, current, pending):
         return current is None
     if not current:
         return False
+    if action == 'selector':
+        return wanted == current and bool(wanted.aux_mask())
     return ((action == 'update' and _rank(wanted) > _rank(current))
             or (action == 'rollback' and _rank(wanted) < _rank(current))
             or (action in ('unload', 'show', 'hide') and wanted == current))
@@ -72,7 +75,14 @@ def supported(widget, action, release_id):
                for item in choices for target in vision_widget.PROFILES)
 
 
-def command(boot, widget, target, action='status', wanted=None, current=None, pending=None):
+def valid_selection(selection, release):
+    return (isinstance(selection, dict) and selection.keys() == {'revision', 'channel'}
+            and type(selection['revision']) is int and 0 <= selection['revision'] < 2147483647
+            and type(selection['channel']) is int and release and release.aux_mask()
+            and selection['channel'] in (0, *release.aux_channels))
+
+
+def command(boot, widget, target, action='status', wanted=None, current=None, pending=None, selection=None):
     """Construct from typed host choices only. The service owns all receiver paths."""
     if (not boot or not HOST_SHA256 or widget not in vision_widget.FAMILIES
             or target not in vision_widget.PROFILES
@@ -81,6 +91,12 @@ def command(boot, widget, target, action='status', wanted=None, current=None, pe
             or not _transition(action, wanted, current, pending)):
         raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
     versions = ' '.join(r.version if r else '-' for r in (wanted, current, pending))
+    if action == 'selector':
+        if not valid_selection(selection, wanted):
+            raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
+        versions += f" {selection['revision']} {selection['channel']}"
+    elif selection is not None:
+        raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
     return netrunner_boot_guard(boot) + f"""(
 tool={HOST}
 if [ ! -e "$tool" ] && [ ! -L "$tool" ]; then
@@ -121,9 +137,11 @@ def _parse(text, widget, target):
     match = _STATUS.fullmatch(text) if isinstance(text, str) else None
     if not match or match[1] != widget or match[2] != target:
         raise AccessDenied('VISION_STATUS_UNVERIFIED')
-    state, active, pending, display, worker, samples, outlines = match.groups()[2:]
+    state, active, pending, display, worker, samples, outlines = match.groups()[2:9]
+    invalid, revision, channel, pwm = match.groups()[9:]
     samples, outlines = int(samples), int(outlines)
-    known = {r.worker_sha256: r.version for r in registered(widget).values()}
+    choices = registered(widget)
+    known = {r.worker_sha256: r.version for r in choices.values()}
     known['-'] = None
     if (active not in known or pending not in known
             or (state == 'interrupted') != (pending != '-')
@@ -135,9 +153,23 @@ def _parse(text, widget, target):
             or (worker in ('centered', 'offset', 'partial') and not outlines)
             or outlines > samples or samples >= 2**64):
         raise AccessDenied('VISION_STATUS_UNVERIFIED')
-    return dict(profile=target, state=state, version=known[active], pending=known[pending],
-                worker=None if worker == '-' else worker, display=display,
-                samples=samples, outlines=outlines)
+    result = dict(profile=target, state=state, version=known[active], pending=known[pending],
+                  worker=None if worker == '-' else worker, display=display,
+                  samples=samples, outlines=outlines)
+    release = choices.get(known[active])
+    if bool(release and release.aux_mask()) != bool(invalid or revision is not None):
+        raise AccessDenied('VISION_STATUS_UNVERIFIED')
+    if invalid:
+        if state not in ('runtime_unavailable', 'interrupted') or worker != '-':
+            raise AccessDenied('VISION_STATUS_UNVERIFIED')
+        result['selector_invalid'] = True
+    if revision is not None:
+        rev, ch, us = map(int, (revision, channel, pwm))
+        if (rev > 2147483647 or (ch and (not rev or ch not in release.aux_channels))
+                or (us and (not ch or worker == '-' or not 800 <= us <= 2200))):
+            raise AccessDenied('VISION_STATUS_UNVERIFIED')
+        result['selector'] = dict(revision=rev, channel=ch, pwm=us, choices=list(release.aux_channels))
+    return result
 
 
 def _permitted(observation, action, wanted):
@@ -149,8 +181,15 @@ def _permitted(observation, action, wanted):
                 and (not observation.get('version') or observation.get('display') in DISPLAYS))
     if action == 'unload':
         return state in ('running', 'runtime_unavailable') and wanted.version == observation['version']
+    if observation.get('selector_invalid'):
+        return False
     if observation.get('display') not in DISPLAYS:
         return False
+    if action == 'selector':
+        selector = observation.get('selector')
+        return (state == 'running' and wanted.version == observation['version']
+                and isinstance(selector, dict) and selector.get('choices') == list(wanted.aux_channels)
+                and type(selector.get('revision')) is int and 0 <= selector['revision'] < 2147483647)
     if action in ('show', 'hide'):
         return (state == 'running' and wanted.version == observation['version']
                 and (action == 'show') == (observation['display'] == 'hidden'))
@@ -176,7 +215,7 @@ def _verified_result(before, after, action, wanted):
                  (after['display'] == 'hidden') == (action == 'hide')))
 
 
-def manage(service, target, reviewed_target, boot, widget, action, release_id, library):
+def manage(service, target, reviewed_target, boot, widget, action, release_id, library, selection=None):
     """Revalidate the requested transition inside the selected enrollment and read back."""
     binding, receiver = reviewed_target
     model = profile(receiver)
@@ -186,6 +225,12 @@ def manage(service, target, reviewed_target, boot, widget, action, release_id, l
         raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
     choices = registered(widget)
     wanted = next((r for r in choices.values() if r.release_id(model) == release_id), None)
+    if action == 'selector':
+        if not valid_selection(selection, wanted):
+            raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
+        selection = dict(selection)
+    elif selection is not None:
+        raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
     if ((action == 'status' and release_id is not None)
             or (action != 'status' and (not wanted or not supported(widget, action, release_id)))):
         raise AccessDenied('VISION_OPERATION_UNAVAILABLE')
@@ -225,11 +270,20 @@ def manage(service, target, reviewed_target, boot, widget, action, release_id, l
             if library is None:
                 raise AccessDenied('VISION_PACKAGE_REQUIRED')
             data = vision_widget.read_worker(library, wanted, model)
-        script = command(boot, widget, model, action, wanted, current, pending)
+        if action == 'selector' and (
+                before['selector']['revision'] != selection['revision']
+                or before['selector']['channel'] == selection['channel']):
+            raise AccessDenied('VISION_SELECTION_CHANGED')
+        script = command(boot, widget, model, action, wanted, current, pending, selection)
         applied = invoke(script, data)
         # Never replay a mutation on an ambiguous reply. Evidence comes from
         # another inventory reading in the same enrollment and boot.
         after = invoke(status)
+        if action == 'selector' and not all(
+                item.get('selector', {}).get('revision') == selection['revision'] + 1 and
+                item.get('selector', {}).get('channel') == selection['channel']
+                for item in (applied, after)):
+            raise AccessDenied('VISION_CHANGE_UNVERIFIED')
         if (applied.get('version') != after.get('version')
                 or not all(_verified_result(before, item, action, wanted) for item in (applied, after))):
             raise AccessDenied('VISION_CHANGE_UNVERIFIED')
@@ -272,7 +326,10 @@ def lifecycle(add, widgets, report, packages, bound):
                         importable.append(release.version)
                     continue
                 offers.append(dict(action=action, version=release.version, id=release.release_id(model)))
-        add(name, obs['state'], obs.get('version'), offers, extra_actions=('recover', 'show', 'hide'))
+        extra = ('recover', 'show', 'hide')
+        if current and current.aux_mask():
+            extra += ('selector',)
+        add(name, obs['state'], obs.get('version'), offers, extra_actions=extra)
         item = widgets[name]
         item['display_name'] = vision_widget.FAMILIES[name].label
         item['vision'] = obs
