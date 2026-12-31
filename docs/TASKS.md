@@ -2,6 +2,12 @@
 
 ## Current continuation
 
+- Codex owns the simulated child observation channel for issue #3 in
+  tools/widget_sources/pilot, its Linux tests, SDK notes, status and
+  source inventory. Bind an inherited channel to one supervised child.
+  Reject a stopped, exited or unexpected sender without blocking input.
+  No installed worker or receiver service changes.
+
 - Codex owns issue #3 for the single-source input session in
   tools/widget_sources/pilot, its synthetic tests, SDK notes, status and
   source inventory. Exercise one bounded decision per accepted frame,

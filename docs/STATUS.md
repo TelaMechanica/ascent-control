@@ -1,5 +1,24 @@
 # Current status
 
+## Supervised observation fixture
+
+The single-input simulator in `f22cb743` assumes that its caller has
+verified the current observer. A separate Linux fixture now checks one
+direct child on a private inherited socket. Its messages contain request
+identities and interval measurements only. The supervisor owns process
+lifetime, rejects an unusable child before consuming a queued result and
+never waits for a worker to read.
+
+The owner checks the socket filesystem, domain and inode on each decision.
+A socket-cookie alternative failed under ARM64 user emulation and was
+discarded. The 31 process and record cases passed natively, with address and
+undefined-behavior sanitizers, and in ARM64 user emulation. Tests include
+stop, exit, kill, a duplicate endpoint, sender identity, extra descriptors,
+malformed records and a full queue. No worker, serial service, manifest
+permission or installed image changed. An approved input owner, measured
+timing and actual equipment qualification are still required. See
+[the simulation contract](sdk/pilot-input.md) for integration order.
+
 ## One-frame pilot input session
 
 The timing fixture at `a7d48a4c` accepted detached observations without a

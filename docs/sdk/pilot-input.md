@@ -137,3 +137,58 @@ accepted the result. The caller must independently establish those
 properties. No widget permission or installed receiver operation is added.
 Run `python -m pytest tests/test_pilot_session.py tests/test_pilot_contract.py`
 with a Linux C compiler to exercise both interfaces.
+
+## Supervised measurements in the Linux simulator
+
+`observer.h` defines an optional channel between an owner and one child.
+The only data the owner sends is a request identity. The only replies are
+search, measured horizontal interval and end of observation. There is no
+transport for pilot packets, settings, axis choices or adjustment values.
+The owner interprets measurements according to a separately reviewed
+source and coordinate system.
+
+1. Call `ac_observer_pair` before forking the approved worker. Close the
+   unused ends. Only the child end may be passed explicitly across exec.
+   Both ends default to nonblocking and close on exec. There is no
+   filesystem socket, listener or peer lookup.
+2. Call `ac_observer_owner` with the direct child PID and use
+   `ac_observer_child` in the child. Keep one owner and a single reaper.
+   The supervisor must close the session before reaping, changing the
+   assignment or replacing the child. The caller retains descriptor
+   ownership and closes its end on any fault.
+3. Only after the pilot session opens a request, issue an `ac_ticket`
+   using its instance, request, worker and opening time plus the approved
+   image stream. The child uses `ac_observer_next` to accept the ticket.
+   Clear all measurement history on a new ticket. An all-zero ticket
+   ends the request. Reusing an old request identity is prohibited.
+4. The child publishes one `ac_interval` per observation. Searching has
+   no interval or target. A measurement has two ordered unsigned image
+   coordinates and a nonzero target. An end record carries only the
+   ticket and kind. All observations except end carry a frame number
+   and capture time in monotonic microseconds.
+5. Call `ac_observer_take` at most once per decision. `AC_EMPTY` means
+   healthy with nothing to read. Check `ac_observer_poll` again before
+   accepting a change. If it reports a backlog or a fault, discard the
+   trial, keep the original input and close the session. Never wait
+   for a picture, infer one from a previous ticket, or authorize from
+   worker status. Service a separate timer even without input.
+6. Validate source, age, bounds, sequence and geometry on the owner side.
+   The channel authenticates a sending process against its parent-child
+   relationship and kernel credentials. It cannot establish that a
+   measurement is accurate. Terminate the request immediately on loss,
+   end, expiry or manual cancellation.
+
+Request and reply records are fixed at 40 and 72 bytes with explicit
+little-endian fields. Malformed or extra data, foreign credentials,
+unexpected file descriptors, a stopped or exited child, descriptor
+replacement and a full send queue cause a terminal fault. The checks
+use an unreaped child with `waitid` and `WNOWAIT`. A check only describes
+the instant of observation. It cannot make a later operation atomic with
+a process exit. A supported owner would still need to bound its entire
+decision and preserve the original input on failure.
+
+The fixture trusts its supervisor, executable verification and operating
+system. It is neither a sandbox for arbitrary programs nor a source of
+radio authority. It is excluded from installed builds. Run
+`python -m pytest tests/test_pilot_observer.py` on Linux to exercise the
+process and record contract.
