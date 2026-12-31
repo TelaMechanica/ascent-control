@@ -573,6 +573,26 @@ No default settings, callback, installation or forwarding mechanism is
 supplied for a physical receiver. Rebuild both sides after header changes.
 
 
+### One split link report between two complete channel packets
+
+The default cursor policy above is unchanged. An owner with both parsers
+at the same unused boundary may call `ac_stream_pair_reports` after
+`ac_stream_track` and `ac_side_attach`. Check for success before starting.
+
+The first read must contain a whole channel packet followed by 3 to
+13 bytes of one link report. LOW, training and pilot override apply
+immediately. The entire read is returned unchanged. Neither the prefix
+nor a timeout can refresh signal evidence. The next read must finish
+that report and contain exactly one complete channel packet. The
+validated report uses the earlier bound. Both inspectors must agree
+on the report time and the original bytes before the current channel
+packet can change. An expired request stays cancelled.
+
+No payload is queued. A split channel packet, untyped prefix, extra
+record, lost boundary, bad checksum or invalid quality cannot use
+this path. The fixture covers both parsers with generated inputs.
+Rebuild the owner and stream library together.
+
 ### Configuring an approved launch
 
 The first-party receiver settings panel can configure the

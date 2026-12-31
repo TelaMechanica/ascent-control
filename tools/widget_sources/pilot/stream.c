@@ -32,6 +32,24 @@ int ac_stream_track(struct ac_stream *s, uint8_t channel, uint8_t axes) {
   return 1;
 }
 
+int ac_stream_pair_reports(struct ac_stream *s, struct ac_side *owner) {
+  if (!s || !owner || !owner->session || !owner->instance || s->started ||
+      !s->channel || s->pair.enabled || owner->pair.enabled || owner->busy ||
+      owner->revision || owner->session->sequence || s->parser.used ||
+      owner->cursor.used ||
+      s->parser.position.epoch != owner->cursor.position.epoch ||
+      s->parser.position.through != owner->cursor.position.through ||
+      s->parser.position.reads != owner->cursor.position.reads ||
+      s->delivery.instance != owner->instance ||
+      s->delivery.source != owner->session->binding.source ||
+      s->delivery.generation != owner->session->binding.generation ||
+      s->channel != owner->session->pilot.policy.channel ||
+      s->axes != owner->session->pilot.policy.axes)
+    return 0;
+  s->pair = owner->pair = (struct ac_report_pair){.enabled = 1};
+  return 1;
+}
+
 static int different(const uint8_t *a, const uint8_t *b, unsigned channel) {
   unsigned start = 11 * (channel - 1);
   for (unsigned i = start; i < start + 11; ++i)
@@ -54,7 +72,9 @@ int ac_stream_record(struct ac_stream *s, const struct ac_read_position *p,
     ac_stream_clear(s);
     return 0;
   }
-  struct ac_extent e = ac_cursor_advance(&s->parser, p, bytes, n);
+  struct ac_report_read r =
+      ac_report_advance(&s->parser, &s->pair, p, bound, bytes, n);
+  struct ac_extent e = r.extent;
   if (e.kind == AC_NO_BOUNDARY) {
     ac_stream_clear(s);
     return 0;
@@ -71,9 +91,9 @@ int ac_stream_record(struct ac_stream *s, const struct ac_read_position *p,
   }
   /* The cursor checks complete records, checksums and positive uplink
    * quality. It rejects zero quality even beside a good channel packet. */
-  if (e.kind == AC_STATUS_READ || (e.kind == AC_CHANNEL_READ && n > 26)) {
+  if (r.report) {
     d->signal = AC_HEALTHY;
-    d->signal_checked = bound;
+    d->signal_checked = r.report;
   }
   if (e.kind == AC_CHANNEL_READ) {
     const uint8_t *payload = bytes + e.offset + 3;

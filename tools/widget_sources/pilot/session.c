@@ -204,6 +204,46 @@ struct ac_extent ac_cursor_advance(struct ac_read_cursor *c,
                             .offset = offset};
 }
 
+struct ac_report_read ac_report_advance(struct ac_read_cursor *c,
+                                        struct ac_report_pair *pair,
+                                        const struct ac_read_position *end,
+                                        uint64_t received, const uint8_t *bytes,
+                                        size_t size) {
+  unsigned prior = c && c->length == 14 ? c->used : 0;
+  int aligned = c && !c->used;
+  struct ac_report_read result = {.extent =
+                                      ac_cursor_advance(c, end, bytes, size)};
+  struct ac_extent *e = &result.extent;
+  uint64_t first = pair ? pair->start : 0;
+  if (pair)
+    pair->start = 0;
+  if (e->kind == AC_STATUS_READ || (e->kind == AC_CHANNEL_READ && size > 26))
+    result.report = received;
+  if (!pair || pair->enabled != 1 || !received || e->kind != AC_MANUAL_READ)
+    return result;
+
+  /* The cursor has already validated the entire original read, including
+   * all available header bytes and every completed CRC. No sync search.
+   * A split control is always manual, even if a valid frame follows it. */
+  if (aligned && !first && size >= 29 && size <= 39 && bytes[1] == 24 &&
+      c->length == 14 && c->used == size - 26) {
+    if (c->used > 5 && (!bytes[31] || bytes[31] > 100))
+      return result;
+    pair->start = received;
+    result.part = AC_REPORT_HEAD;
+    *e = (struct ac_extent){AC_CHANNEL_READ, 26, 0};
+  } else if (first && first < received && prior >= 3 && prior < 14 &&
+             size == 14 - prior + 26 && !c->used &&
+             bytes[14 - prior + 1] == 24) {
+    if (prior <= 5 && (!bytes[5 - prior] || bytes[5 - prior] > 100))
+      return result;
+    result.report = first;
+    result.part = AC_REPORT_END;
+    *e = (struct ac_extent){AC_CHANNEL_READ, 26, (uint8_t)(14 - prior)};
+  }
+  return result;
+}
+
 /* Independent packet checks on the one-frame boundary. Never look for sync
  * inside a read. A status frame cannot supply proof of a healthy link. */
 static int packet_ok(const uint8_t *p, size_t size) {

@@ -81,6 +81,25 @@ struct ac_extent ac_cursor_advance(struct ac_read_cursor *cursor,
                                    const struct ac_read_position *end,
                                    const uint8_t *bytes, size_t size);
 
+/* Optional bounded case: complete channels, a single status split at
+ * its typed payload, then a second complete channel packet. Preserve
+ * only the prefix arrival bound. The cursor owns the running CRC. */
+struct ac_report_pair {
+  uint64_t start;
+  uint8_t enabled;
+};
+enum ac_report_part { AC_WHOLE, AC_REPORT_HEAD, AC_REPORT_END };
+struct ac_report_read {
+  struct ac_extent extent;
+  enum ac_report_part part;
+  uint64_t report;
+};
+struct ac_report_read ac_report_advance(struct ac_read_cursor *cursor,
+                                        struct ac_report_pair *pair,
+                                        const struct ac_read_position *end,
+                                        uint64_t received, const uint8_t *bytes,
+                                        size_t size);
+
 /* For the immediate owner decision only. No shared memory or queue.
  * An extent of zero identifies the original single-packet API. */
 struct ac_pending {

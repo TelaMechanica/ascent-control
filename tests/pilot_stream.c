@@ -279,6 +279,7 @@ struct owner {
   struct ac_session session;
   struct ac_side side;
   unsigned calls, delay;
+  uint8_t *change;
 };
 
 enum { BASE = 1000000 };
@@ -287,19 +288,20 @@ static int inspect(void *context, struct ac_side_sample *state) {
   struct owner *o = context;
   const struct ac_stream *s = &o->stream;
   const struct ac_policy *p = &o->session.pilot.policy;
-  *state = (struct ac_side_sample){
-      .current = {.binding = binding,
-                  .delivery = s->delivery,
-                  .worker = p->worker,
-                  .channel = p->channel,
-                  .axes = p->axes,
-                  .weight = p->weight,
-                  .single = 1},
-      .position = s->parser.position,
-      .now = s->delivery.captured + (o->calls ? o->delay : 0),
-      .origin = s->origin,
-      .revision = 1};
-  ++o->calls;
+  *state = (struct ac_side_sample){.current = {.binding = binding,
+                                               .delivery = s->delivery,
+                                               .worker = p->worker,
+                                               .channel = p->channel,
+                                               .axes = p->axes,
+                                               .weight = p->weight,
+                                               .single = 1},
+                                   .position = s->parser.position,
+                                   .now = s->delivery.captured +
+                                          (o->calls ? o->delay : 0),
+                                   .origin = s->origin,
+                                   .revision = 1};
+  if (++o->calls == 2 && o->change)
+    *o->change ^= 1;
   return 1;
 }
 
@@ -364,8 +366,7 @@ static void view(struct owner *o, unsigned t) {
   CHECK(ac_session_observe(&o->session, BASE + t, &r));
 }
 
-static void selected(struct owner *o, unsigned signal_age) {
-  setup(o, signal_age);
+static void select_existing(struct owner *o) {
   link_at(o, 0);
   rc_at(o, 1000, MID, LOW, AC_OFF);
   rc_at(o, 1500, MID, MID, AC_TRAIN);
@@ -377,11 +378,138 @@ static void selected(struct owner *o, unsigned signal_age) {
   CHECK(o->session.pilot.confirmed);
 }
 
+static void selected(struct owner *o, unsigned signal_age) {
+  setup(o, signal_age);
+  select_existing(o);
+}
+
 static void released(const struct owner *o) {
   CHECK(!o->session.request && !o->session.picture.frame &&
         !o->session.picture.target && !o->session.pilot.high &&
         !o->session.pilot.confirmed && !o->side.high_origin &&
         !o->session.pending.valid);
+}
+
+static void paired_owner(struct owner *o) {
+  setup(o, limits.max_signal_age);
+  o->side.status_age = limits.max_signal_age;
+  CHECK(ac_stream_pair_reports(&o->stream, &o->side));
+  CHECK(!ac_stream_pair_reports(&o->stream, &o->side));
+  select_existing(o);
+  CHECK(!ac_stream_pair_reports(&o->stream, &o->side));
+}
+
+static void paired_reports(void) {
+  struct owner o;
+  uint8_t data[2 * RC + STATUS], want[sizeof data];
+  for (unsigned cut = 3; cut < STATUS; ++cut) {
+    size_t n = RC + cut;
+    for (unsigned q = 0; q <= 255; ++q) {
+      paired_owner(&o);
+      channels(data, MID + 1, MID, HIGH);
+      status(data + RC, q);
+      channels(data + RC + STATUS, MID + 2, MID, HIGH);
+      memcpy(want, data, sizeof data);
+      int healthy = q && q <= 100;
+      int early = !healthy && cut > 5;
+      deliver(&o, 6000, data, n, early ? AC_DROPPED : AC_UNCHANGED);
+      CHECK(o.calls == 1);
+      CHECK(!memcmp(want, data, sizeof data));
+      if (!early) {
+        CHECK(o.stream.delivery.signal_checked == BASE);
+        CHECK(o.side.last_status == BASE && o.session.signal_checked == BASE);
+        CHECK(o.side.pair.start == BASE + 6000);
+      } else {
+        released(&o);
+        unknown(&o.stream);
+      }
+      deliver(&o, 7000, data + n, sizeof data - n,
+              healthy ? AC_ADJUSTED : AC_DROPPED);
+      CHECK(!o.stream.pair.start && !o.side.pair.start);
+      if (healthy) {
+        channels(want + RC + STATUS, MID + 2 - 60, MID + 48, HIGH);
+        CHECK(o.session.signal_checked == BASE + 6000);
+        CHECK(o.side.last_status == BASE + 6000 &&
+              o.stream.delivery.signal_checked == BASE + 6000);
+      } else {
+        unknown(&o.stream);
+        released(&o);
+      }
+      CHECK(!memcmp(want, data, sizeof data));
+    }
+
+    for (unsigned at = 0; at < 2; ++at) {
+      for (unsigned mode = 0; mode < 2; ++mode) {
+        paired_owner(&o);
+        unsigned sw = mode ? MID : LOW;
+        enum ac_decision d = mode ? AC_TRAIN : AC_OFF;
+        channels(data, MID + 1, MID, at ? HIGH : sw);
+        status(data + RC, 33);
+        channels(data + RC + STATUS, MID + 2, MID, at ? sw : HIGH);
+        deliver(&o, 6000, data, n, at ? AC_UNCHANGED : d);
+        if (!at)
+          released(&o);
+        deliver(&o, 7000, data + n, sizeof data - n,
+                at ? d : (mode ? AC_NEED_LOW : AC_WAITING));
+        if (at || mode)
+          released(&o);
+      }
+    }
+
+    /* Absence of a tail cannot renew the last checked report. */
+    paired_owner(&o);
+    channels(data, MID + 1, MID, HIGH);
+    status(data + RC, 33);
+    channels(data + RC + STATUS, MID + 2, MID, HIGH);
+    o.side.status_age = 6000;
+    deliver(&o, 6000, data, n, AC_UNCHANGED);
+    ac_side_tick(&o.side, BASE + 6001);
+    released(&o);
+    deliver(&o, 7000, data + n, sizeof data - n, AC_NEED_LOW);
+    released(&o);
+
+    /* An independent owner changing even one suffix byte on the second
+     * inspection vetoes the commit. */
+    paired_owner(&o);
+    deliver(&o, 6000, data, n, AC_UNCHANGED);
+    o.change = data + n;
+    record(&o.stream, BASE + 7000, data + n, sizeof data - n);
+    o.calls = 0;
+    memcpy(want, data, sizeof data);
+    want[n] ^= 1;
+    CHECK(ac_side_read(&o.side, data + n, sizeof data - n) == AC_DROPPED);
+    CHECK(!memcmp(want, data, sizeof data) && !o.side.session);
+    released(&o);
+
+    /* All single-bit corruptions in either half of the link record
+     * invalidate the cursor. No prefix is ever eligible for an edit. */
+    for (unsigned bit = 0; bit < STATUS * 8; ++bit) {
+      paired_owner(&o);
+      status(data + RC, 33);
+      data[RC + bit / 8] ^= (uint8_t)(1u << (bit % 8));
+      struct ac_read_position end = next(o.stream.parser.position, n);
+      if (ac_stream_record(&o.stream, &end, BASE + 6000, data, n)) {
+        enum ac_decision d = ac_side_read(&o.side, data, n);
+        CHECK(d == AC_UNCHANGED || d == AC_DROPPED);
+        end = next(end, sizeof data - n);
+        CHECK(!ac_stream_record(&o.stream, &end, BASE + 7000, data + n,
+                                sizeof data - n));
+      }
+      CHECK(!o.stream.delivery.instance && !o.stream.pair.start);
+    }
+  }
+
+  /* A split pilot packet remains ineligible at every possible cut. */
+  for (size_t cut = 1; cut < RC; ++cut) {
+    paired_owner(&o);
+    channels(data, MID + 1, MID, HIGH);
+    channels(data + RC, MID + 2, MID, HIGH);
+    deliver(&o, 6000, data, RC + cut, AC_DROPPED);
+    released(&o);
+    deliver(&o, 7000, data + RC + cut, RC - cut, AC_DROPPED);
+    released(&o);
+    unknown(&o.stream);
+  }
 }
 
 static void grouped(void) {
@@ -685,6 +813,7 @@ int main(void) {
   discontinuity();
   tracking();
   grouped();
+  paired_reports();
   stale_input();
   signal_deadline();
   interrupted_high();

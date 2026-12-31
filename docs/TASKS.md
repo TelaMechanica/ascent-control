@@ -2,6 +2,10 @@
 
 ## Current continuation
 
+- Codex owns the bounded split link report handling for #3 in the
+  pilot session, stream, side, synthetic tests, SDK notes, status
+  and inventory. Never assemble a pilot packet across reads.
+
 - Codex owns the managed observer retirement fix for #3 in the pilot
   observer, managed host, ordered cancellation tests, SDK notes, status
   and inventory. Preserve the single-report rule for measurements.

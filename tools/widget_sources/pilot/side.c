@@ -1,4 +1,5 @@
 #include "side.h"
+#include <string.h>
 
 void ac_side_detach(struct ac_side *side) {
   if (!side)
@@ -27,6 +28,7 @@ int ac_side_attach(struct ac_side *side, struct ac_session *fresh,
   side->busy = 0;
   side->revision = 0;
   side->last_status = 0;
+  side->pair = (struct ac_report_pair){0};
   side->last_origin = side->high_origin = 0;
   side->status_age = status_age;
   return 1;
@@ -44,12 +46,12 @@ void ac_side_tick(struct ac_side *side, uint64_t now) {
   if ((session->pilot.seen_low || session->request) &&
       !recent(now, side->last_origin, session->pilot.policy.max_input_age))
     ac_session_cancel(session);
-  if (!session->request)
-    side->high_origin = 0;
   if (side->last_status && !recent(now, side->last_status, side->status_age)) {
     side->last_status = 0;
     ac_session_cancel(side->session);
   }
+  if (!session->request)
+    side->high_origin = 0;
 }
 
 static enum ac_decision stop(struct ac_side *side) {
@@ -82,21 +84,20 @@ enum ac_decision ac_side_read(struct ac_side *side, uint8_t *bytes,
   if (!sample(side, &a))
     return stop(side);
   side->revision = a.revision;
-  struct ac_extent e =
-      ac_cursor_advance(&side->cursor, &a.position, bytes, size);
+  struct ac_report_read r =
+      ac_report_advance(&side->cursor, &side->pair, &a.position,
+                        a.current.delivery.captured, bytes, size);
+  struct ac_extent e = r.extent;
   if (e.kind == AC_NO_BOUNDARY)
     return stop(side);
 
   struct ac_session *session = side->session;
   ac_side_tick(side, a.now);
-  /* An extent identifies every record in the read. A verified channel
-   * read longer than 26 bytes necessarily contains at least one valid
-   * status. Repeated polls, fragments and channel-only reads never renew
-   * the deadline. A stale interval ends the previous request even if this
-   * very read carries a new status. */
-  int report =
-      e.kind == AC_STATUS_READ || (e.kind == AC_CHANNEL_READ && size > 26);
-  uint64_t stamp = report ? a.current.delivery.captured : side->last_status;
+  /* A completed pair uses the EARLIER read. No partial report renews
+   * the deadline. The preceding tick expires a stale request first. */
+  uint64_t stamp = r.report ? r.report : side->last_status;
+  if (r.part == AC_REPORT_END && a.current.delivery.signal_checked != r.report)
+    return stop(side);
   uint64_t previous = session->request;
   uint32_t age = session->pilot.policy.max_input_age;
   if (side->status_age && !recent(a.now, stamp, side->status_age))
@@ -112,8 +113,23 @@ enum ac_decision ac_side_read(struct ac_side *side, uint8_t *bytes,
                                                     e.kind == AC_STATUS_READ,
                                         .length = e.length,
                                         .offset = e.offset};
-  enum ac_decision decision =
-      ac_session_stage_read(session, a.now, &accepted, bytes, size);
+  uint8_t suffix[14];
+  enum ac_decision decision;
+  if (r.part == AC_WHOLE) {
+    decision = ac_session_stage_read(session, a.now, &accepted, bytes, size);
+  } else {
+    /* No control bytes cross a read. Process LOW, MID and manual override
+     * on the first vector immediately. Until the report has a valid CRC
+     * the original read is unconditionally manual. */
+    if (r.part == AC_REPORT_END)
+      memcpy(suffix, bytes, e.offset);
+    decision =
+        ac_session_stage(session, a.now, &a.current, bytes + e.offset, 26);
+    if (r.part == AC_REPORT_HEAD && decision == AC_PENDING) {
+      ac_session_tick(session, a.now);
+      decision = AC_UNCHANGED;
+    }
+  }
   if (!session->binding.instance)
     return stop(side);
   /* A valid delivery whose earliest possible update precedes release
@@ -154,6 +170,12 @@ enum ac_decision ac_side_read(struct ac_side *side, uint8_t *bytes,
         (side->status_age && !recent(b.now, stamp, side->status_age))) {
       ac_session_cancel_at(session, b.now);
       decision = AC_DROPPED;
+    } else if (r.part == AC_REPORT_END) {
+      if (memcmp(suffix, bytes, e.offset) ||
+          b.current.delivery.signal_checked != r.report)
+        return stop(side);
+      decision =
+          ac_session_confirm(session, b.now, &b.current, bytes + e.offset, 26);
     } else {
       accepted.selected = b.current;
       decision =

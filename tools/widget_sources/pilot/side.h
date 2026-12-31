@@ -27,6 +27,7 @@ typedef int (*ac_side_inspect)(void *host, struct ac_side_sample *value);
 struct ac_side {
   struct ac_session *session;
   struct ac_read_cursor cursor;
+  struct ac_report_pair pair;
   ac_side_inspect inspect;
   void *host;
   uint64_t instance, revision, last_status, last_origin, high_origin;

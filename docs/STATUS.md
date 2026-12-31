@@ -1,5 +1,16 @@
 # Current status
 
+## Split link reports on an accepted stream
+
+The input owner can opt in to keep an existing request through two
+whole channel packets separated by one split status report. The first
+read stays manual. A verified report keeps its initial receipt time.
+The second packet still needs a fresh independent confirmation.
+A status timeout also clears the stored activation time immediately.
+Generated tests cover every typed split, quality byte, single-bit
+corruption, and switch cancellation on either read. The source and
+physical handoff still require independent qualification.
+
 ## Crossing reports during cancellation
 
 A synthetic two-process test reproduced the supervised service
