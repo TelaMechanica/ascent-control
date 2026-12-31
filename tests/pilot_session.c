@@ -465,6 +465,51 @@ static void time_and_signal(void) {
   released(&x.s);
 }
 
+/* Pilot packets and image receipt use independent schedules. */
+static void first_arrival(void) {
+  for (int search = 0; search <= 1; ++search) {
+    for (unsigned t = 0; t <= limits.max_start_wait + 1; ++t) {
+      struct example x;
+      prepare(&x, &limits);
+      start(&x);
+      uint64_t started = x.now;
+      struct ac_report v = report(&x, 1);
+      v.sample.stamp = started + t;
+      if (search)
+        v.sample = (struct ac_observation_sample){.kind = AC_WAIT,
+                                                  .frame = 1,
+                                                  .worker = limits.worker,
+                                                  .stamp = started + t};
+      int accepted = ac_session_observe(&x.s, started + t, &v);
+      if (t > limits.max_start_wait) {
+        CHECK(!accepted);
+        released(&x.s);
+        continue;
+      }
+      CHECK(accepted);
+      /* The next input arrives after the startup limit. The image is
+       * still fresh. The first report cannot select or adjust by itself. */
+      x.now = started + limits.max_start_wait - 1000;
+      send(&x, HI, search ? AC_WAITING : AC_SELECTED, 0, 0);
+      CHECK(x.s.pilot.high == started && !x.s.pilot.starting);
+      picture(&x, 2);
+      send(&x, HI, search ? AC_SELECTED : AC_ADJUSTED, search ? 0 : -60,
+           search ? 0 : 48);
+    }
+  }
+  struct example x;
+  prepare(&x, &limits);
+  start(&x);
+  picture(&x, 1);
+  ac_session_tick(&x.s, x.s.picture.stamp + limits.max_frame_age + 1);
+  released(&x.s);
+  prepare(&x, &limits);
+  start(&x);
+  struct ac_report late = report(&x, 1);
+  CHECK(!ac_session_observe(&x.s, x.now + limits.max_start_wait + 1, &late));
+  released(&x.s);
+}
+
 static void lifecycle(void) {
   struct example x;
   active(&x);
@@ -540,6 +585,7 @@ int main(void) {
   bad_inputs();
   invalid_packets();
   time_and_signal();
+  first_arrival();
   lifecycle();
   puts("input session checks passed");
   return 0;

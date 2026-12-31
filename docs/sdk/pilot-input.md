@@ -33,8 +33,11 @@ not handle other protocols or mix two inputs.
   opt into a first-frame wait no longer than its input freshness limit.
   Zero disables this option. The clock starts on the first high pilot
   packet. A new message cannot move the deadline. Every packet stays
-  unchanged during this wait. The first real image closes the wait, even
-  when it contains no target. Missing or malformed samples still cancel.
+  unchanged during this wait. In a session, receipt of the first valid
+  report closes the wait immediately, including a search with no target.
+  The next pilot packet may arrive after the startup deadline if all
+  normal freshness checks still pass. A late first receipt, stale picture
+  or malformed sample still cancels the request.
   Low, override, cancellation and all input checks remain in force.
 - High waits for two distinct, consecutive, fresh post-switch observations
   of one target. Repeated reads of the same observation cannot confirm it.

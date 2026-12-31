@@ -1,5 +1,18 @@
 # Current status
 
+## First observation deadline in the input simulation
+
+An asynchronous report arriving on time could expire before the next
+pilot packet at `bcd3af5d`. A failing regression reproduced the issue.
+The first validated report now ends the startup wait at receipt. This
+changes no configured limit. The first selection still needs a pilot
+packet. A second distinct measurement is still required to adjust.
+
+The regression covers 44,004 combinations of report time and kind,
+including receipt on and immediately after the deadline. An expired
+picture still cancels a request. Native sanitizer and ARM64 user
+emulation checks produced the same expected packet.
+
 ## Cancelling a test observation
 
 A reply already in flight can cross a cancellation. An optional reset

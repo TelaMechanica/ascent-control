@@ -93,6 +93,10 @@ int ac_session_observe(struct ac_session *s, uint64_t now,
     ac_session_cancel(s);
     return 0;
   }
+  /* Receipt ends the first-picture wait on this clock. The next pilot
+   * packet may arrive after that deadline. Input, link, picture and
+   * hold limits still apply, and only a pilot packet may select. */
+  s->pilot.starting = 0;
   s->picture = *v;
   return 1;
 }

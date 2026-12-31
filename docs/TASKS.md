@@ -2,6 +2,11 @@
 
 ## Current continuation
 
+- Codex owns the first-report receipt regression for #3 in
+  tools/widget_sources/pilot/session.c, tests/pilot_session.c,
+  SDK notes, status and source manifest. Test asynchronous input and
+  observation clocks without changing any deadline or selection rule.
+
 - Codex owns the nonblocking retirement handshake for #3 in
   tools/widget_sources/pilot/observer.*, the process fixtures and SDK
   notes, status and source manifest. Test an in-flight observation at
