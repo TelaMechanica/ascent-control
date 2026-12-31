@@ -1,5 +1,20 @@
 # Current status
 
+## Weighted input contract
+
+The simulated owner now supports an optional calculation for inputs with
+a measured neutral band. A small packed edit can have no effective value.
+The owner can allocate the request over the reachable interval outside
+the band while keeping the original percentage cap and manual opposition
+rule. The zero setting retains the existing packed calculation.
+
+An independent enumerator checked 503,367 synthetic cases on native Linux,
+a static ARM64 build under user emulation and a native address and undefined
+behavior sanitizer build. Four focused tests passed. The public runtime,
+widget permissions and installed services are unchanged. The calculation
+needs independent evidence of calibration and cannot establish movement
+or physical link behavior.
+
 ## Observation lifecycle test follow-up
 
 Two hosted test jobs, one on `f22cb743` and one on `1b2c437d`, failed

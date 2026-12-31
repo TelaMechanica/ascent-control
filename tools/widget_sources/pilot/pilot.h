@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 enum { AC_ROLL = 1, AC_YAW = 2 };
+enum ac_scale { AC_PACKED_TICKS, AC_AFTER_DEADBAND };
 /* AC_STARTING can only identify a verified worker waiting for its first
  * picture. All other observation fields except worker and kind must be zero. */
 enum ac_observation { AC_WAIT, AC_TRACK, AC_RELEASE, AC_STARTING };
@@ -37,6 +38,10 @@ struct ac_policy {
   uint8_t channel, axes, weight;
   /* Experiment only. Zero leaves opposing effective pilot input intact. */
   uint8_t soften_opposition;
+  /* Owner only. The default scales packed ticks. The optional mode uses
+   * the reachable PWM outside an independently verified neutral band.
+   * Neither mode may exceed the weighted packed tick cap. */
+  uint8_t scale;
 };
 
 struct ac_input {
@@ -49,7 +54,7 @@ struct ac_input {
 
 /* This is the only worker-supplied value. It cannot define a pilot vector,
  * axis limits, weight, switch assignment, clock origin or radio protocol.
- * Corrections are fractions of the owner's cap in thousandths. */
+ * Signed requests are in thousandths of the owner's available range. */
 struct ac_observation_sample {
   uint64_t worker, target, frame, stamp;
   int16_t roll, yaw;

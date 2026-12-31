@@ -192,3 +192,34 @@ system. It is neither a sandbox for arbitrary programs nor a source of
 radio authority. It is excluded from installed builds. Run
 `python -m pytest tests/test_pilot_observer.py` on Linux to exercise the
 process and record contract.
+
+## Optional neutral band calculation
+
+The trusted simulation owner chooses `scale` once when opening a session.
+Rebuild all callers against the same header. A zero-initialized policy
+uses `AC_PACKED_TICKS`. The optional `AC_AFTER_DEADBAND` calculation is
+for a measured 1500 µs center, symmetric neutral bands and the packed
+conversion `880 + floor(5 × ticks / 8)`. Use it only if an independent
+readback confirms the mapping and calibration. Rebinding clears the
+request. Unknown modes and combinations with reduced pilot opposition
+are rejected. The observation channel cannot change these settings.
+
+1. Calculate the same maximum packed adjustment as the session validator,
+   rounding the axis cap times the shared percentage to the nearest tick.
+   Clip that endpoint to the permitted channel range.
+2. Keep an opposing effective pilot input intact. From the current input
+   in the requested direction, measure the available PWM change outside
+   the neutral band up to that endpoint. A cap too small to reach that
+   band permits no change from center.
+3. Multiply the available change by the requested fraction and round
+   down to whole microseconds. Zero leaves the original packet intact.
+   Otherwise use the closest packed value to the pilot that yields the
+   calculated PWM. The session independently verifies the packed cap.
+
+For instance, a synthetic center of 992 ticks and a positive allowance
+of 64 ticks give an endpoint of 1540 µs. With a 20 µs neutral band, 20 µs
+are available. A half request produces 1530 µs. The raw change can exceed
+half the tick allowance, while never exceeding the full allowance. Small
+weights can still produce zero. This option changes the meaning of the
+request fraction. It makes no claim about response after filtering,
+flight mode selection, saturation or downstream mapping.

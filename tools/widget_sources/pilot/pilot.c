@@ -8,6 +8,8 @@ static int valid_policy(const struct ac_policy *p) {
          !(p->channel_mask & ~AUX_MASK) &&
          (p->channel_mask & (1u << p->channel)) && p->weight <= 100 &&
          !(p->axes & ~ALL_AXES) && p->soften_opposition <= 1 &&
+         (p->scale == AC_PACKED_TICKS ||
+          (p->scale == AC_AFTER_DEADBAND && !p->soften_opposition)) &&
          p->manual_override && p->manual_override <= 819 &&
          p->roll_cap < p->manual_override && p->yaw_cap < p->manual_override &&
          (!(p->axes & AC_ROLL) || p->roll_cap) &&
@@ -71,8 +73,37 @@ static int channel(const uint8_t *payload, unsigned number) {
 
 static int pwm(int ticks) { return 880 + ticks * 5 / 8; }
 
+/* The weighted tick cap still sets the absolute endpoint. Scale only
+ * the usable interval between the pilot and that endpoint. The first
+ * representable tick at the requested output minimizes the raw edit. */
+static int outside(int value, int units, int limit, int deadband) {
+  int stick = pwm(value);
+  int low = 1500 - deadband, high = 1500 + deadband;
+  if (!units || !limit || (units < 0 && stick > high) ||
+      (units > 0 && stick < low))
+    return value;
+  if (units > 0) {
+    int end = value + limit;
+    int start = stick > high ? stick : high;
+    int room = pwm(end < 1811 ? end : 1811) - start;
+    if (room <= 0)
+      return value;
+    int step = room * units / 1000;
+    return step ? ((start + step - 880) * 8 + 4) / 5 : value;
+  }
+  int end = value - limit;
+  int start = stick < low ? stick : low;
+  int room = start - pwm(end > 172 ? end : 172);
+  if (room <= 0)
+    return value;
+  int step = room * -units / 1000;
+  return step ? ((start - step - 880 + 1) * 8 - 1) / 5 : value;
+}
+
 static int trim(int value, int units, int cap, int weight, int deadband,
-                int soften) {
+                int soften, int scale) {
+  if (scale == AC_AFTER_DEADBAND)
+    return outside(value, units, (cap * weight + 50) / 100, deadband);
   int magnitude = units < 0 ? -units : units;
   int step = (magnitude * cap * weight + 50000) / 100000;
   int result = value + (units < 0 ? -step : step);
@@ -281,12 +312,14 @@ enum ac_decision ac_pilot_read(struct ac_pilot *s, uint64_t now,
   }
   s->last = *sample;
   unsigned axes = p->axes & sample->axes & ~s->manual_axes;
-  int r = (axes & AC_ROLL) ? trim(roll, sample->roll, p->roll_cap, p->weight,
-                                  p->roll_deadband_us, p->soften_opposition)
-                           : roll;
-  int y = (axes & AC_YAW) ? trim(yaw, sample->yaw, p->yaw_cap, p->weight,
-                                 p->yaw_deadband_us, p->soften_opposition)
-                          : yaw;
+  int r = (axes & AC_ROLL)
+              ? trim(roll, sample->roll, p->roll_cap, p->weight,
+                     p->roll_deadband_us, p->soften_opposition, p->scale)
+              : roll;
+  int y = (axes & AC_YAW)
+              ? trim(yaw, sample->yaw, p->yaw_cap, p->weight,
+                     p->yaw_deadband_us, p->soften_opposition, p->scale)
+              : yaw;
   if (r == roll && y == yaw)
     return AC_UNCHANGED;
 

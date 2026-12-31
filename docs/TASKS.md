@@ -2,6 +2,11 @@
 
 ## Current continuation
 
+- Codex owns the optional neutral-band scaling experiment for #3 under
+  tools/widget_sources/pilot, tests/pilot_scale.c and its pytest wrapper,
+  SDK notes, status and source manifest. Preserve the existing percentage
+  limit and manual priority in the isolated input owner.
+
 - Codex owns the observation-lifecycle CI follow-up for #3 in
   tests/vision_native.py, tests/vision_clock.c and
   tests/test_vision_native.py. Exercise a replacement at the exact
