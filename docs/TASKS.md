@@ -2,6 +2,12 @@
 
 ## Current continuation
 
+- Codex owns issue #3 for the single-source input session in
+  tools/widget_sources/pilot, its synthetic tests, SDK notes, status and
+  source inventory. Exercise one bounded decision per accepted frame,
+  request identity, expiry without input and manual fallback. No receiver
+  installation or device qualification is part of this branch.
+
 - Codex owns the observation timing experiment for #3 in the pilot
   simulation fixture, SDK notes, synthetic tests and source manifest.
   Verify continuity and release at both event boundaries. Keep the

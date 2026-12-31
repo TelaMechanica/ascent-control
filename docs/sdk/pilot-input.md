@@ -85,3 +85,55 @@ Physical input ownership, source identification, stream framing, failsafe
 semantics, observation provenance, user authorization, independent bypass,
 bounded timing and hardware behavior remain unverified. The tests do not
 grant a device any new capability.
+
+## One accepted frame per decision
+
+`session.h` adapts the simulator to a caller that already owns an ordered
+sequence of accepted side input frames. It never reads or writes a device.
+The host keeps one zero-initialized session on one event loop. It provides
+the verified source identity, generation, settings revision, channel map
+and worker identity at open. The map must be roll 1, pitch 2, throttle 3
+and yaw 4. Allocate a unique nonzero instance on every bind, including
+after shutdown or a settings change. The session rejects reuse during
+an in-place change. The host owns uniqueness across lifetimes.
+
+- Supply exactly one accepted packet to `ac_session_frame` with the
+  authoritative sequence, capture time and time of the last independent
+  signal check. Input metadata comes from the host. Never derive it from
+  an observer copy, the worker or packet contents. A healthy link requires
+  an explicit status. A link report cannot keep a stopped pilot stream
+  alive. Zero or out-of-range uplink quality revokes the request.
+- Full packed channel frames and status frames are the only accepted
+  forms. Arbitrary reads, split frames and batches cannot request a
+  change. The session never queues pilot input. It checks an adjustment
+  on a private copy and verifies the allowed fields and bounds before
+  committing the result. Deliver the caller's buffer exactly once on
+  every result. A dropped request leaves the original frame intact.
+- A valid low enables one high request. Mid is observation only, even
+  at zero weight. Weight zero or an empty axis set prevents any request.
+  Each request has a pair of identifiers consisting of the session
+  instance and the sequence of the first eligible high frame. Its
+  startup wait must be finite and positive. Only the host can announce
+  startup. Opposing effective stick input always wins in this adapter.
+- Pass a worker message to `ac_session_observe` only after independently
+  establishing the sender identity and message integrity. The message
+  contains the pair and a single observation. Before selection, multiple
+  images can update the candidate without confirming it. A later pilot
+  frame selects it. Only the next continuous image can confirm it.
+  Capture and receipt must both be current. A different target, a missing
+  picture after selection, a release or an invalid report cancels the
+  request, including while the first candidate is pending.
+- Call `ac_session_tick` on idle timers as well as processing input and
+  observation events. Use a single monotonic microsecond clock. Reject
+  unknown source health. Call `ac_session_cancel` on an explicit loss,
+  passage or manual release. Close the session when the worker dies,
+  the origin changes or the binding expires. Never cache a correction
+  outside the session. Holding high after release cannot renew authority.
+
+The session checks a simulation contract. It cannot authenticate a
+process, establish the physical source, qualify thresholds, identify
+packet boundaries in a byte stream or prove that a downstream device
+accepted the result. The caller must independently establish those
+properties. No widget permission or installed receiver operation is added.
+Run `python -m pytest tests/test_pilot_session.py tests/test_pilot_contract.py`
+with a Linux C compiler to exercise both interfaces.

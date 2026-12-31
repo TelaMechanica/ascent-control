@@ -1,5 +1,29 @@
 # Current status
 
+## One-frame pilot input session
+
+The timing fixture at `a7d48a4c` accepted detached observations without a
+request identifier and needed a new event to notice idle expiry. The
+session fixture binds an accepted input to an owner and one request,
+handles idle deadlines and verifies the allowed fields on a temporary
+packet before committing a change. It remains outside installed builds.
+
+The native and emulated ARM64 tests exercise all 4,848 combinations of
+channel, axis selection and integer weight, including zero. Independent
+desktop decoding, malformed frames, changed inputs, worker release,
+cancellation and stale observations are covered. The host is responsible
+for verifying the origin of each event. No hardware was used. Review the
+single-owner boundary and lifetime of the source and worker bindings
+before considering an adapter to a supported input provider.
+
+A first Linux suite run exceeded the Unix socket path limit in three
+unrelated panel fixtures. A narrower diagnostic run without loopback
+also failed to connect to its local test endpoints. Enabling loopback
+inside the isolated namespace and using a short temporary root gave
+23 passes in the panel group, then 3,107 passes and 44 skips in the
+full suite. All 23 display and startup tests passed with the optional
+toolchain and pinned display sources available.
+
 ## Observation timing in the pilot simulator
 
 The read-only schedule on `53819275` can drop a continuous observation

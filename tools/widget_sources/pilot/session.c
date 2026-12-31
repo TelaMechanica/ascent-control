@@ -1,0 +1,214 @@
+#include "session.h"
+#include <string.h>
+
+static int fresh(uint64_t now, uint64_t stamp, uint32_t limit) {
+  return stamp && stamp <= now && now - stamp <= limit;
+}
+
+int ac_session_open(struct ac_session *s, const struct ac_binding *binding,
+                    const struct ac_policy *policy) {
+  if (!s)
+    return 0;
+  /* The arguments may refer to this session during reconfiguration. */
+  struct ac_binding b = binding ? *binding : (struct ac_binding){0};
+  struct ac_policy p = policy ? *policy : (struct ac_policy){0};
+  uint64_t previous = s->binding.instance;
+  ac_session_close(s);
+  if (!b.instance || b.instance == previous || !b.source || !b.generation ||
+      !b.revision || b.feed != AC_SIDE_CRSF || b.map[0] != 1 || b.map[1] != 2 ||
+      b.map[2] != 3 || b.map[3] != 4 || p.soften_opposition ||
+      (p.weight && p.axes && !p.max_start_wait) ||
+      !ac_pilot_init(&s->pilot, &p))
+    return 0;
+  s->binding = b;
+  return 1;
+}
+
+void ac_session_close(struct ac_session *s) {
+  if (s)
+    *s = (struct ac_session){0};
+}
+
+void ac_session_cancel(struct ac_session *s) {
+  if (!s)
+    return;
+  ac_pilot_cancel(&s->pilot);
+  s->picture = (struct ac_observation_sample){0};
+  s->request = 0;
+}
+
+static enum ac_decision reject(struct ac_session *s) {
+  ac_session_cancel(s);
+  return AC_DROPPED;
+}
+
+void ac_session_tick(struct ac_session *s, uint64_t now) {
+  if (!s || !s->binding.instance)
+    return;
+  if (!now || now < s->clock) {
+    ac_session_close(s);
+    return;
+  }
+  s->clock = now;
+  const struct ac_policy *p = &s->pilot.policy;
+  if (!fresh(now, s->pilot.last_rc, p->max_input_age) ||
+      !fresh(now, s->signal_checked, p->max_input_age) ||
+      (s->request && !fresh(now, s->pilot.high, p->max_hold)) ||
+      (s->pilot.starting && !fresh(now, s->pilot.high, p->max_start_wait)) ||
+      (s->picture.frame && !fresh(now, s->picture.stamp, p->max_frame_age)))
+    ac_session_cancel(s);
+}
+
+static int measurement(const struct ac_observation_sample *v) {
+  if (v->kind == AC_WAIT)
+    return !v->target && !v->axes && !v->roll && !v->yaw;
+  return v->kind == AC_TRACK && v->target && v->axes &&
+         !(v->axes & ~(AC_ROLL | AC_YAW)) && v->roll >= -1000 &&
+         v->roll <= 1000 && v->yaw >= -1000 && v->yaw <= 1000 &&
+         ((v->axes & AC_ROLL) || !v->roll) && ((v->axes & AC_YAW) || !v->yaw);
+}
+
+int ac_session_observe(struct ac_session *s, uint64_t now,
+                       const struct ac_report *report) {
+  ac_session_tick(s, now);
+  if (!s || !s->request)
+    return 0;
+  const struct ac_observation_sample *last = &s->picture;
+  const struct ac_observation_sample *v = report ? &report->sample : NULL;
+  if (!v || report->instance != s->binding.instance ||
+      report->request != s->request || v->worker != s->pilot.policy.worker ||
+      !v->frame || v->stamp < s->pilot.high ||
+      !fresh(now, v->stamp, s->pilot.policy.max_frame_age) || !measurement(v) ||
+      (last->frame &&
+       (v->frame != last->frame + 1 || v->stamp <= last->stamp)) ||
+      (last->target && v->target != last->target)) {
+    ac_session_cancel(s);
+    return 0;
+  }
+  /* Before selection, remember the latest eligible picture. Replacing a
+   * pending observation cannot count as confirmation. Only the input owner
+   * can make the first selection during a pilot frame. */
+  if (s->pilot.last.target &&
+      !ac_pilot_observe(&s->pilot, now, s->binding.generation, 1, v)) {
+    ac_session_cancel(s);
+    return 0;
+  }
+  s->picture = *v;
+  return 1;
+}
+
+/* Independent packet checks on the one-frame boundary. Never look for sync
+ * inside a read. A status frame cannot supply proof of a healthy link. */
+static int packet_ok(const uint8_t *p, size_t size) {
+  if (!p || (size != 26 && size != 14) || p[0] != 0xc8 || p[1] != size - 2 ||
+      (size == 26 ? p[2] != 0x16 : p[2] != 0x14))
+    return 0;
+  uint8_t crc = 0;
+  for (size_t i = 2; i < size - 1; ++i) {
+    crc ^= p[i];
+    for (unsigned j = 0; j < 8; ++j)
+      crc = (uint8_t)((crc << 1) ^ ((crc & 128) ? 0xd5 : 0));
+  }
+  return crc == p[size - 1];
+}
+
+static unsigned raw(const uint8_t *packet, unsigned channel) {
+  unsigned bit = 11 * (channel - 1);
+  const uint8_t *p = packet + 3 + bit / 8;
+  /* Channel 16 begins at bit 165. Never read beyond the packed payload. */
+  unsigned word = p[0] | ((unsigned)p[1] << 8);
+  if ((bit & 7) > 5)
+    word |= (unsigned)p[2] << 16;
+  return (word >> (bit & 7)) & 2047;
+}
+
+static int allowed(const struct ac_pilot *s, const uint8_t *original,
+                   const uint8_t *trial) {
+  /* Compare every field, including bits sharing the roll and yaw octets,
+   * before committing anything to the owner's buffer. */
+  if (!packet_ok(trial, 26))
+    return 0;
+  unsigned axes = s->policy.axes & s->last.axes & ~s->manual_axes;
+  unsigned changed = 0;
+  for (unsigned i = 1; i <= 16; ++i) {
+    unsigned a = raw(original, i), b = raw(trial, i);
+    if (a == b)
+      continue;
+    unsigned axis = i == 1 ? AC_ROLL : i == 4 ? AC_YAW : 0;
+    unsigned cap = i == 1 ? s->policy.roll_cap : s->policy.yaw_cap;
+    unsigned limit = (cap * s->policy.weight + 50) / 100;
+    if (!(axes & axis) || b < 172 || b > 1811 ||
+        (a > b ? a - b : b - a) > limit)
+      return 0;
+    changed |= axis;
+  }
+  return changed != 0;
+}
+
+enum ac_decision ac_session_frame(struct ac_session *s, uint64_t now,
+                                  const struct ac_delivery *d, uint8_t *packet,
+                                  size_t size) {
+  ac_session_tick(s, now);
+  if (!s || !s->binding.instance)
+    return AC_DISABLED;
+  if (!d || d->instance != s->binding.instance ||
+      d->source != s->binding.source ||
+      d->generation != s->binding.generation) {
+    ac_session_close(s);
+    return AC_DROPPED;
+  }
+  const struct ac_policy *p = &s->pilot.policy;
+  if (d->sequence <= s->sequence || d->captured <= s->captured ||
+      !fresh(now, d->captured, p->max_input_age))
+    return reject(s);
+  if (s->sequence && d->sequence != s->sequence + 1)
+    ac_session_cancel(s);
+  s->sequence = d->sequence;
+  s->captured = d->captured;
+  if (d->signal != AC_HEALTHY || d->signal_checked < s->signal_checked ||
+      !fresh(now, d->signal_checked, p->max_input_age) ||
+      !packet_ok(packet, size) ||
+      (size == 14 && (!packet[5] || packet[5] > 100)))
+    return reject(s);
+  s->signal_checked = d->signal_checked;
+
+  if (!p->weight || !p->axes) {
+    /* Training remains visible at zero weight. Never create a request. */
+    if (size == 14)
+      return AC_BYPASS;
+    unsigned ticks = raw(packet, p->channel);
+    if (!ticks || ticks > 1984)
+      return reject(s);
+    unsigned pwm = 880 + ticks * 5 / 8;
+    return pwm <= p->low_us   ? AC_OFF
+           : pwm < p->high_us ? AC_TRAIN
+                              : AC_DISABLED;
+  }
+
+  const struct ac_input in = {.sequence = d->sequence,
+                              .stamp = d->captured,
+                              .generation = d->generation,
+                              .source_verified = 1,
+                              .worker_verified = 1,
+                              .framed = 1};
+  const struct ac_observation_sample start = {.worker = p->worker,
+                                              .kind = AC_STARTING};
+  const struct ac_observation_sample *v =
+      s->picture.frame ? &s->picture : &start;
+  uint8_t trial[26];
+  memcpy(trial, packet, size);
+  enum ac_decision result = ac_pilot_read(&s->pilot, now, &in, v, trial, size);
+  if (!s->pilot.high) {
+    s->request = 0;
+    s->picture = (struct ac_observation_sample){0};
+  } else if (!s->request && result == AC_WAITING) {
+    s->request = d->sequence;
+  }
+  if (result == AC_ADJUSTED) {
+    if (!s->request || !s->pilot.confirmed || size != 26 ||
+        !allowed(&s->pilot, packet, trial))
+      return reject(s);
+    memcpy(packet, trial, size);
+  }
+  return result;
+}
