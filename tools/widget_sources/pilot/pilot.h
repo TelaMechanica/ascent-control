@@ -7,7 +7,9 @@
 #include <stdint.h>
 
 enum { AC_ROLL = 1, AC_YAW = 2 };
-enum ac_observation { AC_WAIT, AC_TRACK, AC_RELEASE };
+/* AC_STARTING can only identify a verified worker waiting for its first
+ * picture. All other observation fields except worker and kind must be zero. */
+enum ac_observation { AC_WAIT, AC_TRACK, AC_RELEASE, AC_STARTING };
 enum ac_decision {
   AC_DISABLED,
   AC_BYPASS,
@@ -28,6 +30,8 @@ struct ac_policy {
   uint64_t worker;
   uint32_t channel_mask;
   uint32_t max_input_age, max_frame_age, max_hold;
+  /* Zero disables the optional wait for the first frame after high. */
+  uint32_t max_start_wait;
   uint16_t roll_cap, yaw_cap, manual_override;
   uint16_t low_us, high_us, roll_deadband_us, yaw_deadband_us;
   uint8_t channel, axes, weight;
@@ -57,7 +61,7 @@ struct ac_pilot {
   struct ac_observation_sample last;
   uint64_t clock, sequence, stamp, high, last_rc;
   uint32_t generation;
-  uint8_t enabled, seen_low, confirmed, manual_axes;
+  uint8_t enabled, seen_low, confirmed, manual_axes, starting;
 };
 
 /* Reinitialization always forgets authorization. */

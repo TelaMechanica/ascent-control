@@ -2,6 +2,13 @@
 
 ## Pilot input simulation
 
+The initial fixture assumed a current picture on the first high input.
+Starting with no picture reproduced a dropped request. A verified
+worker can now report an explicit startup state, bounded by an optional
+owner deadline. It never changes a packet. Native and emulated ARM64
+tests covered timeout, malformed reports, override, return to low
+and denial of a second startup period. Missing samples still cancel.
+
 The host fixture checks one verified in-memory input read and one recent
 typed observation. The default preserves opposing stick inputs. Native
 and emulated ARM64 checks covered 4,848 selector, axis and weight

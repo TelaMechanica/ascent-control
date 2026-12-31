@@ -28,6 +28,14 @@ not handle other protocols or mix two inputs.
   a fresh low observation. The same low read always stays intact.
 - Mid is observation only. A transition through mid from low is allowed.
   Returning from high to mid ends the session.
+- A worker that starts on high can explicitly report `AC_STARTING` with
+  its verified identity and all measurement fields zero. The owner may
+  opt into a first-frame wait no longer than its input freshness limit.
+  Zero disables this option. The clock starts on the first high pilot
+  packet. A new message cannot move the deadline. Every packet stays
+  unchanged during this wait. The first real image closes the wait, even
+  when it contains no target. Missing or malformed samples still cancel.
+  Low, override, cancellation and all input checks remain in force.
 - High waits for two distinct, consecutive, fresh post-switch observations
   of one target. Repeated reads of the same observation cannot confirm it.
   After selection, a missing observation or a different target releases

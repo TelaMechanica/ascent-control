@@ -16,6 +16,7 @@ static int valid_policy(const struct ac_policy *p) {
          p->roll_deadband_us < (p->manual_override * 5u) / 8u &&
          p->yaw_deadband_us < (p->manual_override * 5u) / 8u &&
          p->max_input_age && p->max_frame_age && p->max_hold &&
+         p->max_start_wait <= p->max_input_age &&
          p->max_input_age <= p->max_hold && p->max_frame_age <= p->max_hold;
 }
 
@@ -39,6 +40,7 @@ void ac_pilot_cancel(struct ac_pilot *s) {
   s->confirmed = 0;
   s->manual_axes = 0;
   s->high = 0;
+  s->starting = 0;
 }
 
 static enum ac_decision drop(struct ac_pilot *s, enum ac_decision why) {
@@ -190,8 +192,10 @@ enum ac_decision ac_pilot_read(struct ac_pilot *s, uint64_t now,
   }
   if (!s->seen_low)
     return AC_NEED_LOW;
-  if (!s->high)
+  if (!s->high) {
     s->high = now;
+    s->starting = p->max_start_wait != 0;
+  }
   if (moved(roll, p->manual_override))
     s->manual_axes |= AC_ROLL;
   if (moved(yaw, p->manual_override))
@@ -202,7 +206,19 @@ enum ac_decision ac_pilot_read(struct ac_pilot *s, uint64_t now,
       (s->last.target && !fresh(now, s->last.stamp, p->max_frame_age)))
     return drop(s, AC_DROPPED);
   if (!sample || sample->worker != p->worker ||
-      (sample->kind != AC_TRACK && sample->kind != AC_WAIT) || !sample->frame ||
+      (s->starting && !fresh(now, s->high, p->max_start_wait)))
+    return drop(s, AC_DROPPED);
+  if (sample->kind == AC_STARTING) {
+    /* A stopped camera may need time to supply its first picture. Only
+     * the owner starts this deadline. The worker cannot renew it or
+     * reopen it after any observation, including an empty search frame. */
+    if (!s->starting || s->last.target || sample->target || sample->frame ||
+        sample->stamp || sample->axes || sample->roll || sample->yaw)
+      return drop(s, AC_DROPPED);
+    return AC_WAITING;
+  }
+  s->starting = 0;
+  if ((sample->kind != AC_TRACK && sample->kind != AC_WAIT) || !sample->frame ||
       !fresh(now, sample->stamp, p->max_frame_age))
     return drop(s, AC_DROPPED);
   if (sample->kind == AC_WAIT &&

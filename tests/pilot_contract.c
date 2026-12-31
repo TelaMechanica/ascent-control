@@ -410,6 +410,118 @@ static void expiry(void) {
   CHECK(checked(&f, 1811) == AC_NEED_LOW);
 }
 
+static enum ac_decision
+pending(struct fixture *f, struct ac_observation_sample message, unsigned sw) {
+  uint8_t data[26], original[26];
+  advance(f);
+  f->ch[f->s.policy.channel - 1] = sw;
+  pack(data, f->ch);
+  memcpy(original, data, sizeof data);
+  enum ac_decision result =
+      ac_pilot_read(&f->s, f->in.stamp, &f->in, &message, data, sizeof data);
+  CHECK(!memcmp(data, original, sizeof data));
+  return result;
+}
+
+static void first_frame(void) {
+  struct ac_policy p = policy();
+  struct fixture f;
+  struct ac_observation_sample start = {.worker = p.worker,
+                                        .kind = AC_STARTING};
+  init(&f, p);
+  CHECK(checked(&f, 172) == AC_OFF);
+  CHECK(pending(&f, start, 1811) == AC_DROPPED);
+  CHECK(checked(&f, 1811) == AC_NEED_LOW);
+  p.max_start_wait = 24000;
+  init(&f, p);
+  CHECK(pending(&f, start, 1811) == AC_NEED_LOW);
+  CHECK(checked(&f, 172) == AC_OFF);
+  for (unsigned i = 0; i < 3; ++i) {
+    CHECK(pending(&f, start, 1811) == AC_WAITING);
+    CHECK(!f.s.confirmed && !f.s.last.target);
+  }
+  /* The first picture arrives exactly at the deadline. Two distinct
+   * confirmations are still needed. Waiting never counted as a picture. */
+  CHECK(checked(&f, 1811) == AC_SELECTED);
+  CHECK(checked(&f, 1811) == AC_ADJUSTED);
+  CHECK(pending(&f, start, 1811) == AC_DROPPED);
+  CHECK(checked(&f, 1811) == AC_NEED_LOW);
+  CHECK(checked(&f, 172) == AC_OFF);
+  for (unsigned i = 0; i < 4; ++i)
+    CHECK(pending(&f, start, 1811) == AC_WAITING);
+  CHECK(checked(&f, 1811) == AC_DROPPED);
+  CHECK(checked(&f, 1811) == AC_NEED_LOW);
+  CHECK(checked(&f, 172) == AC_OFF);
+  CHECK(pending(&f, start, 1811) == AC_WAITING);
+  CHECK(pending(&f, start, 992) == AC_TRAIN);
+  CHECK(checked(&f, 1811) == AC_NEED_LOW);
+  CHECK(checked(&f, 172) == AC_OFF);
+  CHECK(pending(&f, start, 1811) == AC_WAITING);
+  CHECK(pending(&f, start, 172) == AC_OFF);
+  CHECK(checked(&f, 1811) == AC_SELECTED);
+  CHECK(pending(&f, start, 1811) == AC_DROPPED);
+  CHECK(checked(&f, 172) == AC_OFF);
+  f.obs = (struct ac_observation_sample){.worker = p.worker, .kind = AC_WAIT};
+  CHECK(checked(&f, 1811) == AC_WAITING);
+  CHECK(pending(&f, start, 1811) == AC_DROPPED);
+  for (int i = 0; i < 10; i++) {
+    init(&f, p);
+    CHECK(checked(&f, 172) == AC_OFF);
+    struct ac_observation_sample bad = start;
+    switch (i) {
+    case 0:
+      bad.worker++;
+      break;
+    case 1:
+      bad.target++;
+      break;
+    case 2:
+      bad.frame++;
+      break;
+    case 3:
+      bad.stamp++;
+      break;
+    case 4:
+      bad.axes = 1;
+      break;
+    case 5:
+      bad.roll = 1;
+      break;
+    case 6:
+      bad.yaw = -1;
+      break;
+    case 7:
+      f.in.worker_verified = 0;
+      break;
+    case 8:
+      f.in.cancel = 1;
+      break;
+    case 9:
+      bad.kind = AC_WAIT;
+      break;
+    }
+    CHECK(pending(&f, bad, 1811) == AC_DROPPED);
+    f.in.worker_verified = 1;
+    f.in.cancel = 0;
+    CHECK(checked(&f, 1811) == AC_NEED_LOW);
+  }
+  init(&f, p);
+  CHECK(checked(&f, 172) == AC_OFF);
+  f.ch[0] = 1500;
+  CHECK(pending(&f, start, 1811) == AC_WAITING);
+  f.ch[0] = 992;
+  CHECK(checked(&f, 1811) == AC_SELECTED);
+  CHECK(checked(&f, 1811) == AC_ADJUSTED);
+  CHECK(f.out[0] == 992 && f.out[3] != 992);
+  init(&f, p);
+  CHECK(checked(&f, 172) == AC_OFF);
+  CHECK(pending(&f, start, 1811) == AC_WAITING);
+  f.in.generation++;
+  CHECK(checked(&f, 1811) == AC_NEED_LOW);
+  p.max_start_wait = p.max_input_age + 1;
+  CHECK(!ac_pilot_init(&f.s, &p));
+}
+
 static void validation(void) {
   struct ac_pilot s = {0};
   struct ac_policy p = policy();
@@ -447,6 +559,7 @@ int main(void) {
   failures();
   boundaries();
   expiry();
+  first_frame();
   /* Fixed synthetic result for a second, independent packet decoder. */
   struct fixture demo;
   ready(&demo, policy());

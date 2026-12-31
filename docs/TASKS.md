@@ -4,7 +4,9 @@
 
 - Codex owns the simulated pilot input contract under tools/widget_sources,
   its SDK documentation and synthetic tests. Keep the owner independent
-  of individual widgets and outside installed receiver builds.
+  of individual widgets and outside installed receiver builds. Include
+  a worker that is idle at low, its first valid frame and loss during
+  startup in subsequent timing tests.
 
 - Codex owns the optional visual widget channel selector, covering the
   release registry, Widget Manager, visual service and synthetic tests.
