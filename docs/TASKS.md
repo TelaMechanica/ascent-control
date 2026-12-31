@@ -2,6 +2,12 @@
 
 ## Current continuation
 
+- Codex owns the isolated observer launch experiment for #3 in
+  tools/widget_sources/pilot/managed.*, the opt-in test build of
+  vision/supervisor.c, synthetic managed tests, SDK notes, status and
+  source manifest. Bind a private interval channel to an approved launch
+  and retire it before replacement or reaping. Preserve normal host builds.
+
 - Codex owns the optional neutral-band scaling experiment for #3 under
   tools/widget_sources/pilot, tests/pilot_scale.c and its pytest wrapper,
   SDK notes, status and source manifest. Preserve the existing percentage

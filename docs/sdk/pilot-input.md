@@ -223,3 +223,38 @@ half the tick allowance, while never exceeding the full allowance. Small
 weights can still produce zero. This option changes the meaning of the
 request fraction. It makes no claim about response after filtering,
 flight mode selection, saturation or downstream mapping.
+
+## Supervised child in a test build
+
+A separate test build may compile `vision/supervisor.c` with
+`AC_SIMULATE_MANAGED`, `pilot/managed.c` and `pilot/observer.c`.
+The normal host builder includes none of these test bindings. The
+[synthetic test](../../tests/test_pilot_managed.py) runs the real
+store, manager and supervisor against a private directory.
+
+The trusted test entry point registers a single lower-case executable
+SHA-256, allowed channel mask and local start and stop functions before
+the first launch. Registration is immutable. The supervisor performs
+all existing release, file and switch validation. It makes a socket pair
+only for an exact registered digest and an assigned channel within the
+mask. On that launch alone, the child gets an additional
+`interval=<descriptor>` argument. It must restore close-on-exec and
+check its private peer before using the descriptor. A child with no
+argument must continue to work as an ordinary visual observer.
+
+The start function runs only after a valid child status and matching
+configuration. The host supplies the process, instance, increasing launch
+generation, selector revision, channel and borrowed descriptor. The stop
+function must synchronously withdraw all outstanding work and finish
+using the descriptor before returning. It is called even if start fails
+partway. The supervisor closes the descriptor before signaling or
+reaping the child. A stopped child cannot regain this connection by
+continuing. A failed status inspection retires a previously active
+connection. A new launch still needs its own input authorization.
+
+Only the synthetic test waits for an interval at startup. Do not use
+the manager polling interval or display acknowledgement as a signal
+health clock. The owner needs an independent bounded execution path and
+must keep the original input on any doubt. A passing launch test does
+not establish physical source identity, delivery, timing, isolation
+from malicious code or a supported forwarding operation.

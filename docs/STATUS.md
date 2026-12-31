@@ -1,5 +1,20 @@
 # Current status
 
+## Managed observation simulation
+
+A separately compiled supervisor test can bind one private interval
+channel to an approved release and selector. Ordinary launches retain
+their original arguments and no extra descriptors. A fresh comparison
+of the synthetic ARM64 host archive against `d3190655` was byte-identical.
+
+Eight native tests passed in five repeat runs and under address and
+undefined behavior sanitizers. They exercised both profiles, ordinary
+launch, assignment and revision changes, replacement, rollback, stop,
+failed start, invalid status, exit, unload and descriptor counts.
+This change registers no runtime capability and provides no path for
+a widget to send pilot values. The test owner has to check its own
+timing and original input on every decision.
+
 ## Weighted input contract
 
 The simulated owner now supports an optional calculation for inputs with

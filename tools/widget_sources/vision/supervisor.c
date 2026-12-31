@@ -2,6 +2,9 @@
 #define _GNU_SOURCE
 #include "service.h"
 #include "vision.h"
+#ifdef AC_SIMULATE_MANAGED
+#include "managed.h"
+#endif
 #include <errno.h>
 #include <inttypes.h>
 #include <signal.h>
@@ -78,6 +81,10 @@ static int valid_state(const char *s) {
 static int exited(void) {
   if (!child.pid)
     return 1;
+#ifdef AC_SIMULATE_MANAGED
+  if (!ac_lab_before_reap(child.pid))
+    return 0;
+#endif
   int status;
   pid_t result = waitpid(child.pid, &status, WNOHANG);
   if (result == child.pid || (result < 0 && errno == ECHILD)) {
@@ -91,6 +98,9 @@ static int exited(void) {
 int running_release(void) { return exited() ? -1 : child.release; }
 
 int stop_worker(void) {
+#ifdef AC_SIMULATE_MANAGED
+  ac_lab_detach();
+#endif
   unlink(VISION_LEASE);
   if (exited())
     return 1;
@@ -126,7 +136,11 @@ static int switch_report(const char *s, unsigned *pwm) {
   return 1;
 }
 
+#ifdef AC_SIMULATE_MANAGED
+static int inspect_status(void) {
+#else
 int inspect_worker(void) {
+#endif
   if (exited())
     return 0;
   if (valid_switch(child.release, 0)) {
@@ -187,6 +201,15 @@ int inspect_worker(void) {
   return 1;
 }
 
+#ifdef AC_SIMULATE_MANAGED
+int inspect_worker(void) {
+  int ok = inspect_status();
+  if (!ok && child.instance)
+    ac_lab_detach();
+  return ok;
+}
+#endif
+
 int launch(int expected) {
   if (expected < 0 || !exited() || current_index(ACTIVE) != expected ||
       !private_directory(VISION_RUNTIME))
@@ -206,12 +229,26 @@ int launch(int expected) {
     close(fd);
     return 0;
   }
+#ifdef AC_SIMULATE_MANAGED
+  if (!ac_lab_prepare(releases[expected].sha, selector.revision,
+                      selector.channel)) {
+    close(fd);
+    return 0;
+  }
+#endif
   unlink(VISION_LEASE);
   pid_t parent = getpid();
   child.start = vision_ms();
   pid_t pid = fork();
   if (!pid) {
+#ifdef AC_SIMULATE_MANAGED
+    char *argv[] = {"worker", "observe", enabled ? channel : NULL,
+                    ac_lab_argument(), NULL};
+    if (!ac_lab_inherit())
+      _exit(2);
+#else
     char *argv[] = {"worker", "observe", enabled ? channel : NULL, NULL};
+#endif
     char *env[] = {"LC_ALL=C", NULL};
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent ||
         chdir(VISION_RUNTIME))
@@ -220,14 +257,22 @@ int launch(int expected) {
     _exit(3);
   }
   close(fd);
+#ifdef AC_SIMULATE_MANAGED
+  ac_lab_parent(pid);
+#endif
   if (pid < 0)
     return 0;
   child.pid = pid;
   child.release = expected;
   child.selector = selector;
   for (int i = 0; i < 100 && !exited(); ++i) {
-    if (inspect_worker())
+    if (inspect_worker()) {
+#ifdef AC_SIMULATE_MANAGED
+      if (!ac_lab_ready(child.pid, child.instance))
+        break;
+#endif
       return 1;
+    }
     usleep(20000);
   }
   stop_worker();
