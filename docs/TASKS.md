@@ -198,3 +198,8 @@ private flows or establish hardware qualification.
 Branch `fix/shared-windows-msi-lineage` owns MSI authoring, the offline paired
 installer verifier and the source tests. Registered upgrade and local data
 preservation still need Windows qualification.
+
+### Public widget tests
+
+Codex owns the Picker catalog comparison in the distribution workflow.
+Keep the independent digest and revision checks and both historical builds.

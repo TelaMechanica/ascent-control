@@ -1063,3 +1063,13 @@ Private firmware templates and a compatible receiver bridge are required
 for hardware deployment. Panel settings, display assignments and 5D profiles
 can be edited offline. The paired link and station controls still require
 hardware qualification.
+
+## Picker source workflow
+
+The job on `b3122d6` stopped at the catalog comparison. The reviewed
+catalog and distribution tool use 1.2.20. The workflow still checked
+1.2.18. The corrected step matched the package, digest and source at
+`561a97e`. The catalog test passed. The clean source checkout passed
+76 tests and 36 subtests with GCC available, and both JavaScript checks
+passed. The first local projection test lacked GCC. No changes to
+published packages or distribution build inputs.
