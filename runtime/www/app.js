@@ -318,7 +318,8 @@ function widgetSelectionKey(active){
 }
 function acceptWidgetReceiverReport(report){
   const key=widgetReceiverKey(selectedWidgetTarget());
-  const wasOpen=['loaded-widget:netrunner','loaded-widget:picker','loaded-widget:mapster'].includes(state.view)||
+  const wasOpen=!!loadedWidgetPages.get(state.view)?.vision||
+    ['loaded-widget:netrunner','loaded-widget:picker','loaded-widget:mapster'].includes(state.view)||
     (state.app?.edition==='acplus'&&state.view==='loaded-widget:tracker');
   widgetReceiverGeneration++;
   widgetReceiverReport=key&&widgetReceiverKey(report?.receiver)===key&&
@@ -380,6 +381,15 @@ function syncLoadedWidgetMenu(snapshot=widgetPackageSnapshot){
   const monitorNames={picker:'Picker',netrunner:'NetRunner',mapster:'Mapster'};
   const receiverReport=key&&widgetReceiverKey(widgetReceiverReport?.receiver)===key?widgetReceiverReport:null;
   const widgets=receiverReport?.lifecycle.widgets;
+  const visual=(Array.isArray(packages)?packages:[]).filter(item=>item?.source==='library'&&
+    globalThis.AscentWidgetCatalog?.visualPackage?.(item)).sort(compareTrackerVersions);
+  for(const item of visual){
+    const page='loaded-widget:'+item.id;
+    if(!loadedWidgetPages.has(page))loadedWidgetPages.set(page,{
+      id:item.id,name:item.vision.display_name,vision:item.vision,version:item.version,
+      digest:item.sha256,receiver:widgets?.[item.id],observed:receiverReport?.receiver_session?.observed_at_unix_ms
+    });
+  }
   const netrunnerInstalled=widgets?.netrunner?.receiver_state==='present';
   // Keep the receipt authoritative. The host may also admit a read-only
   // view of an identical card bundle using the newly imported desktop.
@@ -828,7 +838,304 @@ function renderTrackerPage(view){
     await refreshWidgetReceiverReport();
   };
 }
+function visualSimulationPanel(view){
+  const section=document.createElement('div');
+  section.className='panel panel-body';
+  section.dataset.visualPrefs=view.digest;
+  const title=document.createElement('h3');
+  title.textContent='SIMULATION ONLY';
+  const note=document.createElement('p');
+  note.className='muted';
+  note.textContent='These settings stay on this computer. They cannot change live controls or the receiver overlay.';
+  const status=document.createElement('p');
+  status.setAttribute('role','status');status.textContent='Reading saved settings…';
+  section.appendChild(title);section.appendChild(note);section.appendChild(status);
+  const fields=view.vision.simulation;
+  const reloadButton=label=>{
+    const retry=document.createElement('button');
+    retry.type='button';retry.className='secondary';retry.textContent=label;
+    retry.onclick=()=>{
+      if(section.isConnected)section.replaceWith(visualSimulationPanel(view));
+    };
+    section.appendChild(retry);
+  };
+  const request=async(action,extra={})=>{
+    const body={action,id:view.id,sha256:view.digest,...extra};
+    try{return await fetchJson('/api/widgets/packages/simulation',true,12000,'Settings unavailable.',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
+    catch{return null;}
+  };
+  void request('read').then(result=>{
+    if(!result?.ok||!result.values){
+      status.textContent='Cannot verify the saved profile.';
+      reloadButton('Retry settings');
+      return;
+    }
+    let revision=result.revision;
+    const inputs=new Map();
+    const change=()=>{status.textContent='Unsaved simulation settings';};
+    for(const field of fields){
+      const row=document.createElement('label');
+      row.className='toolbar';
+      const span=document.createElement('span');span.textContent=field.label;
+      row.appendChild(span);
+      const input=document.createElement(field.type==='select'?'select':'input');
+      input.setAttribute('aria-label',field.label);
+      input.onchange=change;
+      const value=result.values[field.key];
+      if(field.type==='select'){
+        for(const choice of field.choices){
+          const option=document.createElement('option');
+          option.value=choice;option.textContent=choice;input.appendChild(option);
+        }
+        input.value=value;
+      }else if(field.type==='percentage'){
+        input.type='range';input.min='0';input.max='100';input.step='1';
+        input.value=String(value);
+        const percent=document.createElement('output');percent.textContent=value+'%';
+        input.oninput=()=>{percent.textContent=input.value+'%';change();};
+        row.appendChild(percent);
+      }else{
+        input.type='checkbox';input.checked=value===true;
+      }
+      inputs.set(field.key,input);row.appendChild(input);section.appendChild(row);
+    }
+    const save=document.createElement('button');
+    save.type='button';save.textContent='Save simulation settings';
+    const reset=document.createElement('button');
+    reset.type='button';reset.className='secondary';reset.textContent='Restore defaults';
+    reset.onclick=()=>{
+      for(const field of fields){
+        const input=inputs.get(field.key);
+        if(field.type==='toggle')input.checked=field.default;
+        else input.value=String(field.default);
+        input.oninput?.();
+      }
+      change();
+    };
+    save.onclick=async()=>{
+      if(save.disabled)return;
+      const values=Object.create(null);
+      for(const field of fields){
+        const input=inputs.get(field.key);
+        values[field.key]=field.type==='toggle'?input.checked:field.type==='percentage'?Number(input.value):input.value;
+      }
+      const setBusy=on=>{for(const input of [save,reset,...inputs.values()])input.disabled=on;};
+      setBusy(true);status.textContent='Saving…';
+      const saved=await request('save',{values,revision});
+      if(saved?.ok&&saved.revision){
+        revision=saved.revision;
+        status.textContent='Saved on this computer for simulation.';
+      }else{
+        status.textContent='Save unconfirmed. Reloading discards unsaved changes and reads the saved settings.';
+        reloadButton('Reload saved settings');
+        return;
+      }
+      setBusy(false);
+    };
+    const actions=document.createElement('div');actions.className='toolbar';
+    actions.appendChild(save);actions.appendChild(reset);section.appendChild(actions);
+    status.textContent=revision?'Saved on this computer for simulation.':'Using defaults';
+  });
+  return section;
+}
+function visualReceiverSwitch(view,report){
+  const row=report?.lifecycle?.widgets?.[view.id], cfg=row?.vision?.selector;
+  const operation=row?.operations?.selector, offer=operation?.offers?.[0];
+  const boot=report?.receiver_session?.boot_id;
+  const current=()=>widgetReceiverReport===report&&row===view.receiver&&
+    widgetReceiverKey(selectedWidgetTarget())===widgetReceiverKey(report?.receiver)&&
+    globalThis.AscentWidgetCatalog?.boundWidgets?.(report)?.[view.id]===row;
+  if(!cfg||!current()||row.receiver_state!=='running'||row.receiver_payload_version!==view.version||
+     !Array.isArray(cfg.choices)||!cfg.choices.length||cfg.choices.length>12||
+     !cfg.choices.every((n,i,a)=>Number.isInteger(n)&&n>=5&&n<=16&&(!i||a[i-1]<n))||
+     ![0,...cfg.choices].includes(cfg.channel)||!Number.isInteger(cfg.revision)||cfg.revision<0||
+     cfg.revision>=2147483647||!Number.isInteger(cfg.pwm)||(cfg.pwm!==0&&(!cfg.channel||cfg.pwm<800||cfg.pwm>2200))||
+     !boot||!Number.isSafeInteger(report.selection_epoch)||operation?.available!==true||
+     row.runtime_capabilities?.operations?.['vision.selector']?.available!==true||
+     operation.offers?.length!==1||offer.receiver_payload_version!==view.version||typeof offer.release_id!=='string')return null;
+  const panel=document.createElement('section');panel.className='panel panel-body';
+  const heading=document.createElement('h3');heading.textContent='RECEIVER SWITCH';
+  const intro=document.createElement('p');intro.textContent='Choose an unused radio channel. The receiver saves this selection and reads the switch even after you disconnect.';
+  const line=document.createElement('label');line.className='toolbar';
+  const title=document.createElement('span');title.textContent='AUX channel';line.appendChild(title);
+  const input=document.createElement('select');
+  for(const value of [0,...cfg.choices]){
+    const option=document.createElement('option');
+    option.value=String(value);option.textContent=value?'CH'+value:'Unassigned';
+    input.appendChild(option);
+  }
+  line.appendChild(input);input.value=String(cfg.channel);
+  const save=document.createElement('button');save.type='button';save.disabled=true;
+  save.textContent='Apply to receiver';
+  const status=document.createElement('p');status.setAttribute('role','status');
+  const initial=cfg.channel?'CH'+cfg.channel+' · '+(cfg.pwm?'Last reading '+cfg.pwm+' µs':'Waiting for switch input'):'No switch assigned';
+  status.textContent=initial;
+  let busy=false,refreshInput=()=>{};
+  input.onchange=()=>{
+    if(busy)return;
+    save.disabled=Number(input.value)===cfg.channel;refreshInput();
+    status.textContent=save.disabled?initial:'Applying restarts this widget. Keep the receiver stationary.';
+  };
+  save.onclick=async()=>{
+    if(busy||save.disabled)return;
+    const channel=Number(input.value);
+    if(!panel.isConnected||!current()||channel===cfg.channel||![0,...cfg.choices].includes(channel)){
+      save.disabled=true;status.textContent='Receiver changed. Refresh before applying.';return;
+    }
+    busy=true;save.disabled=input.disabled=true;refreshInput();
+    status.textContent='Applying switch and checking receiver readback…';
+    const body={widget_id:view.id,action:'selector',release_id:offer.release_id,confirm:true,
+      expected_target:report.receiver,expected_boot_id:boot,expected_selection_epoch:report.selection_epoch,
+      selection:{revision:cfg.revision,channel}};
+    try{
+      const reply=await fetchJson('/api/widgets/manager/action',true,45000,'Switch change unconfirmed.',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const value=reply?.vision?.selector;
+      if(!current()||reply?.ok!==true||reply.widget_id!==view.id||reply.action!=='selector'||
+         reply.vision?.state!=='running'||reply.vision.version!==view.version||
+         value?.channel!==channel||value.revision!==cfg.revision+1)throw Error();
+      status.textContent=channel?'CH'+channel+' confirmed on receiver':'Switch disabled on receiver';
+      await refreshWidgetReceiverReport();
+    }catch{
+      status.textContent='Change unconfirmed. Refresh receiver status before retrying.';
+    }
+  };
+  for(const item of [heading,intro,line,save,status])panel.appendChild(item);
+  const preference=row.vision.input, settings=row.operations.input, choice=settings?.offers?.[0];
+  const nonceValid=value=>typeof value==='string'&&/^[1-9][0-9]{0,19}$/.test(value)&&
+    BigInt(value)<(1n<<64n);
+  const available=()=>cfg.channel>0&&cfg.revision>0&&report.receiver?.firmware==='Ascent_VRX_Max_19_2_17'&&
+    settings?.available===true&&settings.offers?.length===1&&choice?.release_id===offer.release_id&&
+    choice.receiver_payload_version===view.version&&row.runtime_capabilities.operations['vision.input']?.available===true&&
+    preference?.channel===cfg.channel&&preference.revision===cfg.revision&&nonceValid(preference.nonce)&&
+    typeof preference.roll==='boolean'&&typeof preference.yaw==='boolean'&&Number.isInteger(preference.weight)&&
+    preference.weight>=0&&preference.weight<=100;
+  if(!available())return panel;
+  const hint=document.createElement('p');
+  hint.textContent='Choose axes and one shared weight for this launch. Pitch and throttle stay manual. After applying, move the switch to LOW before HIGH.';
+  const controls=document.createElement('div');controls.className='toolbar';
+  function field(text,type){
+    const line=document.createElement('label'),title=document.createElement('span'),item=document.createElement('input');
+    title.textContent=text;item.type=type;line.appendChild(title);line.appendChild(item);controls.appendChild(line);
+    return item;
+  }
+  const roll=field('Roll','checkbox'),yaw=field('Yaw','checkbox'),weight=field('Weight (%)','number');
+  roll.checked=preference.roll;yaw.checked=preference.yaw;
+  weight.min='0';weight.max='100';weight.step='1';weight.value=String(preference.weight);
+  const apply=document.createElement('button');apply.type='button';apply.textContent='Apply input settings';
+  controls.appendChild(apply);
+  const value=()=>/^(0|[1-9][0-9]?|100)$/.test(weight.value)?Number(weight.value):null;
+  const changed=()=>value()!==null&&(roll.checked!==preference.roll||yaw.checked!==preference.yaw||value()!==preference.weight);
+  refreshInput=()=>{
+    const locked=busy||input.value!==String(cfg.channel);
+    roll.disabled=yaw.disabled=weight.disabled=locked;
+    apply.disabled=locked||!changed();
+  };
+  roll.onchange=yaw.onchange=weight.oninput=refreshInput;
+  apply.onclick=async()=>{
+    if(busy||apply.disabled||!changed()||input.value!==String(cfg.channel))return;
+    if(!panel.isConnected||!current()||!available()){
+      apply.disabled=true;status.textContent='Receiver changed. Refresh before applying.';return;
+    }
+    const selection={revision:cfg.revision,channel:cfg.channel,nonce:preference.nonce,
+      roll:roll.checked,yaw:yaw.checked,weight:value()};
+    const body={widget_id:view.id,action:'input',release_id:choice.release_id,confirm:true,
+      expected_target:report.receiver,expected_boot_id:boot,expected_selection_epoch:report.selection_epoch,selection};
+    busy=true;save.disabled=input.disabled=true;refreshInput();
+    status.textContent='Applying input settings and checking receiver readback…';
+    try{
+      const reply=await fetchJson('/api/widgets/manager/action',true,45000,'Input settings unconfirmed.',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const confirmed=reply?.vision?.input,sw=reply?.vision?.selector;
+      if(!current()||reply?.ok!==true||reply.widget_id!==view.id||reply.action!=='input'||
+         reply.vision?.state!=='running'||reply.vision.version!==view.version||
+         sw?.channel!==cfg.channel||sw.revision!==cfg.revision||!nonceValid(confirmed?.nonce)||
+         confirmed.nonce===selection.nonce||!['channel','revision','roll','yaw','weight'].every(k=>confirmed[k]===selection[k]))throw Error();
+      status.textContent='Settings confirmed for this launch. Move the switch to LOW before HIGH.';
+      await refreshWidgetReceiverReport();
+    }catch{
+      status.textContent='Input settings unconfirmed. Refresh receiver status before retrying.';
+    }
+  };
+  panel.appendChild(hint);panel.appendChild(controls);refreshInput();
+  return panel;
+}
+function renderVisualWidget(view,content){
+  const heading=document.createElement('h2');
+  heading.className='page-head';heading.textContent=view.name.toUpperCase();
+  const panel=document.createElement('div');
+  panel.className='panel panel-body';
+  function line(text,style){
+    const el=document.createElement('p');
+    el.textContent=text;
+    if(style)el.className=style;
+    panel.appendChild(el);
+  }
+  line(view.vision.summary);
+  line('Imported '+view.version+' · '+view.digest.slice(0,10),'muted');
+  const selected=selectedWidgetTarget();
+  const row=selected?view.receiver:null;
+  if(row){
+    const status=globalThis.AscentWidgetCatalog.visionStatus(row);
+    line((row.receiver_payload_version?'VRX '+row.receiver_payload_version+' · ':'')+status);
+    if(row.vision?.selector_invalid)
+      line('The receiver switch setting could not be verified. The worker is stopped. You can still unload it.');
+    if(row.receiver_state==='running'&&Number.isSafeInteger(row.vision?.samples)&&Number.isSafeInteger(row.vision.outlines))
+      line(row.vision.samples+' images checked · '+row.vision.outlines+' outlines produced');
+    if(Number.isSafeInteger(view.observed))
+      line('Last receiver check '+new Date(view.observed).toLocaleTimeString(),'muted');
+  }else line(selected?'Refresh to check the receiver.':'Offline · Receiver status unavailable');
+  if(selected){
+    const refresh=document.createElement('button');
+    refresh.className='secondary';refresh.textContent='Refresh receiver status';
+    refresh.onclick=async()=>{
+      refresh.disabled=true;
+      try{await refreshWidgetReceiverReport();}finally{refresh.disabled=false;}
+    };
+    panel.appendChild(refresh);
+    line('Use Widget Manager to load, hide or unload this widget.','muted');
+  }
+  const existing=content.querySelector('[data-visual-prefs]');
+  const form=Array.isArray(view.vision.simulation)&&view.vision.simulation.length?
+    (existing?.dataset.visualPrefs===view.digest?existing:visualSimulationPanel(view)):null;
+  const receiverSwitch=row?.vision?.selector?visualReceiverSwitch(view,widgetReceiverReport):null;
+  content.replaceChildren(heading,panel,...(receiverSwitch?[receiverSwitch]:[]),...(form?[form]:[]));
+}
+
+async function offerMapImport(content,frame,view){
+  const path='/api/widgets/map-library';
+  const report=await fetchJson(path,true,10000);
+  if(!report?.ok||!report.available||frame.parentNode!==content)return;
+  const row=document.createElement('div'), message=document.createElement('span');
+  const button=document.createElement('button');
+  row.className='toolbar';
+  message.setAttribute('role','status');
+  message.textContent='Maps found in the older Ascent Control folder ('+report.available+').';
+  button.className='secondary';
+  button.textContent='Import missing maps';
+  row.append(message,button);
+  content.insertBefore(row,frame);
+  button.onclick=async()=>{
+    if(!window.confirm('Copy missing SQLite maps and their manifests into Mapster? Originals and existing maps stay unchanged. Large maps may take several minutes.'))return;
+    button.disabled=true;
+    message.textContent='Copying maps…';
+    try{
+      const {ok,data}=await rfPost(path,{confirmed:true});
+      if(!ok||!data?.ok)throw Error();
+      message.textContent='Maps copied: '+data.copied+'. Files skipped due to errors: '+data.failed+'.';
+      if(data.copied){
+        button.textContent='Reload Mapster to see maps';
+        button.onclick=()=>{frame.src=view.url;row.remove();};
+      }
+    }catch{
+      message.textContent='Could not finish importing maps. Check available disk space and try again.';
+    }finally{button.disabled=false;}
+  };
+}
+
 function renderLoadedWidget(view,content=$('#content')){
+  if(view.vision){renderVisualWidget(view,content);return;}
   if(view.embedded&&view.url){
     const existing=content.querySelector('iframe[data-widget-frame]');
     if(existing?.getAttribute('src')===view.url){syncEmbeddedWidgetPresentation(existing,view);return;}
@@ -841,6 +1148,7 @@ function renderLoadedWidget(view,content=$('#content')){
     frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads allow-modals');
     frame.className='widget-frame';
     content.replaceChildren(frame);
+    if(view.id==='mapster'&&state.app?.edition==='acplus')void offerMapImport(content,frame,view);
     return;
   }
   if(view.packageName){
@@ -1405,6 +1713,7 @@ function bindInstalledPanel(inputs){
         status.textContent+=' Live receiver data is unavailable. Choose Install independent display files, then Start panel service to show mode and other live values.';
       if(files==='pending')status.textContent+=' Display file installation is incomplete.';
       if(files==='unknown')status.textContent+=' Independent display files could not be verified.';
+      return true;
     }catch{
       if(!current())return;
       receipt=null;summary.textContent='';
@@ -1420,6 +1729,20 @@ function bindInstalledPanel(inputs){
   install.onclick=()=>exchange(false,true);
   if(startService)startService.onclick=()=>exchange(false,true,true);
   save.onclick=()=>exchange(true);
+
+  // Follow a verified transfer without saving the desktop preview over panel settings.
+  return async function finishDisplaySetup(report){
+    const target=key(report);
+    const current=()=>target&&target===key(widgetReceiverReport)&&state.view==='frontpanel'&&
+      $('#inspectPanelOptions')===inspect&&state.app.panel_costume==='C01';
+    if(!current()||!['present','independent'].includes(report.panel_updater.state))return false;
+    if(!await exchange(false)||!current()||receipt?.costume!=='C01')return false;
+    if(report.panel_updater.state==='independent')return files==='present';
+    if(files==='absent'||files==='pending'){
+      if(!await exchange(false,true)||!current())return false;
+    }
+    return files==='present'&&!!startService&&await exchange(false,true,true);
+  };
 }
 
 function updatePanelFields(report){
@@ -1562,7 +1885,7 @@ function bindPanelPreview(setShared){
   const buttons=Object.keys(state.app.shared_panel_profile?.bindings||{});
   const inputs=[costume,...state.app.panel_fields.map((_,i)=>$('#panelLine'+i)),
     ...buttons.map(key=>$('#panelButton-'+key))];
-  if(state.app.edition==='acplus')bindInstalledPanel(inputs);
+  const finishDisplaySetup=state.app.edition==='acplus'?bindInstalledPanel(inputs):null;
   const check=$('#checkSharedBuild'), result=$('#sharedBuildResult');
   function templateState(){
     check.disabled=!hasPanelTemplate(state.app.panel_costume);
@@ -1648,6 +1971,7 @@ function bindPanelPreview(setShared){
       if(state.view==='frontpanel')updateFrontPanelStartup();
     }
   });
+  return finishDisplaySetup;
 }
 
 function updateFrontPanelStartup(){
@@ -1741,7 +2065,7 @@ function renderFrontPanel(){
   const shared=$('#pushShared');
   let sharedBuild=null;
   const names={C01:'Mild',C02:'Wild',tracker:'Tracker',default:'Default'};
-  bindPanelPreview((data,identity)=>{
+  const finishDisplaySetup=bindPanelPreview((data,identity)=>{
     sharedBuild=null;
     shared.hidden=false;
     shared.textContent='Review and flash front panel';
@@ -1776,7 +2100,7 @@ function renderFrontPanel(){
       }
       if(!window.confirm('Flash Nightwitch — '+names[selected.mode]+' to '+body.receiver.device_name+' '+body.receiver.serial_number+
         ' running factory '+version+'?\nSHA-256 '+selected.digest+
-        (useShared&&selected.mode==='C01'?'\nThis flash does not apply local button or line choices. Read installed options after restart and save changes separately.':'')+
+        (useShared&&selected.mode==='C01'?'\nThis flash does not apply local button or line choices. After verification, AC+ will check live display setup and ask before installing or starting the service. Save button and line changes separately.':'')+
         '\nKeep power connected. This replaces the active panel image.'))return;
       Object.assign(body,{confirmed:true,mode:selected.mode,sha256:selected.digest,partner:selected.partner,factory_version:version});
       delete $('#probeResult').dataset.version;
@@ -1815,7 +2139,17 @@ function renderFrontPanel(){
         verified:names[data.mode]+' answered after transfer. Receiver connection restored. SHA-256 '+data.sha256};
       if(!messages[data.state])throw new Error();
       progress.textContent=messages[data.state];
-      if(data.state==='verified'&&data.mode==='C01')progress.textContent+=' Read installed options, then save buttons and lines to the panel. Install independent display files if offered. Choose Start panel service if offered.';
+      if(data.state==='verified'&&data.mode==='C01'){
+        const verified=progress.textContent;
+        progress.textContent=verified+' Checking live display setup…';
+        let active=false;
+        if($('#panelReceipt')===receipt&&finishDisplaySetup){
+          try{active=await finishDisplaySetup(report);}
+          catch{active=false;}
+        }
+        progress.textContent=verified+(active?' Panel service running.':
+          ' Live display setup incomplete. Refresh panel status and read installed options to continue. No reflash is needed.');
+      }
       if(data.state==='verified'&&data.mode==='tracker'&&widgetReceiverReport?.tracker_boot?.paused===true)
         progress.textContent+=' Open Tracker and choose “Resume Tracker at boot and now” to restart the receiver service.';
     }catch(error){

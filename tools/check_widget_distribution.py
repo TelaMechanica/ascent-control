@@ -293,6 +293,9 @@ def build_catalog(packages, sequence, *, previous=None):
     if not packages:
         raise ValueError('No reviewed ZIPs supplied')
     for name, data in packages.items():
+        if name in tracker_bench.vision_widget.RELEASES:
+            releases[name] = catalog.verify_package(tracker_bench.station_catalog(), name, data)
+            continue
         if name == tracker_bench.STATION_PACKAGE:
             releases[name] = _tracker_release(data, catalog)
             continue

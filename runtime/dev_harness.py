@@ -1141,7 +1141,15 @@ def netrunner_widget_status(*, include_panel=True):
                     local_settings.widget_library_root(), local_settings.config_root())
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['tracker_inventory'] = {'state': 'unknown'}
-        from ascent_core import tracker_bench
+        from ascent_core import tracker_bench, vision_service, vision_widget
+        if family == 'max' and vision_service.profile(target) in vision_widget.PROFILES:
+            report['vision_inventory'] = {}
+            for widget_id in vision_widget.FAMILIES:
+                try:
+                    report['vision_inventory'][widget_id] = service.vision_widget_operation(
+                        reviewed_target=(binding, target), boot_id=initial_session['boot_id'], widget_id=widget_id)
+                except (AccessDenied, CredentialError, OSError, ValueError, subprocess.TimeoutExpired):
+                    report['vision_inventory'][widget_id] = {'state': 'unknown', 'reason': 'vision_status_unverified'}
         if family in ('classic', 'max'):
             try:
                 report['mapster_inventory'] = _mapster_live_inventory(
@@ -1253,15 +1261,22 @@ def max_widget_repair(body):
 
 
 def netrunner_widget_action(body):
+    from ascent_core import vision_widget
     from ascent_core.service_access import AccessDenied
     from ascent_core.widget_sdk import PackageInvalid
 
     fields = {'widget_id', 'action', 'confirm', 'expected_target', 'expected_boot_id'}
     fields.add('expected_selection_epoch')
+    if isinstance(body, dict) and body.get('action') in ('selector', 'input'):
+        if (not isinstance(body.get('widget_id'), str) or body.get('widget_id') not in vision_widget.FAMILIES
+                or not isinstance(body.get('selection'), dict)):
+            return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+        fields.add('selection')
     if (not isinstance(body, dict) or type(body.get('expected_selection_epoch')) is not int
             or not fields <= set(body) <= fields | {'release_id'}
-            or body['widget_id'] not in ('netrunner', 'picker', 'mapster', 'tracker') or body['confirm'] is not True
-            or body['action'] not in ('install', 'update', 'rollback', 'unload', 'recover', 'show', 'hide')
+            or body['widget_id'] not in ('netrunner', 'picker', 'mapster', 'tracker', *vision_widget.FAMILIES)
+            or body['confirm'] is not True
+            or body['action'] not in ('install', 'update', 'rollback', 'unload', 'recover', 'show', 'hide', 'selector', 'input')
             or not isinstance(body['expected_target'], dict)
             or not isinstance(body['expected_boot_id'], str)
             or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', body['expected_boot_id'])
@@ -1269,7 +1284,7 @@ def netrunner_widget_action(body):
         return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
     from ascent_core import tracker_bench
     try:
-        if ((body['widget_id'] != 'picker' and body['action'] in ('show', 'hide'))
+        if ((body['widget_id'] not in ('picker', *vision_widget.FAMILIES) and body['action'] in ('show', 'hide'))
                 or not tracker_bench.manager_release_supported(
                     body['widget_id'], body['action'], body.get('release_id'))):
             return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
@@ -1286,6 +1301,13 @@ def netrunner_widget_action(body):
             raise AccessDenied('WIDGET_BOOT_CHANGED')
         if body['expected_selection_epoch'] != binding.selection_epoch:
             raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if body['widget_id'] in vision_widget.FAMILIES:
+            result = service.vision_widget_operation(
+                reviewed_target=(binding, body['expected_target']), boot_id=session['boot_id'],
+                widget_id=body['widget_id'], action=body['action'], release_id=body['release_id'],
+                library=local_settings.widget_library_root(),
+                **({'selection': body['selection']} if body['action'] in ('selector', 'input') else {}))
+            return {'ok': True, 'widget_id': body['widget_id'], 'action': body['action'], 'vision': result}
         if body['widget_id'] == 'tracker':
             from ascent_core import tracker_station
             args = (service, (binding, body['expected_target']), session['boot_id'],
@@ -7350,11 +7372,15 @@ class Handler(SimpleHTTPRequestHandler):
                     'declarative': self.server.declarative_widget_views.status(selection=SESSION.generation)}
         target = urlparse(self.path)
         lengths = self.headers.get_all('Content-Length', [])
+        limit = 4096 if action == 'simulation' else 1024
         if (target.params or target.query or target.fragment or len(lengths) != 1
                 or self.headers.get_all('Transfer-Encoding', [])
-                or not 0 < int(lengths[0]) <= 1024):
+                or not 0 < int(lengths[0]) <= limit):
             raise ValueError('Invalid widget package request')
         body = self._read_json_body()
+        if action == 'simulation':
+            from ascent_core.vision_widget import simulation_profile
+            return simulation_profile(library, local_settings.config_root(), body)
         if action in ('review-update', 'approve-update'):
             from ascent_core.widget_update_review import review
             return review(local_settings.config_root() / 'OfficialWidgetUpdates',
@@ -7742,10 +7768,32 @@ class Handler(SimpleHTTPRequestHandler):
         except (OSError, ValueError, TypeError):
             self.json_response({'ok': False, 'error': 'WIDGET_OPERATION_UNCONFIRMED'}, 409)
 
+    def _map_library(self, *, copy):
+        if APP_EDITION != EDITION_ACPLUS:
+            self.json_response({'ok': False, 'error': 'NOT_AVAILABLE'}, 404)
+            return
+        if not self._require_host_session():
+            return
+        try:
+            if self.path != '/api/widgets/map-library':
+                raise ValueError()
+            if copy:
+                body = self._read_json_body()
+                if set(body) != {'confirmed'} or body['confirmed'] is not True:
+                    raise ValueError()
+            report = local_settings.legacy_maps(copy=copy)
+            self.json_response(report, 200 if report['ok'] else 409)
+        except ValueError:
+            self.json_response({'ok': False, 'error': 'INVALID_MAP_REQUEST'}, 400)
+        except OSError:
+            self.json_response({'ok': False, 'error': 'MAP_LIBRARY_UNAVAILABLE'}, 409)
+
     def do_GET(self):
         if not self._allow_local_request(write=False):
             return
         p = urlparse(self.path).path
+        if p == '/api/widgets/map-library':
+            return self._map_library(copy=False)
         if p == '/api/acplus/fcc/status':
             if not self._require_service_mode() or not self._require_host_session():
                 return
@@ -8103,6 +8151,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._allow_local_request(write=True):
             return
         p = urlparse(self.path).path
+        if p == '/api/widgets/map-library':
+            return self._map_library(copy=True)
         if p == '/api/settings/ownship':
             if not self._require_service_mode() or not self._require_host_session():
                 return
@@ -8156,6 +8206,7 @@ class Handler(SimpleHTTPRequestHandler):
             self._local_widget_profile()
             return
         if p in ('/api/widgets/packages/import', '/api/widgets/packages/load', '/api/widgets/packages/unload',
+                 '/api/widgets/packages/simulation',
                  '/api/widgets/packages/review-update', '/api/widgets/packages/approve-update'):
             self._local_widget_package_reply(p.rsplit('/', 1)[1])
             return

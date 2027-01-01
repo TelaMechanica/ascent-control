@@ -1,11 +1,12 @@
 // Exercise the real sidebar, discovery and load round trip against a local HTTP fixture.
 const assert=require('node:assert/strict');
 const {boot}=require('./public_ui_render_check.cjs');
-const {port,token,profile}=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const {port,token,profile,vision}=JSON.parse(require('fs').readFileSync(0,'utf8'));
 const paths='/api/widgets/packages/';
 const calls=[];
 async function local(path,options={}){
-  assert(['discover','load','unload','import','profile'].some(action=>path===paths+action));
+  const allowed=vision?['discover','simulation']:['discover','load','unload','import','profile'];
+  assert(allowed.some(action=>path===paths+action));
   calls.push({path,body:options.body});
   const reply=await fetch('http://127.0.0.1:'+port+path,{
     ...options,headers:{'X-Ascent-Host-Token':token,'Content-Type':'application/json'},
@@ -33,7 +34,8 @@ async function run(){
   menu.appendChild=item=>{items.push(item);item.remove=()=>items.splice(items.indexOf(item),1);};
   const content=ctx.document.querySelector('#content');
   content.querySelector=selector=>selector==='[data-local-widget]'?
-    content.children?.find(node=>node.dataset.localWidget):null;
+    content.children?.find(node=>node.dataset.localWidget):selector==='[data-visual-prefs]'?
+    content.children?.find(node=>node.dataset.visualPrefs):null;
   content.replaceChildren=(...nodes)=>{content.children=nodes;};
   const create=ctx.document.createElement;
   ctx.document.createElement=tag=>{
@@ -42,6 +44,10 @@ async function run(){
     node.isConnected=true;
     node.children=[];
     node.appendChild=child=>node.children.push(child);
+    node.replaceWith=other=>{
+      const i=content.children.indexOf(node);
+      assert(i>=0);content.children[i]=other;node.isConnected=false;
+    };
     return node;
   };
   ctx.fetch=local;
@@ -56,6 +62,67 @@ async function run(){
     assert.equal(items[0].textContent,'DESK CHECKLIST');
   };
   await refresh();
+  if(vision){
+    assert.equal(items.length,1);
+    assert.equal(items[0].textContent,'OUTLINE');
+    let failures=0;
+    ctx.fetch=async(path,options)=>{
+      if(path===paths+'simulation'&&!failures++){
+        throw Error('test read interrupted');
+      }
+      return local(path,options);
+    };
+    items[0].onclick();
+    await wait(()=>controls('button').some(n=>n.textContent==='Retry settings'));
+    controls('button').find(n=>n.textContent==='Retry settings').onclick();
+    await wait(()=>controls('input').length===2);
+    assert.equal(ui.state.view,'loaded-widget:outline');
+    assert.equal(controls('h3')[0].textContent,'SIMULATION ONLY');
+    const [slider,toggle]=controls('input'),[choice]=controls('select');
+    assert.equal(slider.type,'range');
+    assert.equal(slider.value,'0');
+    assert.equal(toggle.type,'checkbox');
+    assert.equal(toggle.checked,false);
+    assert.equal(choice.value,'Unset');
+    slider.value='37';slider.oninput();
+    toggle.checked=true;toggle.onchange();
+    choice.value='B';choice.onchange();
+    ui.render();
+    assert.equal(controls('input')[0],slider);
+    assert.equal(controls('output')[0].textContent,'37%');
+    const save=controls('button').find(el=>el.textContent==='Save simulation settings');
+    await save.onclick();
+    assert(!save.disabled);
+    controls('button').find(el=>el.textContent==='Restore defaults').onclick();
+    assert.equal(controls('output')[0].textContent,'0%');
+    assert.equal(toggle.checked,false);
+    assert.equal(choice.value,'Unset');
+    // Commit a second set of values but lose the HTTP reply. A failed
+    // request must never be replayed with the old revision.
+    ctx.fetch=async(path,options)=>{
+      await local(path,options);
+      throw Error('lost acknowledgement');
+    };
+    await save.onclick();
+    assert(save.disabled);
+    assert(controls('p').some(el=>el.textContent.includes('discards unsaved changes')));
+    ctx.fetch=local;
+    ui.render();
+    controls('button').find(el=>el.textContent==='Reload saved settings').onclick();
+    await wait(()=>controls('input').length===2&&controls('input')[0]!==slider);
+    const [updated,enabled]=controls('input'),[selected]=controls('select');
+    assert.equal(updated.value,'0');
+    assert.equal(enabled.checked,false);
+    assert.equal(selected.value,'Unset');
+    updated.value='37';updated.oninput();
+    enabled.checked=true;enabled.onchange();
+    selected.value='B';selected.onchange();
+    await controls('button').find(el=>el.textContent==='Save simulation settings').onclick();
+    assert(controls('p').some(el=>el.textContent.startsWith('Saved on this computer')));
+    assert.deepEqual(calls.filter(c=>c.path===paths+'simulation')
+      .map(c=>JSON.parse(c.body).action),['read','save','save','read','save']);
+    return;
+  }
   await open();
   if(profile){
     const find=label=>controls('button').find(node=>node.textContent===label);
