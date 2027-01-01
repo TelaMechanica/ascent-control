@@ -7657,10 +7657,32 @@ class Handler(SimpleHTTPRequestHandler):
         except (OSError, ValueError, TypeError):
             self.json_response({'ok': False, 'error': 'WIDGET_OPERATION_UNCONFIRMED'}, 409)
 
+    def _map_library(self, *, copy):
+        if APP_EDITION != EDITION_ACPLUS:
+            self.json_response({'ok': False, 'error': 'NOT_AVAILABLE'}, 404)
+            return
+        if not self._require_host_session():
+            return
+        try:
+            if self.path != '/api/widgets/map-library':
+                raise ValueError()
+            if copy:
+                body = self._read_json_body()
+                if set(body) != {'confirmed'} or body['confirmed'] is not True:
+                    raise ValueError()
+            report = local_settings.legacy_maps(copy=copy)
+            self.json_response(report, 200 if report['ok'] else 409)
+        except ValueError:
+            self.json_response({'ok': False, 'error': 'INVALID_MAP_REQUEST'}, 400)
+        except OSError:
+            self.json_response({'ok': False, 'error': 'MAP_LIBRARY_UNAVAILABLE'}, 409)
+
     def do_GET(self):
         if not self._allow_local_request(write=False):
             return
         p = urlparse(self.path).path
+        if p == '/api/widgets/map-library':
+            return self._map_library(copy=False)
         if p == '/api/acplus/fcc/status':
             if not self._require_service_mode() or not self._require_host_session():
                 return
@@ -8018,6 +8040,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._allow_local_request(write=True):
             return
         p = urlparse(self.path).path
+        if p == '/api/widgets/map-library':
+            return self._map_library(copy=True)
         if p == '/api/settings/ownship':
             if not self._require_service_mode() or not self._require_host_session():
                 return

@@ -828,6 +828,37 @@ function renderTrackerPage(view){
     await refreshWidgetReceiverReport();
   };
 }
+async function offerMapImport(content,frame,view){
+  const path='/api/widgets/map-library';
+  const report=await fetchJson(path,true,10000);
+  if(!report?.ok||!report.available||frame.parentNode!==content)return;
+  const row=document.createElement('div'), message=document.createElement('span');
+  const button=document.createElement('button');
+  row.className='toolbar';
+  message.setAttribute('role','status');
+  message.textContent='Maps found in the older Ascent Control folder ('+report.available+').';
+  button.className='secondary';
+  button.textContent='Import missing maps';
+  row.append(message,button);
+  content.insertBefore(row,frame);
+  button.onclick=async()=>{
+    if(!window.confirm('Copy missing SQLite maps and their manifests into Mapster? Originals and existing maps stay unchanged. Large maps may take several minutes.'))return;
+    button.disabled=true;
+    message.textContent='Copying maps…';
+    try{
+      const {ok,data}=await rfPost(path,{confirmed:true});
+      if(!ok||!data?.ok)throw Error();
+      message.textContent='Maps copied: '+data.copied+'. Files skipped due to errors: '+data.failed+'.';
+      if(data.copied){
+        button.textContent='Reload Mapster to see maps';
+        button.onclick=()=>{frame.src=view.url;row.remove();};
+      }
+    }catch{
+      message.textContent='Could not finish importing maps. Check available disk space and try again.';
+    }finally{button.disabled=false;}
+  };
+}
+
 function renderLoadedWidget(view,content=$('#content')){
   if(view.embedded&&view.url){
     const existing=content.querySelector('iframe[data-widget-frame]');
@@ -841,6 +872,7 @@ function renderLoadedWidget(view,content=$('#content')){
     frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads allow-modals');
     frame.className='widget-frame';
     content.replaceChildren(frame);
+    if(view.id==='mapster'&&state.app?.edition==='acplus')void offerMapImport(content,frame,view);
     return;
   }
   if(view.packageName){

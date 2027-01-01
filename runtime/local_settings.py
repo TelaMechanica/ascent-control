@@ -16,7 +16,10 @@ bits, which do not predict Windows ACL or redirected-folder outcomes.
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 import json
+import shutil
+import stat
 import os
 import tempfile
 import threading
@@ -50,6 +53,102 @@ def config_root() -> Path:
     """Fixed application-data root. Not configurable, by design."""
     base = os.environ.get("LOCALAPPDATA") or str(_ROOT / "localdata")
     return Path(base) / "Ascent Control"
+
+
+_map_import_lock = threading.Lock()
+
+
+def _map_folder(path):
+    # Reject junctions as well as symlinks, including on Python 3.11.
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise OSError('Invalid map folder')
+
+
+def _map_file(path):
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+            getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise OSError('Invalid map file')
+    return info
+
+
+def _stage_map_file(source, folder, *, database):
+    before = _map_file(source)
+    temporary = None
+    try:
+        with source.open('rb') as stream:
+            # Windows creation/change timestamps differ between handle and path stats.
+            if not os.path.samestat(before, os.fstat(stream.fileno())):
+                raise OSError('Map changed')
+            if database and stream.read(16) != b'SQLite format 3\x00':
+                raise OSError('Invalid map header')
+            stream.seek(0)
+            with tempfile.NamedTemporaryFile(dir=folder, delete=False, prefix='.import-') as output:
+                temporary = Path(output.name)
+                shutil.copyfileobj(stream, output, 1024 * 1024)
+        after = _map_file(source)
+        if (not os.path.samestat(before, after) or before.st_mtime_ns != after.st_mtime_ns or
+                before.st_size != after.st_size or temporary.stat().st_size != after.st_size):
+            raise OSError('Map changed')
+        return temporary
+    except BaseException:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+        raise
+
+
+def legacy_maps(*, copy=False):
+    """Inspect the fixed desktop library or copy missing packages into Mapster."""
+    source = config_root() / 'maps'
+    result = dict(ok=True, available=0, copied=0, failed=0)
+    if not source.exists():
+        return result
+    if not _map_import_lock.acquire(blocking=False):
+        return dict(ok=False, error='MAP_IMPORT_BUSY')
+    try:
+        _map_folder(config_root())
+        _map_folder(source)
+        target = config_root()
+        for part in ('WidgetViewData', 'Mapster', 'maps'):
+            target /= part
+            if copy:
+                target.mkdir(exist_ok=True)
+            if os.path.lexists(target):
+                _map_folder(target)
+        for path in sorted(source.glob('*.sqlite')):
+            dest = target / path.name
+            metadata = path.with_suffix('.manifest.json')
+            sidecar = dest.with_suffix('.manifest.json')
+            if os.path.lexists(dest) or os.path.lexists(sidecar):
+                continue
+            try:
+                _map_file(path)
+                result['available'] += 1
+                if not copy:
+                    continue
+                if any(os.path.lexists(str(path) + suffix) for suffix in ('-wal', '-journal', '-shm')):
+                    raise OSError('Map in use')
+                with ExitStack() as cleanup:
+                    staged = _stage_map_file(path, target, database=True)
+                    cleanup.callback(staged.unlink, missing_ok=True)
+                    info = None
+                    if os.path.lexists(metadata):
+                        info = _stage_map_file(metadata, target, database=False)
+                        cleanup.callback(info.unlink, missing_ok=True)
+                        os.link(info, sidecar)
+                    try:
+                        os.link(staged, dest)  # atomic publish, never replace an existing map
+                    except OSError:
+                        if info is not None and os.path.samefile(info, sidecar):
+                            sidecar.unlink()
+                        raise
+                    result['copied'] += 1
+            except OSError:
+                result['failed'] += 1
+        return result
+    finally:
+        _map_import_lock.release()
 
 
 def settings_path() -> Path:
