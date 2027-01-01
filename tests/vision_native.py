@@ -66,7 +66,7 @@ def compile_host(root, *, worker=None, channels=(), clocked_surface=False):
 class Context(ct.Structure):
     _fields_ = [('pixels', Pixel * PLANE), ('instance', ct.c_uint64),
                 ('sequence', ct.c_uint64), ('sample_ms', ct.c_uint64),
-                ('pending', ct.c_int), ('outlined', ct.c_int)]
+                ('pending', ct.c_int), ('outlined', ct.c_int), ('withdrawn', ct.c_int)]
 
 
 class Host:

@@ -1,4 +1,5 @@
 #include "vision_qt_adapter.h"
+#include "vision_qt.h"
 
 static constexpr uint64_t owner = 123000;
 static constexpr unsigned bytes = VISION_W * VISION_H * 4;
@@ -107,8 +108,14 @@ int main(int argc, char **argv) {
       }
   }
   CHECK(labels == 1 && allocations == 3);
+  publish();
+  tick();
+  CHECK(active->isVisible());
   tick(true);
   CHECK(grab() == original && !active->isVisible() &&
+        ack().endsWith(" 0 0 0\n"));
+  tick();
+  CHECK(!active->isVisible() && grab() == original &&
         ack().endsWith(" 0 0 0\n"));
   publish();
   tick();
@@ -153,6 +160,41 @@ int main(int argc, char **argv) {
   delete host;
   delete static_cast<QPixmap *>(Visual.pixmap);
   delete static_cast<QImage *>(Visual.image);
+  // Use the application-owned child directly. No display hook or other widget
+  // provides any of its frames. Verify the actual Qt surface, including loss.
+  host = new QWidget;
+  prepare(host, w, h);
+  const QImage clean = grab();
+  auto *child = new ascent::VisionLayer(*host);
+  CHECK(child->testAttribute(Qt::WA_TransparentForMouseEvents));
+  CHECK(child->focusPolicy() == Qt::NoFocus);
+  publish();
+  CHECK(child->tick(true) == 1);
+  auto rendered = grab();
+  for (unsigned y = 0; y < h; ++y) {
+    for (unsigned x = 0; x < w; ++x) {
+      unsigned col = x / s, row = y / s;
+      if (col == 160 && row == 90) {
+        CHECK(rendered.pixel(x, y) == 0xff912233);
+        continue;
+      }
+      bool jamb = (col == 100 || col == 219) && row >= 23 && row <= 156;
+      CHECK(rendered.pixel(x, y) == (jamb ? 0xff31c7dd : clean.pixel(x, y)));
+    }
+  }
+  publish();
+  CHECK(child->tick(true) == 1);
+  CHECK(child->tick(false) == 0 && grab() == clean);
+  CHECK(child->tick(true) == 0 && grab() == clean);
+  publish(0xff00ffff, 81);
+  CHECK(child->tick(true) == 0 && grab() == clean);
+  publish();
+  CHECK(child->tick(true) == 1);
+  CHECK(QFile::remove("run/instance"));
+  CHECK(child->tick(true) == 0 && grab() == clean);
+  host->setFixedSize(w + 1, h);
+  CHECK(child->tick(true) == -1 && child->isHidden());
+  delete host;
   printf("Qt %s %ux%u checked %u pixels, alpha, menu, loss, expired, failure, "
          "parent change\n",
          qVersion(), w, h, 4 * w * h);

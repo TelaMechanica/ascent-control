@@ -104,7 +104,7 @@ def _registration(desktop, families, releases, entries, host_hash, *, managed_in
     return {p.relative_to(desktop).as_posix(): sha256(p.read_bytes()).hexdigest() for p in (catalog, registry)}
 
 
-def compose(review, expected, library, output, zig, *, display_source=None):
+def compose(review, expected, library, output, zig, *, display_source=None, platform=None):
     families, releases, entries, age = decode(review, expected)
     output = output.absolute()
     _require(not output.exists() and not output.is_symlink() and output.parent.is_dir()
@@ -123,6 +123,10 @@ def compose(review, expected, library, output, zig, *, display_source=None):
                    'host': sha256(kit.read_bytes()).hexdigest(), 'frame_age_ms': age,
                    'base': sha256((ROOT / 'release/public-payload.json').read_bytes()).hexdigest()}
         members = ['desktop', 'vision-host.zip', 'receipt.json']
+        if platform is not None:
+            from tools.widget_sources.vision.platform_stage import stage
+            receipt['platform'] = stage(work / 'platform', kit, hashes, platform, age)
+            members.append('platform')
         if display_source is not None:
             from tools.widget_sources.vision.max_display import compile_owner
             from tools.widget_sources.vision.max_startup import build as boot_check
@@ -177,9 +181,12 @@ if __name__ == '__main__':
     parser.add_argument('library', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--zig', default=os.environ.get('ZIG', 'zig'))
+    parser.add_argument('--platform', choices=vision_widget.PROFILES,
+                        help='Stage paired .17 image and display SDK inputs for a platform owner')
     parser.add_argument('--display-source', type=Path,
                         help='Local source repository for the optional pinned Max display probe')
     args = parser.parse_args()
     with args.review.open('rb') as stream:
         print(json.dumps(compose(stream.read(256 * 1024 + 1), args.sha256, args.library,
-                                 args.output, args.zig, display_source=args.display_source), sort_keys=True))
+                                 args.output, args.zig, display_source=args.display_source,
+                                 platform=args.platform), sort_keys=True))

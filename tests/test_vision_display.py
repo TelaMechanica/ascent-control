@@ -90,7 +90,7 @@ def qt_renderer(tmp_path_factory):
             or subprocess.call(['pkg-config', '--exists', 'Qt5Widgets'])):
         pytest.skip('Linux, Zig, C++ and Qt5 Widgets development files required')
     root = tmp_path_factory.mktemp('offscreen')
-    for name in ('vision.h', 'surface.c', 'max_layer.inc', 'max_reader.c'):
+    for name in ('vision.h', 'surface.c', 'max_layer.inc', 'max_reader.c', 'vision_output.h', 'vision_qt.h'):
         shutil.copyfile(display.HERE/name, root/name)
     paths = (display.HERE/'paths.h').read_text()
     (root/'paths.h').write_text(paths.replace('/tmp/ascent-vision-v1', './run')

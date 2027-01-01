@@ -13,6 +13,8 @@ typedef struct {
   uint32_t pixels[VISION_W * VISION_H];
   uint64_t instance, sequence, sample_ms;
   int pending, outlined;
+  /* After visibility loss, never redisplay the last accepted publication. */
+  int withdrawn;
 } ascent_vision;
 
 /* One zero-initialized context per surface. Call for every new display tick,

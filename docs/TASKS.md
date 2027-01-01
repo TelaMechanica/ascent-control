@@ -2,6 +2,18 @@
 
 ## Current continuation
 
+- Codex owns #3 and #103 application-side graphics registration, SDK
+  staging, composition tests and the corresponding release inventory.
+
+- Codex owns visual platform pairing, trial startup and recovery for
+  #3 and #103 in the visual SDK, release tools and platform checks.
+
+- Codex owns Qt receiver startup and shutdown for #3 and #103, including
+  service identity, single ownership and surface-loss tests.
+
+- Codex owns the optional .17 visual image stage and display callback API
+  for #3. Keep the released display, firmware and startup path unchanged.
+
 - Codex owns the combined SDK review for #3, including release composition,
   approval checks, display age regression coverage, UI pins and inventory.
   Keep C01 setup and the managed controls together in the review build.

@@ -1,5 +1,63 @@
 # Current status
 
+## Application graphics registry in #103
+
+The optional Max SDK now stages an application-owned registry for up to
+eight independently scheduled layers. Tests cover clipping, ordering,
+alpha blending, menu withdrawal, expiry, rate limits and unload. Initial
+host checks lacked Node and jsonschema. With both available the visual
+suite passed. Keep the released shared display and startup pins unchanged.
+The stock video application's integration and physical output remain open.
+
+## Managed display upgrades in #103
+
+The release builder pairs an independently reviewed display application
+with its matching visual supervisor. The first-party boot owner can
+install or exchange both files, verify a trial boot and restore the
+previous release. The protected widget storage and original shared platform
+remain independent. Linux tests cover interruption and explicit rollback.
+The first ARM guest fixture omitted the input directories. Creating them
+in the guest fixed staging. An approved application and boot owner are
+still required on hardware. The receiver installer has no new live action.
+
+## Visual recovery in #103
+
+The shared visual reader could restore a previous outline after a brief
+menu. A fixed-clock check and all six Qt scale tests reproduced it. The
+reader now waits for a newer publication after coverage or snapshot loss.
+The first rerun found a test reusing one frame across independent faults
+and a missing Node and schema environment. With a new publication per
+fault and the test dependencies available, all 209 visual checks passed.
+Rebuild the SDK consumer with the matching header. The released receiver
+display and its startup files remain unchanged.
+
+## Receiver display lifecycle in #103
+
+The Qt 5 application can supervise its matched visual service directly.
+A verified runtime identity, active display permission and current boot
+are required. The display stays blank until the application reports fresh
+video. The native test covers actual Widget Manager service installation,
+duplicate ownership, permission failure, drawing, source loss and restart.
+A test argument initially conflicted with Qt session handling. The revised
+ARM64 guest exercised application startup with stored widget state. No
+released receiver UI binary or existing boot script changed.
+
+## Optional visual platform image for #3
+
+A visual build can stage a profile-specific .17 supervisor and matching
+display SDK. The application-owned layer adapter clears on lost permission,
+late submission, menu coverage and display failure. This change supplies
+image inputs. A supported display application and a verified boot service
+owner are required on the actual product. Shipping receivers are unchanged.
+
+The initial Qt implementation expanded straight-alpha pixels before
+format conversion. ARM64 emulation exposed late submissions on larger
+surfaces. The adapter now premultiplies the source once before replicating
+each row. Offscreen testing covered 960 by 540 through 1920 by 1080.
+Installation, restart, hidden state and removal were exercised across
+separate ARM64 boots with virtual storage. These checks do not establish
+receiver timing, startup or physical output.
+
 ## MAX WF panel setup follow-up (#3)
 
 On one MAX WF with AC+ 0.51.46.2, C01 reported MODE on line 1 while the receiver lacked the independent display files. Installing the files and starting the service through Manage Front Panel succeeded. A fresh status query and settings read confirmed independent ownership and the unchanged line assignment. Physical text and restart persistence remain unverified.

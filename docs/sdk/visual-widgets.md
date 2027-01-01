@@ -52,6 +52,155 @@ They never travel to the receiver. The bundle must enumerate both
 `package.json`, `receiver-profile.json` and `payload/worker`.
 See [synthetic examples](../../tests/vision_samples.py) for the exact layout.
 
+## First-party image and display integration
+
+The optional `--platform vrx.max.wf` or `--platform vrx.max.hf` flag on
+`compose_vision.py` emits a matching .17 image tree and graphics SDK.
+The image tree contains only the supervisor. No worker, display probe,
+map, startup script, selector setting or control interface is installed
+by this build. Existing builds without the flag keep the original outputs.
+
+1. Verify the approved build receipt independently. Check its `platform`
+   model, board and firmware against the image target and validate each
+   file hash. Keep the desktop registration and image together. Never use
+   a widget manifest as the authority for the service identity.
+2. Include `platform/root` in the platform image under its existing service
+   owner. Preserve widget storage on upgrade. The platform must supervise
+   the fixed foreground argument vector in `platform.service` after validating
+   current boot identity and mounting storage. The profile in the receipt
+   is a build target and cannot establish runtime identity.
+3. Link `platform/sdk/libascent_vision.a` into the application responsible
+   for presentation. Include `vision_output.h` directly for C or C++. Set
+   the output callbacks to replace or clear only the dedicated layer on
+   the UI thread. Return 1 only after submission. Use a separate, zeroed
+   context per surface and a non-overlapping scratch buffer.
+4. Call `ascent_vision_tick` on every tick. Pass 1 for visible video only.
+   Menus and absent video require a blank tick. The result is 1 for ink,
+   0 for a blank or -1 on failure. Suppress the layer on failure until a
+   later successful tick. If a frame expires or loses its lease during
+   submission, the adapter requests immediate clearing.
+5. Start with a blank renderer before the first Widget Manager Load.
+   Verify startup from stored state without a desktop after power loss.
+   Check Hide, Show and Unload across separate boots and confirm that
+   an earlier boot ID cannot authorize any operation.
+
+For Qt 5 Widgets, include `vision_qt.h` and construct an
+`ascent::VisionLayer` on the GUI thread with the video widget as its
+parent. The parent owns the child's lifetime. Call `tick(visible)` at
+each presentation, passing false for stock UI and absent video. The child
+also suppresses itself on popups, modal dialogs, suspended updates or
+unsupported geometry. It takes no keyboard focus or pointer events.
+The supported scale is 1 to 6 with device pixel ratio 1. The return value
+describes the Qt submission, without proving scanout or encoder behavior.
+
+This path requires a first-party application that owns its surface and
+a platform image integration. It does not retrofit a running receiver.
+The application must provide a real presentation result. A timer or a
+worker heartbeat cannot stand in for it.
+
+### Qt application lifecycle
+
+When the receiver application owns both startup and the video surface,
+include `vision_session.h` in the Linux Qt 5 C++17 build. Use the generated
+`vision_target.h` from the matching platform SDK and link the paired static
+reader. Use one session per application. It owns the layer and the supervisor,
+so do not start either separately in this configuration.
+
+```cpp
+auto *session = new ascent::VisionSession(videoWidget);
+if (!session->start(verifiedBoot)) {
+    delete session;
+    return;
+}
+```
+
+The trusted caller supplies `VisionBoot` with the independently verified
+model, board, firmware, current Linux boot ID without the newline and
+current authorization for this display. Never populate the runtime
+identity from the compiled target constants. Start on the GUI thread after
+storage is ready. Keep the service directory protected. The host checks a
+private executable, its owner, size, link count and SHA-256, then launches
+the open file with a fixed argument list and a minimal environment.
+
+A successful start means the process launched. While Starting, the session
+waits up to three seconds for a visible supported surface and verifies the
+local endpoint belongs to that child. Ready requires a successful blank
+submission. Confirm the Widget Manager status separately. Call
+`session->picture(true)` for each newly presented unobscured picture and
+`session->picture(false)` immediately on loss or menu entry. The session
+returns to idle blank ticks after image expiry. Never use a periodic timer
+to assert fresh video. If authorization changes, call `session->stop()`
+immediately and reacquire the trusted identity before another start.
+
+Surface failure or service exit withdraws the layer and enters Failed.
+Call stop before any deliberate retry. Normal application exit stops
+the service. A parent-death signal covers abrupt exit. No automatic
+restart loop or modification of another display program is involved.
+The application must itself be launched by the approved platform boot
+owner. This integration does not supply a stock UI or a video decoder.
+
+## Managed display application upgrades
+
+Use this path for an approved Linux Qt 5 application that owns the video
+surface. Build the application with the staged SDK above and use
+`session->startManaged(verifiedBoot)` in place of `start`. Keep the same
+picture, menu, revocation and shutdown calls. Review the application
+binary and the platform receipt independently. A widget package, a
+standalone overlay library or a status probe cannot serve as the application.
+
+```sh
+python tools/vision_platform.py "$OUTPUT" \
+  --current "$BUILD" "$RECEIPT_SHA256" "$APP" "$APP_SHA256"
+```
+
+For an upgrade include `--previous` with the same four inputs for the
+approved installed release. Keep the paired desktop registration for
+each release. The builder checks the board, firmware, service location,
+ARM64 entry points, application binding and approved digests. The embedded
+binding checks compatibility. Only independent review of the executable
+can establish that it owns video and calls the SDK correctly.
+
+Compile the generated `vision_plan.h` and `vision_platform.h` into the
+trusted boot owner. Verify this build via the normal product release
+process. Keep the plan out of widget storage. The data for installation
+consists only of the two approved byte arrays named `display` and
+`visionctl`. The release tool never starts an application.
+
+1. Mount the platform storage and ensure the existing runtime directory
+   is owned by the service user and protected from other writers. Hold
+   the product operation lock through verification and application launch.
+   Call `VisionPlatform::acquire(model, hardware, firmware, bootId, authorized)`
+   with current values from the platform. Never use the plan as the
+   source of runtime identity or permission.
+2. For a requested installation, stop the visual application and call
+   `install(displayBytes, serviceBytes)`. The manager checks the existing
+   pair, hashes both inputs, reads back the staged files, syncs storage and
+   publishes with Linux renameat2. A filesystem without atomic exchange
+   cannot upgrade. The shared map runtime and widget files are untouched.
+3. At startup call `begin()`. Only Trial, Current and Previous allow
+   the boot owner to launch the approved application at
+   `/usrdata/ascent/runtime/vision-v1/display`. Release the manager's
+   directory lock by destroying its instance before starting the application.
+   Keep platform operations serialized until startup finishes. Use the
+   matching desktop registration for the selected release. Absent and
+   Blocked grant no launch. Stop on any error and recheck disk state.
+4. The managed session holds a shared lock and checks its own installed
+   location and trial ticket. It confirms the trial after the supervisor
+   owns its endpoint and the renderer accepts a blank submission. A
+   repeated unconfirmed start request to the manager in the same boot
+   fails closed. At the next boot an unconfirmed trial restores the
+   reviewed predecessor, or returns to Absent for a first installation.
+5. With the application stopped, use `rollback()` for a deliberate
+   reversal. Use `retry()` after explicit review to reactivate a retained
+   candidate or resume an interrupted staged exchange. Unknown files,
+   mismatched pairs and damaged backups forbid the affected transition.
+   Keep retained versions for recovery. This SDK does not collect old
+   releases or repair unknown installations.
+
+This is a platform build interface. It adds no remote installer command,
+stock UI modification, privileged startup hook or public widget approval.
+A successful trial establishes service and blank rendering readiness only.
+
 ## Optional Max renderer build
 
 Use a local repository containing the shared display sources from
@@ -99,6 +248,66 @@ screen with an exact integer scale of 320 by 180. The child hides on
 stock menus and must receive fresh pixels when video returns. A screen
 size change requires a new display owner. A valid blank tick reports
 renderer availability without claiming a visible mark.
+
+## Returning from a menu or source interruption
+
+A covered tick or failed snapshot withdraws the last accepted publication.
+When visibility returns, the reader keeps that publication blank even if
+its timestamp is still fresh. A higher sequence from the same worker or
+a valid newer instance can resume drawing. Repeated ticks during continuous
+visibility may reuse the current fresh frame. This rule cannot detect
+video loss that the owner never reports.
+
+Rebuild consumers with the matching header and static library. The reader
+context gained a withdrawal flag. Mixing a smaller context from an older
+SDK with the new reader is unsupported.
+
+## Independent graphics on a cooperating display
+
+The staged `sdk/graphics.h` provides a C11 or C++17 registry. A trusted
+application owns each zero-initialized `ac_graphics` and serializes all
+calls on its display thread. The registry holds up to eight independently
+removable layers. Registration is local to the application. No package
+may nominate itself for a layer, choose a privileged position, supply
+process addresses or replace a display library.
+
+1. Approve the producer, assign a fresh nonzero ID per lease and choose
+   `ac_graphics_config` fields in this order — ID, x, y, width, height, z,
+   maximum updates per second (1–240) and lifetime in ms (1–5000).
+   Call `ac_graphics_register` once. Larger z is above smaller z. Lower ID
+   wins ties. Positions are clipped. Display and source sizes are at most
+   1920 by 1080. The renderer scales by nearest neighbor.
+2. Use `ac_graphics_tick` with Linux monotonic milliseconds before changing
+   state. Call `ac_graphics_visible` to hide or show one participant. Report
+   both menu and video transitions through `ac_graphics_surface` even when
+   skipping a paint. Covered frames retire all publications. Resume with
+   captures strictly newer than the return to visibility.
+3. Verify the source generation and snapshot before `ac_graphics_publish`.
+   Supply straight-alpha ARGB32 pixels, dimensions, stride **in pixels**,
+   increasing sequence, original capture time and current time. A return
+   of 1 borrows the immutable storage. Keep it until the next successful
+   replacement, withdrawal or unregister. A rate-limited frame returns 0
+   and leaves the earlier deadline intact. Use the layer's `sequence` for
+   the accepted frame. The separate `seen` counter includes skipped frames.
+4. Give `ac_graphics_draw` a disposable copy of the clean UI on each
+   paint, including ticks without publications. Supply disjoint, validated
+   storage with at least `(height - 1) * stride + width` pixels for every
+   source and destination. Any existing UI coverage stays above all layers.
+   The function returns 1 for composed ink, 0 for clean and -1 for error.
+   Recheck visibility, authority and `ac_graphics_current` immediately
+   before submitting the copy. Otherwise present the untouched original.
+   Schedule withdrawal at the earliest expiry even when no more frames arrive.
+   Physical presentation and reporting belong to the display application.
+5. Call `ac_graphics_withdraw` on target loss or missed heartbeat.
+   On unload, stop delivery for that lease and call `ac_graphics_unregister`
+   before releasing buffers. Repaint immediately. Reject queued frames
+   from prior instances at the application boundary.
+
+The API is compiled into the application. Stage, review, upgrade and
+roll back that application with its service as described above. Keep
+preferences in the existing widget store. Rebuild the registry from
+approved live participants at startup. This API adds no stock firmware
+entry point and changes no released shared display pins.
 
 ## Display ownership
 
