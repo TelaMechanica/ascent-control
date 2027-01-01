@@ -1,5 +1,22 @@
 # Current status
 
+## Shared display owner for #3 and #105
+
+The original reader could advance on contention and drop a healthy picture.
+A no-update poll could also expire a peer without requesting a repaint.
+Version 2 stages a shared reader and headless lifecycle. Host tests cover
+both copy boundaries, independent withdrawal, timer recovery, producer
+replacement and menu transitions. The platform still supplies authorized
+sources and output. Existing receiver and desktop release pins remain in
+effect. Physical presentation and ARM ordering remain unverified.
+
+## Graphics expiry timer for #3
+
+The public SDK reports when the first active layer expires. C11 and C++17
+checks cover a stopped layer beside a continuing one, rate limiting, menu
+withdrawal and unload. The application owns the timer and physical repaint.
+Receiver startup and distributed widgets are unchanged.
+
 ## Application graphics registry in #103
 
 The optional Max SDK now stages an application-owned registry for up to

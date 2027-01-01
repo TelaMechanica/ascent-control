@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import shutil
+import sys
 import subprocess
 
 import pytest
@@ -19,3 +20,16 @@ def test_application_graphics(tmp_path, compiler, standard):
     subprocess.run([cc, '-std=' + standard, '-Wall', '-Wextra', '-Werror',
                     '-I', root / 'tools/widget_sources/vision', source, '-o', exe], check=True)
     subprocess.run([exe], check=True)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux headless loop')
+def test_independent_graphics_host(tmp_path):
+    cxx = os.environ.get('CXX', 'c++')
+    if not shutil.which(cxx):
+        pytest.skip('native compiler unavailable')
+    root = Path(__file__).resolve().parents[1]
+    exe = tmp_path / 'graphics-host'
+    subprocess.run([cxx, '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                    '-I', root / 'tools/widget_sources/vision',
+                    root / 'tests/vision_graphics_host.cpp', '-o', exe], check=True)
+    subprocess.run([exe], check=True, timeout=5)
