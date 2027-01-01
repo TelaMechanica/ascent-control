@@ -2,6 +2,9 @@
 
 ## Current continuation
 
+- Codex owns the optional .17 visual image stage and display callback API
+  for #3. Keep the released display, firmware and startup path unchanged.
+
 - Codex owns the combined SDK review for #3, including release composition,
   approval checks, display age regression coverage, UI pins and inventory.
   Keep C01 setup and the managed controls together in the review build.

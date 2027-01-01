@@ -1,5 +1,21 @@
 # Current status
 
+## Optional visual platform image for #3
+
+A visual build can stage a profile-specific .17 supervisor and matching
+display SDK. The application-owned layer adapter clears on lost permission,
+late submission, menu coverage and display failure. This change supplies
+image inputs. A supported display application and a verified boot service
+owner are required on the actual product. Shipping receivers are unchanged.
+
+The initial Qt implementation expanded straight-alpha pixels before
+format conversion. ARM64 emulation exposed late submissions on larger
+surfaces. The adapter now premultiplies the source once before replicating
+each row. Offscreen testing covered 960 by 540 through 1920 by 1080.
+Installation, restart, hidden state and removal were exercised across
+separate ARM64 boots with virtual storage. These checks do not establish
+receiver timing, startup or physical output.
+
 ## MAX WF panel setup follow-up (#3)
 
 On one MAX WF with AC+ 0.51.46.2, C01 reported MODE on line 1 while the receiver lacked the independent display files. Installing the files and starting the service through Manage Front Panel succeeded. A fresh status query and settings read confirmed independent ownership and the unchanged line assignment. Physical text and restart persistence remain unverified.

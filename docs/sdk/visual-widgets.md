@@ -52,6 +52,52 @@ They never travel to the receiver. The bundle must enumerate both
 `package.json`, `receiver-profile.json` and `payload/worker`.
 See [synthetic examples](../../tests/vision_samples.py) for the exact layout.
 
+## First-party image and display integration
+
+The optional `--platform vrx.max.wf` or `--platform vrx.max.hf` flag on
+`compose_vision.py` emits a matching .17 image tree and graphics SDK.
+The image tree contains only the supervisor. No worker, display probe,
+map, startup script, selector setting or control interface is installed
+by this build. Existing builds without the flag keep the original outputs.
+
+1. Verify the approved build receipt independently. Check its `platform`
+   model, board and firmware against the image target and validate each
+   file hash. Keep the desktop registration and image together. Never use
+   a widget manifest as the authority for the service identity.
+2. Include `platform/root` in the platform image under its existing service
+   owner. Preserve widget storage on upgrade. The platform must supervise
+   the fixed foreground argument vector in `platform.service` after validating
+   current boot identity and mounting storage. The profile in the receipt
+   is a build target and cannot establish runtime identity.
+3. Link `platform/sdk/libascent_vision.a` into the application responsible
+   for presentation. Include `vision_output.h` directly for C or C++. Set
+   the output callbacks to replace or clear only the dedicated layer on
+   the UI thread. Return 1 only after submission. Use a separate, zeroed
+   context per surface and a non-overlapping scratch buffer.
+4. Call `ascent_vision_tick` on every tick. Pass 1 for visible video only.
+   Menus and absent video require a blank tick. The result is 1 for ink,
+   0 for a blank or -1 on failure. Suppress the layer on failure until a
+   later successful tick. If a frame expires or loses its lease during
+   submission, the adapter requests immediate clearing.
+5. Start with a blank renderer before the first Widget Manager Load.
+   Verify startup from stored state without a desktop after power loss.
+   Check Hide, Show and Unload across separate boots and confirm that
+   an earlier boot ID cannot authorize any operation.
+
+For Qt 5 Widgets, include `vision_qt.h` and construct an
+`ascent::VisionLayer` on the GUI thread with the video widget as its
+parent. The parent owns the child's lifetime. Call `tick(visible)` at
+each presentation, passing false for stock UI and absent video. The child
+also suppresses itself on popups, modal dialogs, suspended updates or
+unsupported geometry. It takes no keyboard focus or pointer events.
+The supported scale is 1 to 6 with device pixel ratio 1. The return value
+describes the Qt submission, without proving scanout or encoder behavior.
+
+This path requires a first-party application that owns its surface and
+a platform image integration. It does not retrofit a running receiver.
+The application must provide a real presentation result. A timer or a
+worker heartbeat cannot stand in for it.
+
 ## Optional Max renderer build
 
 Use a local repository containing the shared display sources from

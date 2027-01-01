@@ -120,11 +120,20 @@ def test_kit_and_optional_display_share_the_reviewed_limit(tmp_path):
         stage = tmp_path/f'kit-{age}'
         source = os.environ.get('ASCENT_DISPLAY_SOURCE')
         report = compose_vision.compose(blob, sha256(blob).hexdigest(), library, stage,
-                                        zig, display_source=Path(source) if source else None)
+                                        zig, display_source=Path(source) if source else None,
+                                        platform='vrx.max.wf' if age == 28 else None)
         assert report['frame_age_ms'] == age
         with ZipFile(stage/'vision-host.zip') as z:
             assert z.read('vision.h') == build.frame_header(age)
             pins = [sha256(z.read(name)).hexdigest() for name in ('visionctl', 'libascent_vision.a')]
+        if age == 28:
+            platform = report['platform']
+            assert platform['files']['root' + platform['service'][0]] == pins[0]
+            assert platform['files']['sdk/libascent_vision.a'] == pins[1]
+            assert platform['frame_age_ms'] == age
+            assert (stage/'platform/sdk/vision.h').read_bytes() == build.frame_header(age)
+        else:
+            assert 'platform' not in report and not (stage/'platform').exists()
         if source:
             pins.append(report['display_probe']['sha256'])
         if prior:
