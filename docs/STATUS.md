@@ -1,5 +1,11 @@
 # Current status
 
+## MAX WF panel setup follow-up (#3)
+
+On one MAX WF with AC+ 0.51.46.2, C01 reported MODE on line 1 while the receiver lacked the independent display files. Installing the files and starting the service through Manage Front Panel succeeded. A fresh status query and settings read confirmed independent ownership and the unchanged line assignment. Physical text and restart persistence remain unverified.
+
+The desktop now explains both setup steps when the stock updater owns the panel and C01 files are absent. The render regression reproduced the missing guidance before the fix. Installation and startup still require separate confirmation.
+
 ## AC+ 0.51.46 · MAX Mapster transfer
 
 Route oversized reviewed uploads through the existing verified stdin launcher after payload authorization. The MAX 1.2.10 engine load exceeds the direct command budget with recovery checks enabled. Preserve boot and journal checks, payload verification and single delivery.

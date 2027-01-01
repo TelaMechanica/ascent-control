@@ -252,6 +252,8 @@ async function main() {
   displayFiles='absent';
   await inspect.onclick();
   assert.equal(fileInstall.hidden,false);
+  assert.match(optionStatus.textContent,/Install independent display files.*Start panel service/);
+  assert.doesNotMatch(optionStatus.textContent,/Panel service running/);
   const oldConfirm=context.window.confirm;
   context.window.confirm=()=>false;
   await fileInstall.onclick();
@@ -262,6 +264,7 @@ async function main() {
     action:'provision',confirmed:true,revision:installed.revision});
   assert.equal(fileInstall.hidden,true);
   assert.match(optionStatus.textContent,/Independent display files verified/);
+  assert.doesNotMatch(optionStatus.textContent,/Install independent display files/);
   context.window.confirm=oldConfirm;
   displayFiles=undefined;
   accept({...direct,tracker_boot:{installed:true,startup:false,paused:true}});

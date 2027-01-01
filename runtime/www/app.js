@@ -1401,6 +1401,8 @@ function bindInstalledPanel(inputs){
         report.panel_updater={state:'independent'};
         identity=key(report);
       }
+      if(files==='absent'&&report.panel_updater?.state==='present')
+        status.textContent+=' Live receiver data is unavailable. Choose Install independent display files, then Start panel service to show mode and other live values.';
       if(files==='pending')status.textContent+=' Display file installation is incomplete.';
       if(files==='unknown')status.textContent+=' Independent display files could not be verified.';
     }catch{
