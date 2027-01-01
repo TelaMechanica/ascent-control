@@ -2,13 +2,22 @@ import hashlib
 from functools import reduce
 from operator import xor
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import sys
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'runtime'))
 from front_panel_firmware import verify_image
+
+
+def test_front_panel_transfer_and_display_setup():
+    if not shutil.which('node'):
+        pytest.skip('Node is not installed')
+    subprocess.run(['node', 'tests/nightwitch_front_panel_render.cjs'],
+                   cwd=Path(__file__).resolve().parents[1], check=True, timeout=90)
 
 
 def image(tag=b"NW5D-DEFAULT-V1"):

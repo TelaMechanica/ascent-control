@@ -5,7 +5,7 @@ const {boot} = require('./public_ui_render_check.cjs');
 async function main() {
   let deployable=false;
   const optionCalls=[];
-  let displayFiles;
+  let displayFiles,serviceActive=true;
   let canWrite=false,failRead=false;
   const installed={costume:'C01',factory:'1.18.5',digest:'d'.repeat(64),revision:'a'.repeat(64),generation:7,
     bindings:{up:'mode',down:'wifi',left:'none',right:'tracker.source',center:'netrunner.ip'},
@@ -22,7 +22,7 @@ async function main() {
       if(body.action==='save'){
         Object.assign(receipt,{generation:8,revision:'b'.repeat(64),bindings:body.bindings,fields:body.fields});
       }
-      return {ok:true,json:async()=>({ok:true,options:receipt,display_files:displayFiles})};
+      return {ok:true,json:async()=>({ok:true,options:receipt,display_files:displayFiles,service_active:serviceActive})};
     }
     if(url==='/api/front-panel/stage-fields'){
       const body=JSON.parse(options.body);
@@ -74,6 +74,7 @@ async function main() {
     }
     return new Promise(() => {});
   }});
+  context.clearTimeout=clearTimeout;
   context.setTimeout=(fn,ms)=>setTimeout(fn,ms===3000?0:ms);
   const {state, setNav, render} = context.__ui;
   const element = selector => context.document.querySelector(selector);
@@ -432,6 +433,39 @@ async function main() {
   receiptMode='C02';
   await element('#panelReceipt').onclick();
   assert.match(element('#panelProgress').textContent,/Wild answered/);
+
+  // A verified Mild transfer continues through the existing confirmed operations.
+  state.app.panel_costume=receiptMode='C01';
+  const checkSetup=async (expected,button=element('#panelReceipt'))=>{
+    const before=optionCalls.length;
+    await button.onclick();
+    assert.deepEqual(optionCalls.slice(before).map(call=>call.action),expected);
+  };
+  displayFiles='absent';
+  context.window.confirm=()=>false;
+  await checkSetup(['inspect']);
+  assert.match(optionStatus.textContent,/Install independent display files.*Start panel service/);
+  assert.match(element('#panelProgress').textContent,/setup incomplete/);
+  context.window.confirm=message=>message.includes('Install independent');
+  await checkSetup(['inspect','provision']);
+  assert.match(element('#panelProgress').textContent,/setup incomplete/);
+  context.window.confirm=()=>true;
+  serviceActive=false;
+  await checkSetup(['inspect','start-service']);
+  assert.match(optionStatus.textContent,/Start unconfirmed/);
+  assert.match(element('#panelProgress').textContent,/setup incomplete/);
+  serviceActive=true;
+  displayFiles='absent';
+  await probe.onclick();
+  await element('#checkSharedBuild').onclick();
+  assert.equal(install.disabled,false);
+  await checkSetup(['inspect','provision','start-service'],install);
+  assert.equal(pushes.at(-1).mode,'C01');
+  assert.match(element('#panelProgress').textContent,/Panel service running/);
+  assert.equal(optionCalls.at(-1).revision,installed.revision);
+  assert.equal(optionCalls.at(-1).confirmed,true);
+  await checkSetup(['inspect']);
+  state.app.panel_costume=receiptMode='C02';
   setNav('settings');
   const label=element('#nightwitchRecovery');
   accept({...report,panel_recovery:{mode:'tracker',stock:'1.18.5'}});

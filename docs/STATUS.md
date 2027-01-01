@@ -1,5 +1,11 @@
 # Current status
 
+## C01 live display setup (#3)
+
+AC+ builds with C01 support now read installed options after a verified transfer, including verification through Check transfer status. On a MAX with the stock updater, AC+ offers to install missing display files and start the verified service. Each step requires confirmation. Declining leaves the firmware installed. Resume through Refresh panel status and Read installed options. Local line and button changes still require a separate save.
+
+A MAX WF operator confirmed NORMAL after manual installation and startup on AC+ 0.51.46.2. The integrated workflow has synthetic coverage only. Physical upgrade and reboot persistence remain unverified.
+
 ## AC+ paired camera builds · 0.51.42 testing candidate
 
 The experimental workflow accepts separate camera and Normal Sky images for Z8, Z40 and Hub. The single-image workflow still requires the exact Normal Sky 19.2.14 base.
