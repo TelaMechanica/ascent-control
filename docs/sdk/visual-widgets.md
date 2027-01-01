@@ -296,7 +296,12 @@ process addresses or replace a display library.
    The function returns 1 for composed ink, 0 for clean and -1 for error.
    Recheck visibility, authority and `ac_graphics_current` immediately
    before submitting the copy. Otherwise present the untouched original.
-   Schedule withdrawal at the earliest expiry even when no more frames arrive.
+   After presenting, call `ac_graphics_expiry_delay_ms(&registry, now)`
+   with a fresh monotonic timestamp. Arm one timer for a positive delay
+   in milliseconds, repaint immediately for zero and cancel the timer for
+   -1. A clock error also returns zero so the next draw can clear the layer.
+   On timer expiry repaint from a clean surface even if no producer has
+   published. Rearm after the repaint. The query leaves pixels untouched.
    Physical presentation and reporting belong to the display application.
 5. Call `ac_graphics_withdraw` on target loss or missed heartbeat.
    On unload, stop delivery for that lease and call `ac_graphics_unregister`

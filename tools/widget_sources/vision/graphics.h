@@ -108,6 +108,30 @@ static inline int ac_graphics_visible(ac_graphics *g, unsigned id,
   return 1;
 }
 
+/* Read-only delay for the owner's one-shot repaint timer. A negative
+ * result means no layer needs a timer. Zero requests a repaint now.
+ * Compute ages by subtraction, just like tick, without expiring pixels. */
+static inline int ac_graphics_expiry_delay_ms(const ac_graphics *g,
+                                              uint64_t now) {
+  if (!g)
+    return -1;
+  if (!now || now < g->clock_ms)
+    return 0;
+  int delay = -1;
+  for (unsigned i = 0; i < g->count; ++i) {
+    const ac_graphics_layer *p = g->items + i;
+    if (!p->pixels)
+      continue;
+    uint64_t age = now - p->captured;
+    if (age >= p->config.ttl_ms)
+      return 0;
+    int remaining = (int)(p->config.ttl_ms - age);
+    if (delay < 0 || remaining < delay)
+      delay = remaining;
+  }
+  return delay;
+}
+
 static inline int ac_graphics_tick(ac_graphics *g, uint64_t now) {
   if (!g)
     return 0;

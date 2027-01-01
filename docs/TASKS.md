@@ -2,6 +2,10 @@
 
 ## Current continuation
 
+- Codex owns the graphics expiry query for #3 in the public SDK header,
+  C and C++ checks, SDK notes and source inventory. Keep widget startup
+  and receiver package pins unchanged.
+
 - Codex owns #3 and #103 application-side graphics registration, SDK
   staging, composition tests and the corresponding release inventory.
 

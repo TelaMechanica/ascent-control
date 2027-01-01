@@ -1,5 +1,12 @@
 # Current status
 
+## Graphics expiry timer for #3
+
+The public SDK reports when the first active layer expires. C11 and C++17
+checks cover a stopped layer beside a continuing one, rate limiting, menu
+withdrawal and unload. The application owns the timer and physical repaint.
+Receiver startup and distributed widgets are unchanged.
+
 ## Application graphics registry in #103
 
 The optional Max SDK now stages an application-owned registry for up to

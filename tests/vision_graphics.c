@@ -2,7 +2,40 @@
 #include <assert.h>
 #include <limits.h>
 
+static void expiry_timer(void) {
+  ac_graphics g;
+  memset(&g, 0, sizeof(g));
+  ac_graphics_config slow = {1, 0, 0, 1, 1, 2, 5, 500};
+  ac_graphics_config fast = {2, 1, 0, 1, 1, 1, 30, 35};
+  uint32_t ink = 0xffffffffu, dst[2] = {0, 0};
+  assert(ac_graphics_register(&g, slow) && ac_graphics_register(&g, fast));
+  assert(ac_graphics_expiry_delay_ms(&g, 100) == -1);
+  assert(ac_graphics_publish(&g, 1, &ink, 1, 1, 1, 1, 100, 100));
+  assert(ac_graphics_publish(&g, 2, &ink, 1, 1, 1, 1, 105, 110));
+  assert(ac_graphics_draw(&g, dst, 2, 1, 2, 1, 111) == 1);
+  assert(ac_graphics_expiry_delay_ms(&g, 111) == 29);
+  assert(!ac_graphics_publish(&g, 2, &ink, 1, 1, 1, 2, 112, 112));
+  assert(ac_graphics_expiry_delay_ms(&g, 139) == 1);
+  assert(ac_graphics_expiry_delay_ms(&g, 140) == 0);
+  /* Asking about the deadline must not consume the expiry event. */
+  assert(g.clock_ms == 112 && g.ready && g.items[1].pixels == &ink);
+  memset(dst, 0, sizeof(dst));
+  assert(ac_graphics_draw(&g, dst, 2, 1, 2, 1, 140) == 1);
+  assert(dst[0] == ink && dst[1] == 0);
+  assert(ac_graphics_expiry_delay_ms(&g, 140) == 460);
+  assert(ac_graphics_expiry_delay_ms(&g, 139) == 0);
+  assert(ac_graphics_surface(&g, 0, 150));
+  assert(ac_graphics_expiry_delay_ms(&g, 150) == -1);
+  assert(ac_graphics_surface(&g, 1, 151));
+  assert(ac_graphics_publish(&g, 1, &ink, 1, 1, 1, 2, 160, 160));
+  assert(ac_graphics_unregister(&g, 1));
+  assert(ac_graphics_expiry_delay_ms(&g, 160) == -1);
+  assert(ac_graphics_publish(&g, 2, &ink, 1, 1, 1, 3, UINT64_MAX - 5, UINT64_MAX - 5));
+  assert(ac_graphics_expiry_delay_ms(&g, UINT64_MAX) == 30);
+}
+
 int main(void) {
+  expiry_timer();
   ac_graphics g;
   memset(&g, 0, sizeof(g));
   uint32_t dst[15], red = 0x80ff0000u, blue = 0xff0000ffu;
