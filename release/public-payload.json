@@ -691,8 +691,8 @@
       "target": "runtime/www/app.css"
     },
     {
-      "bytes": 478366,
-      "sha256": "90d84cd26c6a0afad1555037b0b881bd75dcd4800cdd91b0078d90dabf9d32b4",
+      "bytes": 479916,
+      "sha256": "95f0a511ce4a1ffcf21168d050b9898cdc6dcf3b2062f90925373d2da185eb95",
       "source": "runtime/www/app.js",
       "target": "runtime/www/app.js"
     },
@@ -1754,7 +1754,7 @@
     "runtime/windows_device_inventory.py": "2de7f8ab7904613aece0b9bec7c3021a2ead5fd8a71637f73235710b486d0f12",
     "runtime/windows_driver_repair.py": "4ae8a03dc9023b0136a3f57d8e991ac31d28b2fe6776739c23b403ee25f77ba3",
     "runtime/www/app.css": "71643897b511fa06268ff77acb838d3c17d13d577d5e863dc3a8756762acc551",
-    "runtime/www/app.js": "90d84cd26c6a0afad1555037b0b881bd75dcd4800cdd91b0078d90dabf9d32b4",
+    "runtime/www/app.js": "95f0a511ce4a1ffcf21168d050b9898cdc6dcf3b2062f90925373d2da185eb95",
     "runtime/www/assets/ascent_skull.png": "d79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02",
     "runtime/www/assets/c01-rest.png": "bf7d3b409ab27bb676ca0a4182196963cfe5f9a9679ae4a0909ea9021d9b2f48",
     "runtime/www/assets/devices/Ascent_CamHub.png": "d64ab39a6567f2bb6e948098f89a7b6970d8f9ea41c60e01778b5a0b5d735acf",
