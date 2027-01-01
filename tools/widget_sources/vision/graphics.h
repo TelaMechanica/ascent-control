@@ -6,7 +6,8 @@
 #include <stdint.h>
 #include <string.h>
 
-#define AC_GRAPHICS_VERSION 1
+#define AC_GRAPHICS_VERSION 2
+#define AC_GRAPHICS_CLOCK_RETRY_MS 100
 #define AC_GRAPHICS_CAPACITY 8
 
 typedef struct {
@@ -20,7 +21,7 @@ typedef struct {
 typedef struct {
   ac_graphics_config config;
   const uint32_t *pixels;
-  unsigned width, height, stride;
+  unsigned width, height, stride, order;
   uint64_t seen, sequence, captured, last_update, retired;
   int phase;
   int visible;
@@ -30,7 +31,7 @@ typedef struct {
   ac_graphics_layer items[AC_GRAPHICS_CAPACITY];
   unsigned count;
   uint64_t clock_ms, retired;
-  int covered, ready;
+  int covered, ready, dirty;
 } ac_graphics;
 
 static inline ac_graphics_layer *ac_graphics_find(ac_graphics *g, unsigned id) {
@@ -44,6 +45,8 @@ static inline ac_graphics_layer *ac_graphics_find(ac_graphics *g, unsigned id) {
 static inline void ac_graphics_withdraw(ac_graphics *g, unsigned id) {
   ac_graphics_layer *p = ac_graphics_find(g, id);
   if (p) {
+    if (p->pixels)
+      g->dirty = 1;
     g->ready = 0;
     p->pixels = NULL;
     p->last_update = 0;
@@ -57,14 +60,18 @@ static inline void ac_graphics_clear(ac_graphics *g) {
   g->ready = 0;
   g->retired = g->clock_ms;
   for (unsigned i = 0; i < g->count; ++i) {
+    if (g->items[i].pixels)
+      g->dirty = 1;
     g->items[i].pixels = NULL;
     g->items[i].last_update = 0;
     g->items[i].retired = g->clock_ms;
   }
 }
 
-/* Highest z first. At equal z the lower ID is on top. */
-static inline int ac_graphics_register(ac_graphics *g, ac_graphics_config c) {
+/* Stable order is independent of the transient lease ID. */
+static inline int ac_graphics_register_ordered(ac_graphics *g,
+                                               ac_graphics_config c,
+                                               unsigned order) {
   if (!g || !c.id || g->count >= AC_GRAPHICS_CAPACITY ||
       ac_graphics_find(g, c.id) || c.x < -1920 || c.x >= 1920 || c.y < -1080 ||
       c.y >= 1080 || !c.width || c.width > 1920 || !c.height ||
@@ -74,16 +81,23 @@ static inline int ac_graphics_register(ac_graphics *g, ac_graphics_config c) {
   unsigned i = g->count++;
   while (i) {
     ac_graphics_config prev = g->items[i - 1].config;
-    if (prev.z > c.z || (prev.z == c.z && prev.id < c.id))
+    unsigned prior = g->items[i - 1].order;
+    if (prev.z > c.z || (prev.z == c.z &&
+        (prior < order || (prior == order && prev.id < c.id))))
       break;
     g->items[i] = g->items[i - 1];
     --i;
   }
   memset(g->items + i, 0, sizeof(g->items[i]));
   g->items[i].config = c;
+  g->items[i].order = order;
   g->items[i].retired = g->retired;
   g->items[i].visible = 1;
   return 1;
+}
+
+static inline int ac_graphics_register(ac_graphics *g, ac_graphics_config c) {
+  return ac_graphics_register_ordered(g, c, c.id);
 }
 
 static inline int ac_graphics_unregister(ac_graphics *g, unsigned id) {
@@ -91,6 +105,8 @@ static inline int ac_graphics_unregister(ac_graphics *g, unsigned id) {
   if (!p)
     return 0;
   g->ready = 0;
+  if (p->pixels)
+    g->dirty = 1;
   --g->count;
   memmove(p, p + 1, (size_t)(g->items + g->count - p) * sizeof(*p));
   memset(g->items + g->count, 0, sizeof(*p));
@@ -115,8 +131,12 @@ static inline int ac_graphics_expiry_delay_ms(const ac_graphics *g,
                                               uint64_t now) {
   if (!g)
     return -1;
-  if (!now || now < g->clock_ms)
-    return 0;
+  if (!now || now < g->clock_ms) {
+    for (unsigned i = 0; i < g->count; ++i)
+      if (g->items[i].pixels)
+        return 0;
+    return AC_GRAPHICS_CLOCK_RETRY_MS;
+  }
   int delay = -1;
   for (unsigned i = 0; i < g->count; ++i) {
     const ac_graphics_layer *p = g->items + i;
@@ -144,6 +164,7 @@ static inline int ac_graphics_tick(ac_graphics *g, uint64_t now) {
     ac_graphics_layer *p = g->items + i;
     if (p->pixels && now - p->captured >= p->config.ttl_ms) {
       p->pixels = NULL;
+      g->dirty = 1;
       g->ready = 0;
     }
   }
@@ -159,6 +180,24 @@ static inline int ac_graphics_surface(ac_graphics *g, int visible,
   if (visible != 1 || g->covered)
     ac_graphics_clear(g);
   g->covered = visible != 1;
+  return 1;
+}
+
+/* Call after tick. Pull readers can defer a copy until it can be accepted. */
+static inline int ac_graphics_rate(const ac_graphics_layer *p, uint64_t now,
+                                   int *next_phase) {
+  /* Keep fractional credit in thousandths of a frame. Allow sub-ms
+   * timestamp quantization but never bank catch-up bursts after a pause. */
+  int hz = (int)p->config.hz;
+  int phase = 0;
+  if (p->last_update && now - p->last_update < 1000) {
+    phase = p->phase + (int)(now - p->last_update) * hz - 1000;
+    if (phase <= -hz)
+      return 0;
+    if (phase >= hz)
+      phase = 0;
+  }
+  *next_phase = phase;
   return 1;
 }
 
@@ -181,20 +220,13 @@ static inline int ac_graphics_publish(ac_graphics *g, unsigned id,
     ac_graphics_withdraw(g, id);
     return 0;
   }
-  /* Keep fractional credit in thousandths of a frame. Allow sub-ms
-   * timestamp quantization but never bank catch-up bursts after a pause. */
-  int hz = (int)p->config.hz;
-  int phase = 0;
-  if (p->last_update && now - p->last_update < 1000) {
-    phase = p->phase + (int)(now - p->last_update) * hz - 1000;
-    if (phase <= -hz)
-      return 0;
-    if (phase >= hz)
-      phase = 0;
-  }
+  int phase;
+  if (!ac_graphics_rate(p, now, &phase))
+    return 0;
   p->phase = phase;
   p->sequence = seq;
   g->ready = 0;
+  g->dirty = 1;
   p->pixels = pixels;
   p->width = w;
   p->height = h;
@@ -232,6 +264,7 @@ static inline int ac_graphics_draw(ac_graphics *g, uint32_t *dst, unsigned w,
   }
   if (visible != 1) {
     ac_graphics_clear(g);
+    g->dirty = 0;
     return 0;
   }
   int ink = 0;
@@ -288,6 +321,7 @@ static inline int ac_graphics_draw(ac_graphics *g, uint32_t *dst, unsigned w,
       }
     }
   }
+  g->dirty = 0;
   g->ready = ink;
   return ink;
 }

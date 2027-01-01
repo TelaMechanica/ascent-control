@@ -299,7 +299,7 @@ process addresses or replace a display library.
    After presenting, call `ac_graphics_expiry_delay_ms(&registry, now)`
    with a fresh monotonic timestamp. Arm one timer for a positive delay
    in milliseconds, repaint immediately for zero and cancel the timer for
-   -1. A clock error also returns zero so the next draw can clear the layer.
+   -1. Invalid time requests clearing first and a bounded retry once blank.
    On timer expiry repaint from a clean surface even if no producer has
    published. Rearm after the repaint. The query leaves pixels untouched.
    Physical presentation and reporting belong to the display application.
@@ -445,3 +445,48 @@ Test the selected model and firmware on a stationary setup, confirm stock
 menu priority, withdraw the producer, and verify no residual pixels. Verify
 each HDMI and network output directly. A compositor acknowledgement cannot
 show which downstream encoders include that layer.
+
+## Headless shared display owner
+
+The opt-in Linux C++17 host in `graphics_host.h` uses version 2 of
+`graphics.h`. Recompile all participants together. The registry gained
+a dirty flag and a stable ordering key. A reader returning zero can still
+expire a peer. Repaint whenever the registry becomes dirty, including
+after removal, and before calculating the next wait. A clock fault clears
+the screen once and retries after 100 ms. Recovery requires new pixels.
+
+1. The approved application implements `GraphicsOutput`. Submit a copy
+   of the transparent overlay below stock menus. Clear only this overlay.
+   Supply an exclusive, tightly packed ARGB canvas sized to the actual
+   video rectangle and a bounded polling interval to `GraphicsHost`.
+   Start covered. Call `surface(true)` on unobscured video and
+   `surface(false)` immediately on menu entry, video loss or revocation.
+2. Restore each approved widget independently using `load(layout, source)`.
+   Use stable, nonzero layout IDs. Equal z values favor the lower layout ID
+   even after restart. The service owns settings, worker supervision and
+   verified current identities. A failed start rolls back its own resources.
+   Keep all objects alive through unload or shutdown. Use `show(id, false)`
+   to hide and `unload(id)` to detach before stopping that producer.
+3. Call `run(fd, dispatch)` on the display thread with a trusted local
+   event descriptor. Dispatch drains pending transitions and returns false
+   to stop. Alternatively call `step()` after each operation or timer wake
+   and schedule its returned delay. A negative delay waits for an event.
+   Keep callbacks synchronous, bounded and non-reentrant. Recreate the
+   host for a different clock origin or display size.
+4. For approved v3 streams, link one matching frame transport. Include
+   `graphics_v3_source.h` with the reviewed `ascent_frame.h` on the include
+   path. Give each `GraphicsV3Source` its own `GraphicsChannel`, verified
+   private publication path, reader function and pixel budget. Budget two
+   buffers per producer. Only the platform can grant these inputs. The
+   channel must bind the current producer to a trusted regular file and
+   report zero on loss. Publication uses replacement by rename. Never
+   shrink a mapped file. File metadata checks supplement the channel grant.
+5. The SDK retries a concurrent copy once into non-visible storage. It keeps
+   the last accepted pixels and deadline on contention. Rate limiting defers
+   the copy. The v3 publication time describes the rendered graphic. Target
+   timing and cross-core ordering need independent hardware qualification.
+
+This host consumes platform callbacks. It does not install a new service,
+open a physical display, grant widget code execution or replace a released
+receiver package. Keep the approved archives pinned. Rebuilt desktop ZIPs
+require separate review even when only the source revision changes.

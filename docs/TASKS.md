@@ -2,6 +2,9 @@
 
 ## Current continuation
 
+- Codex owns #3 and #105 shared graphics reader, repaint and host
+  lifecycle checks. Keep existing receiver packages and startup pins.
+
 - Codex owns the graphics expiry query for #3 in the public SDK header,
   C and C++ checks, SDK notes and source inventory. Keep widget startup
   and receiver package pins unchanged.

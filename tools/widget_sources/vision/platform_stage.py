@@ -40,7 +40,8 @@ def stage(destination, kit, hashes, profile, age):
     lines.extend(['inline constexpr long bytes = %d;' % len(files['visionctl']), '}}', ''])
     paths['vision_target.h'] = 'sdk/vision_target.h'
     files['vision_target.h'] = '\n'.join(lines).encode('ascii')
-    for header in ('graphics.h', 'vision_output.h', 'vision_qt.h', 'vision_session.h'):
+    for header in ('graphics.h', 'graphics_host.h', 'graphics_v3.h', 'graphics_v3_source.h',
+                   'vision_output.h', 'vision_qt.h', 'vision_session.h'):
         files[header] = Path(__file__).with_name(header).read_bytes()
         paths[header] = 'sdk/' + header
     destination.mkdir(mode=0o700)
