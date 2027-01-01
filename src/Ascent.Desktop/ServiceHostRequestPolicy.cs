@@ -43,6 +43,8 @@ internal static class ServiceHostRequestPolicy
             ("POST", "/api/widgets/packages/simulation") => true,
             ("POST", "/api/widgets/packages/review-update") => true,
             ("POST", "/api/widgets/packages/approve-update") => true,
+            ("GET", "/api/widgets/map-library") => true,
+            ("POST", "/api/widgets/map-library") => true,
             ("GET", "/api/widgets/layout/map-status") => true,
             ("GET", "/api/widgets/layout/discovery") => true,
             ("POST", "/api/widgets/layout/apply") => true,
