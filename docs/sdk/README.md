@@ -1,21 +1,53 @@
 # Widget SDK 0.3 development preview
 
-Anyone can build a local widget for AC or AC+ using Python's standard library.
-No registration, publisher account, signing key or receiver is needed. SDK 0.2
-adds interactive forms. Existing SDK 0.1 text packages still work.
+Build a desktop widget with Python’s standard library and a ZIP file.
+You can develop and preview local views in AC or AC+ without an account,
+signing key or receiver. Choose the smallest contract your view needs.
 
-For receiver graphics, see the [reviewed visual host integration](visual-widgets.md).
-It is a separate release engineering interface for a shared display host.
-The local SDK grants no native execution or receiver access.
+| Goal | Start here | What the host provides |
+|---|---|---|
+| Display a message | [SDK 0.1 text](#build-a-text-widget) | Literal text |
+| Collect local input | [SDK 0.2 checklist](#build-an-interactive-checklist) | Text fields, checkboxes and window-local saves |
+| Show receiver details | [SDK 0.3 profile form](#request-read-only-receiver-model-information) | An optional, user-approved AC+ catalog lookup |
+| Test controls offline | [Browser demo](#run-the-offline-reference) | Simulated responses, including stale sessions |
 
-The [pilot input contract](pilot-input.md) is a separate simulation fixture.
-It grants no widget capability.
+Run `python tools/widget_sdk.py contract` from the checkout you target.
+The SDK version describes the package format. Your widget has its own version.
+The desktop host renders these views and runs no code from the ZIP.
+
+## Reviewed Max integrations
+
+[Managed SDK integration #102](https://github.com/TelaMechanica/ascent-control/pull/102)
+adds a separate build path for application teams. The default worker registry
+is empty. A widget manifest cannot authorize a worker or enable pilot input.
+
+- **[Visual layer](visual-widgets.md#release-inputs)** — Review the worker and
+  package for Max WF and HF, then compose the host kit. The application owns
+  the display and removes expired frames. The standard visual service can
+  observe an approved switch.
+- **[Managed input](pilot-input.md#building-a-first-party-managed-input-release)** —
+  The optional first-party build pairs an approved worker with a supervisor
+  and owner library. Settings apply to the reviewed release and launch.
+  The application owns the original input and dispatch. Missing or stale
+  evidence leaves control manual. The precompiled ABI 2 host requires the
+  default frame lifetime. A visual host built from source can use a shorter
+  lifetime for display frames.
+
+The kit provides build inputs. Receiver installation, production input
+forwarding and hardware qualification remain separate work.
+[PR #103](https://github.com/TelaMechanica/ascent-control/pull/103) adds
+optional 19.2.17 image staging and an application-owned display adapter with
+an optional Qt 5 layer. Its guest and offscreen tests cover software behavior
+only.
 
 ## Build an interactive checklist
 
 Copy [build_checklist.py](build_checklist.py) into an empty directory and run
 `python build_checklist.py`. It creates `desk-checklist-1.0.0.zip` without any app
-imports or network access. Place the ZIP in Downloads. Choose **Scan for widgets**
+imports or network access. Move the ZIP to Downloads. From your AC checkout, run
+`python tools/widget_sdk.py check "$HOME/Downloads/desk-checklist-1.0.0.zip"`.
+
+Choose **Scan for widgets**
 and **Import** in Widget Manager, then select **Desk checklist** in the sidebar.
 Enter a task, tick the relevant boxes and choose **Keep checklist**. The status
 counts completed fields. Return through the sidebar to see your saved values.
@@ -229,12 +261,10 @@ problem. A same-user process or limited Python object API is not confinement.
 
 ## Public and private ownership
 
-The proposed public release family has AC and an empty AC+ base using one core.
-`release/product-bases.json` records this intent; it does not modify the existing
-MSI or grant privileges through an edition label. Service Mode is the first AC+
-capability to integrate. Widgets are optional and remain private until the
-operator selects particular versions for publication. No private implementation
-is imported in this scaffold.
+AC and AC+ share a core. AC+ offers Service Mode. The host checks the
+selected receiver, enrollment and operation permissions independently of
+the edition label. Widget packages have their own distribution and review
+process.
 
 No payment, activation licensing, account requirement or license server is added.
 Distribution decisions are separate from operation authorization and the existing
@@ -258,7 +288,7 @@ a blocking operation or undo an already committed device change. Owned synthetic
 backend tests exercise this lease contract. The application's separately tested
 readiness controller does not make the lease or a package manifest a widget
 execution authority. The proposed open publisher-trust contract is in
-PUBLISHER_TRUST.md.
+[PUBLISHER_TRUST.md](PUBLISHER_TRUST.md).
 
 
 ## Read the local package contract

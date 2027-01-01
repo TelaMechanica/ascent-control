@@ -16,13 +16,26 @@ Both share one Windows installer lineage and differ only by an edition stamp
 written at the install root. Service Mode is available in **AC+ only**; the AC
 edition does not expose it.
 
-| Version | Editions | Scope |
-|---|---|---|
-| [0.50.2](https://github.com/TelaMechanica/ascent-control/releases/tag/v0.50.2) | AC, AC+ | AC base; AC+ adds one-touch Service Mode (below). Paired Windows MSI release. |
-| [0.43.63](https://github.com/TelaMechanica/ascent-control/releases/tag/v0.43.63) | AC | Prior public AC with local Widget SDK preview inspection |
+Choose an installer from [Releases](https://github.com/TelaMechanica/ascent-control/releases)
+and check its release notes for included features. The
+[AC+ 0.51.42 beta](https://github.com/TelaMechanica/ascent-control/releases/tag/v0.51.42-test.1)
+includes paired camera builds for Z8, Z40 and Hub.
 
-Download the current installers from
-[Releases](https://github.com/TelaMechanica/ascent-control/releases).
+## Recent source changes
+
+- **[Widget SDK](docs/sdk/README.md)** — Build a local checklist, add an optional
+  AC+ receiver profile read, or test controls offline. For Max integrations,
+  [PR #102](https://github.com/TelaMechanica/ascent-control/pull/102) brings
+  reviewed visual widgets and optional managed input into the same build workflow.
+  The standard build registers no worker and leaves managed input disabled.
+- **[Mapster](https://github.com/TelaMechanica/ascent-control/pull/101)** —
+  Open Mapster in AC+, choose **Import missing maps**, then **Reload Mapster to see maps**.
+  AC+ copies missing maps and matching manifests from the original desktop library.
+  It preserves existing files and leaves the receiver unchanged.
+- **[Max C01 display](https://github.com/TelaMechanica/ascent-control/pull/99)** —
+  After transfer verification, AC+ reads installed options. On a Max with the
+  stock updater, confirm installation of missing display files and service startup
+  separately. To resume later, choose **Refresh panel status** and **Read installed options**.
 
 ### One-touch Service Mode (AC+)
 
@@ -48,11 +61,16 @@ See the [public transition status](docs/PUBLIC_TRANSITION_STATUS.md) and
 
 ## Widget SDK and standalone widgets
 
-**Building a third-party widget?** Start with the
-[widget author quick start](docs/sdk/README.md#build-your-first-widget).
-It includes a complete starter package recipe, validation commands, and how
-to preview it in AC or AC+ without a receiver.
+Start with the [interactive checklist](docs/sdk/README.md#build-an-interactive-checklist)
+for AC or AC+. It needs only Python’s standard library. The host renders the form
+and keeps saved values in the current window. The optional
+[SDK 0.3 profile form](docs/sdk/README.md#request-read-only-receiver-model-information)
+lets an AC+ user approve a model lookup for the selected receiver.
 
+For a reviewed Max layer, follow the [visual integration guide](docs/sdk/visual-widgets.md).
+The [managed input supervisor](docs/sdk/pilot-input.md#opt-in-supervisor)
+requires a first-party application that owns the input. Importing a widget ZIP
+cannot enable it.
 
 Open **Widget Manager** and select **Scan for widgets** to find ZIPs in
 Downloads and the app's widget folders. Import a ZIP to add it to the local
@@ -64,21 +82,12 @@ NetRunner Wi-Fi setup and Picker controls use the selected receiver's reported
 capabilities. The host reports unavailable operations and their reasons, and
 ties each observation to a receiver and boot session.
 
-| Widget | Published receiver release | Capability-aware desktop candidate |
-|---|---|---|
-| [Picker](https://github.com/TelaMechanica/ascent-picker) | [1.2.1](https://github.com/TelaMechanica/ascent-picker/releases/tag/v1.2.1) | 1.2.6 |
-| [NetRunner](https://github.com/TelaMechanica/ascent-netrunner) | [2.10.2](https://github.com/TelaMechanica/ascent-netrunner/releases/tag/v2.10.2) | 2.10.10 |
-
-The desktop candidate ZIPs are available as artifacts from the
-[widget distribution checks](https://github.com/TelaMechanica/ascent-control/actions/workflows/widget-distributions.yml).
-CI rebuilds each desktop component from its pinned source and verifies the
-combined ZIP through a clean library import. Use these candidates with a host
-build that includes the shared capability contract.
-
-The [Widget SDK quick start](docs/sdk/README.md) covers the manifest, an example
-ZIP, and a browser demo that runs with simulated receiver responses and no
-hardware. The [confinement proposal](docs/SDK_CONFINEMENT_PROPOSAL.md) tracks
-isolation for third-party execution.
+See the [offline browser demo](docs/sdk/README.md#run-the-offline-reference)
+to try those controls with simulated responses. For standalone packages, check
+[Picker releases](https://github.com/TelaMechanica/ascent-picker/releases) and
+[NetRunner releases](https://github.com/TelaMechanica/ascent-netrunner/releases).
+The [distribution checks](https://github.com/TelaMechanica/ascent-control/actions/workflows/widget-distributions.yml)
+verify candidate ZIPs against a clean library.
 
 ## Download and test
 
@@ -161,7 +170,7 @@ from compatibility mask `0x07` in the examined stock 19.2.4 image to `0x3F` in
 18.21.8: firmware version numbering alone does not establish silicon compatibility.
 Ascent VRX, Ascent VRX Max and Ascent VRX Pro use the separate **Rockchip RK3568** receiver platform.
 
-## Build the released Windows MSI
+## Build the 0.50.2 Windows MSI
 
 Use a fresh checkout of the published release tag with .NET SDK 8.0.424 on Windows x64:
 
