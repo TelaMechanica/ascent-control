@@ -226,6 +226,11 @@ body.day .connectbar{background:var(--paper);color:var(--carbon);border-bottom-c
 .portable-key-import>button{flex:0 0 auto;white-space:nowrap}
 
 a.nav[data-loaded-widget]{display:flex;align-items:center;text-decoration:none}
+.max-repair:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:14px 24px;padding:16px 0;margin-bottom:12px;border-block:1px solid var(--line)}
+.max-repair>div{flex:1 1 260px}
+.max-repair strong{font:650 16px/1.4 var(--ui);letter-spacing:0}
+.max-repair p{margin:4px 0 0;color:var(--muted);font:400 14px/1.5 var(--ui);letter-spacing:0}
+.max-repair .action{min-width:110px;font:650 14px/1.4 var(--ui);letter-spacing:0}
 .widget-package-actions{width:1%;text-align:right}
 .widget-package-gear{padding:3px 6px;font-size:1.25rem;line-height:1}
 .widget-package-menu-items{position:fixed;inset:auto;width:240px;max-width:calc(100vw - 16px);margin:0;padding:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);text-align:left}

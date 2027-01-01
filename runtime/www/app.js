@@ -2173,6 +2173,10 @@ function renderFrontPanel(){
     try{
       const {ok,data}=await rfPost('/api/front-panel/probe',{receiver:report.receiver,
         boot_id:report.receiver_session.boot_id,confirmed:true});
+      if(!ok&&data?.error==='PANEL_UART_RELEASE_UNVERIFIED'){
+        if(note.dataset.identity===identity)note.textContent='Factory firmware answered. AC+ could not verify that the serial port was restored and returned to the display. Flashing remains blocked.';
+        return;
+      }
       if(!ok||!data?.ok||!['1.18.4','1.18.5'].includes(data.factory_version))throw new Error();
       if(note.dataset.identity===identity)note.dataset.version=data.factory_version;
       if(note.dataset.identity===identity)note.textContent='Factory '+data.factory_version+' answered at last check. No firmware was written.';
@@ -6956,7 +6960,7 @@ function renderWidgetManager(){
     onReceiverReport:acceptWidgetReceiverReport,
     onLoadedWidgets:syncLoadedWidgetMenu,
     request:(path,method,body)=>(path==='/api/widgets/manager/status'?widgetStatusRead:fetchJson)(
-      path,true,path==='/api/widgets/manager/action'?managerTimeout(body):path==='/api/widgets/manager/status'?45000:
+      path,true,path==='/api/widgets/manager/repair'?240000:path==='/api/widgets/manager/action'?managerTimeout(body):path==='/api/widgets/manager/status'?45000:
         ['/api/widgets/packages/review-update','/api/widgets/packages/approve-update'].includes(path)?120000:15000,
       'Widget Manager request timed out.',method==='POST'?
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{})});

@@ -57,7 +57,7 @@ TEMPLATES = ROOT / "vendor_templates"
 
 RNDIS_HELPER = ROOT / "Configure-AscentRNDIS.ps1"
 
-APP_VERSION = '0.51.42'
+APP_VERSION = '0.51.46'
 
 # One core, two Windows products. AC is the base edition; AC+ (acplus) adds
 # one-touch Service Mode. Edition is product configuration, not an environment
@@ -1156,6 +1156,33 @@ def netrunner_widget_status(*, include_panel=True):
                     service, (binding, target), initial_session['boot_id'])
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired):
                 report['mapster_inventory'] = {'ok': False, 'error': 'MAPSTER_STATUS_UNAVAILABLE'}
+        if (family == 'max' and APP_EDITION == EDITION_ACPLUS
+                and ((picker or {}).get('state') in (None, 'Unknown')
+                     or not (report.get('mapster_inventory') or {}).get('ok'))):
+            from ascent_core import legacy_max
+            try:
+                inspect = getattr(service, 'legacy_max_inventory', None)
+                result = inspect(reviewed_target=(binding, target), boot_id=initial_session['boot_id']) if inspect else None
+                report['legacy_max'] = result if isinstance(result, dict) else legacy_max.report()
+            except AccessDenied as error:
+                if str(error) in ('RECEIVER_BINDING_CHANGED', 'WIDGET_BOOT_CHANGED'):
+                    raise
+                report['legacy_max'] = legacy_max.report()
+            except (CredentialError, OSError, subprocess.TimeoutExpired):
+                report['legacy_max'] = legacy_max.report()
+        if family == 'max' and APP_EDITION == EDITION_ACPLUS:
+            from ascent_core import max_recovery
+            try:
+                recovery = max_recovery.status(service, (binding, target), initial_session['boot_id'],
+                                               local_settings.config_root() / 'max-recovery', report)
+            except AccessDenied as error:
+                if str(error) in ('RECEIVER_BINDING_CHANGED', 'WIDGET_BOOT_CHANGED'):
+                    raise
+                recovery = max_recovery.summary('blocked')
+            except (CredentialError, OSError, ValueError, subprocess.TimeoutExpired):
+                recovery = max_recovery.summary('blocked')
+            if recovery:
+                report['max_repair'] = recovery
         packages = tracker_bench.discover({'library': local_settings.widget_library_root()}, pins)
         current_binding, session = service.widget_manager_session()
         if current_binding != binding or report['receiver'].get('device_id') != session['receiver_id']:
@@ -1171,6 +1198,64 @@ def netrunner_widget_status(*, include_panel=True):
         return {'ok': False, 'error': str(error)}
     except (OSError, subprocess.TimeoutExpired):
         return {'ok': False, 'error': 'WIDGET_STATUS_UNAVAILABLE'}
+    finally:
+        DEVICE_MUTATION_LOCK.release()
+
+
+def max_widget_repair(body):
+    from ascent_core import max_recovery
+    from ascent_core.service_access import AccessDenied
+    from ascent_core.widget_sdk import PackageInvalid
+
+    fields = {'action', 'expected_state', 'expected_target', 'expected_boot_id',
+              'expected_selection_epoch', 'confirm'}
+    if APP_EDITION != EDITION_ACPLUS or not SERVICE_MODE_AVAILABLE:
+        return {'ok': False, 'error': 'SERVICE_MODE_NOT_AVAILABLE'}
+    if (not isinstance(body, dict) or set(body) != fields or body['confirm'] is not True
+            or type(body['expected_selection_epoch']) is not int
+            or not isinstance(body['expected_target'], dict)
+            or not isinstance(body['expected_boot_id'], str)
+            or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', body['expected_boot_id'])
+            or body['action'] not in ('repair', 'retire', 'continue', 'rollback')
+            or body['expected_state'] not in ('original', 'restart_required', 'ready', 'partial',
+                                              'quarantined', 'restoring')):
+        return {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+    if not DEVICE_MUTATION_LOCK.acquire(blocking=False):
+        return {'ok': False, 'error': 'DEVICE_BUSY'}
+    try:
+        if DEVICE_OPERATION_STATE.get('active') or DEVICE_OPERATION_STATE.get('shutting_down'):
+            return {'ok': False, 'error': 'DEVICE_BUSY'}
+        service = _receiver_service()
+        target = body['expected_target']
+        binding, session = service.widget_manager_session(reviewed_target=target)
+        if body['expected_selection_epoch'] != binding.selection_epoch:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        boot = body['expected_boot_id']
+        if boot != session.get('boot_id'):
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        result = max_recovery.apply(service, (binding, target), boot,
+                                    local_settings.config_root() / 'max-recovery',
+                                    local_settings.widget_library_root(),
+                                    body['action'], body['expected_state'])
+        if body['action'] == 'repair' and result.get('automatic') and result.get('reboot_required'):
+            return dict(ok=True, **result)
+        after, observed = service.widget_manager_session(reviewed_target=target)
+        if binding != after:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        if boot != observed.get('boot_id'):
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        return dict(ok=True, **result)
+    except AccessDenied as error:
+        code = str(error)
+        if code.startswith('MAX_BACKUP_'):
+            code = 'MAX_BACKUP_UNVERIFIED'
+        elif code not in ('MAX_REPAIR_CONFLICT', 'MAX_REPAIR_PACKAGES_REQUIRED',
+                          'MAX_REPAIR_RESTART_REQUIRED', 'WIDGET_BOOT_CHANGED',
+                          'RECEIVER_BINDING_CHANGED', 'SERVICE_MODE_DISABLED'):
+            code = 'MAX_REPAIR_UNVERIFIED'
+        return {'ok': False, 'error': code}
+    except (CredentialError, OSError, PackageInvalid, ValueError, subprocess.TimeoutExpired):
+        return {'ok': False, 'error': 'MAX_REPAIR_UNVERIFIED'}
     finally:
         DEVICE_MUTATION_LOCK.release()
 
@@ -8142,6 +8227,20 @@ class Handler(SimpleHTTPRequestHandler):
                                {'ok': False, 'error': 'CATALOG_NOT_STARTED'},
                                202 if result is not None else 503)
             return
+        if p == '/api/widgets/manager/repair' and _HOST_SESSION_TOKEN:
+            if not self._require_service_mode() or not self._require_host_session(): return
+            target = urlparse(self.path)
+            lengths = self.headers.get_all('Content-Length', [])
+            try:
+                if (target.params or target.query or target.fragment or len(lengths) != 1
+                        or self.headers.get_all('Transfer-Encoding', [])
+                        or not 0 < int(lengths[0]) <= 4096):
+                    raise ValueError('invalid widget request framing')
+                result = max_widget_repair(self._read_json_body())
+            except (ValueError, UnicodeError):
+                result = {'ok': False, 'error': 'WIDGET_REQUEST_INVALID'}
+            self.json_response(result, 200 if result.get('ok') else 409)
+            return
         if p == '/api/widgets/manager/action' and _HOST_SESSION_TOKEN:
             if not self._require_host_session(): return
             target = urlparse(self.path)
@@ -8690,8 +8789,11 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError:
                 response, status = {"ok": False, "error": "PANEL_CONFIRMATION_REQUIRED"}, 400
             except (AccessDenied, CredentialError, OSError, subprocess.TimeoutExpired) as error:
-                code = str(error) if str(error) in ('PANEL_FACTORY_NOT_FOUND', 'PANEL_UART_UNAVAILABLE',
-                        'PANEL_TRACKER_STARTUP', 'DEVICE_BUSY', 'WIDGET_BOOT_CHANGED') else 'PANEL_FACTORY_UNVERIFIED'
+                allowed = ('PANEL_FACTORY_NOT_FOUND', 'PANEL_UART_UNAVAILABLE',
+                           'PANEL_TRACKER_STARTUP', 'DEVICE_BUSY', 'WIDGET_BOOT_CHANGED')
+                if probe:
+                    allowed += ('PANEL_UART_RELEASE_UNVERIFIED',)
+                code = str(error) if str(error) in allowed else 'PANEL_FACTORY_UNVERIFIED'
                 response, status = {"ok": False, "error": code}, 409
             finally:
                 DEVICE_MUTATION_LOCK.release()

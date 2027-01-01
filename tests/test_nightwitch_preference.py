@@ -308,6 +308,11 @@ def test_factory_transition_requires_confirmed_current_receiver_and_free_uart(tm
         assert probe()[0] == 409
         updater['state'] = 'present'
         assert probe() == (200, {'ok': True, 'factory_version': '1.18.5'})
+        from ascent_core.service_access import AccessDenied
+        def release_failure(**kwargs):
+            raise AccessDenied('PANEL_UART_RELEASE_UNVERIFIED')
+        service.probe_factory_panel = release_failure
+        assert probe() == (409, {'ok': False, 'error': 'PANEL_UART_RELEASE_UNVERIFIED'})
         assert post()[0] == 403
         desktop.local_settings.set_nightwitch_enabled(False)
         assert probe()[0] == 403

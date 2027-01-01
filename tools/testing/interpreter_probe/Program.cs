@@ -71,6 +71,7 @@ if (args.Length == 1 && args[0] == "token-policy")
         ("POST", "/api/widgets/packages/approve-update"),
         ("GET", "/api/widgets/manager"), ("GET", "/api/widgets/manager/status"),
         ("POST", "/api/widgets/manager/action"),
+        ("POST", "/api/widgets/manager/repair"),
         ("GET", "/api/widgets/map-library"),
         ("POST", "/api/widgets/map-library"),
         ("GET", "/api/widgets/layout/map-status"),

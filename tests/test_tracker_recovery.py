@@ -938,6 +938,14 @@ def test_panel_status_handoff(tmp_path, case):
         assert code.count(edge) == 1
         code = code.replace(edge, edge + """
     echo foreign > "$port" """)
+    # Observe the successful acquisition before probing it. Polling with a
+    # shared lock can otherwise cause the real nonblocking writer to fail.
+    lock = 'flock -nx 4 || return 1'
+    assert code.count(lock) == 1
+    code = code.replace(lock, lock + '\n    touch "$port.ready"')
+    ready = port.with_suffix('.ready')
+    # The independent service is absent in this synthetic handoff.
+    code += '\nindependent_panel() { return 1; }\n'
     command = ['sh', '-ec', code + 'panel_mode=$1; idle', 'sh']
     with port.open('xb', buffering=0) as owner:
         owner.write(b'foreign\n' if case == 'unknown' else b'panel-status-v1:21:23\n')
@@ -949,14 +957,11 @@ def test_panel_status_handoff(tmp_path, case):
             return
         with subprocess.Popen([*command, 'restore']) as client:
             until = time.monotonic() + 3
-            while True:
-                try:
-                    fcntl.flock(owner, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                    fcntl.flock(owner, fcntl.LOCK_UN)
-                except BlockingIOError:
-                    break
+            while not ready.exists():
                 assert client.poll() is None and time.monotonic() < until
                 time.sleep(.005)
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(owner, fcntl.LOCK_SH | fcntl.LOCK_NB)
             if case != 'timeout':
                 (bridge/'fd/5').unlink()
                 port.unlink()

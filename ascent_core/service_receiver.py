@@ -1904,6 +1904,10 @@ test "$(sha256sum "$root/python/bin/python3.11" | cut -d' ' -f1)" = 304aa87a76eb
             enrollment.check()
         output = reply.get('stdout') or ''
         if probe_only:
+            # RELEASE_UNKNOWN covers termios, cleanup and display handback.
+            # An answer without a verified release must never authorize transfer.
+            if reply.get('rc') == 0 and re.fullmatch(r'VERSION [45]\nRELEASE_UNKNOWN\n?', output):
+                raise AccessDenied('PANEL_UART_RELEASE_UNVERIFIED')
             version = re.fullmatch(r'VERSION ([45])\nRELEASED\n?', output)
             if reply.get('rc') == 0 and version:
                 return {'ok': True, 'factory_version': '1.18.' + version[1]}
@@ -2300,6 +2304,8 @@ fi""", 8)
                         reply = run(boot_guard + reconcile_claim(token, loading), 12)
                     if reply.get('rc') == 9:
                         raise AccessDenied('WIDGET_BOOT_CHANGED')
+                    if reply.get('rc') == 6:
+                        raise AccessDenied('LEGACY_MAX_LAYOUT_UNVERIFIED')
                     if reply.get('rc') == 8:
                         raise AccessDenied('PICKER_RECEIVER_LOCK_HELD')
                     if reply.get('rc') != 0:
@@ -2708,11 +2714,12 @@ fi""", 8)
             report['version'] = '1.2.0'
         return report
 
-    def _read_widget_session(self, enrollment, target, command, timeout, *, source_data=None):
+    def _read_widget_session(self, enrollment, target, command, timeout, *, source_data=None, limit=None):
         from .receiver_ssh import widget_session_command
         reply = self._transport._run_reviewed_widget_command(
             enrollment, widget_session_command(command),
-            timeout, **({'source_data': source_data} if source_data is not None else {}))
+            timeout, **({'source_data': source_data} if source_data is not None else {}),
+            **({'limit': limit} if limit is not None else {}))
         output = reply.get('stdout')
         boot = re.search(r'(?m)^BOOT_ID ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\n\Z',
                          output) if isinstance(output, str) else None
@@ -4340,6 +4347,29 @@ echo NETRUNNER_STARTUP_SAVED
         return {'device_id': target.binding.receiver_identity, 'device_name': target.device_name,
                 'serial_number': target.serial_number, 'hardware': target.hardware,
                 'firmware': target.firmware, 'host': target.host, 'source_ip': target.source_ip}
+
+    def legacy_max_inventory(self, *, reviewed_target, boot_id):
+        """Inspect a suspected shared installation through the existing enrollment."""
+        from .legacy_max import INSPECT, report
+        self._require()
+        target = self._selector.capture()
+        if reviewed_target != (target.binding, self._widget_target_document(target)):
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        profile = resolve_receiver_profile(target.device_name, target.firmware)
+        if (not target.serial_number or profile.get('status') != 'matched'
+                or profile.get('definition_id') not in ('vrx.max.wf', 'vrx.max.hf')):
+            raise AccessDenied('LEGACY_PROFILE_UNSUPPORTED')
+        if not boot_id:
+            raise AccessDenied('WIDGET_BOOT_UNVERIFIED')
+        with self.enrolled(target, key_type=None) as enrollment:
+            enrollment.check()
+            reply, session = self._read_widget_session(enrollment, target, INSPECT, 6)
+            enrollment.check()
+        if session.get('boot_id') != boot_id:
+            raise AccessDenied('WIDGET_BOOT_CHANGED')
+        if target.binding != self._selector.capture().binding:
+            raise AccessDenied('RECEIVER_BINDING_CHANGED')
+        return report(reply)
 
     def receiver_storage(self, *, reviewed_target, boot_id):
         """Observe Max WF and HF capacity using the manager's exact receiver session."""

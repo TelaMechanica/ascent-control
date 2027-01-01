@@ -1,5 +1,32 @@
 # Current status
 
+## MAX WF panel setup follow-up (#3)
+
+On one MAX WF with AC+ 0.51.46.2, C01 reported MODE on line 1 while the receiver lacked the independent display files. Installing the files and starting the service through Manage Front Panel succeeded. A fresh status query and settings read confirmed independent ownership and the unchanged line assignment. Physical text and restart persistence remain unverified.
+
+The desktop now explains both setup steps when the stock updater owns the panel and C01 files are absent. The render regression reproduced the missing guidance before the fix. Installation and startup still require separate confirmation.
+
+## AC+ 0.51.46 · MAX Mapster transfer
+
+Route oversized reviewed uploads through the existing verified stdin launcher after payload authorization. The MAX 1.2.10 engine load exceeds the direct command budget with recovery checks enabled. Preserve boot and journal checks, payload verification and single delivery.
+
+The operator verified Mapster 1.2.10, Picker 1.2.20 and NetRunner 2.10.20 loaded together on one MAX WF running 19.2.14 with AC+ 0.51.46.2 (7de5338). Mapster reported a missing map file. The previous load failed with MAPSTER_LOAD_UNCONFIRMED. This test followed staged recovery on earlier builds. It did not exercise the entire one-button flow or verify persistence after reboot. See #3.
+
+## AC+ 0.51.45 · MAX widget repair
+
+Repair verifies the backup, disables shared startup and requests a receiver restart. The open manager can resume once the same transaction reports a fresh boot within five minutes. Completed cleanup returns Mapster and Picker to their normal menus, including upgrades from the 0.51.44 installation stage. Loading remains a separate operator action. Hardware validation is pending.
+
+## AC+ 0.51.44 · guided MAX repair candidate
+
+The shared installation has an explicit Repair action (0f8d28d). The host verifies nine program and startup files under enrollment, binds the backup to the receiver and validates the stored copy (edffe2a). The receiver journal retains the disabled startup, shared tree and mirror for rollback until the operator releases the installation paths (b3b2fe4). Requests require an active Service Mode session, an exact receiver selection and explicit confirmation for the displayed step (1b97980).
+
+Power cycling remains manual. Maps and layout data stay in the old receiver tree. They are not included in the desktop program backup or automatically imported. Load the reviewed Mapster package and then Picker. Check both after restarting. A new platform requires its own recovery after the rollback cutoff. Host tests cover interruptions and a disposable filesystem. They cannot establish live reboot behavior or overlay compatibility. The first suite caught a missing native POST route. The host policy and its probe now include the exact repair endpoint.
+
+## AC+ 0.51.43 · local recovery review candidate
+
+Local scope on feature/max-legacy-recovery covers the MAX inventory and Widget Manager review (bef237e and dfb91cb), serial handback diagnostics (a58dbc1) and WebView2 GPU recovery (b448681). The legacy report exports only fixed categories. It cannot authorize removal, restore, installation or firmware changes. A shared layout requires separate ownership review and a tested rollback procedure before migration. The panel probe continues to withhold flash authorization when serial restoration is unverified. The desktop leaves the browser visible during WebView2 GPU recovery.
+
+The first host run encountered an unset ARM tool directory and outdated UI pins. Focused rechecks passed with the tool directory configured and the two reviewed changes pinned. Retain full test and installer results with the candidate. Hardware behavior, upgrade and rollback remain unqualified. Hold publication for operator acceptance.
 ## Combined managed SDK review
 
 The managed input composer and the visual display age review now share

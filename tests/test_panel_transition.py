@@ -95,6 +95,19 @@ def test_only_matching_version_and_released_lock_verify():
         enrolled=lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)),
         _transport=SimpleNamespace(_run_reviewed_widget_command=lambda *a: reply))
     service._factory_session = ReceiverService._factory_session.__get__(service)
+    probe = ReceiverService.probe_factory_panel
+    for patch in ('4','5'):
+        reply['stdout'] = f'VERSION {patch}\nRELEASE_UNKNOWN\n'
+        with pytest.raises(AccessDenied, match='^PANEL_UART_RELEASE_UNVERIFIED$'):
+            probe(service, reviewed_target=receiver, boot_id=BOOT)
+        reply['stdout'] = f'VERSION {patch}\nRELEASED\n'
+        assert probe(service, reviewed_target=receiver, boot_id=BOOT)['factory_version'] == '1.18.' + patch
+    for rc, output in [(0, 'RELEASE_UNKNOWN'), (0, 'VERSION 6\nRELEASE_UNKNOWN'),
+                       (0, 'VERSION 4\nRELEASE_UNKNOWN\nRELEASED'), (1, 'VERSION 4\nRELEASE_UNKNOWN')]:
+        reply.update(rc=rc, stdout=output)
+        with pytest.raises(AccessDenied, match='^PANEL_FACTORY_UNVERIFIED$'):
+            probe(service, reviewed_target=receiver, boot_id=BOOT)
+    reply['rc'] = 0
     restore = ReceiverService.restore_factory_panel
     for output in ['REQUESTED 5\nVERSION 4\nRELEASED\n', 'REQUESTED 4\nRELEASED\n',
                    'REQUESTED 4\nVERSION 4\nRELEASE_UNKNOWN\n', 'VERSION 4\nRELEASED\n', '']:

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const {boot} = require('./public_ui_render_check.cjs');
 
 async function main() {
-  let deployable=false;
+  let deployable=false, releaseFailed=false;
   const optionCalls=[];
   let displayFiles,serviceActive=true;
   let canWrite=false,failRead=false;
@@ -59,6 +59,7 @@ async function main() {
     }
     if(url==='/api/front-panel/probe'){
       assert.deepEqual(JSON.parse(options.body),{receiver,boot_id:session.boot_id,confirmed:true});
+      if(releaseFailed)return {ok:false,status:409,json:async()=>({ok:false,error:'PANEL_UART_RELEASE_UNVERIFIED'})};
       return {ok:true,json:async()=>({ok:true,factory_version:'1.18.4'})};
     }
     if(url==='/api/front-panel/factory'){
@@ -252,6 +253,8 @@ async function main() {
   displayFiles='absent';
   await inspect.onclick();
   assert.equal(fileInstall.hidden,false);
+  assert.match(optionStatus.textContent,/Install independent display files.*Start panel service/);
+  assert.doesNotMatch(optionStatus.textContent,/Panel service running/);
   const oldConfirm=context.window.confirm;
   context.window.confirm=()=>false;
   await fileInstall.onclick();
@@ -262,6 +265,7 @@ async function main() {
     action:'provision',confirmed:true,revision:installed.revision});
   assert.equal(fileInstall.hidden,true);
   assert.match(optionStatus.textContent,/Independent display files verified/);
+  assert.doesNotMatch(optionStatus.textContent,/Install independent display files/);
   context.window.confirm=oldConfirm;
   displayFiles=undefined;
   accept({...direct,tracker_boot:{installed:true,startup:false,paused:true}});
@@ -361,6 +365,16 @@ async function main() {
   choice.value='default';
   choice.onchange();
   await build.onclick();
+  assert.equal(send.disabled,false);
+  releaseFailed=true;
+  await probe.onclick();
+  assert.match(element('#probeResult').textContent,/Factory firmware answered.*serial port.*blocked/);
+  assert.equal(element('#probeResult').dataset.version,undefined);
+  assert.equal(send.disabled,true);
+  assert.equal(element('#pushShared').disabled,true);
+  assert.equal(probe.disabled,false);
+  releaseFailed=false;
+  await probe.onclick();
   assert.equal(send.disabled,false);
   context.window.confirm=()=>false;
   await send.onclick();
