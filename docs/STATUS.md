@@ -1,5 +1,430 @@
 # Current status
 
+## Combined managed SDK review
+
+The managed input composer and the visual display age review now share
+one approval reader on the current product base. Managed ABI 2 requires
+the default display age. A reviewed visual build can still compile a
+shorter lifetime. The standard product registers no managed input host.
+
+## Managed input release composition
+
+A first-party host can now use a public [SDK command](sdk/pilot-input.md#building-a-first-party-managed-input-release)
+to pair one approved worker with its supervisor, static owner library and
+headers. The widget cannot grant itself input settings. The command
+verifies both Max profiles and publishes only a complete stage. Physical
+input ownership, installation and hardware qualification remain separate.
+The ordinary visual composer remains observation only.
+
+## Verified repeats at a split serial read
+
+An explicit stream option compares both pieces of a split pilot packet
+with a preceding complete original. Both reads remain manual. One bit
+of difference anywhere vetoes continuity. Only a whole neighboring
+packet can update pilot state. All 4,048 single-bit payload changes
+across the 23 typed split positions withdrew the selection. The same
+option cancels on a checked radio discovery ping while preserving known
+framing. A fresh signal check and LOW are required after cancellation.
+Tests used generated data with no physical receiver.
+
+## Cancellation while the supervisor is receiving a picture
+
+An ordered two-process test reproduced a supervisor disconnect when an
+end signal immediately followed a picture before reset. The supervisor
+now publishes only the verified end in that ordering. It still rejects
+two pictures, more messages, malformed data and duplicate ends. A fresh
+request waits for reset and acknowledgement. All nine orderings passed
+both normal and instrumented native checks. This fixture uses no hardware.
+
+## Split link reports on an accepted stream
+
+The input owner can opt in to keep an existing request through two
+whole channel packets separated by one split status report. The first
+read stays manual. A verified report keeps its initial receipt time.
+The second packet still needs a fresh independent confirmation.
+A status timeout also clears the stored activation time immediately.
+Generated tests cover every typed split, quality byte, single-bit
+corruption, and switch cancellation on either read. The source and
+physical handoff still require independent qualification.
+
+## Crossing reports during cancellation
+
+A synthetic two-process test reproduced the supervised service
+disconnecting when a picture and an independent end signal crossed
+the same cancellation. The observer now discards the picture and
+its matching terminal marker. The old request is already inactive.
+The owner still requires an acknowledgement within the same deadline.
+Two measurements, a repeated end, a mismatched ticket or traffic
+after acknowledgement still fail. All 26 ordered reset cases passed.
+No hardware was used.
+
+## Receiver input settings
+
+The optional managed host from #93 now has a settings path through the
+existing switch panel. A separate build approval binds the package, worker,
+allowed channels and supervisor. An assigned channel and a fresh response
+from that launch are required. The receiver verifies the new selection
+and returns a different launch identifier. Checked settings remain on
+the receiver until restart or a new selection. Ordinary builds omit them.
+
+The service and sidebar tests use synthetic replies. They cover stale
+targets, ambiguous changes, each axis selection and a single weight.
+They do not qualify a physical input path. The controller still needs
+an authorized host for the original serial input.
+
+## Opt-in managed input supervisor
+
+Built on the accepted-read owner in `02deee2f` (#92). A separately
+compiled [supervisor](sdk/pilot-input.md#opt-in-supervisor) now checks
+the approved worker, selector, axes and shared percentage. The original
+reader stays independent. Settings changes, loss and teardown retire the
+old selection. The default visual build has no input actions.
+
+Native tests exercise launch, checked readback, restart, stale settings,
+withdrawal and worker exit. Native and emulated ARM64 checks agree on
+synthetic serial deliveries. The tests exposed a heartbeat surviving
+counter exhaustion and a rolling cancellation deadline. Both were fixed.
+The host still needs an authorized source and verified handoff before
+physical testing. No receiver was changed.
+
+## Returning one accepted input
+
+The [input owner](sdk/pilot-input.md#returning-the-current-read) can
+apply a verified change before the caller consumes the original read.
+A second check covers concurrent withdrawal, stale pilot updates,
+expired link reports and configuration changes. The caller keeps its
+original count and error state. Native, sanitizer and emulated ARM64
+checks passed. The released service still observes input only.
+
+## Retaining an input boundary in simulation
+
+The optional [read cursor](sdk/pilot-input.md#following-a-known-boundary)
+follows actual read lengths from an independent boundary. It never
+searches a packet body or holds a pilot packet for a later decision.
+A read touching a fragment remains manual. A gap, invalid packet or
+counter mismatch requires another independent boundary.
+
+Native, sanitizer and emulated ARM64 runs passed a 7,456-window
+comparison, every single-bit change to a 54-byte group and all 25 splits
+with a corrupted channel checksum. Source and link verification remain
+separate requirements. This adds no installed component.
+
+## Verifying grouped simulator input
+
+A valid link report beside a channel packet reached the lower decoder
+but caused the single-frame session to retire the request. A separate
+[complete-read interface](sdk/pilot-input.md#one-verified-read-per-decision)
+now checks the entire delivery twice. It accepts one independently
+identified channel frame with up to two adjacent link reports and leaves
+those reports unchanged. Missing boundaries and multiple channel packets
+cancel the request. The existing single-frame calls still reject groups.
+
+Native, sanitized and emulated ARM64 tests passed all six layouts,
+including low, training, individual and combined overrides. They checked
+all 25 channel splits, every offset, invalid link evidence and mutations
+before and after staging. Rebuild the simulator with the updated header.
+A trusted owner must still establish framing and control the original
+delivery. This adds no installed capability or hardware access.
+
+## Confirming a staged input in the simulator
+
+The optional session API preserves the original input while calculating
+a change. The owner must verify the active binding, worker, selected
+settings, link, sequence and exact input bytes again before the change
+can be applied once. Any intervening event retires the proposal. The
+existing immediate interface is unchanged.
+
+Native and sanitized tests compared 3,600 staged adjustments with
+independent packed bytes. They exercised eight invalid staging cases
+and 37 changes between staging and confirmation. The earlier delayed
+switch reproduction stayed manual. No installed capability or hardware
+path changed. An embedding simulator still has to provide independent
+acceptance evidence and serialize the decision. See
+[confirmation requirements](sdk/pilot-input.md#confirming-the-current-input).
+
+## Delayed switch observations in the simulator
+
+The previous input session counted a queued low captured 4.1 ms before
+withdrawal and delivered 2 ms afterward. A subsequent high could start
+another request with no later low. The isolated reproduction first
+produced an adjustment and now stays manual. Both the switch and the
+signal check must postdate withdrawal. The owner can supply an explicit
+event time between input packets.
+
+Native and sanitized tests covered 63 timing combinations across seven
+withdrawal paths, activation, idle timer polls, a sequence gap and bad
+clocks. Fresh low and high still permit a new selection. The change is
+limited to the simulator and its tests. Review the caller's clock and
+capture evidence before relying on these results in any other setting.
+See [release ordering](sdk/pilot-input.md#release-ordering).
+
+## Separating the input simulator from the manager
+
+The new optional relay in the Linux simulator gives the manager one
+observation link to its parent and one to the supervised child. A worker
+can report an interval or loss. Neither link accepts a pilot packet or
+correction. The manager cannot acknowledge a reset until the worker
+acknowledges it. Failure ends the connection. The parent owns the
+original input independently of the manager.
+
+The native three-process fixture passed 21 cases in 36 normal and 12
+sanitized runs. The first pytest invocation skipped without a compiler
+on its search path. With the reviewed compiler selected explicitly it
+passed in a fresh network namespace. There is no installed service or
+firmware change. Review stop ordering, signal gaps and fallback in the
+embedding simulator before drawing any integration conclusions.
+See [the relay contract](sdk/pilot-input.md#separate-manager-process).
+
+## Per-launch operator preferences in the managed simulation
+
+A second explicit test build accepts roll and yaw choices and one
+percentage for the current verified observer. The trusted owner receives
+the selection at launch. The worker receives no new argument. A selector
+change, restart or recovery resets both axes and the weight to zero.
+The desktop library, standard manager, capability registry and installer
+have no new action. No radio source or forwarding interface was tested.
+
+The synthetic suite covers competing changes, malformed requests, stale
+selectors, failed relaunches and a missing reply. The first instrumented
+fixture exceeded the executable size limit. Stripping compiler symbols
+brought it within the unchanged limit. The privacy check identified the
+literal just beyond the unsigned integer bound as a possible identifier.
+The test computes that same bound from the bit width. The race test
+explicitly closes an empty input pipe on each call. Its previous standard
+library constant overlapped a local identity token. Normal and sanitized
+tests passed.
+See [the test contract](sdk/pilot-input.md#operator-choices-for-one-test-launch).
+
+## First observation deadline in the input simulation
+
+An asynchronous report arriving on time could expire before the next
+pilot packet at `bcd3af5d`. A failing regression reproduced the issue.
+The first validated report now ends the startup wait at receipt. This
+changes no configured limit. The first selection still needs a pilot
+packet. A second distinct measurement is still required to adjust.
+
+The regression covers 44,004 combinations of report time and kind,
+including receipt on and immediately after the deadline. An expired
+picture still cancels a request. Native sanitizer and ARM64 user
+emulation checks produced the same expected packet.
+
+## Cancelling a test observation
+
+A reply already in flight can cross a cancellation. An optional reset
+and acknowledgement now allow the owner to discard one such reply
+without passing it to a new request. The original unacknowledged path
+still rejects stale replies. Authority ends locally before any exchange.
+
+Nineteen new reset cases and 31 existing channel cases passed under
+native sanitizers and ARM64 user emulation. They cover crossed reports,
+repeated actions, malformed data, ordering, wrong identity and a fresh
+request. No installed kit enables this channel.
+
+## Managed observation simulation
+
+A separately compiled supervisor test can bind one private interval
+channel to an approved release and selector. Ordinary launches retain
+their original arguments and no extra descriptors. A fresh comparison
+of the synthetic ARM64 host archive against `d3190655` was byte-identical.
+
+Eight native tests passed in five repeat runs and under address and
+undefined behavior sanitizers. They exercised both profiles, ordinary
+launch, assignment and revision changes, replacement, rollback, stop,
+failed start, invalid status, exit, unload and descriptor counts.
+A ninth test exposed a flaw in `6a9a3edb`. The display heartbeat grace
+period could preserve an interval binding after an invalid report. The
+first invalid inspection now retires that binding. All nine tests passed
+with and without sanitizers. Ordinary visual launches keep their grace
+period.
+
+This change registers no runtime capability and provides no path for
+a widget to send pilot values. The test owner has to check its own
+timing and original input on every decision.
+
+## Weighted input contract
+
+The simulated owner now supports an optional calculation for inputs with
+a measured neutral band. A small packed edit can have no effective value.
+The owner can allocate the request over the reachable interval outside
+the band while keeping the original percentage cap and manual opposition
+rule. The zero setting retains the existing packed calculation.
+
+An independent enumerator checked 503,367 synthetic cases on native Linux,
+a static ARM64 build under user emulation and a native address and undefined
+behavior sanitizer build. Four focused tests passed. The public runtime,
+widget permissions and installed services are unchanged. The calculation
+needs independent evidence of calibration and cannot establish movement
+or physical link behavior.
+
+## Observation lifecycle test follow-up
+
+Two hosted test jobs, one on `f22cb743` and one on `1b2c437d`, failed
+the same replacement-frame assertion. The first passed on an unchanged
+rerun. A local age sweep reproduced the rejection when the replacement
+passed the 80 ms cutoff. The hosted jobs did not expose that frame's age.
+
+The replacement test now links a private monotonic clock into just its
+copy of the C display consumer. It explicitly checks a valid 80 ms frame,
+expiry at 81 ms, a future timestamp, a stale sequence, and a new owner
+before and after the lease changes. All other native tests use the system
+clock. Production source, binaries and freshness policy are unchanged.
+
+## Supervised observation fixture
+
+The single-input simulator in `f22cb743` assumes that its caller has
+verified the current observer. A separate Linux fixture now checks one
+direct child on a private inherited socket. Its messages contain request
+identities and interval measurements only. The supervisor owns process
+lifetime, rejects an unusable child before consuming a queued result and
+never waits for a worker to read.
+
+The owner checks the socket filesystem, domain and inode on each decision.
+A socket-cookie alternative failed under ARM64 user emulation and was
+discarded. The 31 process and record cases passed natively, with address and
+undefined-behavior sanitizers, and in ARM64 user emulation. Tests include
+stop, exit, kill, a duplicate endpoint, sender identity, extra descriptors,
+malformed records and a full queue. No worker, serial service, manifest
+permission or installed image changed. An approved input owner, measured
+timing and actual equipment qualification are still required. See
+[the simulation contract](sdk/pilot-input.md) for integration order.
+
+## One-frame pilot input session
+
+The timing fixture at `a7d48a4c` accepted detached observations without a
+request identifier and needed a new event to notice idle expiry. The
+session fixture binds an accepted input to an owner and one request,
+handles idle deadlines and verifies the allowed fields on a temporary
+packet before committing a change. It remains outside installed builds.
+
+The native and emulated ARM64 tests exercise all 4,848 combinations of
+channel, axis selection and integer weight, including zero. Independent
+desktop decoding, malformed frames, changed inputs, worker release,
+cancellation and stale observations are covered. The host is responsible
+for verifying the origin of each event. No hardware was used. Review the
+single-owner boundary and lifetime of the source and worker bindings
+before considering an adapter to a supported input provider.
+
+A first Linux suite run exceeded the Unix socket path limit in three
+unrelated panel fixtures. A narrower diagnostic run without loopback
+also failed to connect to its local test endpoints. Enabling loopback
+inside the isolated namespace and using a short temporary root gave
+23 passes in the panel group, then 3,107 passes and 44 skips in the
+full suite. All 23 display and startup tests passed with the optional
+toolchain and pinned display sources available.
+
+## Observation timing in the pilot simulator
+
+The read-only schedule on `53819275` can drop a continuous observation
+stream when an image arrives just before expiry and the next input is
+later. The optional simulation event checks both images at their actual
+receipt boundary. It has no packet interface. Selection still starts
+on a verified input and only another verified input can be adjusted.
+
+The tests compare 8,001 receipt times, rejected updates, cancellation and
+expiry, using generated inputs. No installed feature or hardware behavior
+is implied. Review event ordering and source verification independently
+before considering any consumer of the simulation contract.
+
+## Pilot input simulation
+
+The initial fixture assumed a current picture on the first high input.
+Starting with no picture reproduced a dropped request. A verified
+worker can now report an explicit startup state, bounded by an optional
+owner deadline. It never changes a packet. Native and emulated ARM64
+tests covered timeout, malformed reports, override, return to low
+and denial of a second startup period. Missing samples still cancel.
+
+The host fixture checks one verified in-memory input read and one recent
+typed observation. The default preserves opposing stick inputs. Native
+and emulated ARM64 checks covered 4,848 selector, axis and weight
+combinations, 4,096 raw opposition cases, timing faults, packet integrity,
+override and release. The desktop codec decoded the synthetic result.
+An initial local pytest run skipped because the compiler was absent from
+the test environment. It passed with the native compiler configured.
+See [scope and remaining evidence](sdk/pilot-input.md). No installed
+component, published package or hardware permission changed.
+
+## Optional visual frame expiry
+
+The visual build approval can shorten the display lifetime below the
+existing 80 ms ceiling. One reviewed value covers the host and optional
+display build. No registry entry or installation path was added. An
+initial test used a different label from the approved sample and failed
+the catalog check. Using the actual synthetic label passed all 17 cases,
+including the second time check at presentation.
+
+This change builds on `6c82f775`. The next check is a supervised display
+stall on each board. Measure the interval to a clean repaint and check
+both rollback and loss of the source.
+
+## Optional receiver switch under review
+
+The visual host now supports a release-specific switch assignment.
+The local browser, desktop service and receiver supervisor check the
+chosen channel and its saved revision. The worker reports observed PWM
+separately. The shared serial observer and shipping startup remain
+unchanged. The public registry contains no workers.
+
+Native fixtures checked restart, rollback, stale updates, withdrawal on
+invalid settings, preservation of unknown files and unload. A cold boot
+check identified an incompatibility with the new status suffix. The
+launcher now checks the release-specific list and insists on zero PWM
+before any renderer is active. All 13 startup cases passed for the
+fixture profiles. No physical signal, reboot or actuator was tested.
+
+The host suite passed 3,113 tests and 96 subtests, with 36 skips.
+Earlier runs included helper modules outside the project suite, missed
+the cross assembler, picked up an incomplete host linker configuration
+and exceeded the archive limit with a debug fixture. The final run used
+the project test directory, a configured cross toolchain and an optimized
+Linux compiler. The package limits and existing tests were unchanged.
+
+## Receiver graphics integration under review
+
+Changes `bd19c10` and `a2d41f4` add a build-time visual package registry,
+an independent receiver service, a transparent display layer and Widget
+Manager lifecycle operations. The public registry is empty. See the
+[visual host contract](sdk/visual-widgets.md) for integration and test scope.
+
+Host tests on Linux passed 3,029 cases and 96 subtests with 56 skips.
+Earlier runs exposed platform-dependent ownership fixtures, an Advanced
+controls assumption, and the need to review two UI pins and the new local
+route. The corrections retain the product access checks. Source privacy
+review also caught reserved panel sentinel literals and a stale documentation
+disposition. Change `5ae9490` generates the reserved values in the panel
+source and preserves their rejection. Existing installation and recovery
+digests remain pinned to their released inputs.
+
+The optional Max renderer build compiles against the shared display
+source at `e56042b`. Two ARM64 builds matched. Six offscreen Qt 5.15.19
+cases checked every pixel across four input changes, menu priority,
+source loss, conversion failure, parent replacement and a neighboring
+widget. Host compilation initially exposed fortified libc substitutions.
+The test now builds the reader with the same Zig toolchain as the ARM64
+module. No hardware qualification or change to a shipping installer.
+
+In an isolated ARM64 guest, the reviewed Max launcher from the 1.2.3
+receiver archive skipped the display with the map widget unloaded and
+with no map requested. The optional boot check exercises an independent
+request using the real service before first load and after service restart.
+The guest supplied the profile and firmware. This tests the choice to
+request a renderer. It does not test a hardware boot or attach the display.
+
+Review of `9ef81ad` identified a display acknowledgement race, an unresponsive
+worker shutdown failure and two local settings defects. A separate interrupted
+upload test reproduced an orphaned partial file. The follow-up covers
+concurrent publication, expiry, service death, failed replacement, local
+settings size and retry. Tests use isolated processes and generated data.
+
+At `ff40884`, the Linux suite passed 3,047 tests and 96 subtests with
+56 skipped. The review also found a delayed shutdown when an upload stalls.
+A test paused an update after 128 bytes, stopped the previous heartbeat
+and reproduced a lease that survived for more than three seconds. The
+follow-up keeps supervision active during the transfer, limits input to
+eight seconds and explains recovery when the display host is missing.
+The five transfer cases cover loss of a renderer, loss of a heartbeat,
+shutdown, a slow sender and a successful update.
+
 ## Mapster desktop library import
 
 When the embedded Mapster view opens, AC+ checks the original maps folder under the fixed application data directory. Choose **Import missing maps** to copy new SQLite files and matching manifests into `WidgetViewData/Mapster/maps`, then **Reload Mapster to see maps**. Scanning is read-only. Copying leaves originals and existing destinations untouched. Neither step deploys maps to a receiver.
@@ -572,7 +997,7 @@ ebd26a0 bench archives through Widget Manager. Each view runs as a child on
 its own loopback origin. Picker works with host configuration and projection,
 and NetRunner works with the host USB handoff draft. Receiver operations stay
 gated. Mapster and general executable SDK admission remain separate. See the
-[SDK package notes](sdk/README.md#reviewed-first-party-desktop-views).
+[SDK package notes](sdk/README.md).
 
 ## Standalone widget inventory profile
 
@@ -1050,3 +1475,13 @@ Private firmware templates and a compatible receiver bridge are required
 for hardware deployment. Panel settings, display assignments and 5D profiles
 can be edited offline. The paired link and station controls still require
 hardware qualification.
+
+## Picker source workflow
+
+The job on `b3122d6` stopped at the catalog comparison. The reviewed
+catalog and distribution tool use 1.2.20. The workflow still checked
+1.2.18. The corrected step matched the package, digest and source at
+`561a97e`. The catalog test passed. The clean source checkout passed
+76 tests and 36 subtests with GCC available, and both JavaScript checks
+passed. The first local projection test lacked GCC. No changes to
+published packages or distribution build inputs.

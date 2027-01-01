@@ -40,6 +40,7 @@ internal static class ServiceHostRequestPolicy
             ("POST", "/api/vtx-recovery/action") => true,
             ("GET", "/api/widgets/packages/discover") => true,
             ("POST", "/api/widgets/packages/import") => true,
+            ("POST", "/api/widgets/packages/simulation") => true,
             ("POST", "/api/widgets/packages/review-update") => true,
             ("POST", "/api/widgets/packages/approve-update") => true,
             ("GET", "/api/widgets/map-library") => true,

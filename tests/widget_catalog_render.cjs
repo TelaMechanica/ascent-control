@@ -117,6 +117,75 @@ function mount(request, options={}){
   }
   process.stdout.write('verified');return;
  }
+ if(process.argv[2]==='--vision-recover'){
+  const scenarios=JSON.parse(fs.readFileSync(0,'utf8')),actions=[];
+  for(const [before,after,expected,valid,missing] of scenarios){
+    const writes=[];
+    let snapshot=missing||before;
+    const view=mount(async(path,method,body)=>{
+      if(path.endsWith('/manager/action')){
+        assert.equal(method,'POST');writes.push(body);return {ok:true};
+      }
+      assert.equal(path,'/api/widgets/manager/status');
+      return writes.length?after:snapshot;
+    },{advanced:false,selectedTarget:before.receiver});
+    await flush();
+    const row=before.lifecycle.widgets.outline;
+    const interrupted=row.receiver_state==='interrupted';
+    if(missing){
+      assert(view.root.textContent.includes('Display host unavailable. Scan again when it returns.'));
+      assert(!button(view.root,'Resume interrupted update')&&!button(view.root,'Resume '+expected));
+      assert(!button(view.root,'Unload'));
+      snapshot=before;
+      await button(view.root,'Scan for widgets').onclick();await flush();
+      assert.equal(writes.length,0);
+    }
+    if(interrupted)assert(!button(view.root,'Resume '+expected));
+    const resume=button(view.root,interrupted?
+      (row.receiver_payload_version?'Resume interrupted update':'Discard incomplete install'):'Resume '+expected);
+    assert(resume,view.root.textContent);
+    assert(!button(view.root,'Show overlay')&&!button(view.root,'Hide overlay'));
+    if(before.lifecycle.widgets.outline.receiver_state==='interrupted'){
+      assert(!button(view.root,'Unload'));
+    }
+    await resume.onclick();await flush();
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].action,'recover');
+    assert(view.root.textContent.includes(valid?'Widget status verified.':
+      'The receiver did not confirm the requested visual service state.'),view.root.textContent);
+    const result=after.lifecycle.widgets.outline;
+    if(valid&&result.receiver_payload_version){
+      assert(view.root.textContent.includes(result.receiver_payload_version));
+    }
+    actions.push(writes[0]);
+    view.page.close();
+  }
+  process.stdout.write(JSON.stringify(actions));
+  return;
+ }
+ if(process.argv[2]==='--vision-host'){
+  const snapshots=JSON.parse(fs.readFileSync(0,'utf8')),actions=[];
+  const view=mount(async(path,method,body)=>{
+   if(path.endsWith('/manager/action')){
+    assert.equal(method,'POST');actions.push(body);return {ok:true};
+   }
+   assert.equal(path,'/api/widgets/manager/status');
+   return snapshots[actions.length];
+  },{advanced:false,selectedTarget:snapshots[0].receiver});
+  await flush();
+  for(const label of ['Load 0.1.0','Hide overlay','Show overlay','Unload']){
+   assert(view.root.textContent.includes('OUTLINE'),view.root.textContent);
+   const control=button(view.root,label);
+   assert(control,'Missing visual widget offer '+label+': '+view.root.textContent);
+   assert.equal(button(view.root,label==='Show overlay'?'Hide overlay':'Show overlay'),undefined);
+   await control.onclick();await flush();
+   assert(view.root.textContent.includes('Widget status verified.'),view.root.textContent);
+  }
+  assert(button(view.root,'Load 0.1.0'));
+  view.page.close();
+  process.stdout.write(JSON.stringify(actions));
+  return;
+ }
  if(process.argv[2]==='--mapster-host'){
   const snapshots=JSON.parse(fs.readFileSync(0,'utf8')),actions=[];
   const version=snapshots[1].lifecycle.widgets.mapster.receiver_payload_version;

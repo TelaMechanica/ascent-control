@@ -1887,7 +1887,9 @@ def test_classic_picker_configuration_uses_running_industrial_owner(tmp_path, st
     native = parent / 'native-widgets-v1'
     native.mkdir(parents=True)
     owner = native / 'ascent_picker_rt'
-    shutil.copy2(shutil.which('sleep'), owner)
+    # A multicall coreutils binary may refuse to run with the fixture's
+    # filename. Prefer the stand-alone binary where both are installed.
+    shutil.copy2(shutil.which('gnusleep') or shutil.which('sleep'), owner)
     text = ('ascent_picker_rt v1\nhold_ms 400\nrc_channel 12\nrc_enabled 0\n'
             'cooldown_ms 0\niconscale 100\ntheme 0\niconstyle default\ndisplay_hidden 0\n')
     from ascent_core.service_receiver import picker_configuration_candidates

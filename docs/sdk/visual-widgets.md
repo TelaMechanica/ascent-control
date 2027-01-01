@@ -1,0 +1,233 @@
+# Reviewed visual widgets
+
+This development interface lets the shared display owner composite an
+independent visual layer. The public build has no registered visual worker.
+A local SDK preview runs exactly as before. A ZIP cannot opt into the
+receiver service or execute code on the desktop.
+
+## Release inputs
+
+A release engineer reviews the source, both receiver variants, the desktop
+view and the exact executable. Use a fresh checkout and Zig 0.14.1.
+The approved SHA-256 must come from the independent review of the inputs.
+Computing it from a package at import time would defeat the approval check.
+
+```sh
+python tools/compose_vision.py "$REVIEW" "$APPROVED_SHA256" "$LIBRARY" "$OUTPUT"
+```
+
+Use a new output directory outside the source tree. The approval is a JSON
+object with schema `ascent.vision.approval.v1`, a short display `label` and
+one to 32 `releases` from one family. Each release contains the catalog
+`entry`, `worker_bytes` and `worker_sha256`. The two profiles use the same
+reviewed Linux AArch64 worker, limited to 2 MiB. Versions must have distinct
+worker digests so installed bytes identify a single version. The builder
+adds a generated registry and catalog to the staged desktop inputs, verifies
+the packages again in a fresh interpreter and writes a host kit and receipt.
+The output is a build input. It cannot install or launch a receiver service.
+
+The optional top-level approval field `frame_age_ms` is an integer from
+1 to 80. Omitting it keeps the 80 ms default. Choose a shorter interval
+when an old mark could outlast its source. A new approval digest and host
+build are required. One bound applies to all releases in the host,
+including rollback. It is recorded in the receipt and compiled into the
+supervisor, exported header, standalone reader and optional display build.
+A ZIP or local setting cannot extend it.
+
+Age is measured in monotonic milliseconds from the worker's sample stamp.
+An age exactly at the limit is accepted. Zero and future stamps are
+invalid. The reader checks again at presentation. The owner must request
+a fresh composition even for an unchanged or missing video frame. A new
+limit cannot clear an already scanned frame until the owner repaints it.
+This check cannot establish camera capture time, display refresh rate or
+the freshness of another input.
+
+The outer package uses the existing reviewed catalog. The provider contains
+its source and file manifest and a data-only `view.json` with schema
+`ascent.vision.view.v1`, `display_name`, `summary` and optional `simulation`.
+The latter describes bounded percentage, toggle and select controls. Values
+are local, versioned by package digest, and saved with a revision check.
+They never travel to the receiver. The bundle must enumerate both
+`vrx.max.wf` and `vrx.max.hf`. Each inner archive has only
+`package.json`, `receiver-profile.json` and `payload/worker`.
+See [synthetic examples](../../tests/vision_samples.py) for the exact layout.
+
+## Optional Max renderer build
+
+Use a local repository containing the shared display sources from
+[the pinned revision](https://github.com/TelaMechanica/ascent-mapster/tree/e56042bdee66fe463365327849b4d9da0db4fd00/vrx/map_runtime/src).
+This is a build input only. The operator does not need a map, running
+producer or another widget to use the independent visual channel.
+
+```sh
+python tools/compose_vision.py "$REVIEW" "$APPROVED_SHA256" "$LIBRARY" "$OUTPUT" \
+  --display-source "$ASCENT_DISPLAY_SOURCE"
+```
+
+The builder reads 15 Git blobs at the fixed revision and checks the tree
+and content hashes. It compiles a reference library and a second version
+with the visual reader. Both must export the same entry points and require
+the same symbols. Ten additional C runtime bindings are optional. If any
+are missing, the visual reader stays off. Both builds use Zig 0.14.1 and
+the comparison uses GNU readelf.
+
+The optional `display-probe` directory is separate from the desktop and
+host ZIP. Its receipt records the input and output digests. This step
+leaves the shipping startup and display digests unchanged. It never
+modifies an installed library or writes to a receiver.
+
+The directory also contains an offline `boot-check.sh` for a fixture root.
+The shared Max launcher at the pinned revision skips display attachment
+when Mapster is unloaded or no map is requested. The check takes the two
+original decisions from those verified sources and exercises a separate
+visual request before them. A platform owner must already have verified
+the current profile, firmware and boot ID and started the service.
+The check verifies the service and display files and asks for a cold
+status with a two-second deadline. It can request a renderer before the
+first worker is installed. An existing renderer needs no second request.
+No map, marker change or neighboring worker is required for that path.
+
+The check stops at the display decision. It has no code to attach a
+display, launch a service or change startup. The production boot owner
+still needs a trusted current identity source and an approved installation
+and recovery path for the shared platform. A fixture identity cannot
+qualify a receiver. Never copy the probe or its inputs to a device.
+
+The new child uses the existing GUI thread. It takes no focus or mouse
+events and has its own visibility. The owner must first confirm a full
+screen with an exact integer scale of 320 by 180. The child hides on
+stock menus and must receive fresh pixels when video returns. A screen
+size change requires a new display owner. A valid blank tick reports
+renderer availability without claiming a visible mark.
+
+## Display ownership
+
+The platform owns one service, its supervised lifetime and one independent
+visual channel. The service accepts a fixed set of local operations.
+It admits only the worker built into its approved release table. The host
+must start the service with the verified receiver profile. Workers have no
+desktop callback, user-controlled command or display ownership. Admission
+does not sandbox a native executable. Review the entire executable before
+trusting it.
+
+Link the kit's `libascent_vision.a` into a compatible display owner, or build
+the consumer from source for that owner's C runtime. Keep one zeroed
+`ascent_vision` context per surface. Call the following on every presentation
+tick, including hidden, idle and lost-video ticks.
+
+1. Call `ascent_vision_layer` on a separate straight ARGB buffer, or
+   `ascent_vision_compose` on a freshly initialized opaque video buffer.
+   The surface must be a 1× to 6× integer multiple of 320 by 180. Stride is
+   in bytes. Pass false for video visibility when menus obscure the video.
+2. A positive result has ink. A zero result requires clearing or hiding the
+   previous layer. A negative result indicates invalid output geometry.
+   Never reuse the last painted image after an error.
+3. Submit the resulting image through the existing renderer. Immediately
+   call `ascent_vision_present` with its success flag. Only the display owner
+   can report submission. This does not prove physical output.
+
+The frame-v3 reader validates a three-plane snapshot, the active instance,
+publication sequence, geometry and monotonic time. The 80 ms limit starts
+at the producer's observation stamp. It excludes camera and transport delay
+before observation. Missing, expired and withdrawn frames leave no ink.
+A missing display acknowledgement blocks new loads. Acknowledgements expire
+after 750 ms. A missed publication cannot extend that deadline or prove an
+outline was submitted. A missed worker heartbeat withdraws the drawing lease.
+The worker has up to one second from its last verified heartbeat to recover.
+Hidden state survives replacement and unload.
+
+The service limits receipt of the request, payload and final marker to
+eight seconds in total. The sender also stops waiting for input when the
+service disconnects. During transfer the receiver polls at most 100 ms at
+a time and checks the active worker and renderer. A stalled transfer cannot
+renew the deadline by sending a byte at a time.
+
+Uploads require unnamed temporary files, a same-filesystem link and atomic
+rename support in the widget store. The service verifies bytes before the
+first link. If those primitives are unavailable, loading fails and the active
+worker stays in place. Resume checks the active worker first. If it cannot
+start, the service can exchange it with the other reviewed copy identified
+in the request. Both files survive until a worker and the display are
+verified. If neither works, both copies remain available for repair.
+The reply and the fresh inventory must identify the same release.
+With no active release, Discard incomplete install removes the verified
+staging file even if the display is unavailable. With an active release
+the display must return before Resume interrupted update is available.
+Widget Manager shows the release verified after recovery.
+Shutdown signals only the supervisor's own unreaped child, with a 500 ms grace period before
+forced termination and a second bounded wait for exit.
+
+## Optional receiver switch
+
+An independent release approval can include an optional
+`aux_channels` array alongside `worker_sha256`. List one or more unique
+channel numbers in ascending order, from 5 through 16. Use only channels
+reviewed for that worker. Omit the field for the original interface. No
+package field, user-entered command or desktop preference can enable this
+extension. The public registry remains empty.
+
+The receiver service starts a participating worker with
+`worker observe CHANNEL`. Zero means unassigned. The worker must operate
+independently of the desktop and must treat missing or invalid observations
+as off. Append ` aux-v1 CHANNEL PWM` before the newline of each worker
+heartbeat. Report zero for no fresh sample, otherwise report an integer
+between 800 and 2200 microseconds. The service requires the selected
+channel on every heartbeat. Legacy workers retain their two arguments
+and original heartbeat. This service supplies no serial device or output
+path. A worker that needs input must independently verify its read-only
+source. A stored selection is no evidence of a radio signal.
+
+The sidebar offers the approved channels and Unassigned on a running
+worker with matching identity. A confirmed operation stops that worker,
+atomically persists the setting, verifies it and starts the same executable.
+The service binds the selection to the worker digest. The record survives
+unload. A different executable starts unassigned and can replace the
+previous setting only through a new selection.
+
+The service adds ` aux-v1 REVISION CHANNEL PWM` to the status line for
+an opted-in installed release. Apply requires the previous revision and
+a changed value. The response and a new inventory must both report the
+next revision and requested channel. A notification lost after persistence
+requires a refresh. Never retry an unconfirmed change automatically.
+An unreadable or inconsistent record withdraws the drawing lease and
+prevents launch. The service reports ` aux-v1 invalid` with a stopped
+worker. A verified installation can still be unloaded. Unload preserves
+the record for repair.
+
+## Widget Manager
+
+Verified receiver identity, selection, Service Mode and current boot are
+required at the operation boundary. The integration targets the reviewed
+Ascent VRX Max WF and HF board reports on 19.2.14 and 19.2.17. A matching
+model label alone is insufficient. An unsupported host must be reported as
+unavailable. No alternate widget, shell command from a package or streaming
+input is used as a fallback.
+
+Loading, updating and rolling back re-open the imported package. Showing,
+hiding, recovering and unloading use the installed identity. A fresh
+inventory must confirm any requested change. A missing acknowledgement
+must never trigger an automatic retry of a mutation.
+
+## Verification
+
+Run `python -m pytest tests -q` on Linux with the project test dependencies
+and a C compiler. The synthetic suite exercises package validation, actual
+local HTTP settings, the manager controller, native process lifetime,
+interruption, malformed and stale frames, padded surfaces, layer withdrawal
+and neighbor preservation. The public suite uses no hardware.
+
+For the optional display checks, set `ASCENT_DISPLAY_SOURCE` to the local
+repository and `ZIG` to the toolchain executable. Install a C++17 compiler,
+pkg-config and the Qt5 Widgets development files. Run
+`python -m pytest tests/test_vision_display.py tests/test_vision_startup.py -q -rs`
+and check for skips.
+The suite compares two ARM64 builds and exercises the layer through real
+Qt widgets offscreen at six sizes. It uses an isolated test process and
+synthetic source data. Qt tests do not load the receiver library.
+
+A release requires the supported shared display and startup builds. Verify
+the service independently of every other widget, across upgrade and reboot.
+Test the selected model and firmware on a stationary setup, confirm stock
+menu priority, withdraw the producer, and verify no residual pixels. Verify
+each HDMI and network output directly. A compositor acknowledgement cannot
+show which downstream encoders include that layer.

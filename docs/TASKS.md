@@ -2,6 +2,152 @@
 
 ## Current continuation
 
+- Codex owns the combined SDK review for #3, including release composition,
+  approval checks, display age regression coverage, UI pins and inventory.
+  Keep C01 setup and the managed controls together in the review build.
+
+- Codex owns managed input release composition for #3 in the SDK build
+  tools, package verification tests, SDK notes, status and inventory.
+  Keep authority outside widget metadata and the standard visual build.
+
+- Codex owns the split packet continuity work for #3 in the pilot
+  stream, session and side code, native tests, SDK notes, status and
+  inventory. An incomplete delivery must never change any bytes.
+
+- Codex owns the queued cancellation case for #3 in the managed
+  pilot host, deterministic ordering tests, SDK notes, status and
+  inventory. An end message always takes precedence over an image.
+
+- Codex owns the bounded split link report handling for #3 in the
+  pilot session, stream, side, synthetic tests, SDK notes, status
+  and inventory. Never assemble a pilot packet across reads.
+
+- Codex owns the managed observer retirement fix for #3 in the pilot
+  observer, managed host, ordered cancellation tests, SDK notes, status
+  and inventory. Preserve the single-report rule for measurements.
+  Discard a matching final end signal without resuming a retired grant.
+
+- Codex owns the managed input settings path for #3 in the visual service,
+  receiver action handler, switch settings, reviewed build registration,
+  tests, SDK notes, current status and payload inventory. Keep settings
+  unavailable on passive builds. Bind changes to one approved launch and
+  an independently checked switch selection.
+
+- Codex owns the opt-in managed input host for #3, its integration in
+  tools/widget_sources/vision and pilot, host tests, SDK documentation,
+  status and source inventory. Keep passive installs unchanged. Bind a
+  supervised observer to the owner of the current accepted input.
+
+- Codex owns the side input owner for #3 in tools/widget_sources/pilot,
+  its native tests, SDK documentation, status and source inventory.
+  Consume each accepted read once, confirm any change locally before
+  returning to the trusted caller and clear authorization on loss.
+  Keep the released observer and installed dependencies unchanged.
+
+- Codex owns input read continuity for #3 in
+  tools/widget_sources/pilot/session.c and session.h, tests/pilot_session.c,
+  the SDK contract, status and source inventory. Derive complete-read
+  layouts from the accepted stream in the simulator. Keep fragments manual
+  and require an independent boundary after discontinuity.
+
+- Codex owns grouped input validation for #3 in
+  tools/widget_sources/pilot/session.c and session.h, tests/pilot_session.c,
+  the SDK contract, status and source inventory. Check an entire read
+  around one accepted channel packet and preserve the original whenever
+  the owner cannot establish the boundaries. No installed components change.
+
+- Codex owns final input confirmation for #3 in tools/widget_sources/pilot
+  session and decision definitions, the native session test, SDK notes,
+  status and source inventory. Check a change against the current accepted
+  input and binding once more before the test owner uses it. Keep the
+  original available locally. No installed components change.
+
+- Codex owns release ordering for #3 in tools/widget_sources/pilot/session.*,
+  tests/pilot_session.c, the SDK contract, status and inventory. Exercise
+  delayed switch and signal evidence around asynchronous withdrawal in the
+  isolated simulator. Keep installed components unchanged.
+
+- Codex owns the supervised observation relay for #3 in
+  tools/widget_sources/pilot/relay.*, synthetic Linux process tests,
+  SDK notes, status and source inventory. Separate the simulated input
+  owner from the manager. Preserve the observation-only interface and
+  retire both child bindings in order. No installed host change.
+
+- Codex owns the isolated preference transaction for #3 in the test
+  builds of tools/widget_sources/vision/manager.c and pilot/managed.*,
+  the pilot choice client, synthetic tests, SDK notes, status and source
+  manifest. Check the active release, switch, limits and launch identity
+  on both sides of the change. Keep normal hosts and packages unchanged.
+
+- Codex owns the first-report receipt regression for #3 in
+  tools/widget_sources/pilot/session.c, tests/pilot_session.c,
+  SDK notes, status and source manifest. Test asynchronous input and
+  observation clocks without changing any deadline or selection rule.
+
+- Codex owns the nonblocking retirement handshake for #3 in
+  tools/widget_sources/pilot/observer.*, the process fixtures and SDK
+  notes, status and source manifest. Test an in-flight observation at
+  cancellation and reject reuse before reset.
+
+- Codex owns the isolated observer launch experiment for #3 in
+  tools/widget_sources/pilot/managed.*, the opt-in test build of
+  vision/supervisor.c, synthetic managed tests, SDK notes, status and
+  source manifest. Bind a private interval channel to an approved launch
+  and retire it before replacement or reaping. Preserve normal host builds.
+
+- Codex owns the optional neutral-band scaling experiment for #3 under
+  tools/widget_sources/pilot, tests/pilot_scale.c and its pytest wrapper,
+  SDK notes, status and source manifest. Preserve the existing percentage
+  limit and manual priority in the isolated input owner.
+
+- Codex owns the observation-lifecycle CI follow-up for #3 in
+  tests/vision_native.py, tests/vision_clock.c and
+  tests/test_vision_native.py. Exercise a replacement at the exact
+  freshness boundary without changing the installed renderer.
+
+- Codex owns the simulated child observation channel for issue #3 in
+  tools/widget_sources/pilot, its Linux tests, SDK notes, status and
+  source inventory. Bind an inherited channel to one supervised child.
+  Reject a stopped, exited or unexpected sender without blocking input.
+  No installed worker or receiver service changes.
+
+- Codex owns issue #3 for the single-source input session in
+  tools/widget_sources/pilot, its synthetic tests, SDK notes, status and
+  source inventory. Exercise one bounded decision per accepted frame,
+  request identity, expiry without input and manual fallback. No receiver
+  installation or device qualification is part of this branch.
+
+- Codex owns the observation timing experiment for #3 in the pilot
+  simulation fixture, SDK notes, synthetic tests and source manifest.
+  Verify continuity and release at both event boundaries. Keep the
+  simulation disconnected from the installed runtime.
+
+- Codex owns the simulated pilot input contract under tools/widget_sources,
+  its SDK documentation and synthetic tests. Keep the owner independent
+  of individual widgets and outside installed receiver builds. Include
+  a worker that is idle at low, its first valid frame and loss during
+  startup in subsequent timing tests.
+
+- Codex owns the build-time visual frame expiry review for #3. Scope
+  covers the approval reader, host and display builders, SDK documentation,
+  synthetic expiry tests and public manifest pins. Keep the registry empty.
+  Check expiry on the actual render loop during supervised qualification.
+
+- Codex owns the optional visual widget channel selector, covering the
+  release registry, Widget Manager, visual service and synthetic tests.
+  Keep the public registry empty. Changes are limited to a read-only
+  switch assignment on the reviewed receiver host. Before release, verify
+  the approved input source on each board and compare the selected
+  channel after a real reboot. Check withdrawal on lost input.
+
+- Receiver graphics review. Follow the [visual host contract](sdk/visual-widgets.md).
+  Bind the optional boot decision to verified identity on the current
+  boot. Establish independent installation and recovery of the shared
+  platform before proposing any change to shipping digests.
+  Verify startup, independent unload, display loss and recovery on each
+  profile. Record HDMI and each stream separately. Keep the public worker
+  registry empty until an individual release is reviewed.
+
 - Public transition cleanup owner: Codex. Scope: README, current status/queue,
   transition handoff and synthetic HID private-configuration regression tests.
   Preserve historical reports and existing runtime behavior.
@@ -192,3 +338,8 @@ private flows or establish hardware qualification.
 Branch `fix/shared-windows-msi-lineage` owns MSI authoring, the offline paired
 installer verifier and the source tests. Registered upgrade and local data
 preservation still need Windows qualification.
+
+### Public widget tests
+
+Codex owns the Picker catalog comparison in the distribution workflow.
+Keep the independent digest and revision checks and both historical builds.

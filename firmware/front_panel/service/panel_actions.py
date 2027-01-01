@@ -90,6 +90,7 @@ def picker_request(line):
 class Rack:
     config = Path('/usrdata/ascent/widgets/picker/config.txt')
     fleet = Path('/factory/user_cfg.json')
+    reserved = frozenset(':'.join([byte] * 4) for byte in ('00', 'FF'))
 
     def __init__(self, request=picker_request):
         self.request = request
@@ -119,7 +120,7 @@ class Rack:
                 continue
             _, bb, name = line.split(' ', 2)
             if (not re.fullmatch(r'(?:[0-9A-F]{2}:){3}[0-9A-F]{2}',bb) or bb in choices
-                    or bb in ('00:00:00:00','FF:FF:FF:FF') or bb not in members):
+                    or bb in self.reserved or bb not in members):
                 raise ValueError('Rack changed')
             if not re.fullmatch(r'[ -~]{1,23}',name):
                 raise ValueError('Invalid short name')

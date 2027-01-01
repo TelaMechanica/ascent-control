@@ -12,12 +12,13 @@ import re
 import zlib
 from zipfile import BadZipFile, ZipFile
 
+from . import vision_widget
 from .widget_sdk import PackageInvalid, _archive_names, _json, valid_release_version
 
 
 SCHEMA = 'ascent.widget.release-catalog.v1'
 REPOSITORY = 'TelaMechanica/ascent-control'
-WIDGETS = ('mapster', 'netrunner', 'picker', 'tracker')
+WIDGETS = ('mapster', 'netrunner', 'picker', 'tracker', *vision_widget.FAMILIES)
 PACKAGE_SCHEMA = 'ascent.widget.package.v1'
 # This is the reviewed provider bridge. SDK 0.1 describes declarative text previews.
 RUNTIME_SCHEMA = 'ascent.widget.runtime-capabilities.v1'
@@ -52,8 +53,10 @@ def _artifact(record, expected, fields=''):
 def _release(entry):
     _fields(entry, 'widget repository version package provider bundle sdk package_schema additional_permissions')
     widget = entry['widget']
-    _check(widget in WIDGETS and entry['repository'] == 'TelaMechanica/ascent-' + widget,
-           'Unknown official widget repository')
+    _check(widget in WIDGETS, 'Unknown official widget repository')
+    family = vision_widget.FAMILIES.get(widget)
+    expected = family.repository if family else 'TelaMechanica/ascent-' + widget
+    _check(entry['repository'] == expected, 'Unknown official widget repository')
     _check(entry['sdk'] == RUNTIME_SCHEMA and entry['package_schema'] == PACKAGE_SCHEMA,
            'Incompatible widget contract')
     _check(entry['additional_permissions'] == [], 'Catalog cannot extend permissions')
@@ -72,6 +75,8 @@ def _release(entry):
     _version(bundle['version'])
     if widget == 'tracker':
         _check(bundle['version'] == entry['version'], 'Tracker station version differs')
+    if family:
+        _check(bundle['version'] == entry['version'], 'Visual widget version differs')
     suffix = ('max-' + bundle['version'] + '.zip' if widget == 'mapster'
               else bundle['version'] + '-bundle.zip')
     _artifact(bundle, prefix + suffix, 'version')
@@ -172,7 +177,9 @@ def _component(entry, kind, data):
         _check(len(records) <= 128 and len(matches) == 1 and matches[0].orig_filename == name
                and matches[0].file_size <= 64 * 1024, 'Invalid component manifest')
         manifest = _json(archive.read(matches[0]))
-        if widget == 'tracker':
+        if widget in vision_widget.FAMILIES:
+            vision_widget.verify_component(archive, entry, manifest, name, provider)
+        elif widget == 'tracker':
             _tracker_component(archive, manifest, entry, provider, name)
         elif provider:
             source = 'source' if widget == 'picker' else 'source_commit'
