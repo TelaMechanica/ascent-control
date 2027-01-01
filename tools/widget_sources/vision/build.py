@@ -16,6 +16,21 @@ sys.path.insert(0, str(HERE.parents[2]))
 from ascent_core import vision_widget
 
 
+DEFAULT_FRAME_AGE_MS = 80
+
+
+def frame_header(frame_age_ms=DEFAULT_FRAME_AGE_MS):
+    """Compile one reviewed ceiling into the service, reader and exported header."""
+    if type(frame_age_ms) is not int or not 1 <= frame_age_ms <= DEFAULT_FRAME_AGE_MS:
+        raise ValueError('Invalid display frame age')
+    template = (HERE / 'vision.h').read_bytes()
+    label = b'#define VISION_FRESH_MS '
+    prior = label + str(DEFAULT_FRAME_AGE_MS).encode('ascii')
+    if template.count(label) != 1 or prior not in template.splitlines():
+        raise ValueError('Unexpected display frame age definition')
+    return template.replace(prior, label + str(frame_age_ms).encode('ascii'))
+
+
 def header(releases):
     if (not releases or len(releases) > 32 or len({r.widget for r in releases}) != 1
             or len({r.worker_sha256 for r in releases}) != len(releases)
@@ -37,8 +52,9 @@ def header(releases):
     return '#define VISION_WIDGET "' + name + '"\n#define VISION_RELEASES {' + items + '}\n'
 
 
-def build(destination, zig, releases):
+def build(destination, zig, releases, *, frame_age_ms=DEFAULT_FRAME_AGE_MS):
     approved = header(releases)
+    interface = frame_header(frame_age_ms)
     if subprocess.check_output([zig, 'version']).strip() != b'0.14.1':
         raise ValueError('Use the reviewed Zig 0.14.1 toolchain')
     flags = [zig, 'cc', '-std=c11', '-Os', '-Wall', '-Wextra', '-Werror',
@@ -46,7 +62,8 @@ def build(destination, zig, releases):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         (root / 'approved.h').write_text(approved, encoding='ascii')
-        for src in ('vision.h', 'paths.h', 'service.h', 'manager.c', 'storage.c',
+        (root / 'vision.h').write_bytes(interface)
+        for src in ('paths.h', 'service.h', 'manager.c', 'storage.c',
                     'supervisor.c', 'surface.c'):
             shutil.copyfile(HERE / src, root / src)
         subprocess.run([*flags, '-static', '-s', '-Wl,--build-id=none',

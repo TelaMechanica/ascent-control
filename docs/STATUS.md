@@ -1,5 +1,12 @@
 # Current status
 
+## Combined managed SDK review
+
+The managed input composer and the visual display age review now share
+one approval reader on the current product base. Managed ABI 2 requires
+the default display age. A reviewed visual build can still compile a
+shorter lifetime. The standard product registers no managed input host.
+
 ## Managed input release composition
 
 A first-party host can now use a public [SDK command](sdk/pilot-input.md#building-a-first-party-managed-input-release)
@@ -336,6 +343,19 @@ An initial local pytest run skipped because the compiler was absent from
 the test environment. It passed with the native compiler configured.
 See [scope and remaining evidence](sdk/pilot-input.md). No installed
 component, published package or hardware permission changed.
+
+## Optional visual frame expiry
+
+The visual build approval can shorten the display lifetime below the
+existing 80 ms ceiling. One reviewed value covers the host and optional
+display build. No registry entry or installation path was added. An
+initial test used a different label from the approved sample and failed
+the catalog check. Using the actual synthetic label passed all 17 cases,
+including the second time check at presentation.
+
+This change builds on `6c82f775`. The next check is a supervised display
+stall on each board. Measure the interval to a clean repaint and check
+both rollback and loss of the source.
 
 ## Optional receiver switch under review
 

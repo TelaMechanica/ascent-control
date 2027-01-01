@@ -37,6 +37,23 @@ def save(root, doc):
     return digest(raw)
 
 
+@pytest.mark.parametrize('age', [80, 40])
+def test_prebuilt_manager_display_age(tmp_path, age):
+    src, out = tmp_path / 'host', tmp_path / 'stage'
+    doc = kit(src)
+    path = src / 'approval.json'
+    raw = encode(dict(json.loads(path.read_bytes()), frame_age_ms=age))
+    path.write_bytes(raw)
+    doc['files']['approval.json'] = digest(raw)
+    approved = save(src, doc)
+    if age == 80:
+        assert build.compose(src, approved, out)['approved'] == approved
+    else:
+        with pytest.raises(ValueError, match='Custom display age'):
+            build.compose(src, approved, out)
+        assert not out.exists()
+
+
 def test_reviewed_sdk_command(tmp_path):
     src, out = tmp_path / 'host', tmp_path / 'stage'
     doc = kit(src)

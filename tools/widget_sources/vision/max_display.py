@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 
-from .build import header
+from .build import DEFAULT_FRAME_AGE_MS, frame_header, header
 
 REVISION = 'e56042bdee66fe463365327849b4d9da0db4fd00'
 SOURCE = 'vrx/map_runtime/src'
@@ -113,8 +113,9 @@ def check_interface(reference, candidate):
         raise ValueError('Unexpected display library interface')
 
 
-def compile_owner(repo, destination, zig, releases):
+def compile_owner(repo, destination, zig, releases, *, frame_age_ms=DEFAULT_FRAME_AGE_MS):
     approved = header(releases)
+    interface = frame_header(frame_age_ms)
     inputs = committed(repo)
     if subprocess.check_output([zig, 'version']).strip() != b'0.14.1':
         raise ValueError('Use the reviewed Zig 0.14.1 toolchain')
@@ -122,7 +123,8 @@ def compile_owner(repo, destination, zig, releases):
         root = Path(temporary)
         for name in (BASE, *SOURCES, *HEADERS):
             (root/name).write_bytes(inputs[name])
-        for name in ('vision.h', 'paths.h', 'surface.c', 'max_reader.c', 'max_layer.inc'):
+        (root/'vision.h').write_bytes(interface)
+        for name in ('paths.h', 'surface.c', 'max_reader.c', 'max_layer.inc'):
             shutil.copyfile(HERE/name, root/name)
         (root/'approved.h').write_text(approved, encoding='ascii')
         cflags = [zig, 'cc', '-target', 'aarch64-linux-gnu.2.17', '-std=gnu11', '-O2',

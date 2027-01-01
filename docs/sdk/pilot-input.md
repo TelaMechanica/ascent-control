@@ -692,6 +692,10 @@ The digest binds the following ABI 2 inputs together.
   `visionctl`, `lib<widget>_input.a` and `include/reader.h`. Additional
   flat header files under `include/` are allowed. Exclude the receipt
   itself. Unlisted files stay outside the stage.
+- Omit `frame_age_ms` or use 80 in the ABI 2 approval. The supplied
+  supervisor is already compiled. Check the display lifetime when
+  reviewing the host build. The visual composer can compile a shorter
+  display lifetime from source. This setting never changes input expiry.
 - The ARM64 manager, static library and headers belong to the application.
   Only the approved worker goes through the widget upload operation.
   The composer checks digests and basic file formats without running

@@ -2,6 +2,10 @@
 
 ## Current continuation
 
+- Codex owns the combined SDK review for #3, including release composition,
+  approval checks, display age regression coverage, UI pins and inventory.
+  Keep C01 setup and the managed controls together in the review build.
+
 - Codex owns managed input release composition for #3 in the SDK build
   tools, package verification tests, SDK notes, status and inventory.
   Keep authority outside widget metadata and the standard visual build.
@@ -123,6 +127,11 @@
   of individual widgets and outside installed receiver builds. Include
   a worker that is idle at low, its first valid frame and loss during
   startup in subsequent timing tests.
+
+- Codex owns the build-time visual frame expiry review for #3. Scope
+  covers the approval reader, host and display builders, SDK documentation,
+  synthetic expiry tests and public manifest pins. Keep the registry empty.
+  Check expiry on the actual render loop during supervised qualification.
 
 - Codex owns the optional visual widget channel selector, covering the
   release registry, Widget Manager, visual service and synthetic tests.

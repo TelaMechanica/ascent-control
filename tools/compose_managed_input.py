@@ -50,7 +50,9 @@ def _copy_kit(root, out, expected):
              and all(isinstance(v, str) and re.fullmatch('[0-9a-f]{64}', v) for v in pins.values()),
              'Invalid host inventory')
     approval = _read(root, 'approval.json', 256 * 1024, pins['approval.json'])
-    families, releases, entries = visual.decode(approval, pins['approval.json'])
+    families, releases, entries, age = visual.decode(approval, pins['approval.json'])
+    # ABI 2 supplies an already compiled supervisor. It cannot adopt a new display lifetime.
+    _require(age == visual.DEFAULT_FRAME_AGE_MS, 'Custom display age requires a matching host build')
     _require(len(releases) == 1, 'Expected one managed release')
     release = releases[0]
     provider = entries[0].get('provider')
