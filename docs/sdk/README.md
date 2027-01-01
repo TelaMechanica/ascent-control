@@ -35,7 +35,7 @@ is empty. A widget manifest cannot authorize a worker or enable pilot input.
 
 The kit provides build inputs. Receiver installation, production input
 forwarding and hardware qualification remain separate work.
-[PR #103](https://github.com/TelaMechanica/ascent-control/pull/103) proposes
+[PR #103](https://github.com/TelaMechanica/ascent-control/pull/103) adds
 optional 19.2.17 image staging and an application-owned display adapter with
 an optional Qt 5 layer. Its guest and offscreen tests cover software behavior
 only.
