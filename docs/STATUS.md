@@ -1,5 +1,14 @@
 # Current status
 
+## Managed input release composition
+
+A first-party host can now use a public [SDK command](sdk/pilot-input.md#building-a-first-party-managed-input-release)
+to pair one approved worker with its supervisor, static owner library and
+headers. The widget cannot grant itself input settings. The command
+verifies both Max profiles and publishes only a complete stage. Physical
+input ownership, installation and hardware qualification remain separate.
+The ordinary visual composer remains observation only.
+
 ## Verified repeats at a split serial read
 
 An explicit stream option compares both pieces of a split pilot packet

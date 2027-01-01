@@ -137,7 +137,7 @@ def compose(review, expected, library, output, zig, *, display_source=None):
     return receipt
 
 
-def verify_stage(desktop, library):
+def verify_stage(desktop, library, *, input_host=None):
     # The staged modules were emitted by the builder. Do not import anything
     # from the package library or from the user's Python environment.
     subprocess.run([sys.executable, '-I', '-B', '-c', """
@@ -145,6 +145,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0, sys.argv[1])
 from ascent_core import tracker_bench as bench, vision_widget as vision, widget_release_catalog as catalog
+from ascent_core import vision_service as service
 raw = bench.station_catalog()
 catalog.validate_catalog(raw, previous=Path(sys.argv[3]).read_bytes())
 if not vision.RELEASES:
@@ -154,7 +155,14 @@ for release in vision.RELEASES.values():
         vision.read_worker(Path(sys.argv[2]), release, profile)
         if not bench.manager_release_supported(release.widget, 'install', release.release_id(profile)):
             raise ValueError('Missing visual adapter')
-""", str(desktop), str(library), str(ROOT / 'runtime/widget-release-catalog.json')], check=True)
+        if sys.argv[4]:
+            if (service.HOST_SHA256 != sys.argv[4] or not service._managed(release)
+                    or not service.supported(release.widget, 'input', release.release_id(profile))):
+                raise ValueError('Unverified input host binding')
+        elif service._managed(release):
+            raise ValueError('Unexpected input permission in visual build')
+""", str(desktop), str(library), str(ROOT / 'runtime/widget-release-catalog.json'),
+                    input_host or ''], check=True)
 
 
 if __name__ == '__main__':

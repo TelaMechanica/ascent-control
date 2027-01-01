@@ -2,6 +2,10 @@
 
 ## Current continuation
 
+- Codex owns managed input release composition for #3 in the SDK build
+  tools, package verification tests, SDK notes, status and inventory.
+  Keep authority outside widget metadata and the standard visual build.
+
 - Codex owns the split packet continuity work for #3 in the pilot
   stream, session and side code, native tests, SDK notes, status and
   inventory. An incomplete delivery must never change any bytes.

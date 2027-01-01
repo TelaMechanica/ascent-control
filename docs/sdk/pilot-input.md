@@ -660,3 +660,47 @@ still requires LOW before HIGH. No steering data travels through the
 desktop, and no desktop process needs to stay connected. A physical
 port, verified route and dispatch integration remain the responsibility
 of the receiver host.
+
+## Building a first-party managed input release
+
+Use the SDK's [managed input composer](../../tools/compose_managed_input.py)
+when the application team owns the receiver service. The widget follows
+the ordinary visual package contract. A widget author cannot activate
+input settings through a manifest field. The release engineer separately
+approves one complete host kit. The ordinary visual builder remains
+available without this capability.
+
+```sh
+python -I -B tools/compose_managed_input.py "$HOST_KIT" "$NEW_STAGE" \
+  --reviewed-sha256 "$APPROVED_BUILD_SHA256"
+```
+
+Obtain the expected digest of `build.json` from the independent host review.
+Keep both directories outside the source tree. Use a fresh output directory.
+The digest binds the following ABI 2 inputs together.
+
+- `build.json` has the integer `abi` 2, `firmware` "19.2.17", `profiles`
+  ["vrx.max.wf", "vrx.max.hf"], `manager` "visionctl", `input`
+  "managed-side-crsf", `physical_qualification` false, the exact widget
+  `version`, lowercase 40-digit Git revisions `ac` and `source`, and
+  `files`. The source revision must match the provider. Record the AC
+  revision that built the host. The separate base digest in the output
+  identifies the desktop inventory used for composition.
+- `files` maps each relative input name to its lowercase SHA-256 digest.
+  Include `approval.json` with one reviewed visual release and an explicit
+  ordered AUX list, `library/<package name>`, the matching `worker`,
+  `visionctl`, `lib<widget>_input.a` and `include/reader.h`. Additional
+  flat header files under `include/` are allowed. Exclude the receipt
+  itself. Unlisted files stay outside the stage.
+- The ARM64 manager, static library and headers belong to the application.
+  Only the approved worker goes through the widget upload operation.
+  The composer checks digests and basic file formats without running
+  supplied programs. Review and verify the actual build and ABI before
+  approving its digest.
+
+The composer verifies both profiles with the staged desktop code before
+publishing the directory. `receipt.json` identifies the exact host approval
+and generated registration. The new build still requires a receiver
+application that owns the original input, links the library, supervises
+the manager and supplies a verified display. Composition grants no
+physical control authority and makes no change to receiver startup.
