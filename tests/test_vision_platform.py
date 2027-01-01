@@ -3,6 +3,8 @@ import ctypes as ct
 from hashlib import sha256
 import os
 from pathlib import Path
+import shlex
+import shutil
 import struct
 import subprocess
 from zipfile import ZipFile
@@ -11,7 +13,7 @@ import pytest
 
 from ascent_core import vision_service
 from tools.widget_sources.vision import build, platform_stage
-from vision_native import Host, compile_host
+from vision_native import Host, compile_host, SOURCES
 
 
 def kit(tmp_path):
@@ -36,7 +38,12 @@ def test_pair(tmp_path, profile):
     assert record['files'] == {p.relative_to(root).as_posix(): sha256(p.read_bytes()).hexdigest()
                                for p in root.rglob('*') if p.is_file()}
     assert (root/('root'+vision_service.HOST)).stat().st_mode & 0o777 == 0o700
-    assert len(record['files']) == 5 and record['frame_age_ms'] == 28
+    assert len(record['files']) == 7 and record['frame_age_ms'] == 28
+    target = (root/'sdk/vision_target.h').read_text()
+    for literal in (profile, record['hardware'], record['firmware'], record['model'],
+                    pins['visionctl'], vision_service.HOST):
+        assert '"' + literal + '"' in target
+    assert 'bytes = 7;' in target
     with pytest.raises(FileExistsError):
         platform_stage.stage(root, archive, pins, profile, 28)
 
@@ -113,3 +120,40 @@ def test_owner_loses_ink_on_every_failure(tmp_path, monkeypatch):
             assert h.ack.read_text().split()[2:] == ['0','0','0']
         else:
             assert not h.ack.exists()
+
+
+def test_application_owns_service_and_surface(tmp_path, monkeypatch):
+    cxx = os.environ.get('CXX', 'c++')
+    cc = os.environ.get('CC', 'cc')
+    if (not all(shutil.which(t) for t in (cc, cxx, 'pkg-config')) or
+            subprocess.call(['pkg-config', '--exists', 'Qt5Widgets'])):
+        pytest.skip('Qt 5 Widgets and native compiler required')
+    monkeypatch.chdir(tmp_path)
+    Path('usrdata').mkdir(mode=0o700)
+    compile_host(tmp_path)
+    binary = tmp_path / 'manager'
+    binary.chmod(0o700)
+    # Only the fixture's temporary paths differ from the image layout.
+    archive, pins = kit(tmp_path)
+    with ZipFile(archive) as z:
+        contents = {n:z.read(n) for n in z.namelist()}
+    contents['visionctl'] = binary.read_bytes()
+    pins['visionctl'] = sha256(contents['visionctl']).hexdigest()
+    with ZipFile(archive, 'w') as z:
+        for name, data in contents.items():
+            z.writestr(name, data)
+    root = tmp_path/'image'
+    platform_stage.stage(root, archive, pins, 'vrx.max.hf', 28)
+    session = (SOURCES/'vision_session.h').read_text().replace('/tmp/ascent-vision-v1', './run')
+    Path('vision_session.h').write_text(session)
+    target = (root/'sdk/vision_target.h').read_text().replace(vision_service.HOST, str(binary))
+    Path('vision_target.h').write_text(target)
+    flags = ['-O2','-fPIC','-Wall','-Wextra','-Werror']
+    subprocess.run([cc, '-std=c11', *flags, '-c', 'surface.c'], check=True)
+    qt = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'Qt5Widgets'], text=True)
+    subprocess.run([cxx, '-std=c++17', *flags, '-I.', str(Path(__file__).with_name('vision_session.cpp')),
+                    'surface.o', *shlex.split(qt), '-o', 'session'], check=True)
+    result = subprocess.run(['./session'], env=dict(os.environ, QT_QPA_PLATFORM='offscreen',
+                            QT_SCALE_FACTOR='1', QT_AUTO_SCREEN_SCALE_FACTOR='0',
+                            XDG_RUNTIME_DIR=str(tmp_path)), capture_output=True, timeout=25, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr

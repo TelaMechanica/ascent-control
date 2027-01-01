@@ -98,6 +98,47 @@ a platform image integration. It does not retrofit a running receiver.
 The application must provide a real presentation result. A timer or a
 worker heartbeat cannot stand in for it.
 
+### Qt application lifecycle
+
+When the receiver application owns both startup and the video surface,
+include `vision_session.h` in the Linux Qt 5 C++17 build. Use the generated
+`vision_target.h` from the matching platform SDK and link the paired static
+reader. Use one session per application. It owns the layer and the supervisor,
+so do not start either separately in this configuration.
+
+```cpp
+auto *session = new ascent::VisionSession(videoWidget);
+if (!session->start(verifiedBoot)) {
+    delete session;
+    return;
+}
+```
+
+The trusted caller supplies `VisionBoot` with the independently verified
+model, board, firmware, current Linux boot ID without the newline and
+current authorization for this display. Never populate the runtime
+identity from the compiled target constants. Start on the GUI thread after
+storage is ready. Keep the service directory protected. The host checks a
+private executable, its owner, size, link count and SHA-256, then launches
+the open file with a fixed argument list and a minimal environment.
+
+A successful start means the process launched. While Starting, the session
+waits up to three seconds for a visible supported surface and verifies the
+local endpoint belongs to that child. Ready requires a successful blank
+submission. Confirm the Widget Manager status separately. Call
+`session->picture(true)` for each newly presented unobscured picture and
+`session->picture(false)` immediately on loss or menu entry. The session
+returns to idle blank ticks after image expiry. Never use a periodic timer
+to assert fresh video. If authorization changes, call `session->stop()`
+immediately and reacquire the trusted identity before another start.
+
+Surface failure or service exit withdraws the layer and enters Failed.
+Call stop before any deliberate retry. Normal application exit stops
+the service. A parent-death signal covers abrupt exit. No automatic
+restart loop or modification of another display program is involved.
+The application must itself be launched by the approved platform boot
+owner. This integration does not supply a stock UI or a video decoder.
+
 ## Optional Max renderer build
 
 Use a local repository containing the shared display sources from

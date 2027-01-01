@@ -2,6 +2,9 @@
 
 ## Current continuation
 
+- Codex owns Qt receiver startup and shutdown for #3 and #103, including
+  service identity, single ownership and surface-loss tests.
+
 - Codex owns the optional .17 visual image stage and display callback API
   for #3. Keep the released display, firmware and startup path unchanged.
 

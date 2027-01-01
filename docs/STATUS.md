@@ -1,5 +1,16 @@
 # Current status
 
+## Receiver display lifecycle in #103
+
+The Qt 5 application can supervise its matched visual service directly.
+A verified runtime identity, active display permission and current boot
+are required. The display stays blank until the application reports fresh
+video. The native test covers actual Widget Manager service installation,
+duplicate ownership, permission failure, drawing, source loss and restart.
+A test argument initially conflicted with Qt session handling. The revised
+ARM64 guest exercised application startup with stored widget state. No
+released receiver UI binary or existing boot script changed.
+
 ## Optional visual platform image for #3
 
 A visual build can stage a profile-specific .17 supervisor and matching

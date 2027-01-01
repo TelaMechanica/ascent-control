@@ -1,6 +1,7 @@
 """Stage paired visual service and display development files for an owned image."""
 from hashlib import sha256
 from pathlib import Path
+import re
 from zipfile import ZipFile
 
 from ascent_core import receiver_profiles, vision_service
@@ -27,7 +28,18 @@ def stage(destination, kit, hashes, profile, age):
     if ({k: sha256(v).hexdigest() for k, v in files.items()} != hashes
             or files['vision.h'] != frame_header(age)):
         raise ValueError('Mismatched visual host components')
-    for header in ('vision_output.h', 'vision_qt.h'):
+    # Bind the application to this exact profile and this exact visual
+    # supervisor. The builder supplies every value, never the package.
+    fields = dict(model=model, hardware=hardware, firmware=firmware,
+                  profile=profile, host=host, digest=hashes['visionctl'])
+    if not all(re.fullmatch(r'[A-Za-z0-9_./-]+', v) for v in fields.values()):
+        raise ValueError('Invalid visual target')
+    lines = ['#pragma once', 'namespace ascent { namespace target {']
+    lines.extend(f'inline constexpr char {key}[] = "{value}";' for key, value in fields.items())
+    lines.extend(['inline constexpr long bytes = %d;' % len(files['visionctl']), '}}', ''])
+    paths['vision_target.h'] = 'sdk/vision_target.h'
+    files['vision_target.h'] = '\n'.join(lines).encode('ascii')
+    for header in ('vision_output.h', 'vision_qt.h', 'vision_session.h'):
         files[header] = Path(__file__).with_name(header).read_bytes()
         paths[header] = 'sdk/' + header
     destination.mkdir(mode=0o700)
