@@ -650,6 +650,12 @@ def test_stale_replacements_and_restarts(tmp_path, monkeypatch):
         assert host.compose() == 0
     host.publish(sequence=2, stamp=start)
     assert host.compose() == 1
+    assert host.present()
+    assert host.compose(visible=False) == 0 and host.present()
+    assert host.compose() == 0 and host.present()
+    assert host.compose() == 0 and host.present()
+    host.publish(sequence=3, stamp=start)
+    assert host.compose() == 1
     clock(start + 80)
     assert host.present() == 1 and host.compose() == 1
     replacement = start + 81
@@ -665,6 +671,9 @@ def test_stale_replacements_and_restarts(tmp_path, monkeypatch):
     host.lease.unlink()
     assert host.compose() == 0
     host.lease.write_bytes(struct.pack('<Q',2000))
+    assert host.compose() == 0 and host.present()
+    host.publish(instance=2000, sequence=2, stamp=replacement)
+    assert host.compose() == 1 and host.present()
     host.channel.write_bytes(b'x')
     assert host.compose() == 0
     host.channel.unlink()

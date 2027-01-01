@@ -187,6 +187,19 @@ stock menus and must receive fresh pixels when video returns. A screen
 size change requires a new display owner. A valid blank tick reports
 renderer availability without claiming a visible mark.
 
+## Returning from a menu or source interruption
+
+A covered tick or failed snapshot withdraws the last accepted publication.
+When visibility returns, the reader keeps that publication blank even if
+its timestamp is still fresh. A higher sequence from the same worker or
+a valid newer instance can resume drawing. Repeated ticks during continuous
+visibility may reuse the current fresh frame. This rule cannot detect
+video loss that the owner never reports.
+
+Rebuild consumers with the matching header and static library. The reader
+context gained a withdrawal flag. Mixing a smaller context from an older
+SDK with the new reader is unsupported.
+
 ## Display ownership
 
 The platform owns one service, its supervised lifetime and one independent

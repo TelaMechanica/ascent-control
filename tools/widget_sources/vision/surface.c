@@ -66,8 +66,10 @@ static int snapshot(ascent_vision *v) {
       h.instance < v->instance ||
       (h.instance == v->instance &&
        (h.sequence < v->sequence || h.time_ms < v->sample_ms ||
-        (h.sequence == v->sequence && h.time_ms != v->sample_ms))))
+        (h.sequence == v->sequence &&
+         (v->withdrawn || h.time_ms != v->sample_ms)))))
     return 0;
+  v->withdrawn = 0;
   v->sequence = h.sequence;
   v->instance = h.instance;
   v->sample_ms = h.time_ms;
@@ -98,8 +100,12 @@ static int draw(ascent_vision *v, uint32_t *base, size_t bytes, unsigned w,
     for (unsigned y = 0; y < h; ++y)
       memset(base + y * (stride / 4), 0, w * 4);
   v->pending = 1;
-  if (!video_visible || !snapshot(v))
+  if (!video_visible || !snapshot(v)) {
+    /* A short menu or source interruption can end inside one freshness
+     * interval. A new publication is required even in that interval. */
+    v->withdrawn = 1;
     return 0;
+  }
   const unsigned scale = w / VISION_W;
   for (unsigned row = 0; row < VISION_H; ++row) {
     for (unsigned col = 0; col < VISION_W; ++col) {

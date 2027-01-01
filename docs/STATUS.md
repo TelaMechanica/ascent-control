@@ -1,5 +1,16 @@
 # Current status
 
+## Visual recovery in #103
+
+The shared visual reader could restore a previous outline after a brief
+menu. A fixed-clock check and all six Qt scale tests reproduced it. The
+reader now waits for a newer publication after coverage or snapshot loss.
+The first rerun found a test reusing one frame across independent faults
+and a missing Node and schema environment. With a new publication per
+fault and the test dependencies available, all 209 visual checks passed.
+Rebuild the SDK consumer with the matching header. The released receiver
+display and its startup files remain unchanged.
+
 ## Receiver display lifecycle in #103
 
 The Qt 5 application can supervise its matched visual service directly.

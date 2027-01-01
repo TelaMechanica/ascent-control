@@ -108,8 +108,14 @@ int main(int argc, char **argv) {
       }
   }
   CHECK(labels == 1 && allocations == 3);
+  publish();
+  tick();
+  CHECK(active->isVisible());
   tick(true);
   CHECK(grab() == original && !active->isVisible() &&
+        ack().endsWith(" 0 0 0\n"));
+  tick();
+  CHECK(!active->isVisible() && grab() == original &&
         ack().endsWith(" 0 0 0\n"));
   publish();
   tick();
@@ -176,7 +182,10 @@ int main(int argc, char **argv) {
       CHECK(rendered.pixel(x, y) == (jamb ? 0xff31c7dd : clean.pixel(x, y)));
     }
   }
+  publish();
+  CHECK(child->tick(true) == 1);
   CHECK(child->tick(false) == 0 && grab() == clean);
+  CHECK(child->tick(true) == 0 && grab() == clean);
   publish(0xff00ffff, 81);
   CHECK(child->tick(true) == 0 && grab() == clean);
   publish();

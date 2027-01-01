@@ -110,14 +110,16 @@ def test_owner_loses_ink_on_every_failure(tmp_path, monkeypatch):
     h.lease.chmod(0o600)
     lib = ct.CDLL(str(tmp_path/'adapter.so'))
     lib.test_surface_ms.argtypes = (ct.c_uint64,)
-    for visible, fault, result in ((0,0,0), (2,0,0), (1,1,-1), (1,3,-1),
-                                    (0,4,-1), (1,5,-1), (1,2,-1)):
+    faults = ((0,0,0), (2,0,0), (1,1,-1), (1,3,-1), (0,4,-1), (1,5,-1), (1,2,-1))
+    for seq, (visible, fault, result) in enumerate(faults, 2):
         lib.test_surface_ms(5000)
+        h.publish(sequence=seq, stamp=5000)
         assert lib.tick(1, 0) == 1 and lib.visible()
         h.ack.unlink()
         assert lib.tick(visible, fault) == result and not lib.visible()
         if result == 0:
             assert h.ack.read_text().split()[2:] == ['0','0','0']
+            assert lib.tick(1, 0) == 0 and not lib.visible()
         else:
             assert not h.ack.exists()
 
