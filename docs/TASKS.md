@@ -2,6 +2,9 @@
 
 ## Current continuation
 
+- Codex owns visual platform pairing, trial startup and recovery for
+  #3 and #103 in the visual SDK, release tools and platform checks.
+
 - Codex owns Qt receiver startup and shutdown for #3 and #103, including
   service identity, single ownership and surface-loss tests.
 

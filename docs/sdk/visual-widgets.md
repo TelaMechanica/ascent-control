@@ -139,6 +139,68 @@ restart loop or modification of another display program is involved.
 The application must itself be launched by the approved platform boot
 owner. This integration does not supply a stock UI or a video decoder.
 
+## Managed display application upgrades
+
+Use this path for an approved Linux Qt 5 application that owns the video
+surface. Build the application with the staged SDK above and use
+`session->startManaged(verifiedBoot)` in place of `start`. Keep the same
+picture, menu, revocation and shutdown calls. Review the application
+binary and the platform receipt independently. A widget package, a
+standalone overlay library or a status probe cannot serve as the application.
+
+```sh
+python tools/vision_platform.py "$OUTPUT" \
+  --current "$BUILD" "$RECEIPT_SHA256" "$APP" "$APP_SHA256"
+```
+
+For an upgrade include `--previous` with the same four inputs for the
+approved installed release. Keep the paired desktop registration for
+each release. The builder checks the board, firmware, service location,
+ARM64 entry points, application binding and approved digests. The embedded
+binding checks compatibility. Only independent review of the executable
+can establish that it owns video and calls the SDK correctly.
+
+Compile the generated `vision_plan.h` and `vision_platform.h` into the
+trusted boot owner. Verify this build via the normal product release
+process. Keep the plan out of widget storage. The data for installation
+consists only of the two approved byte arrays named `display` and
+`visionctl`. The release tool never starts an application.
+
+1. Mount the platform storage and ensure the existing runtime directory
+   is owned by the service user and protected from other writers. Hold
+   the product operation lock through verification and application launch.
+   Call `VisionPlatform::acquire(model, hardware, firmware, bootId, authorized)`
+   with current values from the platform. Never use the plan as the
+   source of runtime identity or permission.
+2. For a requested installation, stop the visual application and call
+   `install(displayBytes, serviceBytes)`. The manager checks the existing
+   pair, hashes both inputs, reads back the staged files, syncs storage and
+   publishes with Linux renameat2. A filesystem without atomic exchange
+   cannot upgrade. The shared map runtime and widget files are untouched.
+3. At startup call `begin()`. Only Trial, Current and Previous allow
+   the boot owner to launch the approved application at
+   `/usrdata/ascent/runtime/vision-v1/display`. Release the manager's
+   directory lock by destroying its instance before starting the application.
+   Keep platform operations serialized until startup finishes. Use the
+   matching desktop registration for the selected release. Absent and
+   Blocked grant no launch. Stop on any error and recheck disk state.
+4. The managed session holds a shared lock and checks its own installed
+   location and trial ticket. It confirms the trial after the supervisor
+   owns its endpoint and the renderer accepts a blank submission. A
+   repeated unconfirmed start request to the manager in the same boot
+   fails closed. At the next boot an unconfirmed trial restores the
+   reviewed predecessor, or returns to Absent for a first installation.
+5. With the application stopped, use `rollback()` for a deliberate
+   reversal. Use `retry()` after explicit review to reactivate a retained
+   candidate or resume an interrupted staged exchange. Unknown files,
+   mismatched pairs and damaged backups forbid the affected transition.
+   Keep retained versions for recovery. This SDK does not collect old
+   releases or repair unknown installations.
+
+This is a platform build interface. It adds no remote installer command,
+stock UI modification, privileged startup hook or public widget approval.
+A successful trial establishes service and blank rendering readiness only.
+
 ## Optional Max renderer build
 
 Use a local repository containing the shared display sources from

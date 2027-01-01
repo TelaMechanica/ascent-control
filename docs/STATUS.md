@@ -1,5 +1,16 @@
 # Current status
 
+## Managed display upgrades in #103
+
+The release builder pairs an independently reviewed display application
+with its matching visual supervisor. The first-party boot owner can
+install or exchange both files, verify a trial boot and restore the
+previous release. The protected widget storage and original shared platform
+remain independent. Linux tests cover interruption and explicit rollback.
+The first ARM guest fixture omitted the input directories. Creating them
+in the guest fixed staging. An approved application and boot owner are
+still required on hardware. The receiver installer has no new live action.
+
 ## Visual recovery in #103
 
 The shared visual reader could restore a previous outline after a brief

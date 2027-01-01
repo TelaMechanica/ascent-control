@@ -34,6 +34,7 @@ def stage(destination, kit, hashes, profile, age):
                   profile=profile, host=host, digest=hashes['visionctl'])
     if not all(re.fullmatch(r'[A-Za-z0-9_./-]+', v) for v in fields.values()):
         raise ValueError('Invalid visual target')
+    fields['binding'] = 'ascent-vision-v1/' + profile + '/' + hashes['visionctl']
     lines = ['#pragma once', 'namespace ascent { namespace target {']
     lines.extend(f'inline constexpr char {key}[] = "{value}";' for key, value in fields.items())
     lines.extend(['inline constexpr long bytes = %d;' % len(files['visionctl']), '}}', ''])

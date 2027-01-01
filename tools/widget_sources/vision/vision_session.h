@@ -13,6 +13,9 @@
 #include <QPointer>
 #include <QProcess>
 #include <QTimer>
+#include <QSaveFile>
+#include <sys/file.h>
+#include <cerrno>
 #include <csignal>
 #include <fcntl.h>
 #include <sys/prctl.h>
@@ -45,10 +48,55 @@ class VisionSession final : public QObject {
   ~VisionSession() override { stop(); }
   State state() const { return state_; }
 
+  // The platform owner verified both executables in begin() and released
+  // the upgrade lock before starting this approved application.
+  bool startManaged(const VisionBoot &boot) {
+    if (state_ != State::Stopped || lockFd >= 0 || !matches(boot))
+      return false;
+    const QString dir = QFileInfo(target::host).absolutePath();
+    const auto runtime = QFileInfo(dir).absolutePath();
+    int fd = ::open(QFile::encodeName(runtime), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0)
+      return false;
+    if (flock(fd, LOCK_SH | LOCK_NB)) {
+      ::close(fd);
+      return false;
+    }
+    lockFd = fd;
+    const QString executable = dir + "/display";
+    // Keep the board/service binding in the executable for release pairing.
+    const auto binding = QByteArray::fromRawData(target::binding, sizeof(target::binding) - 1);
+    QFile ticket(dir + "/ticket");
+    if (QFileInfo("/proc/self/exe").canonicalFilePath() != executable ||
+        QFileInfo(executable).canonicalFilePath() != executable ||
+        !binding.endsWith(target::digest) ||
+        QFileInfo(ticket).canonicalFilePath() != ticket.fileName() ||
+        !ticket.open(QIODevice::ReadOnly)) {
+      unlock();
+      return false;
+    }
+    auto state = ticket.read(65);
+    trial = state == boot.bootId;
+    if ((!trial && state != "ready") || !start(boot)) {
+      unlock();
+      trial = false;
+      return false;
+    }
+    return true;
+  }
+
   // Success means the launch was requested. Wait for Ready before Load.
   bool start(const VisionBoot &boot) {
     if (state_ != State::Stopped || !video || !matches(boot))
       return false;
+    // A managed installation must pass the boot ticket and application
+    // identity checks even if an older caller tries the direct entry point.
+    if (lockFd < 0) {
+      const QString ticket = QFileInfo(target::host).absolutePath() + "/ticket";
+      struct stat info{};
+      if (!lstat(QFile::encodeName(ticket), &info) || errno != ENOENT)
+        return false;
+    }
     QFile image;
     if (!openImage(image))
       return false;
@@ -100,6 +148,27 @@ class VisionSession final : public QObject {
         _exit(1);
     }
   } child;
+  int lockFd = -1;
+  void unlock() {
+    if (lockFd >= 0)
+      ::close(lockFd);
+    lockFd = -1;
+  }
+  bool trial = false;
+  bool confirmTrial() {
+    const auto dir = QFileInfo(target::host).absolutePath();
+    QSaveFile ticket(dir + "/ticket");
+    if (lockFd < 0 || !ticket.open(QIODevice::WriteOnly) ||
+        fchmod(ticket.handle(), 0600) || ticket.write("ready", 5) != 5 ||
+        !ticket.flush() || fsync(ticket.handle()) || !ticket.commit())
+      return false;
+    int fd = ::open(QFile::encodeName(dir), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0)
+      return false;
+    bool ok = !fsync(fd);
+    ::close(fd);
+    return ok;
+  }
   QPointer<QWidget> video;
   QPointer<VisionLayer> layer;
   State state_ = State::Stopped;
@@ -182,10 +251,16 @@ class VisionSession final : public QObject {
     const int interval = pictureAge.isValid() ? activeMs : idleMs;
     if (interval != timer.interval())
       timer.setInterval(interval);
+    if (trial && !confirmTrial()) {
+      finish(State::Failed);
+      return;
+    }
+    trial = false;
     state_ = State::Ready;
   }
 
   void finish(State result) {
+    trial = false;
     state_ = result;
     timer.stop();
     pictureAge.invalidate();
@@ -200,6 +275,7 @@ class VisionSession final : public QObject {
         child.waitForFinished(500);
       }
     }
+    unlock();
   }
 };
 }  // namespace ascent
