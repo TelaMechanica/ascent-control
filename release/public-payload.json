@@ -691,8 +691,8 @@
       "target": "runtime/www/app.css"
     },
     {
-      "bytes": 494116,
-      "sha256": "3f464a4d16128d5070722cfb57519befc844337d335d4e77e50d61d6023b092c",
+      "bytes": 495666,
+      "sha256": "91a410fc026f6a01bac5e07bcafa339a1ca028cb690ac0dde3230a4ea0321ed2",
       "source": "runtime/www/app.js",
       "target": "runtime/www/app.js"
     },
@@ -1632,7 +1632,7 @@
     "docs/SHARED_SOURCE_IMPORT.json": "76206d3ceab3302c76e17a3afd2531f6e06b41655c5c932dc7f1236793b993ee",
     "docs/SOURCE_REVIEW.md": "6f08de97f00d27fc1a8094d516cee51032bc696b671de1b930b6822c5fe9a731",
     "docs/STANDALONE_WIDGET_INVENTORY.md": "aacfd6823d1741077fa54a17a71c797ca9e6d7da3dfc8d1668aaf98fca8aba87",
-    "docs/STATUS.md": "27274413d7c619052f4fc87db4f0d70121ae547e94bbab74329c47f43a2fb9ea",
+    "docs/STATUS.md": "83eda00c285c76503b0b8337adac4d8dbfb15fcf47a68818782a1eaea76eb3c3",
     "docs/TASKS.md": "ce6d8f403b2057f22fa068512687a0643b454d79b157b73e2af197ac7978ea86",
     "docs/sdk/LOCAL_CATALOG.md": "ac8da210f3047046df77b97d583212995eff87bd1202a0418fc05685b4acdb82",
     "docs/sdk/PUBLISHER_TRUST.md": "9387e1245cd4ce2fae4b57385ff7649d99287730867492ec63b19286498cc405",
@@ -1777,7 +1777,7 @@
     "runtime/windows_device_inventory.py": "2de7f8ab7904613aece0b9bec7c3021a2ead5fd8a71637f73235710b486d0f12",
     "runtime/windows_driver_repair.py": "4ae8a03dc9023b0136a3f57d8e991ac31d28b2fe6776739c23b403ee25f77ba3",
     "runtime/www/app.css": "71643897b511fa06268ff77acb838d3c17d13d577d5e863dc3a8756762acc551",
-    "runtime/www/app.js": "3f464a4d16128d5070722cfb57519befc844337d335d4e77e50d61d6023b092c",
+    "runtime/www/app.js": "91a410fc026f6a01bac5e07bcafa339a1ca028cb690ac0dde3230a4ea0321ed2",
     "runtime/www/assets/ascent_skull.png": "d79322bd44bc6c22780daf17301018ec3f61eb31b6a0151d1e900ba159161d02",
     "runtime/www/assets/c01-rest.png": "bf7d3b409ab27bb676ca0a4182196963cfe5f9a9679ae4a0909ea9021d9b2f48",
     "runtime/www/assets/devices/Ascent_CamHub.png": "d64ab39a6567f2bb6e948098f89a7b6970d8f9ea41c60e01778b5a0b5d735acf",
@@ -1859,7 +1859,7 @@
     "tests/helpers/ethernet_ui_boot.cjs": "b020ee01a475daecc712492892293e8736aa6291cfa9f47f72a6f7ed67078a4f",
     "tests/helpers/ui_source.js": "caa4924df81af5827be167a2e510d36e23626fc912b458c959e172c410ae51d6",
     "tests/local_identity.py": "b1c4635b2777869a104ce291f8a32a06f9c11c3c89674d3e2b7dcf8b48fc9e19",
-    "tests/locked_ui.py": "f1ae3f3b59dd4579617fbfff267fb43950eaaf148038ec0d11cbbf090f44e0f4",
+    "tests/locked_ui.py": "f13a8a8863dba049e1e1f7c3869b2294c82894e213343f20d85682b52e1e25ad",
     "tests/max_ethernet_ui_check.cjs": "f7153ffcb040e932d5b50f40e074a62d725bca6ffc469b77d8bdbe4bb909668e",
     "tests/night_preview/NightPreviewChecks.csproj": "d54f34d18c57474078fe2c23193641595b9a452450cfd123bf950f62c6bbd6b5",
     "tests/night_preview/Player.cs": "48ac201a4a2aa2772dea815750cb3b7dc55cbf0112210b081cc9b64a44048d08",

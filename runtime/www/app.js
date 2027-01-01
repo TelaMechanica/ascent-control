@@ -1676,8 +1676,11 @@ function bindInstalledPanel(inputs){
         report.panel_updater={state:'independent'};
         identity=key(report);
       }
+      if(files==='absent'&&report.panel_updater?.state==='present')
+        status.textContent+=' Live receiver data is unavailable. Choose Install independent display files, then Start panel service to show mode and other live values.';
       if(files==='pending')status.textContent+=' Display file installation is incomplete.';
       if(files==='unknown')status.textContent+=' Independent display files could not be verified.';
+      return true;
     }catch{
       if(!current())return;
       receipt=null;summary.textContent='';
@@ -1693,6 +1696,20 @@ function bindInstalledPanel(inputs){
   install.onclick=()=>exchange(false,true);
   if(startService)startService.onclick=()=>exchange(false,true,true);
   save.onclick=()=>exchange(true);
+
+  // Follow a verified transfer without saving the desktop preview over panel settings.
+  return async function finishDisplaySetup(report){
+    const target=key(report);
+    const current=()=>target&&target===key(widgetReceiverReport)&&state.view==='frontpanel'&&
+      $('#inspectPanelOptions')===inspect&&state.app.panel_costume==='C01';
+    if(!current()||!['present','independent'].includes(report.panel_updater.state))return false;
+    if(!await exchange(false)||!current()||receipt?.costume!=='C01')return false;
+    if(report.panel_updater.state==='independent')return files==='present';
+    if(files==='absent'||files==='pending'){
+      if(!await exchange(false,true)||!current())return false;
+    }
+    return files==='present'&&!!startService&&await exchange(false,true,true);
+  };
 }
 
 function updatePanelFields(report){
@@ -1835,7 +1852,7 @@ function bindPanelPreview(setShared){
   const buttons=Object.keys(state.app.shared_panel_profile?.bindings||{});
   const inputs=[costume,...state.app.panel_fields.map((_,i)=>$('#panelLine'+i)),
     ...buttons.map(key=>$('#panelButton-'+key))];
-  if(state.app.edition==='acplus')bindInstalledPanel(inputs);
+  const finishDisplaySetup=state.app.edition==='acplus'?bindInstalledPanel(inputs):null;
   const check=$('#checkSharedBuild'), result=$('#sharedBuildResult');
   function templateState(){
     check.disabled=!hasPanelTemplate(state.app.panel_costume);
@@ -1921,6 +1938,7 @@ function bindPanelPreview(setShared){
       if(state.view==='frontpanel')updateFrontPanelStartup();
     }
   });
+  return finishDisplaySetup;
 }
 
 function updateFrontPanelStartup(){
@@ -2014,7 +2032,7 @@ function renderFrontPanel(){
   const shared=$('#pushShared');
   let sharedBuild=null;
   const names={C01:'Mild',C02:'Wild',tracker:'Tracker',default:'Default'};
-  bindPanelPreview((data,identity)=>{
+  const finishDisplaySetup=bindPanelPreview((data,identity)=>{
     sharedBuild=null;
     shared.hidden=false;
     shared.textContent='Review and flash front panel';
@@ -2049,7 +2067,7 @@ function renderFrontPanel(){
       }
       if(!window.confirm('Flash Nightwitch — '+names[selected.mode]+' to '+body.receiver.device_name+' '+body.receiver.serial_number+
         ' running factory '+version+'?\nSHA-256 '+selected.digest+
-        (useShared&&selected.mode==='C01'?'\nThis flash does not apply local button or line choices. Read installed options after restart and save changes separately.':'')+
+        (useShared&&selected.mode==='C01'?'\nThis flash does not apply local button or line choices. After verification, AC+ will check live display setup and ask before installing or starting the service. Save button and line changes separately.':'')+
         '\nKeep power connected. This replaces the active panel image.'))return;
       Object.assign(body,{confirmed:true,mode:selected.mode,sha256:selected.digest,partner:selected.partner,factory_version:version});
       delete $('#probeResult').dataset.version;
@@ -2088,7 +2106,17 @@ function renderFrontPanel(){
         verified:names[data.mode]+' answered after transfer. Receiver connection restored. SHA-256 '+data.sha256};
       if(!messages[data.state])throw new Error();
       progress.textContent=messages[data.state];
-      if(data.state==='verified'&&data.mode==='C01')progress.textContent+=' Read installed options, then save buttons and lines to the panel. Install independent display files if offered. Choose Start panel service if offered.';
+      if(data.state==='verified'&&data.mode==='C01'){
+        const verified=progress.textContent;
+        progress.textContent=verified+' Checking live display setup…';
+        let active=false;
+        if($('#panelReceipt')===receipt&&finishDisplaySetup){
+          try{active=await finishDisplaySetup(report);}
+          catch{active=false;}
+        }
+        progress.textContent=verified+(active?' Panel service running.':
+          ' Live display setup incomplete. Refresh panel status and read installed options to continue. No reflash is needed.');
+      }
       if(data.state==='verified'&&data.mode==='tracker'&&widgetReceiverReport?.tracker_boot?.paused===true)
         progress.textContent+=' Open Tracker and choose “Resume Tracker at boot and now” to restart the receiver service.';
     }catch(error){
