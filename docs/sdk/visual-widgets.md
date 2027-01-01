@@ -262,6 +262,53 @@ Rebuild consumers with the matching header and static library. The reader
 context gained a withdrawal flag. Mixing a smaller context from an older
 SDK with the new reader is unsupported.
 
+## Independent graphics on a cooperating display
+
+The staged `sdk/graphics.h` provides a C11 or C++17 registry. A trusted
+application owns each zero-initialized `ac_graphics` and serializes all
+calls on its display thread. The registry holds up to eight independently
+removable layers. Registration is local to the application. No package
+may nominate itself for a layer, choose a privileged position, supply
+process addresses or replace a display library.
+
+1. Approve the producer, assign a fresh nonzero ID per lease and choose
+   `ac_graphics_config` fields in this order — ID, x, y, width, height, z,
+   maximum updates per second (1–240) and lifetime in ms (1–5000).
+   Call `ac_graphics_register` once. Larger z is above smaller z. Lower ID
+   wins ties. Positions are clipped. Display and source sizes are at most
+   1920 by 1080. The renderer scales by nearest neighbor.
+2. Use `ac_graphics_tick` with Linux monotonic milliseconds before changing
+   state. Call `ac_graphics_visible` to hide or show one participant. Report
+   both menu and video transitions through `ac_graphics_surface` even when
+   skipping a paint. Covered frames retire all publications. Resume with
+   captures strictly newer than the return to visibility.
+3. Verify the source generation and snapshot before `ac_graphics_publish`.
+   Supply straight-alpha ARGB32 pixels, dimensions, stride **in pixels**,
+   increasing sequence, original capture time and current time. A return
+   of 1 borrows the immutable storage. Keep it until the next successful
+   replacement, withdrawal or unregister. A rate-limited frame returns 0
+   and leaves the earlier deadline intact. Use the layer's `sequence` for
+   the accepted frame. The separate `seen` counter includes skipped frames.
+4. Give `ac_graphics_draw` a disposable copy of the clean UI on each
+   paint, including ticks without publications. Supply disjoint, validated
+   storage with at least `(height - 1) * stride + width` pixels for every
+   source and destination. Any existing UI coverage stays above all layers.
+   The function returns 1 for composed ink, 0 for clean and -1 for error.
+   Recheck visibility, authority and `ac_graphics_current` immediately
+   before submitting the copy. Otherwise present the untouched original.
+   Schedule withdrawal at the earliest expiry even when no more frames arrive.
+   Physical presentation and reporting belong to the display application.
+5. Call `ac_graphics_withdraw` on target loss or missed heartbeat.
+   On unload, stop delivery for that lease and call `ac_graphics_unregister`
+   before releasing buffers. Repaint immediately. Reject queued frames
+   from prior instances at the application boundary.
+
+The API is compiled into the application. Stage, review, upgrade and
+roll back that application with its service as described above. Keep
+preferences in the existing widget store. Rebuild the registry from
+approved live participants at startup. This API adds no stock firmware
+entry point and changes no released shared display pins.
+
 ## Display ownership
 
 The platform owns one service, its supervised lifetime and one independent

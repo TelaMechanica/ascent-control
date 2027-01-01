@@ -1,5 +1,14 @@
 # Current status
 
+## Application graphics registry in #103
+
+The optional Max SDK now stages an application-owned registry for up to
+eight independently scheduled layers. Tests cover clipping, ordering,
+alpha blending, menu withdrawal, expiry, rate limits and unload. Initial
+host checks lacked Node and jsonschema. With both available the visual
+suite passed. Keep the released shared display and startup pins unchanged.
+The stock video application's integration and physical output remain open.
+
 ## Managed display upgrades in #103
 
 The release builder pairs an independently reviewed display application

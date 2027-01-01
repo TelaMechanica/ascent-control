@@ -2,6 +2,9 @@
 
 ## Current continuation
 
+- Codex owns #3 and #103 application-side graphics registration, SDK
+  staging, composition tests and the corresponding release inventory.
+
 - Codex owns visual platform pairing, trial startup and recovery for
   #3 and #103 in the visual SDK, release tools and platform checks.
 

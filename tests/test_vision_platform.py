@@ -38,7 +38,7 @@ def test_pair(tmp_path, profile):
     assert record['files'] == {p.relative_to(root).as_posix(): sha256(p.read_bytes()).hexdigest()
                                for p in root.rglob('*') if p.is_file()}
     assert (root/('root'+vision_service.HOST)).stat().st_mode & 0o777 == 0o700
-    assert len(record['files']) == 7 and record['frame_age_ms'] == 28
+    assert len(record['files']) == 8 and record['frame_age_ms'] == 28
     target = (root/'sdk/vision_target.h').read_text()
     for literal in (profile, record['hardware'], record['firmware'], record['model'],
                     pins['visionctl'], vision_service.HOST):
