@@ -1,5 +1,11 @@
 # Current status
 
+## Mapster desktop library import
+
+When the embedded Mapster view opens, AC+ checks the original maps folder under the fixed application data directory. Choose **Import missing maps** to copy new SQLite files and matching manifests into `WidgetViewData/Mapster/maps`, then **Reload Mapster to see maps**. Scanning is read-only. Copying leaves originals and existing destinations untouched. Neither step deploys maps to a receiver.
+
+Windows may return different creation and change timestamps for the same file. The importer compares file identity and checks size and modification time across the copy. A temporary Windows fixture detected and copied nine map samples with no duplicates on a second scan. The existing desktop library separately displayed nine manually migrated maps. The new installed desktop workflow still needs end-to-end qualification.
+
 ## C01 live display setup (#3)
 
 AC+ builds with C01 support now read installed options after a verified transfer, including verification through Check transfer status. On a MAX with the stock updater, AC+ offers to install missing display files and start the verified service. Each step requires confirmation. Declining leaves the firmware installed. Resume through Refresh panel status and Read installed options. Local line and button changes still require a separate save.
